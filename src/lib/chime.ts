@@ -1,14 +1,16 @@
 "use client";
 
 /**
- * Proposal Studio sound design: original, synthesized "high-tech interface" sounds
- * (sub-bass power-ups, FM sweeps, data chirps, metallic servo locks, bright FM chords).
- * Nothing is sampled; every sound is generated here with the Web Audio API.
+ * Proposal Studio sound design. The launch sound is Anthony's recording
+ * (public/sounds/intro-reveal-strings.mp3: leading silence trimmed, level matched to the
+ * other cues). The build sounds and interface clicks are synthesized here with the Web Audio API.
  *
- * Long cues (launch, build) are rendered once to WAV and played through <audio>
- * elements, which iPhone doesn't mute with the silent switch. Short interface clicks
- * use Web Audio buffers for low latency (they follow the silent switch, like iOS's own clicks).
+ * Long cues (launch, build) play through <audio> elements, which iPhone doesn't mute with the
+ * silent switch. Short interface clicks use Web Audio buffers for low latency (they follow the
+ * silent switch, like iOS's own clicks).
  */
+
+import { withBase } from "./base";
 
 const INTRO_KEY = "ops-intro-sound";
 const UI_KEY = "ops-ui-sound";
@@ -46,40 +48,6 @@ function reverb(ctx: Ctx, seconds = 2.4, decay = 2.6): ConvolverNode {
   const c = ctx.createConvolver();
   c.buffer = buf;
   return c;
-}
-
-/** Master chain: compressor, a stereo-ish reverb send. Returns the dry bus to connect voices to. */
-/**
- * Cinematic master chain: a warm low-pass takes the edge off the top end, gentle compression
- * glues it, and a pre-delayed long reverb puts the sound in a large space.
- */
-function chain(ctx: Ctx, gain: number, wetAmount = 0.42, verbSeconds = 3.2, warmth = 6200) {
-  const master = ctx.createGain();
-  master.gain.value = gain;
-  const lp = ctx.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.value = warmth;
-  lp.Q.value = 0.5;
-  const shelf = ctx.createBiquadFilter();
-  shelf.type = "highshelf";
-  shelf.frequency.value = 3500;
-  shelf.gain.value = -4;
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -20;
-  comp.ratio.value = 2.2;
-  comp.attack.value = 0.02;
-  comp.release.value = 0.4;
-  master.connect(lp).connect(shelf).connect(comp).connect(ctx.destination);
-  const pre = ctx.createDelay(0.2);
-  pre.delayTime.value = 0.04;
-  const verb = reverb(ctx, verbSeconds, 3.4);
-  const wet = ctx.createGain();
-  wet.gain.value = wetAmount;
-  pre.connect(verb).connect(wet).connect(master);
-  const bus = ctx.createGain();
-  bus.connect(master);
-  bus.connect(pre);
-  return bus;
 }
 
 function env(ctx: Ctx, at: number, attack: number, peak: number, decayTo: number, dur: number): GainNode {
@@ -136,150 +104,6 @@ function noiseBuffer(ctx: Ctx, seconds: number) {
   const d = b.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   return b;
-}
-
-/** Filtered noise moving between two frequencies (whoosh / servo). */
-function sweepNoise(ctx: Ctx, out: AudioNode, at: number, dur: number, f0: number, f1: number, gain: number, q = 3) {
-  const n = ctx.createBufferSource();
-  n.buffer = noiseBuffer(ctx, dur + 0.05);
-  const bp = ctx.createBiquadFilter();
-  bp.type = "bandpass";
-  bp.Q.value = q;
-  bp.frequency.setValueAtTime(f0, at);
-  bp.frequency.exponentialRampToValueAtTime(f1, at + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(gain, at + dur * 0.6);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  n.connect(bp).connect(g).connect(out);
-  n.start(at);
-  n.stop(at + dur + 0.05);
-}
-
-/** Metallic servo "lock": resonant noise transient plus a low thump. */
-function lock(ctx: Ctx, out: AudioNode, at: number, gain = 0.25, pitch = 2200) {
-  const n = ctx.createBufferSource();
-  n.buffer = noiseBuffer(ctx, 0.08);
-  const bp = ctx.createBiquadFilter();
-  bp.type = "bandpass";
-  bp.frequency.value = pitch;
-  bp.Q.value = 5;
-  const g = env(ctx, at, 0.004, gain * 0.45, 0.0001, 0.12);
-  n.connect(bp).connect(g).connect(out);
-  n.start(at);
-  const th = ctx.createOscillator();
-  th.type = "sine";
-  th.frequency.setValueAtTime(110, at);
-  th.frequency.exponentialRampToValueAtTime(42, at + 0.3);
-  const tg = env(ctx, at, 0.008, gain, 0.0001, 0.45);
-  th.connect(tg).connect(out);
-  th.start(at);
-  th.stop(at + 0.35);
-  // Metallic ring.
-  fm(ctx, out, pitch * 0.5, at + 0.006, 0.5, { ratio: 3.17, index: 0.9, gain: gain * 0.08, attack: 0.01 });
-}
-
-/** Sub-bass swell. */
-function sub(ctx: Ctx, out: AudioNode, at: number, dur: number, f0: number, f1: number, gain: number) {
-  const o = ctx.createOscillator();
-  o.type = "sine";
-  o.frequency.setValueAtTime(f0, at);
-  o.frequency.exponentialRampToValueAtTime(f1, at + dur * 0.8);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(gain, at + dur * 0.55);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  o.connect(g).connect(out);
-  o.start(at);
-  o.stop(at + dur + 0.05);
-}
-
-/** Rising FM riser (the "charging" sweep). */
-function riser(ctx: Ctx, out: AudioNode, at: number, dur: number, f0: number, f1: number, gain: number) {
-  const car = ctx.createOscillator();
-  car.type = "triangle";
-  car.frequency.setValueAtTime(f0, at);
-  car.frequency.exponentialRampToValueAtTime(f1, at + dur);
-  const lp = ctx.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.Q.value = 2;
-  lp.frequency.setValueAtTime(250, at);
-  lp.frequency.exponentialRampToValueAtTime(3200, at + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(gain, at + dur * 0.85);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.08);
-  car.connect(lp).connect(g).connect(out);
-  car.start(at);
-  car.stop(at + dur + 0.1);
-}
-
-/** Bursts of tiny random-pitch chirps, accelerating: "data streaming". */
-function dataBurst(ctx: Ctx, out: AudioNode, at: number, dur: number, count: number, gain: number, lo = 1500, hi = 4200) {
-  let t = at;
-  for (let i = 0; i < count; i++) {
-    const k = i / count;
-    const step = (dur / count) * (1.6 - k * 1.1);
-    const f = lo + Math.random() * (hi - lo);
-    blip(ctx, out, Math.round(f / 120) * 120, t, 0.018 + Math.random() * 0.02, gain * (0.5 + Math.random() * 0.5), 0.9, Math.random() * 1.6 - 0.8);
-    t += step;
-  }
-}
-
-/** Warm reactor hum: detuned saws through a slowly opening filter with a slight pulse. */
-function hum(ctx: Ctx, out: AudioNode, notes: number[], at: number, dur: number, gain: number) {
-  const lp = ctx.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.setValueAtTime(180, at);
-  lp.frequency.exponentialRampToValueAtTime(1600, at + dur * 0.5);
-  lp.frequency.exponentialRampToValueAtTime(400, at + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(gain, at + dur * 0.35);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  const lfo = ctx.createOscillator();
-  lfo.frequency.value = 5.5;
-  const lfoG = ctx.createGain();
-  lfoG.gain.value = gain * 0.25;
-  lfo.connect(lfoG).connect(g.gain);
-  lfo.start(at);
-  lfo.stop(at + dur + 0.05);
-  lp.connect(g).connect(out);
-  for (const m of notes)
-    for (const det of [-9, 9]) {
-      const o = ctx.createOscillator();
-      o.type = "sawtooth";
-      o.frequency.value = hz(m);
-      o.detune.value = det;
-      o.connect(lp);
-      o.start(at);
-      o.stop(at + dur + 0.05);
-    }
-}
-
-/** Big glassy FM chord with a shimmer octave. */
-function chord(ctx: Ctx, out: AudioNode, notes: number[], at: number, dur: number, gain: number) {
-  notes.forEach((m, i) => fm(ctx, out, hz(m), at + i * 0.03, dur, { ratio: 2.0, index: 0.9, gain, attack: 0.09, pan: (i / Math.max(1, notes.length - 1)) * 1.2 - 0.6 }));
-  notes.slice(-2).forEach((m) => fm(ctx, out, hz(m + 12), at + 0.15, dur * 0.8, { ratio: 3.0, index: 0.4, gain: gain * 0.22, attack: 0.25 }));
-}
-
-// ───────────────────────── Cues ─────────────────────────
-
-/** Launch: ~5.4 s. Low swell and soft data chirps → rising charge → deep lock → warm "online" chord. */
-function composeIntro(ctx: Ctx) {
-  const bus = chain(ctx, 0.55, 0.45, 3.6, 5600);
-  sub(ctx, bus, 0.0, 2.6, 34, 55, 0.3);
-  dataBurst(ctx, bus, 0.1, 1.3, 14, 0.022, 1200, 3000);
-  sweepNoise(ctx, bus, 0.2, 1.4, 220, 3600, 0.035, 1.4);
-  riser(ctx, bus, 0.3, 1.3, 90, 700, 0.03);
-  lock(ctx, bus, 1.6, 0.24, 1600);
-  hum(ctx, bus, [38, 45, 50], 1.6, 3.8, 0.035);
-  chord(ctx, bus, [62, 66, 69, 73, 78], 1.66, 3.4, 0.05);
-  blip(ctx, bus, 1318, 2.6, 0.07, 0.028, 1, -0.4);
-  blip(ctx, bus, 1760, 2.7, 0.08, 0.026, 1, -0.4);
-  blip(ctx, bus, 1318, 3.35, 0.07, 0.022, 1, 0.4);
-  blip(ctx, bus, 1760, 3.45, 0.08, 0.02, 1, 0.4);
-  fm(ctx, bus, hz(86), 4.0, 1.3, { ratio: 2.0, index: 0.4, gain: 0.02, attack: 0.3 });
 }
 
 // ───────────────────────── Build sounds: sleek, expensive, lots of space ─────────────────────────
@@ -524,12 +348,13 @@ function mediaSession() {
   } catch {}
 }
 
-const CUES = {
-  intro: { fn: composeIntro, seconds: 6.0, peak: 0.6 },
+/** Synthesized cues are rendered here; `src` cues are recorded files served with the app. */
+const CUES: Record<"intro" | "buildStart" | "buildStep" | "buildDone", { src: string } | { fn: (ctx: Ctx) => void; seconds: number; peak: number }> = {
+  intro: { src: "/sounds/intro-reveal-strings.mp3" },
   buildStart: { fn: composeBuildStart, seconds: 5.0, peak: 0.55 },
   buildStep: { fn: composeBuildStep, seconds: 1.8, peak: 0.34 },
   buildDone: { fn: composeBuildDone, seconds: 6.0, peak: 0.6 },
-} as const;
+};
 type Cue = keyof typeof CUES;
 const cueEls: Partial<Record<Cue, HTMLAudioElement>> = {};
 const cuePending: Partial<Record<Cue, Promise<HTMLAudioElement | null>>> = {};
@@ -538,9 +363,19 @@ function prepareCue(name: Cue): Promise<HTMLAudioElement | null> {
   if (cueEls[name]) return Promise.resolve(cueEls[name]!);
   if (cuePending[name]) return cuePending[name]!;
   const p = (async () => {
-    const buf = await render(CUES[name].fn, CUES[name].seconds, CUES[name].peak);
-    if (!buf) return null;
-    const el = new Audio(URL.createObjectURL(encodeWav(buf)));
+    const cue = CUES[name];
+    let blob: Blob;
+    if ("src" in cue) {
+      // Fetched into a blob (not streamed): plays the same way as the rendered cues on iPhone and works offline.
+      const res = await fetch(withBase(cue.src)).catch(() => null);
+      if (!res?.ok) return null;
+      blob = await res.blob();
+    } else {
+      const buf = await render(cue.fn, cue.seconds, cue.peak);
+      if (!buf) return null;
+      blob = encodeWav(buf);
+    }
+    const el = new Audio(URL.createObjectURL(blob));
     el.preload = "auto";
     el.setAttribute("playsinline", "");
     cueEls[name] = el;

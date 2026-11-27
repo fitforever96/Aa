@@ -2,7 +2,7 @@
 const VERSION = "ops-v2";
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
-const SHELL = ["/", "/new", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.min.mjs"].map((p) => BASE + p);
+const SHELL = ["/", "/new", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
 
 self.addEventListener("install", (e) => {
@@ -21,9 +21,9 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith(BASE + "/api/")) return;
 
-  // Immutable build assets, fonts, icons: cache-first.
+  // Immutable build assets, fonts, icons, sounds: cache-first.
   const rel = url.pathname.slice(BASE.length);
-  if (rel.startsWith("/_next/static/") || rel.startsWith("/fonts/") || rel.startsWith("/icons/") || rel === "/pdf.worker.min.mjs") {
+  if (rel.startsWith("/_next/static/") || rel.startsWith("/fonts/") || rel.startsWith("/icons/") || rel.startsWith("/sounds/") || rel === "/pdf.worker.min.mjs") {
     e.respondWith(
       caches.match(req).then(
         (hit) =>
