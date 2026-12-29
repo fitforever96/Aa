@@ -100,8 +100,8 @@ async function open(device) {
   const problem = (text) => {
     // The same goes for the short question whether Claude can be reached. The next page asks it again.
     if (/\/v1\/models\/\S* due to access control checks/.test(text)) return;
-    const cut = text.match(/\/(localhost:\d+\/Aa\/\S*) due to access control checks/)?.[1];
-    if (cut) s.preloads.add(`http://${cut}`);
+    const cut = text.match(/\/([\w.-]+(?::\d+)?\/Aa\/\S*) due to access control checks/)?.[1];
+    if (cut) s.preloads.add(`${/^localhost:/.test(cut) ? "http" : "https"}://${cut}`);
     else s.errors.push(clean(text).slice(0, 300));
   };
   page.on("dialog", (d) => void d.accept());

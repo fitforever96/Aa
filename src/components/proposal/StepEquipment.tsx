@@ -157,7 +157,7 @@ export function StepEquipment(props: StepProps) {
                           </button>
                         </div>
                       ) : (
-                        <NumberField value={e.serviceMinutesEach} step={0.25} decimal onChange={(v) => change((x) => void ((x.serviceMinutesEach = v ?? 0), (x.serviceTimeSource = "user")))} />
+                        <NumberField name="Minutes to service one" value={e.serviceMinutesEach} step={0.25} decimal onChange={(v) => change((x) => void ((x.serviceMinutesEach = v ?? 0), (x.serviceTimeSource = "user")))} />
                       )}
                       <span className="mt-1 block"><ProvenanceBadge p={e.serviceTimeSource} /></span>
                     </div>
@@ -188,8 +188,8 @@ export function StepEquipment(props: StepProps) {
                 <Trash2 size={15} />
               </button>
               <div className="grid w-full grid-cols-2 gap-3 sm:w-[252px]">
-                <NumberField value={z.quantity} suffix={z.unit === "sqft" ? "sq ft" : z.unit === "linear_ft" ? "ft" : "areas"} onChange={(v) => set((x) => void (x.zones[k].quantity = v ?? 0))} />
-                <NumberField value={z.zoneType === "general_area" && z.source === "estimate" ? Math.round(p.assumptions.models[p.property.model].generalInspectionSqFtPerMin) : z.unit === "each" ? z.minutesPerUnit : Math.round(1 / z.minutesPerUnit)} suffix={z.unit === "each" ? "min ea" : "per min"} decimal onChange={(v) => set((x) => void ((x.zones[k].minutesPerUnit = z.unit === "each" ? v ?? 0 : 1 / Math.max(1, v ?? 1)), (x.zones[k].source = "user")))} />
+                <NumberField name={`Size of ${z.label}`} value={z.quantity} suffix={z.unit === "sqft" ? "sq ft" : z.unit === "linear_ft" ? "ft" : "areas"} onChange={(v) => set((x) => void (x.zones[k].quantity = v ?? 0))} />
+                <NumberField name={`Pace for ${z.label}`} value={z.zoneType === "general_area" && z.source === "estimate" ? Math.round(p.assumptions.models[p.property.model].generalInspectionSqFtPerMin) : z.unit === "each" ? z.minutesPerUnit : Math.round(1 / z.minutesPerUnit)} suffix={z.unit === "each" ? "min ea" : "per min"} decimal onChange={(v) => set((x) => void ((x.zones[k].minutesPerUnit = z.unit === "each" ? v ?? 0 : 1 / Math.max(1, v ?? 1)), (x.zones[k].source = "user")))} />
               </div>
             </div>
           ))}
@@ -211,8 +211,8 @@ export function StepEquipment(props: StepProps) {
                 <Trash2 size={15} />
               </button>
               <div className="grid w-full grid-cols-2 gap-3 sm:w-[400px] sm:grid-cols-[110px_110px_1fr]">
-                <NumberField value={t.quantity} suffix="qty" decimal onChange={(v) => set((x) => void (x.treatments[k].quantity = v ?? 0))} />
-                <NumberField value={t.minutesPerUnit} suffix="min" decimal onChange={(v) => set((x) => void ((x.treatments[k].minutesPerUnit = v ?? 0), (x.treatments[k].source = "user")))} />
+                <NumberField name={`Number of ${t.label}`} value={t.quantity} suffix="qty" decimal onChange={(v) => set((x) => void (x.treatments[k].quantity = v ?? 0))} />
+                <NumberField name={`Minutes for each ${t.label}`} value={t.minutesPerUnit} suffix="min" decimal onChange={(v) => set((x) => void ((x.treatments[k].minutesPerUnit = v ?? 0), (x.treatments[k].source = "user")))} />
                 <Segmented size="sm" className="col-span-2 sm:col-span-1" value={t.phase} onChange={(v) => set((x) => void (x.treatments[k].phase = v))} options={[{ value: "initial", label: "First" }, { value: "recurring", label: "Regular" }, { value: "both", label: "Both" }]} />
               </div>
             </div>

@@ -120,7 +120,7 @@ export function StepLabor(props: StepProps) {
           {pr.chargeType === "recurring" ? <Segmented className="min-w-[220px] flex-1 sm:max-w-xs" value={phase} onChange={setPhase} options={[{ value: "recurring", label: "Each visit" }, { value: "initial", label: "First visit" }]} /> : <span />}
           <div className="flex items-center gap-2.5 text-[13px] text-ink2">
             <Users size={16} aria-hidden /> Technicians
-            <NumberField className="w-[132px]" value={pr.technicians} min={1} max={20} stepper onChange={(v) => update((d) => void (d.programs[idx].technicians = v ?? 1))} />
+            <NumberField name="Technicians" className="w-[132px]" value={pr.technicians} min={1} max={20} stepper onChange={(v) => update((d) => void (d.programs[idx].technicians = v ?? 1))} />
           </div>
         </div>
         <PhaseBreakdown phase={ph} rate={r.rateCentsPerHour} title={phase === "recurring" ? "Each visit" : pr.chargeType === "recurring" ? "First visit" : "This job"} />
