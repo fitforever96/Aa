@@ -43,6 +43,7 @@ import { AIError } from "@/lib/client";
 import { composeTurn, refreshWording, REFRESH, rewriteBlock, TurnError, type TurnRequest } from "@/lib/composer/run";
 import { startRefresh, stopRefresh, postponeRefresh } from "@/lib/composer/refresh";
 import { applyPath } from "@/lib/negotiation/apply";
+import { reasonFor } from "@/lib/writer/plan";
 import { isLeftOut, writeBlock } from "@/lib/composer/edit";
 import { blockPages, design } from "@/lib/design";
 import { designFonts } from "@/lib/design/fonts";
@@ -467,6 +468,18 @@ describe("one section at a time", () => {
     const { proposal: q } = await revise(saved, "Rewrite everything in a warmer tone", nothing("Rewrote it.", { wording: "all" }), words([paragraph("A different opening about the loading docks."), { kind: "callout", id: target.id!, priority: 1, title: "Changed", text: "Changed.", emphasis: "" }]));
     expect(q.story!.blocks.find((b) => b.id === target.id)).toEqual(target);
     await expect(rewriteBlock({ proposalId: q.id, blockId: target.id!, title: "x", instruction: "Shorter" })).rejects.toThrow(/locked/);
+  });
+});
+
+describe("the heading over the reason for a schedule", () => {
+  const why = (p: Proposal) => p.programs.map((pr) => reasonFor(p, pr)?.title);
+
+  it("names the schedule once, in words a person would use", async () => {
+    expect(why(await build(D, factsD, wordsA))).toEqual(["Why three visits a month"]);
+    const p = await build(C, factsC, wordsC);
+    expect(why(p)).toEqual(["Why Rodent Service has four visits a month", "Why Fly Light Service is monthly", "Why Drain Service is monthly"]);
+    p.programs[1].name = "Monthly Exterior Pest Control";
+    expect(why(p)[1]).toBe("Why Exterior Pest Control is monthly");
   });
 });
 
