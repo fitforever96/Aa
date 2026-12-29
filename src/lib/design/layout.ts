@@ -376,12 +376,17 @@ export function layout(m: StoryModel, all: Unit[], planned: DesignPlan, opts: La
     const units = withoutUnits(all, gone);
     best = null;
     for (const level of dense)
-      for (const merge of [false, true])
+      for (const merge of [false, true]) {
+        let fewest = Infinity;
         for (const s of [...DOWN, ...UP]) {
           const d = attempt(m, units, plan, s, o, merge, level);
+          if (s <= 1 && s >= 0.94) fewest = Math.min(fewest, d.length);
+          // Larger type fills the pages a document has. It never adds one.
+          if (s > 1 && d.length > fewest) break;
           const cost = costOf(d, s, o.most) + (merge ? 0.05 : 0) + level * 0.7;
           if (!best || cost < best.cost - 1e-6) best = { d, s, cost };
         }
+      }
     return !o.most || best!.d.length <= o.most;
   };
   // Everything first. When a page limit is too tight, the terms run on in smaller text, then optional

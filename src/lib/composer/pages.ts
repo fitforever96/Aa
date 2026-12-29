@@ -52,7 +52,9 @@ export async function needsDesign(base: Proposal | null, p: Proposal, assets: As
   const planned = new Set([...plan.leftOut, ...plan.pages.flatMap((g) => g.bands.flatMap((b) => b.flatMap((c) => c.ids)))]);
   const added = now.units.filter((u) => u.kind !== "cover" && !planned.has(u.id));
   if (added.length > 2 || added.some((u) => WEIGHTY.has(u.kind))) return true;
-  return strained(now.laid) && !strained(design(base, assets, fonts).laid);
+  const before = design(base, assets, fonts).laid;
+  // A small addition should not cost a page. Claude finds room for it, or decides that it needs one.
+  return now.laid.pages.length > before.pages.length || (strained(now.laid) && !strained(before));
 }
 
 /** What the rep's other recent proposals look like, so a new one doesn't repeat them out of habit. */

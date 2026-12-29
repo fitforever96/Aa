@@ -4,7 +4,7 @@ import { normalizeNumberWords, parseCommand } from "../commands/parse";
 import { factsOf, readFacts } from "../quote/read";
 import { addTerm, adoptEdits, applyDirections, assumeNoSetup, deviceTag, programNamed, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import { buildQuickProposal, parseBrief, type BuildDeps } from "../quick/brief";
-import { autoProgramName, autoTitle } from "../quote/naming";
+import { autoProgramName, autoTitle, forNewSite } from "../quote/naming";
 import { reconcileStory, storyFacts, upgradeStory } from "../story/ai";
 import { refreshStory } from "../story/blocks";
 import { refreshDocument } from "../writer/generate";
@@ -113,6 +113,14 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
 
 /** Standard sections and deal lines follow the quote. Returns the sentences that had to go. */
 export function settleText(base: Proposal, p: Proposal, deps: BuildDeps, guarantee: "include" | "exclude" | "keep" = "keep", mentioned?: Set<number>): string[] {
+  // The site is something else than first said: names no longer mention the old kind.
+  const [was, now] = [base.property.propertyType, p.property.propertyType];
+  if (was && now && was !== now) {
+    const own = [p.customer.name, p.property.name].filter((n) => n && forNewSite(n, was, now) !== n);
+    const renamed = (name: string, plain: () => string) => (own.some((n) => name.includes(n)) ? name : forNewSite(name, was, now) || plain());
+    for (const pr of p.programs) pr.name = renamed(pr.name, () => autoProgramName(p, pr));
+    p.title = renamed(p.title, () => autoTitle(p));
+  }
   p.document.sections = refreshDocument(base, p, context(deps), guarantee);
   // A name that says something the quote no longer does is replaced by the plain one.
   const q = quoteFacts(p, mentioned);

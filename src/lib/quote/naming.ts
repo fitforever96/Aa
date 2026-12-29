@@ -12,6 +12,39 @@ const SUBJECT: Partial<Record<ServiceCategory, string>> = {
   mosquito: "Mosquito", fly: "Fly", drain: "Drain", ant: "Ant", bird: "Bird", wildlife: "Wildlife", stinging_insect: "Stinging Insect", flea: "Flea",
 };
 
+/** Too general to tell one kind of site from another. */
+const GENERAL = new Set(["commercial", "service", "building", "site", "facility", "property", "location", "area", "business", "and", "the", "for", "with"]);
+const LOOSE = "(?:for|and|of|at|in|the|a|an|&|\\+|/|,|-|–|·)";
+
+/**
+ * A name once the rep corrected the kind of site: "Weekly Interior Restaurant Service" becomes "Weekly Interior
+ * Service" when the restaurant turns out to be a warehouse. Empty when too little is left to say what the work is.
+ */
+export function forNewSite(name: string, was: string, now: string): string {
+  const one = (w: string) => w.toLowerCase().replace(/['’]s$/, "").replace(/[^a-z-]/g, "").replace(/s$/, "");
+  const words = (s: string) => s.split(/[\s/,&]+/).map(one).filter((w) => w.length > 2);
+  const [before, after] = [words(was), words(now)];
+  const old = before.filter((w) => !GENERAL.has(w) && !after.includes(w));
+  const kept: string[] = [];
+  let run: string[] = [];
+  const close = () => {
+    if (!run.some((t) => old.includes(one(t)))) kept.push(...run);
+    run = [];
+  };
+  for (const t of name.trim().split(/\s+/)) {
+    if (before.includes(one(t))) run.push(t);
+    else {
+      close();
+      kept.push(t);
+    }
+  }
+  close();
+  const text = kept.join(" ");
+  if (text === name.trim().replace(/\s+/g, " ")) return name;
+  const rest = text.replace(new RegExp(`^(?:${LOOSE}\\s+)+|(?:\\s+${LOOSE})+$|[\\s,·–-]+$`, "gi"), "").trim();
+  return rest.split(" ").length > 1 ? rest.replace(/^./, (c) => c.toUpperCase()) : "";
+}
+
 /** The document title when nobody chose one: the services that are sold, so a corrected job renames it. */
 export function autoTitle(p: Proposal): string {
   const scopes = p.programs.map((pr) => scopeOf(p, pr));
