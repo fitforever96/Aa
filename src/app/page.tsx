@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowUp, Calculator, FileUp, Plus, Settings as Cog, Sparkles } from "lucide-react";
+import { ArrowUp, Calculator, ChevronRight, FileUp, Plus, Radar, Settings as Cog, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { relTime, useEngine, useSettings } from "@/lib/client";
 import { Badge, Page, SectionTitle, Wordmark } from "@/components/ui";
+import { AIPicker } from "@/components/AIPicker";
 import { GetReady } from "@/components/GetReady";
 import { STATUS_LABEL, STATUS_TONE, createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
@@ -70,7 +71,11 @@ export default function Dashboard() {
           </h1>
         </div>
 
-        <GetReady className="mt-5" />
+        <div className="mt-4 flex items-center gap-3">
+          <span className="hud-mono text-[10px] uppercase text-ink3">Written by</span>
+          <AIPicker className="w-[210px]" />
+        </div>
+        <GetReady className="mt-4" />
         <CommandBar />
 
         <div className="stagger mt-3 grid grid-cols-3 gap-2.5">
@@ -85,6 +90,14 @@ export default function Dashboard() {
           <Link href="/import" className="card press flex flex-col items-start gap-2 p-3.5">
             <FileUp size={20} className="text-red" />
             <span className="text-[13px] font-semibold leading-tight">Import proposal</span>
+          </Link>
+          <Link href="/intel" className="card press col-span-3 flex items-center gap-3.5 p-3.5">
+            <Radar size={22} className="shrink-0 text-red" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold leading-tight">Pest Intelligence</span>
+              <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Pest questions, photo ID, customer research and industry news</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-ink3" />
           </Link>
         </div>
 

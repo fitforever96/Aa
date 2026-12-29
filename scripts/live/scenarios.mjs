@@ -314,6 +314,30 @@ Object.assign(SCENARIOS, {
       },
     ],
   },
+  P: {
+    claudeOnly: true,
+    title: "Pest Intelligence: a question, a lost connection and a photo",
+    device: "phone",
+    turns: [
+      { id: "P1", name: "A pest question", document: false, intel: "question", ask: "Small flies keep coming out of the floor drains in a restaurant kitchen. What are they most likely, and what actually fixes it?", about: /drain fl|moth fl|phorid|fruit fl/i },
+      { id: "P2", name: "A follow-up without a connection", document: false, intel: "followUp", ask: "How do I find out which drain they come from?", after: "floor drains in a restaurant kitchen" },
+      { id: "P3", name: "A photo without a word", document: false, intel: "photo", file: "insect.jpg", about: /(?:cock)?roach/i },
+      { id: "P4", name: "Closed and opened again", document: false, intel: "reopen" },
+    ],
+  },
+  Q: {
+    claudeOnly: true,
+    title: "Pest Intelligence: a customer, what is new, and lookups switched off",
+    device: "desktop",
+    turns: [
+      // A public place, only to have something that can be looked up. The second one is invented.
+      { id: "Q1", name: "Research a customer", document: false, intel: "customer", who: "Smithsonian's National Zoo, Washington, DC", about: /zoo/i },
+      { id: "Q2", name: "A customer that doesn't exist", document: false, intel: "unknown", ask: "Research this customer before my first visit: Quillfeather & Tamsin Orchard Refrigeration, Blissfield Corners, Michigan" },
+      { id: "Q3", name: "Industry updates", document: false, intel: "news" },
+      { id: "Q4", name: "Web lookups switched off", document: false, intel: "noWeb", ask: "What is the difference between a bait station and a snap trap, in two sentences?" },
+      { id: "Q5", name: "Delete", document: false, intel: "remove" },
+    ],
+  },
   M: {
     claudeOnly: true,
     title: "A city bid with a required order and an alternate",

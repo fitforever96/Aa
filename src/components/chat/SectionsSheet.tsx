@@ -6,11 +6,12 @@ import { ChevronDown, Lock, LockOpen, Sparkles } from "lucide-react";
 import { Callout, Sheet, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
-import { blockFields, blockKind, blockTitle, editableStory, lockBlock, withField, writeBlock } from "@/lib/composer/edit";
+import { blockFields, blockKind, blockTitle, editableStory, isLeftOut, lockBlock, withField, writeBlock } from "@/lib/composer/edit";
 import { rewriteBlock, TurnError } from "@/lib/composer/run";
 import { isAppBlock } from "@/lib/story/blocks";
 import type { EngineState } from "@/lib/client";
 import type { Proposal, StoryBlock } from "@/lib/types";
+import { useAI } from "@/lib/client";
 
 const APP: Record<string, string> = { options: "Optional service", schedules: "Site schedule", guarantee: "Guarantee wording", terms: "Responsibilities and exclusions", prices: "Price summary", next: "Next step", sources: "Sources" };
 
@@ -43,6 +44,7 @@ export function SectionsSheet({ proposal, open, onClose, engine, commit = alone 
 }
 
 function Section({ block, proposal, open, onToggle, engine, commit }: { block: StoryBlock; proposal: Proposal; open: boolean; onToggle: () => void; engine: EngineState; commit: Commit }) {
+  const AI = useAI().name;
   const toast = useToast();
   const [ask, setAsk] = useState("");
   const [draft, setDraft] = useState<StoryBlock | null>(null);
@@ -59,7 +61,7 @@ function Section({ block, proposal, open, onToggle, engine, commit }: { block: S
   const lock = async () => {
     try {
       await commit(() => lockBlock(proposal.id, block.id!, !block.locked));
-      toast(block.locked ? "Unlocked." : "Locked. Claude won’t change this section.", "ok");
+      toast(block.locked ? "Unlocked." : `Locked. ${AI} won’t change this section.`, "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't change the lock.", "error");
     }
@@ -107,7 +109,10 @@ function Section({ block, proposal, open, onToggle, engine, commit }: { block: S
     <li className={clsx("card overflow-hidden", block.locked && "border-info/30")}>
       <div className="flex items-stretch">
         <button className="min-w-0 flex-1 px-4 py-3 text-left" aria-expanded={open} onClick={onToggle}>
-          <span className="hud-mono block text-[10px] uppercase text-ink3">{blockKind(block)}</span>
+          <span className="hud-mono block text-[10px] uppercase text-ink3">
+            {blockKind(block)}
+            {isLeftOut(proposal, block.id) && " · Not on the pages"}
+          </span>
           <span className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{title}</span>
             <ChevronDown size={15} className={clsx("shrink-0 text-ink3 transition-transform duration-300", open && "rotate-180")} />
@@ -130,9 +135,9 @@ function Section({ block, proposal, open, onToggle, engine, commit }: { block: S
                 </label>
                 <textarea id={`ask-${block.id}`} className="input resize-y leading-relaxed" rows={2} value={ask} placeholder="What should be different? For example: shorter, and lead with the loading docks." onChange={(e) => setAsk(e.target.value)} />
                 <button className="btn-primary mt-2 !py-2.5 text-[13.5px]" disabled={!!busy || !engine.ready} onClick={() => void rewrite()}>
-                  {busy === "rewrite" ? <Spinner size={14} /> : <Sparkles size={15} />} {busy === "rewrite" ? "Claude is writing" : "Rewrite with Claude"}
+                  {busy === "rewrite" ? <Spinner size={14} /> : <Sparkles size={15} />} {busy === "rewrite" ? `${AI} is writing` : `Rewrite with ${AI}`}
                 </button>
-                {!engine.ready && <p className="mt-1.5 text-[12px] text-ink3">Claude isn’t connected. You can still edit the words below.</p>}
+                {!engine.ready && <p className="mt-1.5 text-[12px] text-ink3">{AI} isn’t connected. You can still edit the words below.</p>}
               </div>
               <div className="space-y-2.5 border-t hairline pt-3">
                 {blockFields(shown).map((f) => (

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight, Cloud, CloudOff, MessageSquare, Sparkles, TrendingUp } from "lucide-react";
-import { useEngine } from "@/lib/client";
+import { useEngine, useAI } from "@/lib/client";
 import { startRefresh, useRefresh, useUnfinishedRefresh } from "@/lib/composer/refresh";
 import { useProposal } from "@/lib/useProposal";
 import { Badge, EmptyState, Page, PageHeader, Spinner } from "@/components/ui";
@@ -32,6 +32,7 @@ const ORDER = [0, 1, 2, 3, 4, 5, 8, 6, 7];
 const known = (v: unknown): number | null => (v != null && v !== "" && ORDER.includes(Number(v)) ? Number(v) : null);
 
 export function Workspace() {
+  const AI = useAI().name;
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
@@ -121,7 +122,7 @@ export function Workspace() {
             {["approved", "sent"].includes(proposal.status) && approvalState(proposal) === "superseded" ? <Badge tone="warn">Needs new approval</Badge> : <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>}
             <span className="flex items-center gap-1 normal-case tracking-normal">
               {rewriting || saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
-              {rewriting ? "Claude is updating the wording" : saveState === "saving" ? "Saving" : saveState === "error" ? "Not saved" : "Saved on this device"}
+              {rewriting ? `${AI} is updating the wording` : saveState === "saving" ? "Saving" : saveState === "error" ? "Not saved" : "Saved on this device"}
             </span>
           </span>
         }
@@ -131,8 +132,8 @@ export function Workspace() {
             <Link href={`/compose?id=${proposal.id}`} className="btn-secondary btn-sm" aria-label="Open in the proposal engine chat">
               <MessageSquare size={15} className="text-red" /> <span className="hidden sm:inline">Chat</span>
             </Link>
-            <button className="btn-secondary btn-sm" onClick={() => setAssistant(true)} aria-label="Ask Claude">
-              <Sparkles size={15} className="text-red" /> <span className="hidden sm:inline">Ask Claude</span>
+            <button className="btn-secondary btn-sm" onClick={() => setAssistant(true)} aria-label={`Ask ${AI}`}>
+              <Sparkles size={15} className="text-red" /> <span className="hidden sm:inline">Ask {AI}</span>
             </button>
           </>
         }

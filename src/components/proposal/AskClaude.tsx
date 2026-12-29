@@ -9,7 +9,7 @@ import { ClaudeFix } from "@/components/ClaudeFix";
 import { claudeNeedsSetup, ClaudeStatus } from "@/components/ClaudeStatus";
 import { useToast } from "@/components/shell/Toast";
 import { VoiceInput } from "@/components/VoiceInput";
-import { useEngine } from "@/lib/client";
+import { useEngine, useAI } from "@/lib/client";
 import { fault, type Fault } from "@/lib/ai/meta";
 import { parseCommand } from "@/lib/commands/parse";
 import { suggestions } from "@/lib/composer/suggest";
@@ -47,6 +47,7 @@ export function ownFigures(text: string, p: Proposal, pricing: ProgramPricingRes
  * quote, listed in the conversation, and undone the same way.
  */
 export function AskClaude({ proposal: p, pricing, commit, negotiate, chips = true, empty, placeholder, onBusy }: Pick<StepProps, "proposal" | "pricing" | "commit" | "negotiate"> & { chips?: boolean; /** What the button does while the box is empty. */ empty?: { label: string; say: string }; placeholder?: string; onBusy?: (busy: boolean) => void }) {
+  const AI = useAI().name;
   const engine = useEngine();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -75,7 +76,7 @@ export function AskClaude({ proposal: p, pricing, commit, negotiate, chips = tru
     kept.current = turn;
     const control = new AbortController();
     stop.current = control;
-    const steps = stepsFor(true, false, false);
+    const steps = stepsFor(AI, false, false);
     setWorking({ request: asked, attachments: [], steps, step: "read", first: false, startedAt: Date.now() });
     try {
       let reply: ChatTurn | undefined;
@@ -140,12 +141,12 @@ export function AskClaude({ proposal: p, pricing, commit, negotiate, chips = tru
       {!busy && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <button className="btn-primary" disabled={!engine.ready || !(text.trim() || empty)} onClick={() => void send(text.trim() || empty!.say)}>
-            <Send size={16} /> {text.trim() || !empty ? "Send to Claude" : empty.label}
+            <Send size={16} /> {text.trim() || !empty ? `Send to ${AI}` : empty.label}
           </button>
           <ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />
           {claudeNeedsSetup(engine) && (
             <Link href="/settings#ai" className="text-[13px] font-semibold text-red">
-              Open Claude settings
+              Open {AI} settings
             </Link>
           )}
         </div>
@@ -169,7 +170,7 @@ export function AskClaude({ proposal: p, pricing, commit, negotiate, chips = tru
           {answer.own.map((x) => (
             <p key={x}>{x}</p>
           ))}
-          <p className="text-[12.5px] text-ink3">Worked out on this device. Claude never sees your rate or your hours.</p>
+          <p className="text-[12.5px] text-ink3">Worked out on this device. {AI} never sees your rate or your hours.</p>
         </div>
       )}
       {answer?.turn && (

@@ -383,7 +383,8 @@ html[data-vt] .page-enter { animation: none; }
 
 /* Sliding selection highlight for segmented controls. */
 .seg-thumb {
-  transition: transform 0.38s var(--ease-spring), width 0.3s var(--ease-out);
+  /* A little spring, but never past its frame. */
+  transition: transform 0.36s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.3s var(--ease-out);
 }
 
 /* Saved checkmark pops in. */

@@ -3,8 +3,9 @@
  * downloads the PDFs and checks what is in them.
  *
  *   node scripts/live/run.mjs --engine=claude      the real Claude API. Needs PROPOSAL_STUDIO_TEST_KEY.
- *   node scripts/live/run.mjs --engine=offline     the on-device engine. No key, no calls to Claude.
- *   npx tsx scripts/live/run.mjs --engine=simulated   prepared replies, to test this script. Never counts as a live test.
+ *   node scripts/live/run.mjs --engine=openai      the real OpenAI API. Needs PROPOSAL_STUDIO_OPENAI_KEY.
+ *   node scripts/live/run.mjs --engine=offline     the on-device engine. No key, no calls to an AI.
+ *   npx tsx scripts/live/run.mjs --engine=simulated [--ai=openai]   prepared replies, to test this script. Never counts as a live test.
  *
  * Options: --only=A,B  --out=folder  --port=3200  --parallel=2
  *          --site=https://…/Aa/   the published app instead of a local copy, without the parts that need the made-up memory
@@ -16,7 +17,9 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf, sharedSentences } from "./checks.mjs";
 import { DEAL } from "./deal.mjs";
+import { INTEL } from "./intel.mjs";
 import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
+import { testKey } from "./key.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
 import { writeReport } from "./report.mjs";
@@ -31,18 +34,26 @@ const ONLY = (arg("only", "") || (process.env.COMMIT_MESSAGE?.match(/\[only ([A-
 const PARALLEL = Math.max(1, Number(arg("parallel", "2")));
 const SITE = arg("site", "");
 const BASE = SITE || `http://localhost:${PORT}/Aa/`;
-const API = "https://api.anthropic.com/";
-const KEY = process.env.PROPOSAL_STUDIO_TEST_KEY?.trim() ?? "";
+// The AI the app is told to use. Everything that differs between the two is here.
+const AI =
+  ENGINE === "openai" || arg("ai", "") === "openai"
+    ? { id: "openai", name: "OpenAI", api: "https://api.openai.com/", model: /gpt-/i, requestId: "x-request-id", answerId: /"id":\s*"(resp_[^"]+)"/, made: ["sk", "proj", "simulated"].join("-"), revoked: ["sk", "proj", "revoked", "for", "testing"].join("-") }
+    : { id: "claude", name: "Claude", api: "https://api.anthropic.com/", model: /claude-/i, requestId: "request-id", answerId: /"id":\s*"(msg_[^"]+)"/, made: ["sk", "ant", "api03", "simulated"].join("-"), revoked: ["sk", "ant", "api03", "revoked", "for", "testing"].join("-") };
+const API = AI.api;
+const LIVE = ENGINE === "claude" || ENGINE === "openai";
+const STORED = LIVE ? testKey(AI.id) : null;
+const KEY = STORED ? STORED.key : AI.made;
 const usesClaude = ENGINE !== "offline";
-const WAIT = ENGINE === "claude" ? 9 * 60_000 : 90_000;
+const WAIT = LIVE ? 9 * 60_000 : 90_000;
 
-if (!["claude", "offline", "simulated"].includes(ENGINE)) throw new Error(`Unknown engine "${ENGINE}".`);
+if (!["claude", "openai", "offline", "simulated"].includes(ENGINE)) throw new Error(`Unknown engine "${ENGINE}".`);
 if (!SITE && !existsSync("out/build.json")) throw new Error("Build the site first: bash scripts/build-pages.sh");
 mkdirSync(OUT, { recursive: true });
 
 const report = {
   engine: ENGINE,
-  live: ENGINE === "claude",
+  ai: usesClaude ? AI.name : undefined,
+  live: LIVE,
   startedAt: new Date().toISOString(),
   commit: process.env.GITHUB_SHA ?? execFileSync("git", ["rev-parse", "HEAD"]).toString().trim(),
   build: SITE ? (await (await fetch(`${SITE}build.json?t=${Date.now()}`)).json()).build : JSON.parse(readFileSync("out/build.json", "utf8")).build,
@@ -53,14 +64,14 @@ const report = {
   problems: [],
 };
 
-if (ENGINE === "claude" && !KEY) {
-  report.blocked = "No test key. Add a repository secret named PROPOSAL_STUDIO_TEST_KEY, then run this again. Nothing was tested against Claude.";
+if (STORED && !KEY) {
+  report.blocked = STORED.why;
   writeReport(report, OUT);
   console.error(`BLOCKED: ${report.blocked}`);
   process.exit(2);
 }
 
-const clean = (s) => String(s).replace(/sk-ant-[\w-]+/g, "[key]");
+const clean = (s) => String(s).replace(/sk-[\w*-]{6,}/g, "[key]");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (s) => console.log(`${new Date().toISOString().slice(11, 19)}  ${clean(s)}`);
 
@@ -81,7 +92,7 @@ async function browserFor(device) {
   return browsers[name];
 }
 
-/** Opens the app in a fresh profile and records every call it makes to Claude. */
+/** Opens the app in a fresh profile and records every call it makes to the AI. */
 async function open(device) {
   const browser = await browserFor(device);
   // In Safari's engine a page's service worker would send prepared requests to the real service.
@@ -118,11 +129,12 @@ async function open(device) {
   return s;
 }
 
-/** Claude's own words, from a reply that arrives whole or in pieces. */
+/** The AI's own words, from a reply that arrives whole or in pieces. */
 function answerIn(body) {
   try {
-    if (!/^\s*\{/.test(body)) return body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)).delta?.text ?? "").join("");
-    return JSON.parse(body).content.map((c) => c.text ?? "").join("");
+    if (!/^\s*\{/.test(body)) return body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6))).map((e) => (e.type === "response.output_text.delta" ? e.delta : (e.delta?.text ?? ""))).join("");
+    const whole = JSON.parse(body);
+    return (whole.content ?? whole.output.flatMap((o) => o.content ?? [])).map((c) => c.text ?? "").join("");
   } catch {
     return "";
   }
@@ -130,17 +142,18 @@ function answerIn(body) {
 
 /** Evidence that a real reply came back: who answered, its request ID, model and token counts. */
 async function recordCall(s, r) {
-  const call = { at: new Date().toISOString(), path: new URL(r.url()).pathname, status: r.status(), requestId: r.headers()["request-id"] ?? null };
+  const call = { at: new Date().toISOString(), path: new URL(r.url()).pathname, status: r.status(), requestId: r.headers()[AI.requestId] ?? null };
   s.calls.push(call);
   try {
     const sent = JSON.parse(r.request().postData() ?? "{}");
     call.model = sent.model;
     // Only the words of the request, to check that nothing private is in them.
-    const parts = (sent.messages ?? []).flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text").map((b) => b.text)));
+    const asked = sent.messages ?? (typeof sent.input === "string" ? [{ content: sent.input }] : (sent.input ?? []).filter((m) => m.role === "user"));
+    const parts = asked.flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => /^(input_)?text$/.test(b.type)).map((b) => b.text)));
     Object.defineProperty(call, "sent", { value: parts.join("\n"), enumerable: false });
-    const has = Object.keys(sent.output_config?.format?.schema?.properties ?? {});
+    const has = Object.keys((sent.output_config ?? sent.text)?.format?.schema?.properties ?? {});
     call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document" }).find(([k]) => has.includes(k))?.[1] ?? "other";
-    call.memory = JSON.stringify(sent.system ?? "").includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
+    call.memory = JSON.stringify(sent.system ?? [sent.instructions, (sent.input ?? []).filter?.((m) => m.role === "developer")]).includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
   } catch { /* not JSON */ }
   try {
     const tls = await r.securityDetails();
@@ -150,8 +163,8 @@ async function recordCall(s, r) {
     const body = await r.text();
     const num = (k) => Math.max(0, ...[...body.matchAll(new RegExp(`"${k}":\\s*(\\d+)`, "g"))].map((m) => Number(m[1])));
     call.model = body.match(/"model":\s*"([^"]+)"/)?.[1] ?? call.model;
-    call.messageId = body.match(/"id":\s*"(msg_[^"]+)"/)?.[1] ?? null;
-    call.stop = [...body.matchAll(/"stop_reason":\s*"([^"]+)"/g)].at(-1)?.[1] ?? null;
+    call.messageId = body.match(AI.answerId)?.[1] ?? null;
+    call.stop = [...body.matchAll(/"stop_reason":\s*"([^"]+)"/g)].at(-1)?.[1] ?? body.match(/"type":\s*"response\.(completed|incomplete|failed)"/)?.[1] ?? null;
     call.inputTokens = num("input_tokens") + num("cache_read_input_tokens") + num("cache_creation_input_tokens");
     call.outputTokens = num("output_tokens");
     // Fictional test customers only. Kept next to the report, to compare what Claude wrote with what was printed.
@@ -190,17 +203,17 @@ const table = (page, name) =>
 /** Changes one saved setting directly, to recreate a key that was revoked after it was saved. */
 const setKey = (page, key) =>
   page.evaluate(
-    (k) =>
+    ([k, openai]) =>
       new Promise((ok, no) => {
         const r = indexedDB.open("orkin-proposal-studio");
         r.onsuccess = () => {
           const t = r.result.transaction("settings", "readwrite"), st = t.objectStore("settings"), g = st.get("settings");
-          g.onsuccess = () => ((g.result.ai.apiKey = k), st.put(g.result));
+          g.onsuccess = () => (openai ? (g.result.ai.openai.key = k) : (g.result.ai.apiKey = k), st.put(g.result));
           t.oncomplete = () => (r.result.close(), ok());
           t.onerror = () => no(t.error);
         };
       }),
-    key,
+    [key, AI.id === "openai"],
   );
 const jobOf = async (page) => {
   const id = new URL(page.url()).searchParams.get("id");
@@ -227,11 +240,24 @@ async function setup(s) {
   throw new Error(`The sample rep was not saved, so the run stopped before making any document. Not saved: ${Object.entries(fields).filter(([, [k, v]]) => saved[k] !== v).map(([l]) => l).join(", ")}. On screen: ${JSON.stringify(seen)}`);
 }
 
+/** The home screen has the choice of AI. After one tap the screen asks for that one's own key. */
+async function pick(s, name) {
+  const { page } = s;
+  await go(s, "");
+  await page.getByRole("group", { name: "Which AI writes" }).getByRole("tab", { name: AI.name }).click();
+  const want = new RegExp(`^connect ${AI.name}$`, "i"), line = page.getByTestId("claude-status").first();
+  for (const until = Date.now() + 10_000; Date.now() < until && !want.test(await line.innerText().catch(() => "")); ) await sleep(200);
+  const says = (await line.innerText().catch(() => "")).trim();
+  await shot(s, `${name}-picked`, false);
+  await go(s, "settings");
+  return pass("picked", `${AI.name} is picked on the home screen, and the app asks for its key`, want.test(says), says);
+}
+
 async function connect(s, name) {
   const { page } = s;
-  const field = page.getByLabel("Claude API key");
+  const field = page.getByLabel(`${AI.name} API key`);
   await field.scrollIntoViewIfNeeded();
-  await field.fill(ENGINE === "simulated" ? ["sk", "ant", "api03", "simulated"].join("-") : KEY);
+  await field.fill(KEY);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   const done = page.getByText(/^Verified with /), refused = page.locator("div.text-red").filter({ hasText: /\w{3}/ });
   for (const until = Date.now() + 90_000; Date.now() < until && !(await done.isVisible()) && !(await refused.count()); ) await sleep(300);
@@ -295,7 +321,7 @@ async function styleRun(s, name, x) {
   const fields = await sheet.locator("input, textarea").evaluateAll((e) => e.map((f) => f.value));
   const [order, sentences] = [await sheet.getByLabel("The order").inputValue(), await sheet.getByLabel("Sentences you come back to").inputValue()];
   await shot(s, `${name}-notes`, false);
-  out.push(pass("style_notes", "Claude describes the order, the pace and the sentences", order.split("\n").length >= 3 && /\[[^\]]+\]/.test(sentences), fields.join(" / ")));
+  out.push(pass("style_notes", `${AI.name} describes the order, the pace and the sentences`, order.split("\n").length >= 3 && /\[[^\]]+\]/.test(sentences), fields.join(" / ")));
   out.push(pass("style_private", "No name, place, count, price or promise of that customer is in the notes", !x.never.test(fields.join("\n")) && !/\d|\$/.test(fields.join("\n")), fields.join(" / ").match(x.never)?.[0] ?? ""));
   await sheet.getByRole("button", { name: "Use this style" }).click();
   await sheet.waitFor({ state: "hidden" });
@@ -309,11 +335,11 @@ async function importRun(s, name, x) {
   const { page } = s, out = [];
   await go(s, "import");
   await page.locator('input[type="file"]').first().setInputFiles(join("scripts/live/papers", x.file));
-  await page.getByRole("button", { name: "Have Claude read it" }).click({ timeout: 30_000 });
-  await page.getByText("Claude has read this document.").waitFor({ timeout: WAIT });
+  await page.getByRole("button", { name: `Have ${AI.name} read it` }).click({ timeout: 30_000 });
+  await page.getByText(`${AI.name} has read this document.`).waitFor({ timeout: WAIT });
   const read = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   await shot(s, `${name}-read`);
-  for (const [what, r] of Object.entries(x.finds)) out.push(pass("import_found", `Claude found the ${what}`, r.test(read), read));
+  for (const [what, r] of Object.entries(x.finds)) out.push(pass("import_found", `${AI.name} found the ${what}`, r.test(read), read));
   const ticked = () => page.locator('[role="checkbox"][aria-checked="true"]').count();
   out.push(pass("import_ticks", "Nothing is used before the rep has ticked it", (await ticked()) === 0, `${await ticked()} ticked`));
   await page.getByRole("button", { name: "Tick all" }).click();
@@ -426,7 +452,7 @@ async function getPdf(s, name) {
 
 const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
 /** What the steps in deal.mjs need from here. */
-const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude };
+const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude, ai: AI.name, model: AI.model };
 
 async function doTurn(s, sc, turn, memo) {
   const { page } = s;
@@ -457,8 +483,9 @@ async function doTurn(s, sc, turn, memo) {
       const shown = page.getByTestId("provider").last();
       await shown.waitFor({ timeout: 15_000 }).catch(() => {});
       r.shownAs = await shown.innerText().catch(() => "");
+      const heading = await page.locator(".card", { has: shown }).last().locator(".hud-eyebrow").first().innerText().catch(() => "");
       r.checks.push(pass("reply", "The request was answered", true, `${r.seconds} s`));
-      if (usesClaude) r.checks.push(pass("provider", "Written by Claude, and labeled with the model that answered", last.mode === "ai" && /claude-/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
+      if (usesClaude) r.checks.push(pass("provider", `Written by ${AI.name}, and labeled with the model that answered`, last.mode === "ai" && AI.model.test(r.shownAs) && [heading, r.shownAs].every((x) => new RegExp(AI.name, "i").test(x)), `${last.mode} · ${heading} · ${r.shownAs}`.replace(/\s+/g, " ")));
       else r.checks.push(pass("provider", "Labeled as the offline engine", last.mode === "offline" && /offline engine/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
       if (turn.changesText && !usesClaude) r.checks.push(pass("honest", "Says that rewording needs Claude", /needs claude/i.test(last.text), last.text));
       if (turn.asks) {
@@ -494,6 +521,8 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("compare", "The change can be compared, and no price or term is in it", text.length > 80 && !/\$\d+[^$]{0,30}→/.test(text), text));
       await sheet.getByRole("button", { name: "Close" }).first().click();
       await sheet.waitFor({ state: "hidden" });
+    } else if (turn.intel) {
+      r.checks.push(...(await INTEL[turn.intel](s, name, turn, kit)));
     } else if (turn.style) {
       r.checks.push(...(await styleRun(s, name, turn.style)));
     } else if (turn.import) {
@@ -530,10 +559,10 @@ async function doTurn(s, sc, turn, memo) {
     if (turn.builtLike) {
       const mine = s.calls.slice(from).filter((c) => c.sent);
       const wrote = mine.find((c) => c.task === "writes");
-      r.checks.push(pass("style_used", "Claude wrote with the approved style, and the app says so", !!wrote && /HOW THE REP LIKES THIS KIND OF PROPOSAL/.test(wrote.sent) && (await page.getByText(`Built like your style reference “${turn.builtLike}”`).count()) > 0));
+      r.checks.push(pass("style_used", `${AI.name} wrote with the approved style, and the app says so`, !!wrote && /HOW THE REP LIKES THIS KIND OF PROPOSAL/.test(wrote.sent) && (await page.getByText(`Built like your style reference “${turn.builtLike}”`).count()) > 0));
       r.checks.push(pass("style_sent_clean", "Nothing from that past proposal was sent along", !mine.some((c) => turn.never.test(c.sent)), mine.map((c) => c.sent.match(turn.never)?.[0]).filter(Boolean).join(", ")));
     }
-    if (turn.sameStory) r.checks.push(pass("same_story", "Only the presentation changed: every word Claude wrote is the same", !changedPieces(before, memo.job).ids.length, `${changedPieces(before, memo.job).ids.length} pieces of text changed`));
+    if (turn.sameStory) r.checks.push(pass("same_story", `Only the presentation changed: every word ${AI.name} wrote is the same`, !changedPieces(before, memo.job).ids.length, `${changedPieces(before, memo.job).ids.length} pieces of text changed`));
     if (turn.pageTwo) {
       const moved = changedPieces(before, memo.job, memo.pageOne ?? "");
       r.checks.push(pass("page_two", "Something on page two changed and page one is word for word the same", moved.ids.length > 0 && memo.pageOne != null && !moved.first.length, memo.pageOne == null ? "The step before had no PDF, so its page one is unknown." : `${moved.ids.length} pieces changed, ${moved.first.length} of them on page one`));
@@ -588,9 +617,9 @@ async function doTurn(s, sc, turn, memo) {
     await Promise.allSettled(s.pending);
     r.calls = s.calls.slice(from);
     r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
-    if ((turn.say || turn.asksClaude || turn.style || turn.import) && usesClaude) {
+    if ((turn.say || turn.asksClaude || turn.style || turn.import || turn.ask || turn.file || turn.who) && usesClaude) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
-      r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : "Claude answered: HTTP 200 with a request ID", good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
+      r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : `${AI.name} answered: HTTP 200 with a request ID`, good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
     const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message|learns a style|reads a document/.test(c.task ?? "") && c.task !== "other");
     if (wrote.length) r.checks.push(pass("memory_sent", sc.memory ? "Every request that reads notes, designs or writes carried the master memory" : "Without a master memory the general writing rules were used", wrote.every((c) => c.memory === !!sc.memory), wrote.map((c) => `${c.task}: ${c.memory ? "with" : "without"}`).join(", ")));
@@ -613,8 +642,10 @@ async function sectionTools(s, name, before) {
   const start = await jobOf(page);
   const locked = start.story.blocks.filter((b) => b.locked);
   out.push(pass("lock", "One section is locked", locked.length === 1, locked.map((b) => b.kind).join(", ")));
-  // The next section that is wording, not a line the app keeps.
-  const target = start.story.blocks.find((b, i) => i > opening && !b.locked && ["paragraph", "callout", "checks", "steps", "note"].includes(b.kind));
+  const off = start.design?.plan.leftOut ?? [], missing = start.story.blocks.filter((b) => off.includes(b.id)).length, marked = await sheet.getByText("Not on the pages").count();
+  out.push(pass("left_out", "A section the design left out says so in the list", marked === missing, `${missing} left out, ${marked} marked`));
+  // The next printed section that is wording, not a line the app keeps.
+  const target = start.story.blocks.find((b, i) => i > opening && !b.locked && !off.includes(b.id) && ["paragraph", "callout", "checks", "steps", "note"].includes(b.kind));
   if (!target) return [...out, pass("rewrite", "There is a section to rewrite", false, start.story.blocks.map((b) => b.kind).join(", "))];
   const box = sheet.locator(`#ask-${target.id}`);
   const row = sheet.getByRole("listitem").nth(start.story.blocks.indexOf(target));
@@ -622,7 +653,7 @@ async function sectionTools(s, name, before) {
   await sleep(500);
   if (usesClaude) {
     await box.fill("Shorter, in plain words.");
-    await row.getByRole("button", { name: "Rewrite with Claude" }).click();
+    await row.getByRole("button", { name: `Rewrite with ${AI.name}` }).click();
   } else {
     const field = row.locator("label textarea").first();
     await field.fill(`${await field.inputValue()} Findings are written up after each route.`);
@@ -633,7 +664,7 @@ async function sectionTools(s, name, before) {
   await shot(s, `${name}-sections`, false);
   const now = await jobOf(page), a = texts(start), b = texts(now);
   const changed = Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]);
-  out.push(pass("rewrite", usesClaude ? "Claude rewrote only that section" : "Only the edited section changed", changed.length === 1 && changed[0] === target.id, `${changed.length} changed: ${changed.map((k) => now.story.blocks.find((x) => x.id === k)?.kind ?? "removed").join(", ")}`));
+  out.push(pass("rewrite", usesClaude ? `${AI.name} rewrote only that section` : "Only the edited section changed", changed.length === 1 && changed[0] === target.id, `${changed.length} changed: ${changed.map((k) => now.story.blocks.find((x) => x.id === k)?.kind ?? "removed").join(", ")}`));
   out.push(pass("lock_kept", "The locked section is word for word the same", locked.every((x) => a[x.id] === b[x.id])));
   await sheet.getByRole("button", { name: "Close" }).first().click();
   await sheet.waitFor({ state: "hidden" });
@@ -671,7 +702,7 @@ async function rejectedKey(s, memo) {
   const from = s.calls.length;
   try {
     const before = memo.job;
-    await setKey(page, ["sk", "ant", "api03", "revoked", "for", "testing"].join("-"));
+    await setKey(page, AI.revoked);
     await page.reload();
     await settled(page);
     await page.getByLabel("Message the proposal engine").fill(r.say);
@@ -685,7 +716,7 @@ async function rejectedKey(s, memo) {
     r.checks.push(pass("job_safe", "The last good proposal is untouched", !changedFacts(factsOf(before), factsOf(now)).length));
     r.checks.push(pass("request_kept", "The request is still there to retry", (await page.getByText(r.say).count()) > 0 || (await page.getByLabel("Message the proposal engine").inputValue()) === r.say));
     r.checks.push(pass("rejected", ENGINE === "simulated" ? "The refusal of the made-up key was simulated" : "The real API refused the made-up key", s.calls.slice(from).some((c) => c.status === 401), s.calls.slice(from).map((c) => c.status).join(", ")));
-    await setKey(page, ENGINE === "simulated" ? ["sk", "ant", "api03", "simulated"].join("-") : KEY);
+    await setKey(page, KEY);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await faultCard(page).getByRole("button", { name: "Retry" }).click();
     const got = await reply(page, before.chat.filter((t) => t.role === "assistant").length);
@@ -715,13 +746,15 @@ async function scenario(key) {
   try {
     await setup(s);
     if (usesClaude) {
+      // Claude is there from the start. The other one is picked the way a rep does it.
+      const first = AI.id === "claude" ? [] : [await pick(s, key)];
       const c = await connect(s, key);
       await Promise.allSettled(s.pending);
-      out.turns.push({ id: `${key}0`, name: "Connect", checks: [c], calls: s.calls.slice() });
+      out.turns.push({ id: `${key}0`, name: "Connect", checks: [...first, c], calls: s.calls.slice() });
       // Without a working connection there is nothing real to test, so stop here instead of testing something else.
-      if (c.status === "fail") throw new Error(`Claude is not connected: ${c.detail}`);
+      if (c.status === "fail") throw new Error(`${AI.name} is not connected: ${c.detail}`);
       const says = await status(s, /connected/i);
-      out.turns[0].checks.push(pass("status", "The home screen shows Claude connected", /^claude connected$/i.test(says), says));
+      out.turns[0].checks.push(pass("status", `The home screen shows ${AI.name} connected`, new RegExp(`^${AI.name} connected$`, "i").test(says), says));
       out.turns[0].checks.push(pass("ping", "The connection check was answered", s.pings.some((p) => p.status === 200), s.pings.map((p) => `${p.status} ${p.path}`).join(", ") || "no check was made"));
       out.turns[0].checks.push(...(await masterMemory(s, key, !!sc.memory)));
     } else out.turns.push({ id: `${key}0`, name: "Not connected", checks: await refusesWithoutClaude(s, sc.turns[0].say), calls: s.calls.slice() });
@@ -735,7 +768,7 @@ async function scenario(key) {
       const bad = r.checks.filter((c) => c.status === "fail");
       log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}${sc.device === "phone" && report.phoneMemory ? `, pages up to ${report.phoneMemory} MB so far` : ""}`);
       for (const c of bad) log(`     ✗ ${c.label}: ${c.detail}`);
-      if (!memo.job && !turn.style) break;
+      if (!memo.job && !turn.style && !turn.intel) break;
       memo.first ??= memo.job;
     }
     if (usesClaude && sc.rejectedKey && memo.job) out.turns.push(await rejectedKey(s, memo));

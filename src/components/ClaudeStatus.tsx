@@ -5,13 +5,14 @@ import clsx from "clsx";
 import { NEEDS_SETUP, type EngineState } from "@/lib/client";
 import type { FaultKind } from "@/lib/ai/meta";
 
-const DOWN: Partial<Record<FaultKind, string>> = { key: "Connect Claude", consent: "Claude is paused", offline: "No internet", auth: "Claude key not accepted", billing: "Claude is out of credit", model: "Claude model not allowed", rate: "Claude is busy", overloaded: "Claude is busy" };
+const down = (ai: string): Partial<Record<FaultKind, string>> => ({ key: `Connect ${ai}`, consent: `${ai} is paused`, offline: "No internet", auth: `${ai} key not accepted`, billing: `${ai} is out of credit`, model: `${ai} model not allowed`, rate: `${ai} is busy`, overloaded: `${ai} is busy` });
 
-/** The connection in two or three words. */
+/** The connection in two or three words. Everything in this file is about the AI the rep picked. */
 export function claudeWord(e: EngineState): string {
-  if (e.blocked) return DOWN[e.blocked]!;
-  if (e.link === "up") return "Claude connected";
-  return e.problem ? (DOWN[e.problem.kind] ?? "Reconnecting to Claude") : "Connecting to Claude";
+  const ai = e.ai.name;
+  if (e.blocked) return down(ai)[e.blocked]!;
+  if (e.link === "up") return `${ai} connected`;
+  return e.problem ? (down(ai)[e.problem.kind] ?? `Reconnecting to ${ai}`) : `Connecting to ${ai}`;
 }
 
 export const claudeUp = (e: EngineState) => e.ready && e.link === "up";

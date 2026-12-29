@@ -9,12 +9,14 @@ import { affected } from "@/lib/negotiation/affects";
 import { describe, type Reading } from "@/lib/negotiation/moves";
 import type { Comparison } from "@/lib/negotiation/options";
 import type { Proposal } from "@/lib/types";
+import { useAI } from "@/lib/client";
 
 const low = (s: string) => s.toLowerCase();
 const and = (a: string[]) => (a.length < 2 ? (a[0] ?? "") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`);
 
 /** The request, tied to the customer's own sentence and the term it would change. Shown before any option. */
 export function WhatChanged({ p, r, by, asked, fromCustomer, c, onEdit, onRemove }: { p: Proposal; r: Reading; by: string; asked: string; fromCustomer: boolean; c: Comparison | null; onEdit: () => void; onRemove: (id: string) => void }) {
+  const AI = useAI().name;
   const [open, setOpen] = useState(false);
   const areas = c ? affected(p, c.accept.proposal) : [];
   const hit = areas.filter((a) => a.changed);
@@ -116,7 +118,7 @@ export function WhatChanged({ p, r, by, asked, fromCustomer, c, onEdit, onRemove
         </div>
       )}
       <p className="mt-2 text-[12px] leading-snug text-ink3">
-        {by === "this device" ? "Read on this device, without Claude. " : by ? `Read by ${by}. ` : ""}A request isn’t an agreement. The quote changes only if you apply an option.
+        {by === "this device" ? `Read on this device, without ${AI}. ` : by ? `Read by ${by}. ` : ""}A request isn’t an agreement. The quote changes only if you apply an option.
       </p>
     </Card>
   );

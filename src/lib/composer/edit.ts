@@ -91,9 +91,17 @@ export async function lockBlock(id: ID, blockId: ID, locked: boolean): Promise<P
 }
 
 /** Words typed by hand. They are kept as typed; anything that disagrees with the quote is returned so it can be shown. */
+/** A section the page design left out, with nothing printed of it. */
+export const isLeftOut = (p: Proposal, id: ID | undefined): boolean => !!id && p.document.options.layout === "designed" && !!p.design?.plan.leftOut.includes(id);
+/** A section the rep works on belongs on the pages, even when the design had left it out. */
+export function bringBack(p: Proposal, id: ID): void {
+  if (p.design && isLeftOut(p, id)) p.design = { ...p.design, plan: { ...p.design.plan, leftOut: p.design.plan.leftOut.filter((x) => x !== id) } };
+}
+
 export async function writeBlock(id: ID, block: StoryBlock, title: string): Promise<EditResult & { conflicts: string[] }> {
   const base = await current(id);
   const p = structuredClone(base);
+  if (block.id) bringBack(p, block.id);
   const story = editableStory(p);
   p.story = { ...story, updatedAt: nowISO(), blocks: story.blocks.map((b) => (b.id === block.id ? block : b)) };
   const q = quoteFacts(p, mentionedAmounts(p));

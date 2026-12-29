@@ -89,6 +89,6 @@ export async function arrangePages(o: { base: Proposal | null; p: Proposal; asse
     return { calls: r.calls, reason: r.design.reason, note: null };
   } catch (e) {
     if (signal?.aborted || (e instanceof AIError && !UNUSABLE.has(e.fault.kind))) throw e;
-    return { calls: [], reason: "", note: p.design ? "Claude’s new page design couldn’t be used, so the pages keep the design they had. Ask for it again to have another try." : "Claude’s page design couldn’t be used, so the pages have the app’s standard arrangement. Ask for a new design to have another try." };
+    return { calls: [], reason: "", note: p.design ? "The new page design couldn’t be used, so the pages keep the design they had. Ask for it again to have another try." : "The page design couldn’t be used, so the pages have the app’s standard arrangement. Ask for a new design to have another try." };
   }
 }

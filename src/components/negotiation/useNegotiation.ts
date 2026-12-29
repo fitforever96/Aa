@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SheetState } from "@/components/profit/useSheet";
-import { aiCall, useEngine, useSettings } from "@/lib/client";
+import { aiCall, useEngine, useSettings, useAI } from "@/lib/client";
 import { fault, providerLabel, type Fault, asFault } from "@/lib/ai/meta";
 import { stopRefresh } from "@/lib/composer/refresh";
 import { applyPath, previewPath, type Preview } from "@/lib/negotiation/apply";
@@ -52,6 +52,7 @@ export function typedMove(p: Proposal, off: Talk["off"]): { move: Move; asked: s
 }
 
 export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | undefined, onStored?: (p: Proposal) => void) {
+  const AI = useAI().name;
   const settings = useSettings();
   const engine = useEngine();
   const [talk, setTalk] = useState<Talk | null>(null);
@@ -132,14 +133,14 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
       setProblem(null);
       return settle(readHere(p, text), text, source, "this device");
     }
-    if (engine.blocked) return setProblem(fault(engine.blocked));
+    if (engine.blocked) return setProblem(fault(engine.blocked, "", null, engine.ai.id));
     const stop = new AbortController();
     ctrl.current = stop;
     setReading(true);
     setProblem(null);
     try {
       const r = await readRequest(aiCall, p, text, source, settings, stop.signal);
-      if (!stop.signal.aborted) settle(r.reading, text, source, r.meta ? providerLabel(r.meta) : "Claude");
+      if (!stop.signal.aborted) settle(r.reading, text, source, r.meta ? providerLabel(r.meta) : AI);
     } catch (e) {
       if (!stop.signal.aborted) setProblem(asFault(e));
     } finally {
@@ -186,7 +187,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
 
   const write = async (ids: PathId[], wish = "") => {
     if (!comparison || !ids.length) return;
-    if (engine.blocked) return setReplyFault(fault(engine.blocked));
+    if (engine.blocked) return setReplyFault(fault(engine.blocked, "", null, engine.ai.id));
     const now = signs;
     ids.forEach((id) => inFlight.current.add(now[id]!));
     setWriting((w) => [...new Set([...w, ...ids])]);
@@ -197,7 +198,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
         for (const id of ids) {
           const x = got.replies[id];
           // Wording the rep typed while Claude was writing is never replaced.
-          if (t.asked === asked && (t.replies[id]?.by !== "you" || wish)) t.replies[id] = { text: x?.text ?? "", why: x?.why, by: "claude", for: now[id]!, model: got.meta ? providerLabel(got.meta) : "Claude" };
+          if (t.asked === asked && (t.replies[id]?.by !== "you" || wish)) t.replies[id] = { text: x?.text ?? "", why: x?.why, by: "claude", for: now[id]!, model: got.meta ? providerLabel(got.meta) : AI };
         }
       });
       failed.current = { key: "", times: 0 };

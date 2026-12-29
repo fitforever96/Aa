@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const NAMES = { claude: "Claude, through the real Anthropic API", offline: "On-device engine, no Claude calls", simulated: "SIMULATED replies. This is not a live test" };
+const NAMES = { claude: "Claude, through the real Anthropic API", openai: "OpenAI, through the real OpenAI API", offline: "On-device engine, no calls to an AI", simulated: "SIMULATED replies. This is not a live test" };
 const cell = (s) => String(s ?? "").replace(/\|/g, "/").replace(/\s+/g, " ").slice(0, 260);
 
 /** Writes report.json and report.md. Returns true only when every check passed. */
@@ -18,7 +18,7 @@ export function writeReport(r, dir) {
   if (r.only) md.push(`**Part of the tests only:** ${r.only.join(", ")}. This run does not decide about a release.`, "");
   if (r.blocked) md.push(r.blocked, "");
   else {
-    md.push(`${checks.length - failed} of ${checks.length} checks passed.${calls.length ? ` ${r.totals.answered} of ${calls.length} calls to Claude were answered.` : ""}`, "");
+    md.push(`${checks.length - failed} of ${checks.length} checks passed.${calls.length ? ` ${r.totals.answered} of ${calls.length} calls to ${r.ai} were answered.` : ""}`, "");
     for (const [d, b] of Object.entries(r.browsers)) md.push(`- ${d}: ${b}`);
     if (r.phoneMemory) md.push(`- memory of the largest phone page: ${r.phoneMemory} MB`);
     md.push("", "| Test | Step | Device | Result | What failed |", "|---|---|---|---|---|");
@@ -27,7 +27,7 @@ export function writeReport(r, dir) {
       md.push(`| ${t.id} | ${cell(t.name)} | ${s.device} | ${bad.length ? `**Fail** (${bad.length} of ${t.checks.length})` : `Pass (${t.checks.length})`} | ${bad.map((c) => `${cell(c.label)}: ${cell(c.detail)}`).join("<br>") || ""} |`);
     }
     if (calls.length) {
-      md.push("", "## Calls to Claude", "", "| Time (UTC) | HTTP | Model | What for | Master memory | Tokens in | Tokens out | Stop | Request ID |", "|---|---|---|---|---|---|---|---|---|");
+      md.push("", `## Calls to ${r.ai}`, "", "| Time (UTC) | HTTP | Model | What for | Master memory | Tokens in | Tokens out | Stop | Request ID |", "|---|---|---|---|---|---|---|---|---|");
       for (const c of calls) md.push(`| ${c.at.slice(11, 19)} | ${c.status || "failed"} | ${cell(c.model)} | ${cell(c.task)} | ${c.memory ? "sample" : "none"} | ${c.inputTokens ?? ""} | ${c.outputTokens ?? ""} | ${cell(c.stop)} | ${cell(c.requestId ?? c.error)} |`);
       const cert = calls.find((c) => c.certificate)?.certificate;
       if (cert) md.push("", `Server certificate: ${cell(cert)}`);

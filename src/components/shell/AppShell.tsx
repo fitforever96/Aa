@@ -6,9 +6,9 @@ import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { haptic } from "@/lib/motion";
 import { playUi, prepareUiSounds, type UiSound } from "@/lib/chime";
-import { BookOpen, Calculator, FolderOpen, Home, Plus, Settings as Cog, WifiOff } from "lucide-react";
+import { BookOpen, Calculator, FolderOpen, Home, Plus, Radar, Settings as Cog, WifiOff } from "lucide-react";
 import { ToastProvider } from "./Toast";
-import { useKeepConnected, useOnline, useSeeded, useSettings } from "@/lib/client";
+import { useKeepConnected, useOnline, useSeeded, useSettings, useAI } from "@/lib/client";
 import { Wordmark } from "../ui";
 import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
@@ -18,6 +18,8 @@ const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
   { href: "/estimates", label: "Estimates", icon: Calculator },
   { href: "/compose", label: "New", icon: Plus, primary: true },
+  // The phone's bar is full; there it opens from the home screen.
+  { href: "/intel", label: "Pest Intelligence", icon: Radar, wide: true },
   { href: "/library", label: "Library", icon: FolderOpen },
   { href: "/knowledge", label: "Knowledge", icon: BookOpen },
 ];
@@ -36,6 +38,7 @@ function active(path: string, href: string) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const AI = useAI().name;
   const path = usePathname() || "/";
   const { ready, error } = useSeeded();
   const settings = useSettings();
@@ -138,7 +141,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!online && (
           <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
             <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
-              <WifiOff size={13} /> No internet. Claude reconnects on its own.
+              <WifiOff size={13} /> No internet. {AI} reconnects on its own.
             </div>
           </div>
         )}
@@ -148,10 +151,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         ) : null}
       </div>
-      {/* The chat has its own dock at the bottom, like a messaging app. */}
-      <nav className={clsx("pb-safe fixed inset-x-0 bottom-0 z-40 border-t hairline bg-bg/85 backdrop-blur-xl lg:hidden", path.startsWith("/compose") && "hidden")} aria-label="Primary">
+      {/* Conversations have their own dock at the bottom, like a messaging app. */}
+      <nav className={clsx("pb-safe fixed inset-x-0 bottom-0 z-40 border-t hairline bg-bg/85 backdrop-blur-xl lg:hidden", /^\/(compose|intel)/.test(path) && "hidden")} aria-label="Primary">
         <div className="mx-auto flex max-w-xl items-stretch justify-around px-2 pt-1.5">
-          {NAV.map((n) =>
+          {NAV.filter((n) => !n.wide).map((n) =>
             n.primary ? (
               <Link key={n.href} href={n.href} className="-mt-0.5 flex flex-col items-center px-2" aria-label="New proposal">
                 <span className="cta-sheen flex h-11 w-11 items-center justify-center rounded-2xl bg-red text-white shadow-lg shadow-red/30 transition active:scale-90">

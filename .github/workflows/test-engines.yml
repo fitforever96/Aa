@@ -1,8 +1,9 @@
-name: Test with real Claude
+name: Test with the real AI
 
-# Uses the finished app in real browsers against the real Claude API. It never publishes anything.
-# Add [both engines] to a commit message to check the on-device engine too, [device only] for that one alone,
-# or [only G,H] to run a part. [live site] uses the published app instead of this build.
+# Uses the finished app in real browsers against the real Claude or OpenAI API. It never publishes anything.
+# Claude is asked unless the commit message says [openai] or [both AIs]. Add [both engines] to check the on-device
+# engine too, [device only] for that one alone, [only G,H] to run a part, or [formats only] for the quick check of
+# the answer formats. [live site] uses the published app instead of this build.
 on:
   push:
     branches: [dev/quote-profit]
@@ -12,6 +13,15 @@ on:
         description: "Conversations to run, such as A,H (empty: all)"
         required: false
         default: ""
+      ai:
+        description: "Which AI writes"
+        type: choice
+        options: [claude, openai, both]
+        default: claude
+      quick:
+        description: "Only the quick check of the answer formats"
+        type: boolean
+        default: false
       live:
         description: "Use the published app"
         type: boolean
@@ -23,6 +33,10 @@ permissions:
 concurrency:
   group: engines
   cancel-in-progress: false
+
+env:
+  CLAUDE: ${{ !contains(github.event.head_commit.message, '[openai]') && inputs.ai != 'openai' }}
+  OPENAI: ${{ contains(github.event.head_commit.message, '[openai]') || contains(github.event.head_commit.message, '[both AIs]') || inputs.ai == 'openai' || inputs.ai == 'both' }}
 
 jobs:
   formats:
@@ -36,13 +50,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/live/formats.ts --out=report
+      - if: env.CLAUDE == 'true'
+        run: npx tsx scripts/live/formats.ts --ai=claude --out=report
         env:
           PROPOSAL_STUDIO_TEST_KEY: ${{ secrets.PROPOSAL_STUDIO_TEST_KEY }}
+      - if: env.OPENAI == 'true' && !cancelled()
+        run: npx tsx scripts/live/formats.ts --ai=openai --out=report
+        env:
+          PROPOSAL_STUDIO_OPENAI_KEY: ${{ secrets.PROPOSAL_STUDIO_OPENAI_KEY }}
 
   build:
     name: Type check, unit tests, build
-    if: ${{ !contains(github.event.head_commit.message, '[formats only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[formats only]') && !inputs.quick }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -70,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(github.event.head_commit.message, '[device only]') && '[{"engine":"offline","title":"On-device engine","parallel":4}]' || contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
+        include: ${{ fromJSON((contains(github.event.head_commit.message, '[openai]') || inputs.ai == 'openai') && '[{"engine":"openai","title":"Real OpenAI","parallel":3}]' || (contains(github.event.head_commit.message, '[both AIs]') || inputs.ai == 'both') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"openai","title":"Real OpenAI","parallel":3}]' || contains(github.event.head_commit.message, '[device only]') && '[{"engine":"offline","title":"On-device engine","parallel":4}]' || contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -92,6 +111,7 @@ jobs:
         env:
           # Only the real run gets the key. Without it that run stops and fails; it never falls back to a stand-in.
           PROPOSAL_STUDIO_TEST_KEY: ${{ matrix.engine == 'claude' && secrets.PROPOSAL_STUDIO_TEST_KEY || '' }}
+          PROPOSAL_STUDIO_OPENAI_KEY: ${{ matrix.engine == 'openai' && secrets.PROPOSAL_STUDIO_OPENAI_KEY || '' }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message || (inputs.only && format('[only {0}]', inputs.only)) || '' }}
       - uses: actions/upload-artifact@v4
         if: always()

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Check, Sparkles } from "lucide-react";
 import { playBuildStep } from "@/lib/chime";
+import { useAI } from "@/lib/client";
 
 export interface BuildChip {
   icon: ReactNode;
@@ -104,6 +105,7 @@ function Reactor({ progress, done, pulseKey }: { progress: number; done: boolean
  * the core locks, and the screen blasts away into the result.
  */
 export function BuildSequence({ mode, steps, current, done, chips, log, onFinished, onStop }: { mode: "ai" | "offline"; steps: { key: string; label: string }[]; current: string | null; done: boolean; chips: BuildChip[]; log: Record<string, string[]>; onFinished: () => void; onStop?: () => void }) {
+  const AI = useAI().name;
   const [exiting, setExiting] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -236,7 +238,7 @@ export function BuildSequence({ mode, steps, current, done, chips, log, onFinish
 
       {!done && (
         <div className="pb-safe relative mb-5 mt-auto pt-3 text-center text-[11.5px] text-white/60">
-          {mode === "ai" && <div>Claude reads the deal, then writes. This can take a minute or two.</div>}
+          {mode === "ai" && <div>{AI} reads the deal, then writes. This can take a minute or two.</div>}
           {onStop && (
             <button className="mt-1 min-h-[44px] px-5 text-[13px] font-medium text-white/80 hover:text-white" onClick={onStop}>
               Stop

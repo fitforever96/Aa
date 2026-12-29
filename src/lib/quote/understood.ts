@@ -186,7 +186,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     // The charge of an option the customer took already names the work.
     else if (t.kind === "instruction" && all.some((x) => x.kind === "price" && workOf(x.text ?? "")(t))) continue;
     else if (t.kind === "instruction") add(t, t.topic === "access" ? "Access" : t.topic === "timing" ? "Timing" : t.topic === "work" || t.topic === "option" ? "Work" : "Promise", t.text ?? "");
-    else if (t.kind === "display") add(t, displayLabel(t), t.show === "look" ? "Claude follows this when it designs the pages." : "How the PDF is shown. It doesn’t change the deal.", { edit: "drop", state: "confirmed" });
+    else if (t.kind === "display") add(t, displayLabel(t), t.show === "look" ? "Followed when the pages are designed." : "How the PDF is shown. It doesn’t change the deal.", { edit: "drop", state: "confirmed" });
   }
   for (const s of p.specialtyItems.filter((x) => x.approved && x.name.trim()))
     shared.push({ id: s.id, programId: null, kind: "option", label: `Optional: ${s.name.replace(/^optional\s*:?\s*/i, "")}, ${s.priceCents == null ? "no price yet" : `${money(s.priceCents)}${s.basis ? ` ${s.basis}` : ""}`}`, detail: "The customer can add it. It isn’t part of the work, the total or the worksheet.", state: s.priceCents == null ? "unknown" : "confirmed", source: "", origin: null, edit: "drop", refId: s.id });

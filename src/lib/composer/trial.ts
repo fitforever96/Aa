@@ -16,7 +16,7 @@ import { composeTurn, TurnError } from "./run";
  */
 
 export type TrialStep = "write" | "change" | "pdf" | "request";
-export const TRIAL_LABEL: Record<TrialStep, string> = { write: "Claude writes a proposal", change: "Claude changes it", pdf: "The PDF is made and checked", request: "The Negotiation Assistant reads a request" };
+export const TRIAL_LABEL: Record<TrialStep, string> = { write: "A proposal is written", change: "It is changed", pdf: "The PDF is made and checked", request: "The Negotiation Assistant reads a request" };
 export interface TrialLine {
   step: TrialStep;
   ok: boolean;

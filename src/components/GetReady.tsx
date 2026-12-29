@@ -7,29 +7,33 @@ import { ArrowRight } from "lucide-react";
 import { Card, Spinner, TextField } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { useKeyHere } from "@/components/ClaudeFix";
-import { ClaudeKeySetup, KeysLink } from "@/components/ClaudeKeySetup";
+import { useOther } from "@/components/AIPicker";
+import { ClaudeKeySetup, KeysLink, NOT_CHATGPT } from "@/components/ClaudeKeySetup";
 import { claudeNeedsSetup } from "@/components/ClaudeStatus";
 import { saveProfile } from "@/lib/actions";
 import { updateSettings } from "@/lib/db";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { useMasterMemory } from "@/lib/memory";
 import { useEngine, useSettings } from "@/lib/client";
+import { setAccess } from "@/lib/ai/who";
 import type { Settings } from "@/lib/types";
 
-/** What has to be there before the first proposal: who sends it, Claude, and the rep's master memory. One step at a time, and gone once all are done. */
-export function GetReady({ className, first = "Let’s get you ready" }: { className?: string; first?: string }) {
+/** What has to be there before the first proposal: who sends it, the AI, and the rep's master memory. One step at a time, and gone once all are done. */
+export function GetReady({ className, first = "Let’s get you ready", aiOnly }: { className?: string; first?: string; /** For a screen that uses neither the sender nor the master memory. */ aiOnly?: boolean }) {
   const settings = useSettings();
   const engine = useEngine();
   const memory = useMasterMemory();
   // The steps are counted from where this person started.
   const most = useRef(0);
   const here = useKeyHere("auth");
+  const other = useOther();
   if (!settings || !engine.known || !memory.state) return null;
-  const nameless = !settings.profile.name.trim();
-  // A key that Claude refuses is replaced the same way as the first one was added.
+  const ai = engine.ai;
+  const nameless = !aiOnly && !settings.profile.name.trim();
+  // A key that is refused is replaced the same way as the first one was added.
   const refused = here && engine.ready && engine.link === "down" && engine.problem?.kind === "auth";
   const keyless = engine.blocked === "key" || refused;
-  const waiting = memory.state === "locked" && !memory.later;
+  const waiting = !aiOnly && memory.state === "locked" && !memory.later;
   const left = Number(nameless) + Number(keyless) + Number(waiting);
   most.current = Math.max(most.current, left);
   const step = most.current > 1 ? `${first} · Step ${most.current - left + 1} of ${most.current}` : null;
@@ -45,15 +49,15 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
   if (keyless)
     return box(
       step,
-      refused ? "Claude needs a new key" : "Connect Claude",
+      refused ? `${ai.name} needs a new key` : `Connect ${ai.name}`,
       <>
-        <p className="mt-1 text-[13.5px] leading-snug text-ink2">{refused ? "The key saved on this device was probably deleted, turned off or replaced. Your proposals are safe." : "Claude writes every proposal and every change. You do this once."}</p>
+        <p className="mt-1 text-[13.5px] leading-snug text-ink2">{refused ? "The key saved on this device was probably deleted, turned off or replaced. Your proposals are safe." : `${ai.name} ${aiOnly ? "answers your questions here and writes your proposals" : "writes every proposal and every change"}. You do this once.`}</p>
         <ol className="my-3.5 space-y-2 text-[13.5px] leading-snug">
           {[
             <span key="1">
               Open <KeysLink /> and sign in.
             </span>,
-            <span key="2">Tap Create Key, then copy the key.</span>,
+            <span key="2">Tap {ai.keysButton}, then copy the key.</span>,
             <span key="3">Come back here and paste it.</span>,
           ].map((x, i) => (
             <li key={i} className="flex gap-2.5">
@@ -63,7 +67,10 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
           ))}
         </ol>
         <ClaudeKeySetup settings={settings} short />
-        <p className="mt-2.5 text-[12px] leading-snug text-ink3">The key stays on this device. What you type or attach goes to Anthropic, the company behind Claude, when you press send.</p>
+        <p className="mt-2.5 text-[12px] leading-snug text-ink3">The key stays on this device. What you type or attach, and your master memory, goes to {ai.recipient}, when you press send.{ai.id === "openai" && ` ${NOT_CHATGPT}`}</p>
+        <button className="btn-ghost btn-sm mt-1.5 !px-0" onClick={other.use}>
+          Use {other.name} instead
+        </button>
       </>,
     );
   if (waiting)
@@ -71,7 +78,7 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
       step,
       "Load your master memory",
       <>
-        <p className="mb-3 mt-1 text-[13.5px] leading-snug text-ink2">It teaches Claude how you sell: what you know about Orkin, your rules and the way you write. It is encrypted, so enter your passcode once on this device.</p>
+        <p className="mb-3 mt-1 text-[13.5px] leading-snug text-ink2">It teaches {ai.name} how you sell: what you know about Orkin, your rules and the way you write. It is encrypted, so enter your passcode once on this device.</p>
         <UnlockPrivateData compact />
         <button className="btn-ghost btn-sm mt-1.5 !px-0" onClick={() => void memory.ask(true)}>
           I’ll do it later
@@ -81,22 +88,22 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
   if (engine.blocked === "consent")
     return box(
       null,
-      "Claude is paused on this device",
+      `${ai.name} is paused on this device`,
       <>
-        <p className="mt-1 text-[13.5px] leading-snug text-ink2">Turn it on, and what you type or attach goes to Anthropic, the company behind Claude, when you press send.</p>
-        <button className="btn-primary mt-3" onClick={() => void updateSettings((s) => void (s.ai.consent = true))}>
-          Turn Claude on
+        <p className="mt-1 text-[13.5px] leading-snug text-ink2">Turn it on, and what you type or attach, and your master memory, goes to {ai.recipient}, when you press send.</p>
+        <button className="btn-primary mt-3" onClick={() => void updateSettings((s) => setAccess(s, ai.id, { consent: true }))}>
+          Turn {ai.name} on
         </button>
       </>,
     );
   if (engine.ready && engine.link === "down" && claudeNeedsSetup(engine))
     return box(
       null,
-      engine.problem?.message ?? "Claude needs your attention",
+      engine.problem?.message ?? `${ai.name} needs your attention`,
       <>
         {engine.problem?.action && <p className="mt-1 text-[13.5px] leading-snug text-ink2">{engine.problem.action}</p>}
         <Link href="/settings#ai" className="btn-primary mt-3">
-          Open Claude settings
+          Open {ai.name} settings
         </Link>
       </>,
     );

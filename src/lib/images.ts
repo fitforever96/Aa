@@ -11,21 +11,21 @@ export async function imageFileToDataUrl(file: File, maxDim = 1800): Promise<str
   if (file.size > MAX_IMAGE_BYTES) throw new Error("Image is larger than 15 MB.");
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = () => rej(new Error("This image could not be decoded on this device."));
-      i.src = url;
-    });
-    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.naturalWidth * scale);
-    c.height = Math.round(img.naturalHeight * scale);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return jpeg(c, 0.86);
+    return await smaller(url, maxDim);
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** The picture as a JPEG that is at most this wide and high. */
+export async function smaller(src: string, maxDim: number, quality = 0.86): Promise<string> {
+  const img = await loaded(src);
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.naturalWidth * scale);
+  c.height = Math.round(img.naturalHeight * scale);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  return jpeg(c, quality);
 }
 
 /** The canvas gives its memory back at once: iPhones limit what all of them may hold together. */

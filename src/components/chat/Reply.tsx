@@ -5,20 +5,21 @@ import clsx from "clsx";
 import { AlertTriangle, Check, ChevronDown, GitCompareArrows, RotateCcw, Scale, ShieldCheck, Square } from "lucide-react";
 import { Card } from "@/components/ui";
 import { providerLabel } from "@/lib/ai/meta";
+import { madeBy } from "@/lib/ai/who";
 import type { ComposeStep, PreparedAttachment } from "@/lib/composer/run";
 import type { ChatTurn } from "@/lib/types";
 
-/** One reply and one progress card. The chat and "Ask Claude" in the step screens show the same ones. */
+/** One reply and one progress card. The chat and "Ask …" in the step screens show the same ones. */
 
-const STEP_LABEL: Record<ComposeStep, string> = {
+const stepLabel = (ai: string): Record<ComposeStep, string> => ({
   read: "Reading your request",
   lookup: "Researching the site and pest",
-  compose: "Claude is reading the deal terms",
+  compose: `${ai} is reading the deal terms`,
   apply: "Checking every number against your words",
-  write: "Claude is writing the proposal",
-  design: "Claude is designing the pages",
+  write: `${ai} is writing the proposal`,
+  design: `${ai} is designing the pages`,
   check: "Checking core information",
-};
+});
 
 export interface Working {
   request: string;
@@ -30,20 +31,22 @@ export interface Working {
   resolved?: boolean;
 }
 
-export function stepsFor(useAI: boolean, first: boolean, lookup: boolean): Working["steps"] {
-  if (!useAI) return [
-    { key: "read", label: STEP_LABEL.read },
+/** What happens to a request. `ai` is the name of the one that answers, or null when it stays on this device. */
+export function stepsFor(ai: string | null, first: boolean, lookup: boolean): Working["steps"] {
+  const label = stepLabel(ai ?? "");
+  if (!ai) return [
+    { key: "read", label: label.read },
     { key: "compose", label: first ? "Building with the offline engine" : "Applying your change" },
-    { key: "check", label: STEP_LABEL.check },
+    { key: "check", label: label.check },
   ];
-  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "design", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? "Claude is revising the wording" : STEP_LABEL[k] }));
+  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "design", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? `${ai} is revising the wording` : label[k] }));
 }
 
-/** What Claude goes through when a negotiated change was applied. */
-export const REFRESH_STEPS: Working["steps"] = [
-  { key: "write", label: "Claude is updating the wording to match" },
-  { key: "design", label: STEP_LABEL.design },
-  { key: "check", label: STEP_LABEL.check },
+/** What happens when a negotiated change was applied. */
+export const refreshSteps = (ai: string): Working["steps"] => [
+  { key: "write", label: `${ai} is updating the wording to match` },
+  { key: "design", label: stepLabel(ai).design },
+  { key: "check", label: stepLabel(ai).check },
 ];
 
 export function AssistantShell({ label, children, tone, time }: { label: string; children: React.ReactNode; tone?: "red"; time?: string }) {
@@ -63,7 +66,7 @@ export function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo, onCompare
   const [text, revealed] = useReveal(t.text, fresh, hold);
   const time = new Date(t.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return (
-    <AssistantShell label={t.mode === "manual" ? "YOUR EDIT" : t.mode === "offline" ? "OFFLINE ENGINE" : "CLAUDE"} time={time}>
+    <AssistantShell label={t.mode === "manual" ? "YOUR EDIT" : t.mode === "offline" ? "OFFLINE ENGINE" : madeBy(t.source?.model).name.toUpperCase()} time={time}>
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
         {text}
         {!revealed && <span className="hud-blink ml-0.5 text-red">▌</span>}
@@ -154,7 +157,7 @@ export function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo, onCompare
 }
 
 /** Reveals a new reply word by word (about a second and a half). `hold` waits, e.g. behind the build screen. */
-function useReveal(text: string, active: boolean, hold: boolean): [string, boolean] {
+export function useReveal(text: string, active: boolean, hold: boolean): [string, boolean] {
   const parts = useMemo(() => text.split(/(\s+)/), [text]);
   const [n, setN] = useState(active ? 0 : parts.length);
   useEffect(() => {

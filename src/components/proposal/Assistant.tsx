@@ -10,7 +10,7 @@ import { IntakePreview } from "@/components/IntakePreview";
 import { useToast } from "@/components/shell/Toast";
 import { parseCommand, type IntakeExtraction } from "@/lib/commands/parse";
 import { applyOps, categorize, describeOp, requiresApproval, type Op } from "@/lib/commands/ops";
-import { useEngine, useSettings } from "@/lib/client";
+import { useEngine, useSettings, useAI } from "@/lib/client";
 import { templateRegenerate } from "@/lib/aiActions";
 import { generateSection, type WriterContext } from "@/lib/writer/generate";
 import { applyIntake } from "@/lib/templates";
@@ -25,6 +25,7 @@ const CAT_TONE = { writing: "info", design: "info", analysis: "neutral", financi
 
 /** Say what should change, from any step. The app reads it by itself only when Require Claude was switched off and Claude is not there. */
 export function Assistant({ open, onClose, ...props }: StepProps & { open: boolean; onClose: () => void }) {
+  const AI = useAI().name;
   const engine = useEngine();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -32,10 +33,10 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
   return (
     <Sheet
       open={open}
-      onClose={() => (busy ? toast("Claude is still working on it. Tap Stop to cancel.", "info") : onClose())}
+      onClose={() => (busy ? toast(`${AI} is still working on it. Tap Stop to cancel.`, "info") : onClose())}
       title={
         <span className="flex items-center gap-2">
-          <Sparkles size={17} className="text-red" /> Ask Claude
+          <Sparkles size={17} className="text-red" /> Ask {AI}
         </span>
       }
       wide
@@ -53,6 +54,7 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
 }
 
 function WithoutClaude({ open, onClose, ...props }: StepProps & { open: boolean; onClose: () => void }) {
+  const AI = useAI().name;
   const { proposal: p, replace } = props;
   const toast = useToast();
   const settings = useSettings();
@@ -127,7 +129,7 @@ function WithoutClaude({ open, onClose, ...props }: StepProps & { open: boolean;
             if (op.op === "rewrite") {
               const w = templateRegenerate(next, ctx, op.target);
               next = w.proposal;
-              out.push(`Rewrote ${w.changed.length} section(s) with the offline writer. Claude was not used.`);
+              out.push(`Rewrote ${w.changed.length} section(s) with the offline writer. ${AI} was not used.`);
             } else {
               next = structuredClone(next);
               const optional = ["reporting_capability", "documentation", "program_objectives", "review_milestones", "property_assessment", "service_methodology", "photos", "floor_plans"];

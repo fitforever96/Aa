@@ -155,7 +155,7 @@ async function replyFor(box, path, h) {
   await choose(box, path);
   const field = box.getByLabel("Reply to the customer", { exact: true });
   const standard = box.getByRole("button", { name: "Use the standard reply" });
-  const state = await until(async () => ((await field.isVisible().catch(() => false)) ? "written" : (await box.getByText("Claude’s wording wasn’t used").isVisible().catch(() => false)) ? "refused" : !h.usesClaude && (await standard.isVisible().catch(() => false)) ? "standard" : ""), Boolean, h.WAIT);
+  const state = await until(async () => ((await field.isVisible().catch(() => false)) ? "written" : (await box.getByText(`${h.ai}’s wording wasn’t used`).isVisible().catch(() => false)) ? "refused" : !h.usesClaude && (await standard.isVisible().catch(() => false)) ? "standard" : ""), Boolean, h.WAIT);
   if (state === "standard") {
     await standard.click();
     await field.waitFor({ timeout: 8000 });
@@ -166,7 +166,7 @@ async function replyFor(box, path, h) {
 
 function replyChecks(path, r, want, h) {
   const t = r.text, out = [];
-  out.push(h.pass(`reply_${path}`, `“${TITLE[path]}”: ${h.usesClaude ? "Claude wrote a reply" : "a standard reply is offered"}`, t.length > 40 && (h.usesClaude ? /Written by Claude|Written by claude-/i.test(r.by) : /without Claude/i.test(r.by)), t || r.by));
+  out.push(h.pass(`reply_${path}`, `“${TITLE[path]}”: ${h.usesClaude ? `${h.ai} wrote a reply` : "a standard reply is offered"}`, t.length > 40 && (h.usesClaude ? r.by.includes(`Written by ${h.ai}`) : /without (?:Claude|OpenAI)/i.test(r.by)), t || r.by));
   const found = [...new Set(amountsIn(t))];
   out.push(h.pass(`reply_${path}_price`, `“${TITLE[path]}”: only the right prices`, want.must.every((c) => found.includes(c)) && found.every((c) => [...want.must, ...(want.may ?? [])].includes(c)), found.map(usd).join(", ") || "no price"));
   const secret = t.match(PRIVATE)?.[0];
@@ -184,8 +184,8 @@ function sentChecks(calls, turn, h) {
   // A question Claude asked itself goes back with the rep's answer. It is Claude's wording, not the rep's figures.
   const word = sent.map((t) => t.replace(/Answer to “[^”]*”/g, "").match(PRIVATE)?.[0]).find(Boolean);
   const number = sent.flatMap((t) => (turn.secrets ?? []).filter((n) => t.includes(n)));
-  const out = [h.pass("sent_private", "No cost, margin or target was sent to Claude", sent.length > 0 && !word && !number.length, word ?? (number.join(", ") || `${sent.length} requests read`))];
-  if (turn.newPrice) out.push(h.pass("sent_price", "The new price was not sent to Claude", !sent.some((t) => t.includes(turn.newPrice)), turn.newPrice));
+  const out = [h.pass("sent_private", `No cost, margin or target was sent to ${h.ai}`, sent.length > 0 && !word && !number.length, word ?? (number.join(", ") || `${sent.length} requests read`))];
+  if (turn.newPrice) out.push(h.pass("sent_price", `The new price was not sent to ${h.ai}`, !sent.some((t) => t.includes(turn.newPrice)), turn.newPrice));
   return out;
 }
 
@@ -212,7 +212,7 @@ async function negotiate(s, name, memo, turn, h) {
   if (turn.costs) await answer(box, turn.costs);
   const read = await flat(box.locator(".card").filter({ hasText: "What changed?" }).first());
   if (turn.cites) out.push(h.pass("cites", "It shows their sentence next to the current term", !lacking(turn.cites, read).length, read));
-  if (h.usesClaude && !turn.percent) out.push(h.pass("read_by", "Read by Claude", /Read by (?!this device)/.test(read), read.match(/Read (?:by|on) .{0,60}/)?.[0] ?? ""));
+  if (h.usesClaude && !turn.percent) out.push(h.pass("read_by", `Read by ${h.ai}`, read.includes(`Read by ${h.ai}`), read.match(/Read (?:by|on) .{0,60}/)?.[0] ?? ""));
   if (turn.lead) {
     const lead = await until(() => flat(box.getByTestId("lead")), (t) => t === turn.lead);
     out.push(h.pass("lead", "The decision comes first, with the right figures", lead === turn.lead, lead));
@@ -255,7 +255,7 @@ async function rewritten(s, box, h) {
   const said = await until(() => flat(line), (t) => !/is updating/i.test(t), h.WAIT);
   const job = await h.jobOf(s.page), last = job.chat.at(-1), moved = changedFacts(agreed, factsOf(job));
   return [
-    h.pass("refreshed", "Claude updated the wording by itself", /Claude updated the wording/i.test(said) && last.role === "assistant" && last.mode === "ai", `${said} ${last.text}`),
+    h.pass("refreshed", `${h.ai} updated the wording by itself`, said.includes(`${h.ai} updated the wording`) && last.role === "assistant" && last.mode === "ai", `${said} ${last.text}`),
     h.pass("refresh_kept", "No price, count, schedule or term moved while it did", !moved.length, moved.join("; ")),
   ];
 }
