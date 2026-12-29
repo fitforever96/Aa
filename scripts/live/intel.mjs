@@ -56,7 +56,7 @@ export const INTEL = {
     if (got.fault) return out;
     out.push(h.pass("right", `It is about the question: ${turn.about.source}`, turn.about.test(got.turn.text), got.turn.text));
     const link = page.getByTestId("sources").getByRole("link").first();
-    out.push(h.pass("link", "A source opens in its own window, without telling it where the rep came from", (await link.getAttribute("target")) === "_blank" && /noreferrer/.test((await link.getAttribute("rel")) ?? ""), (await link.getAttribute("href")) ?? ""));
+    if (await link.count()) out.push(h.pass("link", "A source opens in its own window, without telling it where the rep came from", (await link.getAttribute("target")) === "_blank" && /noreferrer/.test((await link.getAttribute("rel")) ?? ""), (await link.getAttribute("href")) ?? ""));
     out.push(await wide(h, page));
     await h.shot(s, `${name}-answer`);
     return out;

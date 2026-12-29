@@ -43,6 +43,9 @@ import { AIError } from "@/lib/client";
 import { composeTurn, refreshWording, REFRESH, rewriteBlock, TurnError, type TurnRequest } from "@/lib/composer/run";
 import { startRefresh, stopRefresh, postponeRefresh } from "@/lib/composer/refresh";
 import { applyPath } from "@/lib/negotiation/apply";
+import { isLeftOut, writeBlock } from "@/lib/composer/edit";
+import { blockPages, design } from "@/lib/design";
+import { designFonts } from "@/lib/design/fonts";
 import { refreshKey } from "@/lib/private";
 
 beforeEach(async () => {
@@ -436,6 +439,23 @@ describe("one section at a time", () => {
     const { restoreVersion } = await import("@/lib/db");
     await restoreVersion(turn.beforeVersionId!);
     expect((await db().proposals.get(p.id))!.story).toEqual(p.story);
+  });
+
+  it("a section the page design left out comes back onto the pages once the rep works on it", async () => {
+    const p = await build(A, factsA, wordsA);
+    const target = p.story!.blocks.find((b) => b.kind === "callout")!;
+    const hidden = structuredClone(p);
+    hidden.design!.plan = { ...hidden.design!.plan, leftOut: [target.id!], pages: hidden.design!.plan.pages.map((g) => ({ ...g, bands: g.bands.map((b) => b.map((c) => ({ ...c, ids: c.ids.filter((id) => id !== target.id) })).filter((c) => c.ids.length)).filter((b) => b.length) })) };
+    const saved = await saveProposal(hidden);
+    expect(isLeftOut(saved, target.id)).toBe(true);
+    const wording = { ...target, text: "The route is checked twice a month because dock traffic changes every week." } as typeof target;
+    const byHand = await writeBlock(saved.id, wording, "Why two visits a month");
+    expect(isLeftOut(byHand.proposal, target.id)).toBe(false);
+    const again = await saveProposal({ ...structuredClone(byHand.proposal), design: hidden.design });
+    queue.push(words([{ kind: "callout", id: target.id!, priority: 1, title: "Why two visits a month", text: "Two visits keep pace with the docks.", emphasis: "" }], { reply: "Shorter." }));
+    const { proposal: q } = await rewriteBlock({ proposalId: again.id, blockId: target.id!, title: "Why two visits a month", instruction: "Shorter" });
+    expect(isLeftOut(q, target.id)).toBe(false);
+    expect(blockPages(design(q, [], await designFonts())).get(target.id!)).toBeGreaterThan(0);
   });
 
   it("a locked block survives a full rewrite word for word", async () => {

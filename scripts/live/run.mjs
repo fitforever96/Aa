@@ -642,8 +642,10 @@ async function sectionTools(s, name, before) {
   const start = await jobOf(page);
   const locked = start.story.blocks.filter((b) => b.locked);
   out.push(pass("lock", "One section is locked", locked.length === 1, locked.map((b) => b.kind).join(", ")));
-  // The next section that is wording, not a line the app keeps.
-  const target = start.story.blocks.find((b, i) => i > opening && !b.locked && ["paragraph", "callout", "checks", "steps", "note"].includes(b.kind));
+  const off = start.design?.plan.leftOut ?? [], missing = start.story.blocks.filter((b) => off.includes(b.id)).length, marked = await sheet.getByText("Not on the pages").count();
+  out.push(pass("left_out", "A section the design left out says so in the list", marked === missing, `${missing} left out, ${marked} marked`));
+  // The next printed section that is wording, not a line the app keeps.
+  const target = start.story.blocks.find((b, i) => i > opening && !b.locked && !off.includes(b.id) && ["paragraph", "callout", "checks", "steps", "note"].includes(b.kind));
   if (!target) return [...out, pass("rewrite", "There is a section to rewrite", false, start.story.blocks.map((b) => b.kind).join(", "))];
   const box = sheet.locator(`#ask-${target.id}`);
   const row = sheet.getByRole("listitem").nth(start.story.blocks.indexOf(target));

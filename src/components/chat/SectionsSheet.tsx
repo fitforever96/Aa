@@ -6,7 +6,7 @@ import { ChevronDown, Lock, LockOpen, Sparkles } from "lucide-react";
 import { Callout, Sheet, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
-import { blockFields, blockKind, blockTitle, editableStory, lockBlock, withField, writeBlock } from "@/lib/composer/edit";
+import { blockFields, blockKind, blockTitle, editableStory, isLeftOut, lockBlock, withField, writeBlock } from "@/lib/composer/edit";
 import { rewriteBlock, TurnError } from "@/lib/composer/run";
 import { isAppBlock } from "@/lib/story/blocks";
 import type { EngineState } from "@/lib/client";
@@ -109,7 +109,10 @@ function Section({ block, proposal, open, onToggle, engine, commit }: { block: S
     <li className={clsx("card overflow-hidden", block.locked && "border-info/30")}>
       <div className="flex items-stretch">
         <button className="min-w-0 flex-1 px-4 py-3 text-left" aria-expanded={open} onClick={onToggle}>
-          <span className="hud-mono block text-[10px] uppercase text-ink3">{blockKind(block)}</span>
+          <span className="hud-mono block text-[10px] uppercase text-ink3">
+            {blockKind(block)}
+            {isLeftOut(proposal, block.id) && " · Not on the pages"}
+          </span>
           <span className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{title}</span>
             <ChevronDown size={15} className={clsx("shrink-0 text-ink3 transition-transform duration-300", open && "rotate-180")} />
