@@ -9,7 +9,7 @@ import { Body as ReplyBody } from "@/lib/ai/tasks/reply";
 import { compare, NO_PLAN, type Comparison, type Path } from "@/lib/negotiation/options";
 import { describe as describeMove, movesFrom, type Move } from "@/lib/negotiation/moves";
 import { readHere, readRequest, writeReplies } from "@/lib/negotiation/read";
-import { customerTerms, draftReply, fillPrice, replyProblems } from "@/lib/negotiation/reply";
+import { customerTerms, draftReply, fillPrice, replyIssues, replyProblems } from "@/lib/negotiation/reply";
 import { applyMoves } from "@/lib/negotiation/moves";
 import { editableStory, editQuote, writeBlock } from "@/lib/composer/edit";
 import { chargesOf } from "@/lib/quote/charges";
@@ -290,5 +290,37 @@ describe("a price that was replaced", () => {
     const q = quoteFacts(p, new Set([$(550)]));
     expect(sentenceConflict(q, "The price is reduced from $550 to $500 per visit.")).toBeNull();
     expect(sentenceConflict(q, "Service costs $550 per visit.")?.kind).toBe("price");
+  });
+});
+
+describe("replies real Claude wrote", () => {
+  const compared = async () => {
+    const p = await quote(A);
+    const r = askA(p);
+    return compare({ proposal: p, costs: costsA(p), items, moves: r.moves, samePrice: r.samePrice });
+  };
+
+  it("accepts a reply that turns the bigger option down or names the monthly cycle", async () => {
+    const c = await compared();
+    const good = [
+      "We'd suggest keeping the current schedule rather than checking all 120 stations at every visit. At $500 per visit, twice monthly for 12 months, we inspect 60 of your 120 existing exterior bait stations at the first visit each month and the remaining 60 at the second, so every station is covered once per month. We document activity and access issues after each visit.",
+      "Your current price of $500 per visit covers 60 of the 120 exterior bait stations at each of the two monthly visits, so every station is inspected and serviced once a month. That full monthly cycle keeps the whole exterior perimeter under regular review, and we document activity and access issues after every visit.",
+    ];
+    for (const t of good) expect(replyProblems(t, c.keep, c.keep, ASK)).toEqual([]);
+  });
+
+  it("still stops a reply that offers the bigger option at today's terms", async () => {
+    const c = await compared();
+    for (const t of ["We can check all 120 stations at every visit for $500 per visit, instead of 60.", "Instead of half the stations, we will inspect all 120 stations at every visit."]) expect(replyProblems(t, c.keep, c.keep, ASK).join(" ")).toMatch(/Promising more/);
+  });
+
+  it("never sends a new price back to Claude with the reason a reply was refused", async () => {
+    const c = await compared();
+    const x = c.counter!;
+    const text = fillPrice("We can check all 120 stations weekly for [PRICE], or 45 stations for $750.", x);
+    const issues = replyIssues(text, x, c.keep, ASK);
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues.map((i) => i.fix).join(" ")).not.toMatch(/750/);
+    expect(issues.map((i) => i.fix).join(" ")).toContain("[PRICE]");
   });
 });

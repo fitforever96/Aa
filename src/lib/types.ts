@@ -263,7 +263,8 @@ export type TermKind =
   | "record" // something the service must document or report
   | "instruction" // access, timing or another promise the branch has to keep
   | "concern" // activity someone reported, or a finding from an inspection
-  | "left_out"; // a service that was taken off the quote
+  | "left_out" // a service that was taken off the quote
+  | "program_name"; // a branded Orkin program the rep asked for by name, or ruled out
 
 export type BillUnit = "visit" | "month" | "project" | "once";
 

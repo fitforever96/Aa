@@ -178,7 +178,8 @@ function replyChecks(path, r, want, h) {
 /** What went to Claude for this step: the customer's terms, never a cost, a margin or a new price. */
 function sentChecks(calls, turn, h) {
   const sent = calls.map((c) => c.sent ?? "").filter((t) => /CURRENT TERMS/.test(t));
-  const word = sent.map((t) => t.match(PRIVATE)?.[0]).find(Boolean);
+  // A question Claude asked itself goes back with the rep's answer. It is Claude's wording, not the rep's figures.
+  const word = sent.map((t) => t.replace(/Answer to “[^”]*”/g, "").match(PRIVATE)?.[0]).find(Boolean);
   const number = sent.flatMap((t) => (turn.secrets ?? []).filter((n) => t.includes(n)));
   const out = [h.pass("sent_private", "No cost, margin or target was sent to Claude", sent.length > 0 && !word && !number.length, word ?? (number.join(", ") || `${sent.length} requests read`))];
   if (turn.newPrice) out.push(h.pass("sent_price", "The new price was not sent to Claude", !sent.some((t) => t.includes(turn.newPrice)), turn.newPrice));
@@ -378,6 +379,7 @@ async function handoff(s, name, memo, turn, h) {
     await n.getByRole("button", { name: "Apply revision" }).click();
     await n.getByRole("button", { name: "Done", exact: true }).click({ timeout: 30_000 });
     await until(async () => flat(row(page)), (t) => /Changed/i.test(t), 10_000);
+    out.push(...(await h.settleLocked(s)));
     await row(page).click();
     out.push(h.pass("amended", "The handoff says the deal changed since the release", /changed|amend/i.test(await state(box)), await state(box)));
     look("changes", `What changed for the branch: ${turn.amend.changes.join(", ")}`, await flat(box.getByTestId("work-changes")), turn.amend.changes, [/\$/, PRIVATE]);

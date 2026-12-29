@@ -167,7 +167,9 @@ export interface Issue {
  */
 export function replyIssues(text: string, x: Path, keep: Path, message: string): Issue[] {
   const out = new Map<string, Issue>();
-  const add = (say: string, fix: string) => void out.set(say, { say, fix });
+  // A new price stays out of what goes back to Claude, also inside a sentence quoted from its own reply.
+  const veil = (t: string) => pricesOfPath(x).filter((c) => c.changed).reduce((a, c) => a.replaceAll(c.text, PRICE).replaceAll(dollars(c.cents), PRICE), t);
+  const add = (say: string, fix: string) => void out.set(say, { say, fix: veil(fix) });
   if (/\[\s*PRICE\s*\]/i.test(text)) add("The price is missing.", `Write ${PRICE} only for the price of this option.`);
   const known = [...x.prices, ...keep.prices];
   const found = amounts(text);

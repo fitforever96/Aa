@@ -13,7 +13,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { changedFacts, checkJob, checkPdf, checkStory, factsOf } from "./checks.mjs";
+import { changedFacts, checkJob, checkNames, checkPdf, checkStory, factsOf } from "./checks.mjs";
 import { DEAL } from "./deal.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
@@ -271,6 +271,30 @@ function picture(file, name) {
   try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
 }
 
+/**
+ * A section the rep locked keeps its wording when the deal changes. The app has to stop the PDF and
+ * say why; the rep then settles it with "Correct wording". Returns what happened as checks.
+ */
+async function settleLocked(s) {
+  const { page } = s, out = [];
+  const card = page.locator(".card", { hasText: "Matches your instructions" }).first();
+  const read = async () => {
+    // The verdict comes once the new PDF has been read.
+    for (const end = Date.now() + 60_000; Date.now() < end; await sleep(500)) if (!/Checking the finished PDF/.test(await card.innerText().catch(() => ""))) break;
+    return (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
+  };
+  for (let i = 0; i < 4; i++) {
+    const text = await read();
+    if (!/You locked this section/.test(text)) break;
+    if (!i) out.push(pass("locked_clash", "A locked section that contradicts the new terms stops the PDF and says why", /to settle before this goes out/.test(text), text));
+    await card.getByRole("button", { name: "Correct wording" }).first().click();
+    await sleep(2500);
+    await settled(page);
+  }
+  if (out.length) out.push(pass("locked_settled", "“Correct wording” settles it", !/You locked this section/.test(await read())));
+  return out;
+}
+
 /** Downloads the PDF exactly as a rep would, then reads it back. */
 async function getPdf(s, name) {
   const { page } = s;
@@ -295,7 +319,7 @@ async function getPdf(s, name) {
 
 const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
 /** What the steps in deal.mjs need from here. */
-const kit = { pass, jobOf, table, shot, go, settled, reply, picture, OUT, WAIT, usesClaude };
+const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude };
 
 async function doTurn(s, sc, turn, memo) {
   const { page } = s;
@@ -365,6 +389,8 @@ async function doTurn(s, sc, turn, memo) {
       const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
       r.checks.push(pass("strip", "“What I understood” is right", strip.includes(expect.strip), strip));
     }
+    r.checks.push(...(await settleLocked(s)));
+    memo.job = await jobOf(page);
     const pdf = await getPdf(s, name);
     const verdict = (await page.locator("button", { hasText: "Matches your instructions" }).innerText().catch(() => "")).replace(/\s+/g, " ");
     if (!pdf.blocked) r.checks.push(pass("match", "The app's own check against the instructions passes", /instructions? (?:are|is) in the document|worth a look/i.test(verdict), verdict));
@@ -374,6 +400,7 @@ async function doTurn(s, sc, turn, memo) {
       r.pdf = pdf.file;
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
       r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...checkStory(memo.job, pdf.text));
+      if (turn.names) r.checks.push(...checkNames(memo.job, pdf, turn.names));
       writeFileSync(join(OUT, `${name}.story.json`), JSON.stringify(memo.job.story, null, 1));
       const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
       r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));

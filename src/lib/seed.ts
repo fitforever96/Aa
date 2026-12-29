@@ -209,7 +209,7 @@ export const SEED_CAPABILITIES: VerifiedCapability[] = [
     name: "Orkin Multifamily Precision Protection®",
     kind: "terminology",
     customerFacingText: "Orkin Multifamily Precision Protection® brings industry-specific Integrated Pest Management to a property-by-property plan.",
-    internalNotes: "Use only for multifamily programs.",
+    internalNotes: "Use only when this sale is that program. A multifamily site alone doesn’t make it one.",
     sourceUrl: "https://www.orkin.com/commercial",
     status: "needs_verification",
     lastVerified: null,

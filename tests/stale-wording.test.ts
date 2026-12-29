@@ -75,6 +75,8 @@ describe("no sentence outlives the deal it described", () => {
     const bad = fails(after);
     expect(bad.map((f) => f.title)).toContain("A service that was taken off is still described");
     expect(bad.find((f) => /taken off/.test(f.title))!.source).toBe("Take the drain service out.");
+    // The rep is told why the update left it alone.
+    expect(bad.find((f) => /taken off/.test(f.title))!.locked).toBe(true);
   });
 
   it("the service coming back clears the note, and a lookalike that stays is not affected", async () => {

@@ -29,6 +29,8 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
   const method = sections.find((s) => s.type === "ipm" && s.enabled);
   return {
     customer: p.customer.name || null,
+    // Only a program the rep asked for by name; otherwise no branded name may be used.
+    programName: termsOf(p).find((t) => t.kind === "program_name" && t.state === "confirmed")?.text ?? null,
     contact: p.customer.contactName || null,
     site: a.name || p.customer.name || null,
     address: [a.address.line1, a.address.city, a.address.state].filter(Boolean).join(", ") || null,

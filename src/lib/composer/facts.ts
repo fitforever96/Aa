@@ -9,7 +9,9 @@ import { formatMoney } from "../engine/money";
 import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZones } from "../factories";
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
-import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, DEVICE_IDS, deviceNoun, deviceTag, dropTerms, isOneTimeJob, removeProgram, termsOf, writeTerms } from "../quote/ledger";
+import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
+import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, DEVICE_IDS, deviceNoun, deviceTag, dropTerms, isOneTimeJob, noteNames, removeProgram, termsOf, writeTerms } from "../quote/ledger";
+import { autoProgramName, autoTitle } from "../quote/naming";
 import { factsOf, readFacts, splitEvidence, splitSentences, type DeviceKey, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 
@@ -379,6 +381,9 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   put("site_name", p.property.name, (v) => (p.property.name = v));
   if (!p.property.name && p.customer.name) p.property.name = p.customer.name;
   if (!p.customer.name && p.property.name) p.customer.name = p.property.name;
+  // Branded programs count only when the rep names them. Drafts from before that was kept go by the whole conversation.
+  for (const t of [...(base && !base.terms ? said.earlier : []), said.request]) noteNames(p, t);
+  const named = brandsAsked(said.request, ownNames(p)).some((b) => b.on);
   const address: [FactsT["details"][number]["field"], keyof Address][] = [["street", "line1"], ["city", "city"], ["state", "state"], ["zip", "zip"]];
   for (const [field, key] of address) put(field, p.property.address[key], (v) => (p.property.address = { ...p.property.address, [key]: field === "state" && /^michigan$/i.test(v) ? "MI" : v }));
   {
@@ -425,7 +430,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         return;
       }
       pr = newProgram([...new Set(x.services)], listed ?? { kind: "monthly" }, deps.settings.defaults.technicians);
-      pr.name = cleanName(x.name) || (x.services.length === 1 ? SERVICE_LABELS[x.services[0]] : "Pest Management Program");
+      pr.name = givenName(p, x.name, said) || (x.services.length === 1 ? SERVICE_LABELS[x.services[0]] : "Pest Management Program");
       p.programs.push(pr);
       programs.set(x.id || `p${i}`, pr);
     }
@@ -460,7 +465,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     const otherWork = !isNew && was && services.join() !== was.services.join();
     if (otherWork && at && allows(at.origin, true)) pr.services = services;
     const flipped = !!was && (was.frequency === "one_time") !== (pr.frequency.kind === "one_time");
-    if (!isNew && cleanName(x.name) && (flipped || (otherWork && at) || src.now.some((l) => /\b(?:re-?name|name (?:it|the|this)|call (?:it|the|this)|title)\b/i.test(l.text)))) pr.name = cleanName(x.name);
+    if (!isNew && givenName(p, x.name, said) && (flipped || (otherWork && at) || src.now.some((l) => /\b(?:re-?name|name (?:it|the|this)|call (?:it|the|this)|title)\b/i.test(l.text)))) pr.name = givenName(p, x.name, said);
     if (x.apartmentsPerVisit && x.apartmentsPerVisit !== (pr.apartmentsPerVisit ?? 0)) {
       const o = src.hasNumber(x.apartmentsPerVisit, /\b(?:apartments?|units?|apts?|doors?|homes?)\b/i);
       if (o && allows(o, !!pr.apartmentsPerVisit)) pr.apartmentsPerVisit = x.apartmentsPerVisit;
@@ -783,9 +788,9 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   if (!base) for (const pr of p.programs) if (!termsOf(p).some((t) => t.programId === pr.id && (t.kind === "cadence" || t.kind === "recurring_service"))) assumptions.push(`No schedule was given${p.programs.length > 1 ? ` for ${pr.name}` : ""}. I used ${frequencyLabel(pr.frequency).toLowerCase()} service.`);
 
   // ── Document choices ──
-  const title = cleanName(f.title);
-  if (title && (!base || src.now.some((l) => /\b(?:title|name|call|re-?name)\b/i.test(l.text)))) p.title = title;
-  else if (!base) p.title = p.programs.length === 1 ? p.programs[0].name : "Commercial Pest Management Program";
+  const title = givenName(p, f.title, said);
+  if (title && (!base || named || src.now.some((l) => /\b(?:title|name|call|re-?name)\b/i.test(l.text)))) p.title = title;
+  else if (!base) p.title = p.programs.length === 1 && p.programs[0].name !== autoProgramName(p, p.programs[0]) ? p.programs[0].name : autoTitle(p);
   if (f.length !== "keep" && (!base || /\bpages?\b|\bpager\b|\bshort\w*\b|\blong\w*\b|\bbrief\b|\bdetailed\b|\bfull\b|\bcomprehensive\b|\bcondense\w*\b|\blength\b/i.test(said.request))) p.document.options.length = f.length;
 
   const approved = placed();
@@ -802,6 +807,11 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
 // ───────────────────────── Pieces ─────────────────────────
 
 const clip = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+/** A name Claude suggests, unless it claims a branded program or a standard nobody mentioned. */
+const givenName = (p: Proposal, s: string, said: Said): string => {
+  const name = cleanName(s);
+  return unaskedName(name, { brands: brandsAllowed(p), own: ownNames(p), asked: [said.request, ...said.earlier, ...said.files.map((x) => x.text)].join("\n") }) ? "" : name;
+};
 const cleanName = (s: string) => s.replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ").replace(/[.;:,\s]+$/, "").trim().slice(0, 90);
 
 const distinctSchedules = (list: FactOf<"cadence">[]) => list.map((x) => x.frequency).filter((x, i, all) => all.findIndex((y) => sameSchedule(x, y)) === i);

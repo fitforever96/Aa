@@ -70,7 +70,7 @@ export const Facts = z.object({
   prices: z.array(Price).max(40),
   terms: z.array(z.object({ kind: z.enum(TERM_KINDS), value: Count(120, "Months, only with agreement_months; otherwise 0"), text: Text('One customer-facing sentence, only with reporting, access, timing or promise; otherwise ""'), quote: Quote })).max(30),
   removed: z.array(z.object({ id: z.string(), quote: Quote })).max(30).describe("Ids from CURRENT PROPOSAL the rep asked to take out"),
-  title: Text('"" to keep the title or let the app name it'),
+  title: Text('New proposal: a title from the services sold. Otherwise ""'),
   length: z.enum([...LENGTHS, "keep"]),
   guarantee: z.enum(["include", "exclude", "keep"]),
   wording: z.enum(["none", "some", "all"]).describe("How much of the document's text has to be written again for this request"),
@@ -120,6 +120,10 @@ PROGRAMS
 - Two visits a month is twice_monthly. Every two weeks is biweekly. Four visits a month is visits_per_month with visits 4, never weekly. Weekly is never four visits a month.
 - A job that happens once is one program with frequency one_time and a whole_job price.
 - Pick the closest service categories. For work with no category use exterior_pest or custom and an accurate name.
+
+NAMES
+- "title" and program names say what is sold and where it matters, in three to six words: Exterior Rodent Control Program, Weekly Restaurant Pest Service, Bird Netting at the Loading Dock. No slogans.
+- Gold Medal, Gold Medal QA, Precision Protection and other branded Orkin programs are separate products. Never use such a name unless the rep asks for it in their own words. A food plant, an audit, a type of facility or an earlier proposal is not a reason. When a file names one, leave it out and ask whether this sale is that program.
 
 DEVICES
 - Keep apart how many are on the site, how many are inspected at each visit, and how often you visit. "120 stations, 60 at one visit and the other 60 at the next" is quantity 120, perVisit 60.

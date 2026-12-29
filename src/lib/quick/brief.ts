@@ -7,6 +7,7 @@ import { CONFIRMED_DEVICE_IDS } from "../engine/catalogIds";
 import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZones } from "../factories";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 import { applyDirections, assumeNoSetup, servicesAsked, termsOf } from "../quote/ledger";
+import { autoProgramName, autoTitle } from "../quote/naming";
 import { factsOf, readFacts, splitEvidence } from "../quote/read";
 import { generateDocument } from "../writer/generate";
 import { scopeOf } from "../writer/scope";
@@ -179,24 +180,6 @@ export function defaultFrequency(model: PropertyModel, services: ServiceCategory
   if (model === "restaurant" || model === "healthcare") return { frequency: { kind: "twice_monthly" }, reason: "Food-handling and sensitive environments are typically serviced twice monthly." };
   if ((model === "warehouse" || model === "large_industrial") && isRodentProgram(services)) return { frequency: { kind: "twice_monthly" }, reason: "Large dock-heavy facilities need device checks more often than monthly." };
   return { frequency: { kind: "monthly" }, reason: "Monthly service fits routine commercial prevention with this level of activity." };
-}
-
-/** The document title when nobody chose one. Follows the job, so a correction to a one-time job renames it. */
-export function autoTitle(p: Proposal): string {
-  const services = [...new Set(p.programs.flatMap((pr) => pr.services))];
-  const scopes = p.programs.map((pr) => scopeOf(p, pr));
-  const main = services.length && !(services.length > 2 && p.programs.length > 1) ? SERVICE_LABELS[services[0]].replace(/ (control|management|program|service|treatments?)$/i, "") : "Pest";
-  if (scopes.length && scopes.every((s) => s.install)) return `${main} ${scopes.flatMap((s) => s.routes).every((r) => r.key === "station") ? "Station" : "Device"} Installation`;
-  if (scopes.length && scopes.every((s) => s.once)) return `One-Time ${main} Service`;
-  return `${main} Management Program`.replace(/Management Management/, "Management");
-}
-
-/** A program's name when nobody chose one. */
-export function autoProgramName(p: Proposal, pr: ServiceProgram): string {
-  const s = scopeOf(p, pr);
-  if (s.install) return `${s.routes.every((r) => r.key === "station") ? "Station" : "Device"} installation`;
-  if (pr.services.length === 1) return SERVICE_LABELS[pr.services[0]];
-  return s.once ? "One-time service" : "Pest management program";
 }
 
 /** Offline reading of a request: deterministic, works with no connection or key. */

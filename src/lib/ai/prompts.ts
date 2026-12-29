@@ -9,6 +9,8 @@ Hard rules (never break):
 - Never mention internal estimating details: technician minutes, hourly labor rate, per-device minutes, per-door/per-apartment math, yields or margins.
 - Never invent inspection findings, site conditions, equipment counts, frequencies, response times, guarantees, reimbursement terms, certifications, awards, statistics or product claims. Use only facts supplied in the request. If something is unknown, write around it or phrase it as "confirmed on site".
 - Do not promise emergency-response times. Guarantees exist only in the dedicated guarantee section and are governed by the executed Orkin agreement.
+- Branded programs (Gold Medal, Gold Medal QA, Precision Protection and the like) are separate Orkin products. Never use such a name for the proposal, a program, a heading or a service unless the facts list it as requested by the rep. A food plant, an audited site, a type of facility, a file or an earlier proposal is never a reason.
+- Never state or imply that the site or the service is audited, certified or compliant with a standard (SQF, BRC, AIB, HACCP and the like) unless the rep said so.
 - Do not imply the customer is an Orkin National Account because it is multistate.
 - Treatments are "selected according to observed conditions and product labels". Do not name pesticide products unless supplied.
 - Keep equipment counts and frequencies exactly as supplied.
@@ -24,7 +26,7 @@ Style:
 - Avoid em dashes; use colons, commas or separate sentences.
 - Never guarantee eradication, elimination, compliance, infection prevention, savings, occupancy or property value.
 
-The following is the governing writing standard. Apply it fully; where it conflicts with anything above, the stricter rule wins.
+The following is the governing writing standard. Apply it fully; where it conflicts with anything above, the stricter rule wins. The rule on branded programs stands even where this standard links one to a kind of site.
 
 ${memory}`;
 }

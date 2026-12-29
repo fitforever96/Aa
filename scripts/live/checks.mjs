@@ -50,7 +50,7 @@ export function checkJob(p, x) {
   const f = factsOf(p);
   add(out, "job_customer", "Customer name", f.customer.includes(x.customer), f.customer);
   if (x.programs) add(out, "job_programs", `${x.programs} separate services`, f.programs.length === x.programs, `${f.programs.length} found`);
-  else add(out, "job_programs", "One service, nothing added", f.programs.length === 1, `${f.programs.length} found`);
+  else if (!x.anyPrograms) add(out, "job_programs", "One service, nothing added", f.programs.length === 1, `${f.programs.length} found`);
   const one = f.programs[0] ?? {};
   if (x.frequency === "custom") add(out, "job_frequency", `${x.perMonth} visits a month`, one.every === x.perMonth || one.every === x.perMonth * 12, `${one.frequency} ${one.every}`);
   else if (x.frequency) add(out, "job_frequency", `Schedule is ${x.frequency.replace("_", " ")}`, one.frequency === x.frequency, one.frequency);
@@ -154,6 +154,16 @@ export function checkPdf(text, pages, x) {
   const long = sentences(t).filter((s) => /[a-z]/.test(s) && s.split(" ").length >= 9);
   const twice = long.filter((s, i) => long.indexOf(s) !== i);
   add(out, "write_repeat", "No sentence appears twice", !twice.length, twice[0] ?? "none");
+  return out;
+}
+
+/** Branded programs and audit standards: in the title, the services, the file name and every page. */
+export function checkNames(p, pdf, names) {
+  const out = [];
+  const where = { "the title": p.title, "the services": (p.programs ?? []).map((x) => x.name).join(", "), "the file name": pdf.suggested, "the PDF": pdf.text.replace(/\s+/g, " ") };
+  if (names.must) add(out, "names_used", "The program that was asked for is named in the document", names.must.test(where["the PDF"]), where["the title"]);
+  const hit = names.never && Object.entries(where).map(([k, t]) => [k, String(t ?? "").match(names.never)?.[0]]).find(([, m]) => m);
+  if (names.never) add(out, "names_unasked", "No branded program or audit standard that nobody asked for", !hit, hit ? `“${hit[1]}” in ${hit[0]}` : `Title: ${where["the title"]}`);
   return out;
 }
 

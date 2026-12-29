@@ -3,11 +3,13 @@
 import type { ChatTurn, EquipmentItem, ID, Proposal, Story, StoryBlock } from "../types";
 import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion } from "../db";
 import { nowISO, uid } from "../ids";
-import { writeTerms } from "../quote/ledger";
+import { brandsIn, ownNames } from "../quote/brands";
+import { addTerm, writeTerms } from "../quote/ledger";
 import { mentionedAmounts, sentenceConflict, quoteFacts } from "../quote/match";
-import { autoProgramName, autoTitle } from "../quick/brief";
+import { autoProgramName, autoTitle } from "../quote/naming";
 import { composeStory } from "../story/compose";
 import { upgradeStory } from "../story/ai";
+import { storyOf } from "../story/resolve";
 import { coreCheck, diff } from "./changes";
 import { settleText } from "./local";
 
@@ -103,12 +105,19 @@ export async function writeBlock(id: ID, block: StoryBlock, title: string): Prom
 export async function dropSentence(id: ID, sentence: string): Promise<EditResult> {
   const base = await current(id);
   const p = structuredClone(base);
+  // In a title, a service name or the opening there is no sentence to take out: they are named again from the quote.
+  const { hero } = storyOf(p);
+  if ([p.title, ...p.programs.map((pr) => pr.name), hero.eyebrow, hero.title, hero.subtitle, hero.tagline].includes(sentence)) return editQuote(id, () => {}, { say: "Named the proposal after the services it sells." });
   const cut = (t: string) => t.replace(sentence, "").replace(/\s{2,}/g, " ").replace(/\s+([.,;])/g, "$1").trim();
   const story = editableStory(p);
   p.story = { ...story, updatedAt: nowISO(), blocks: story.blocks.flatMap((b): StoryBlock[] => (JSON.stringify(b).includes(JSON.stringify(sentence).slice(1, -1)) ? emptied(mapBlock(b, cut)) : [b])) };
   p.document.sections = p.document.sections.map((s) => ({ ...s, body: s.locked ? s.body : cut(s.body), callout: s.locked ? s.callout : cut(s.callout), items: s.locked ? s.items : s.items.map((i) => ({ ...i, body: cut(i.body) })).filter((i) => i.title || i.body) }));
   return save(base, p, reply("Took out a sentence that didn’t match the quote.", [`Removed “${sentence}”`]), { say: "Correct wording" });
 }
+
+/** The rep confirms that this sale is the branded program a sentence names. */
+export const approveName = (id: ID, sentence: string): Promise<EditResult> =>
+  editQuote(id, (p) => brandsIn(sentence, ownNames(p)).forEach((b) => addTerm(p, { kind: "program_name", programId: null, state: "confirmed", origin: "editor", source: "Confirmed by you.", text: b.name })), { say: "Confirmed the program name for this sale." });
 
 // ───────────────────────── Text fields of a block ─────────────────────────
 

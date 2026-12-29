@@ -7,7 +7,7 @@ import { AlertTriangle, Check, ChevronDown, CircleDashed } from "lucide-react";
 import { Card, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
-import { dropSentence, editQuote } from "@/lib/composer/edit";
+import { approveName, dropSentence, editQuote } from "@/lib/composer/edit";
 import { FIX_LABEL, type Finding, type FixKind, type MatchReport } from "@/lib/quote/match";
 import type { Proposal } from "@/lib/types";
 
@@ -39,9 +39,9 @@ export function MatchCard({ proposal, report, checking, busy, commit, onAnswer, 
   const fix = async (f: Finding, kind: FixKind) => {
     setFixing(f.id);
     try {
-      const run = async () => (kind === "wording" && f.sentence ? await dropSentence(proposal.id, f.sentence) : await editQuote(proposal.id, () => {}, { say: "Brought the document up to date with the quote.", stamp: commit ? undefined : proposal.updatedAt })).proposal;
+      const run = async () => (kind === "wording" && f.sentence ? await dropSentence(proposal.id, f.sentence) : kind === "approve" && f.sentence ? await approveName(proposal.id, f.sentence) : await editQuote(proposal.id, () => {}, { say: "Brought the document up to date with the quote.", stamp: commit ? undefined : proposal.updatedAt })).proposal;
       await (commit ? commit(run) : run());
-      toast(kind === "wording" ? "Wording corrected. The PDF is being checked again." : "The document is being checked again.", "ok");
+      toast(kind === "wording" ? "Wording corrected. The PDF is being checked again." : kind === "approve" ? "Noted. The program name can be used in this proposal." : "The document is being checked again.", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "That couldn't be corrected here.", "error");
     } finally {
@@ -100,6 +100,12 @@ export function MatchCard({ proposal, report, checking, busy, commit, onAnswer, 
                   <dt className="sr-only">Consequence</dt>
                   <dd className="text-ink2">{f.consequence}</dd>
                 </div>
+                {f.locked && (
+                  <div>
+                    <dt className="sr-only">Why it wasn’t updated</dt>
+                    <dd className="text-ink3">You locked this section, so the change left it alone.</dd>
+                  </div>
+                )}
               </dl>
               <div className="mt-2.5 flex flex-wrap gap-2">{f.fixes.map((k, i) => button(f, k, i === 0))}</div>
             </li>

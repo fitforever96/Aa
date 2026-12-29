@@ -6,6 +6,7 @@ import { formatMoney, roundCents } from "../engine/money";
 import { allocationFromCatalog } from "../factories";
 import { nowISO, uid } from "../ids";
 import { detectServices } from "../commands/parse";
+import { brandOf, brandsAsked, brandsIn, ownNames } from "./brands";
 import { factsOf, readFacts, splitEvidence, type DeviceKey, type Fact, type FactOf } from "./read";
 
 /**
@@ -54,7 +55,7 @@ export const termsOf = (p: Pick<Proposal, "terms">): QuoteTerm[] => p.terms ?? [
 const sameSubject = (a: QuoteTerm, b: QuoteTerm) =>
   a.kind === b.kind &&
   a.programId === b.programId &&
-  (a.kind === "devices" ? a.device === b.device && (a.status ?? "") === (b.status ?? "") : a.kind === "coverage" || a.kind === "cover_all" ? !a.device || !b.device || a.device === b.device : a.kind === "price" ? a.phase === b.phase && (a.phase !== "charge" || same(a.text, b.text)) : a.kind === "record" || a.kind === "concern" || a.kind === "instruction" || a.kind === "left_out" ? same(a.text, b.text) : true);
+  (a.kind === "devices" ? a.device === b.device && (a.status ?? "") === (b.status ?? "") : a.kind === "coverage" || a.kind === "cover_all" ? !a.device || !b.device || a.device === b.device : a.kind === "price" ? a.phase === b.phase && (a.phase !== "charge" || same(a.text, b.text)) : a.kind === "record" || a.kind === "concern" || a.kind === "instruction" || a.kind === "left_out" ? same(a.text, b.text) : a.kind === "program_name" ? brandOf(a.text) === brandOf(b.text) : true);
 const same = (a?: string, b?: string) => (a ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === (b ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Later directions replace the earlier ones they contradict. */
@@ -89,6 +90,11 @@ export function addTerm(p: Proposal, t: Omit<QuoteTerm, "id" | "at"> & { at?: st
   }
   p.terms = [...list.filter((o) => o.id !== term.id && !sameSubject(term, o) && !(overlaps(term, o) && REPLACES.some((r) => r(term, o)))), term];
   return term;
+}
+
+/** Keep what the rep said about branded programs: named on request, or ruled out. */
+export function noteNames(p: Proposal, text: string, origin: TermOrigin = "request"): void {
+  for (const b of brandsAsked(text, ownNames(p))) addTerm(p, { kind: "program_name", programId: null, state: b.on ? "confirmed" : "excluded", origin, source: b.source, text: b.name });
 }
 
 /** Take a service off the quote with everything that was agreed for it. It is remembered, so that no sentence goes on offering it. */
@@ -190,6 +196,7 @@ export function applyDirections(p: Proposal, text: string, catalog: EquipmentIte
   const origin = opts.origin ?? "request";
   const out: Reconciled = { applied: [], questions: [] };
   const { directions } = splitEvidence(text);
+  noteNames(p, text, origin);
   const read = directions ? readFacts(directions) : [];
   const programOf = binder(p, read);
   const facts = opts.accept ? read.filter((f) => opts.accept!(f, programOf(f))) : read;
@@ -598,6 +605,11 @@ export function coverageConflict(p: Proposal): string | null {
  * something the rep had excluded is not silently accepted; it shows up under Matches your instructions.
  */
 export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTerm[] }): void {
+  // A title or a service name typed by hand is the rep's own choice.
+  const names = (x: Proposal) => brandsIn([x.title, ...x.programs.map((pr) => pr.name)].join("\n"), ownNames(x));
+  const [had, has] = [names(before), names(after)];
+  for (const b of has) if (!had.some((x) => x.key === b.key)) addTerm(after, { kind: "program_name", programId: null, state: "confirmed", origin: "editor", source: "Named by you.", text: b.name });
+  if (had.length > has.length) dropTerms(after, (t) => t.kind === "program_name" && t.origin === "editor" && !has.some((x) => x.key === brandOf(t.text)));
   if (!after.terms?.length) return;
   const at = nowISO();
   const edited = (t: QuoteTerm, patch: Partial<QuoteTerm>, was: string) => {

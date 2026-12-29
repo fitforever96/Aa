@@ -3,6 +3,7 @@ import { countWord, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { profitOf } from "../engine/profit";
+import { brandOf, brandsAllowed, brandsIn, ownNames, unaskedName } from "./brands";
 import { chargesOf, UNIT_LABEL, type Charge } from "./charges";
 import { hashOf } from "./key";
 import { coverageConflict, deviceNoun, leftOut, termsOf, type LeftOut } from "./ledger";
@@ -17,8 +18,8 @@ import { extraWork } from "../writer/promises";
  * whether a proposal has all its parts.
  */
 
-export type FixKind = "wording" | "expand" | "manual" | "answer" | "refresh";
-export const FIX_LABEL: Record<FixKind, string> = { wording: "Correct wording", expand: "Model expanded scope", manual: "Review manually", answer: "Answer the question", refresh: "Refresh the document" };
+export type FixKind = "wording" | "expand" | "manual" | "answer" | "refresh" | "approve";
+export const FIX_LABEL: Record<FixKind, string> = { approve: "It’s approved for this sale", wording: "Correct wording", expand: "Model expanded scope", manual: "Review manually", answer: "Answer the question", refresh: "Refresh the document" };
 
 export interface Finding {
   id: string;
@@ -34,6 +35,8 @@ export interface Finding {
   programId?: ID | null;
   /** The document sentence that has to change. */
   sentence?: string;
+  /** It stands in a section the rep locked, so no update touched it. */
+  locked?: boolean;
   /** Work the document describes beyond the quote, ready to be priced. */
   scope?: { device?: string; perVisit?: number | "all"; total?: number; frequency?: FrequencySpec };
 }
@@ -56,6 +59,7 @@ export interface MatchReport {
 }
 
 const NEG = /\b(?:no|not|never|without|excluded?|excludes|exclusions?|outside (?:the )?scope|separately|separate written|instead of|rather than|isn't|aren't|won't|doesn't|don't|cannot)\b/i;
+const TURNED_DOWN = /\b(?:rather than|instead of|as opposed to)\b[^,;:.]*/gi;
 const COMPARES = /\bbetween (?:weekly|monthly|quarterly|annual|scheduled|two-week) (?:services?|visits?|checks?|inspections?)\b|\b(?:rather than|instead of|unlike|than|if|when|until|unless|only when|would|could|versus|compared)\b/i;
 const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = (n: number) => n.toLocaleString("en-US");
@@ -92,6 +96,10 @@ export interface QuoteFacts {
   /** Devices or apartments take turns, so some of them wait for a later visit. */
   rotates: boolean;
   leftOut: LeftOut[];
+  /** Branded Orkin programs the rep asked for by name. */
+  brands: Set<string>;
+  /** The customer's and the site's names, which may contain anything. */
+  own: string[];
   /** What the site reported, which may name the subject of a service that was taken off. */
   concerns: string[];
   /** Everything the rep wrote. */
@@ -112,6 +120,8 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
     noSize: termsOf(p).some((t) => t.kind === "site_size"),
     rotates: p.programs.some((pr) => !!pr.apartmentsPerVisit || routesOf(pr).some((r) => r.coverage.rotates)),
     leftOut: leftOut(p),
+    brands: brandsAllowed(p),
+    own: ownNames(p),
     concerns: termsOf(p).filter((t) => t.kind === "concern" && t.text).map((t) => t.text!),
     asked: [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`)].join("\n"),
     source: (kind) => termsOf(p).find((t) => t.kind === kind)?.source ?? "",
@@ -161,7 +171,12 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
 
   if (LEAK.test(s)) return { kind: "leak", title: "Internal information", source: "", consequence: "Costs, margins, labor time and negotiation notes stay inside the company.", fixes: ["wording"] };
 
-  const facts = readFacts(s);
+  const name = unaskedName(s, q);
+  if (name?.kind === "brand") return { kind: "brand", title: `“${name.said}” is named, but nobody asked for it`, source: "", consequence: "It is a separate Orkin program with its own standard. The type of site or an audit doesn’t make a job one of them.", fixes: ["wording", "approve", "manual"] };
+  if (name && (name.kind === "standard" || scope === "all")) return { kind: "standard", severity: name.kind === "audit" ? "warn" : "fail", title: name.kind === "audit" ? "An audit nobody mentioned" : `“${name.said}” is claimed, but nobody mentioned it`, source: "", consequence: "The customer could read it as a statement about their site or as something the service delivers.", fixes: ["wording", "manual"] };
+
+  // "Keep the rotation rather than checking all 120 at every visit" offers the rotation, not the rest.
+  const facts = readFacts(s.replace(TURNED_DOWN, " "));
   const of = <K extends Fact["kind"]>(k: K) => facts.filter((f): f is FactOf<K> => f.kind === k);
 
   // Amounts.
@@ -357,6 +372,8 @@ export function termLabel(t: QuoteTerm): string {
       return "Leave out the building size";
     case "left_out":
       return `${t.text} taken off`;
+    case "program_name":
+      return t.state === "excluded" ? `Not a ${t.text} proposal` : `Named ${t.text}`;
     default:
       return t.text ?? "";
   }
@@ -487,6 +504,8 @@ function inDocument(q: QuoteFacts, t: QuoteTerm, text: string): "ok" | "missing"
       return covers(text, t.text ?? "") ? "ok" : "missing";
     case "concern":
       return covers(text, t.text ?? "", 0.5) ? "ok" : "missing";
+    case "program_name":
+      return t.state === "excluded" ? "not_needed" : brandsIn(text).some((b) => b.key === brandOf(t.text)) ? "ok" : "missing";
     default:
       return "not_needed";
   }
@@ -516,15 +535,17 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; mentio
   if (clash) add({ severity: "fail", title: "The rotation numbers don't add up", source: q.source("coverage") || q.source("cover_all"), found: clash, consequence: "The promise can't be kept with this many visits.", where: "job", fixes: ["answer", "manual"] });
 
   // Sentences the customer will read.
+  const locked = new Set(storyOf(p).blocks.flatMap((b) => (b.locked ? blockTexts(b).flatMap(splitSentences) : [])));
   const check = (s: string, scope: "all" | "strict") => {
     const c = sentenceConflict(q, s, scope);
     if (!c) return;
     const { kind, severity, ...rest } = c;
     void kind;
-    add({ severity: severity ?? "fail", ...rest, found: `“${clip(s)}”`, sentence: s, where: "document" });
+    add({ severity: severity ?? "fail", ...rest, found: `“${clip(s)}”`, sentence: s, where: "document", ...(locked.has(s) ? { locked: true } : {}) });
   };
   // "Keep drains clean" asks something of the customer. It doesn't offer a drain service.
   const theirs = new Set(storyOf(p).blocks.flatMap((b) => (b.kind === "twoLists" ? b.left.items.flatMap(splitSentences) : [])).concat(p.document.sections.filter((s) => s.type === "customer_responsibilities").flatMap((s) => splitSentences(s.body))));
+  for (const name of [p.title, ...p.programs.map((pr) => pr.name)]) check(name, "all");
   documentSentences(p).forEach((s) => theirs.has(s) && q.leftOut.some((x) => x.named(s)) ? undefined : check(s, "all"));
   if (opts.pdfText?.trim()) pdfSentences(opts.pdfText).forEach((s) => check(s, "strict"));
 

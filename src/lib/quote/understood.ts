@@ -156,6 +156,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     else if (t.kind === "record") add(t, "Reporting", t.text ?? "");
     else if (t.kind === "concern") add(t, t.basis === "observed" ? "Inspection finding" : "Reported concern", t.text ?? "");
     else if (t.kind === "left_out" && off.some((x) => x.term === t)) add(t, `${t.text} taken off`, "The document no longer offers it.");
+    else if (t.kind === "program_name") add(t, t.state === "excluded" ? `Not ${t.text}` : t.text ?? "", t.state === "excluded" ? "The name stays out of the document." : "The proposal uses this program name because you asked for it.");
     else if (t.kind === "price" && t.state === "unknown") add(t, `${money(t.cents ?? 0)} not placed`, "This amount needs a decision before it can be used.");
   }
   if (shared.length) groups.push({ programId: null, name: "Whole proposal", items: shared });

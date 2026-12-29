@@ -186,7 +186,7 @@ function readCoverage(r: Reader): Body[] {
   if (all) out.push({ kind: "coverage", all: true, count: all[1] ? int(all[1]) : undefined, device });
 
   // "60 stations on the first visit and the other 60 on the second", "40, 40 and 40"
-  const first = out.some((f) => f.kind === "coverage") ? null : r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:the\\s+|those\\s+)?(?:${N}\\s+)?)?(?:${ANY}\\s*)?(?:(?:on|at|during|in)\\s+)?(?:the\\s+|your\\s+)?(?:1st|first)\\s+${VISIT}(?:\\s+(?:each|every|per|of the|of each|of every)\\s+month)?\\b`));
+  const first = out.some((f) => f.kind === "coverage") ? null : r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s+)?)?(?:${ANY}\\s*)?(?:(?:on|at|during|in)\\s+)?(?:the\\s+|your\\s+)?(?:1st|first)\\s+${VISIT}(?:\\s+(?:each|every|per|of the|of each|of every)\\s+month)?\\b`));
   if (first) {
     const groups = [int(first[1])];
     let rest = false;
@@ -203,7 +203,7 @@ function readCoverage(r: Reader): Body[] {
 
   // "60 per visit", "60 of the 120 stations at each visit"
   if (!first && !out.some((f) => f.kind === "coverage")) {
-    const per = r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:the\\s+|those\\s+|its\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?(?:inspected|serviced|checked|covered)?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
+    const per = r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?(?:inspected|serviced|checked|covered)?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
     if (per && !/^\s*[12]\s*$/.test(per[1])) out.push({ kind: "coverage", count: int(per[1]), of: per[2] ? int(per[2]) : undefined, device });
     else if (!per) {
       // "at each visit, inspect 60 stations"
@@ -288,8 +288,8 @@ export function readCadence(sentence: string): FrequencySpec | null {
     .replace(/\b(?:instead of|rather than|not|versus|vs\.?|no longer)\s+(?:a\s+|the\s+)?(?:\w+[\s-]+){0,2}?(?:weekly|monthly|biweekly|bi-weekly|quarterly|annual\w*|semi-?annual\w*|twice monthly|visits?(?:\s+(?:a|per)\s+\w+)?)\b/g, " ")
     .replace(/\bfrom\s+(?:\w+[\s-]+){0,2}?(?:weekly|monthly|biweekly|bi-weekly|quarterly|annual\w*|\d+ visits? (?:a|per) \w+)\s+to\b/g, " ")
     .replace(/\b(?:no|without|remove|drop|cancel|exclude|skip)\s+(?:(?:the|any|all)\s+)?(?:recurring|ongoing|monthly|weekly|follow[- ]?up)\b/g, " ")
-    // Billing words are not a schedule.
-    .replace(/\b(?:monthly|weekly|annual|yearly)\s+(?:price|charge|fee|rate|billing|bill|invoice|payment|cost|amount|total|report\w*|summary)\b/g, " ")
+    // Billing and record words are not a schedule, and a "monthly cycle" doesn't say how many visits it takes.
+    .replace(/\b(?:monthly|weekly|annual|yearly)\s+(?:price|charge|fee|rate|billing|bill|invoice|payment|cost|amount|total|report\w*|summary|record\w*|log|cycle|rotation|round|coverage|comparison|trend|history|picture)\b/g, " ")
     .replace(/\bbilled\s+(?:monthly|quarterly|annually|once)\b/g, " ")
     .replace(/\bmonth[- ]to[- ]month\b/g, " ")
     // "Both monthly visits" are two a month, and "the second monthly visit" doesn't say how many there are.

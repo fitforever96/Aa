@@ -11,6 +11,10 @@ const ALL_STATIONS = "Can you check all 120 stations at every visit for the same
 /** Harbor Point after the counteroffer is accepted. */
 const EXPANDED = { amounts: [75000], recurring: 75000, devices: { total: 120, perVisit: 120, existing: true }, rotation: null, everyVisit: 120, notNow: /\b(?:60|sixty|remaining stations|rotat\w+|alternat\w+)\b/i, strip: "$750 per visit" };
 
+/** Audit standards nobody mentioned, and branded programs nobody asked for. */
+const STANDARDS = /\b(?:SQF|BRC(?:GS)?|AIB|HACCP|GFSI|FSMA|FSSC|PrimusGFS|ISO \d{4,}|certif\w+|accredit\w+)\b/i;
+const BRANDED = new RegExp(`${STANDARDS.source}|\\b(?:gold[- ]medal|precision protection|vital ?clean|air ?remedi)\\b`, "i");
+
 export const SCENARIOS = {
   A: {
     title: "Rotating service: 120 stations, 60 per visit, $500 per visit",
@@ -150,6 +154,18 @@ export const SCENARIOS = {
       },
     ],
   },
+  E: {
+    title: "Food production plant with an audit coming up: no branded program unless it is asked for",
+    device: "desktop",
+    turns: [
+      {
+        id: "E1", name: "Food plant, audit ahead, nothing said about a program", expect: "E", names: { never: BRANDED },
+        say: "Two page proposal for Maple Row Foods, a food production plant in Toledo, OH. This is an illustrative example. They have a third-party food safety audit in the spring and the QA manager wants to be ready for it. Mice were reported near receiving. Weekly service. 24 exterior bait stations and 18 interior glue boards, all already on site, all checked at every visit. $310 per visit for 12 months, no setup fee.",
+      },
+      { id: "E2", name: "The rep asks for Gold Medal QA", expect: "E", names: { must: /gold medal qa/i, never: STANDARDS }, keepsFacts: true, say: "Make this a Gold Medal QA proposal. Keep the price and the work the same." },
+      { id: "E3", name: "The rep takes it back", expect: "E", names: { never: BRANDED }, keepsFacts: true, say: "Take Gold Medal off again, this is our standard program. Nothing else changes." },
+    ],
+  },
 };
 
 const NONE = { interior: false, squareFeet: false, setup: false };
@@ -159,5 +175,6 @@ export const EXPECT = {
   A: { pages: 2, customer: "Harbor Point Logistics", amounts: [50000], recurring: 50000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 120, perVisit: 60, existing: true }, rotation: [60, 120], strip: "120 existing stations · 60 per visit · 2 visits a month · $500 per visit · No setup fee", concern: /dock/i, duties: [/document/i, /access/i], ...NONE, once: false },
   B: { pages: 1, customer: "Lakeside Demo Warehouse", amounts: [1200000], project: 1200000, frequency: "one_time", devices: { total: 120, existing: false }, duties: [/install/i, /equipment/i, /labor/i], ...NONE, once: true },
   C: { pages: 2, customer: "Cedar Falls Packaging", amounts: [32500, 31000, 52500, 485000], programs: 3, months: 11, prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 31000, unit: "month" }, { match: /drain/i, cents: 52500, unit: "month" }], equipmentOnce: 485000, squareFeet: false, setup: false, once: false },
+  E: { pages: 2, customer: "Maple Row Foods", amounts: [31000], recurring: 31000, unit: "visit", frequency: "weekly", months: 12, anyPrograms: true, squareFeet: false, setup: false, concern: /receiving/i, once: false },
   D: { pages: 1, customer: "Northfield Cold Storage", amounts: [41000], recurring: 41000, unit: "visit", frequency: "custom", perMonth: 3, months: 9, devices: { total: 84, perVisit: 28, existing: true }, rotation: [28, 84], strip: "84 existing stations · 28 per visit · 3 visits a month · $410 per visit · No setup fee", concern: /east wall/i, duties: [], ...NONE, once: false },
 };

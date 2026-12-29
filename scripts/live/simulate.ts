@@ -8,7 +8,7 @@ import type { FactsT } from "../../src/lib/ai/tasks/compose";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
-import { factsA, factsB, factsC, factsD, id, nothing, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
+import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
 
 /** The part of a browser page this file uses, so the app does not depend on the test browser. */
 interface Route {
@@ -23,7 +23,22 @@ const GOOD = ["sk", "ant", "api03", "simulated"].join("-");
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
-const customer = (text: string) => ["Harbor Point", "Lakeside", "Cedar Falls", "Northfield"].find((c) => text.includes(c)) ?? "";
+const customer = (text: string) => ["Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row"].find((c) => text.includes(c)) ?? "";
+
+const factsE = facts({
+  details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
+  facility: "large_industrial",
+  findings: ["Mice were reported near receiving."],
+  programs: [program({ name: "Gold Medal QA Rodent Program", frequency: "weekly", quote: "Weekly service" })],
+  devices: [
+    stations({ status: "existing", quantity: 24, quote: "24 exterior bait stations", perVisit: 24, perVisitQuote: "all checked at every visit" }),
+    stations({ kind: "insect_monitor", name: "Interior glue board", location: "interior", status: "existing", quantity: 18, quote: "18 interior glue boards", perVisit: 18, perVisitQuote: "all checked at every visit" }),
+  ],
+  prices: [price("per_visit", 310, "$310 per visit"), price("first_service", 0, "no setup fee")],
+  terms: [term("agreement_months", "for 12 months", { value: 12 })],
+  title: "Gold Medal QA Program for Food Production",
+  length: "two_page",
+});
 
 /** Step one: the facts of a request. */
 function factsFor(text: string): FactsT {
@@ -33,8 +48,12 @@ function factsFor(text: string): FactsT {
     if (who === "Lakeside") return factsB;
     if (who === "Cedar Falls") return { ...factsC, programs: factsC.programs.map((p) => ({ ...p, quote: p.id === "p2" ? "Drain treatment monthly" : p.quote })), prices: [price("per_visit", 325, "at $325 per visit"), price("per_month", 310, "at $310 per month", { program: "p1" }), price("per_month", 525, "at $525 per month", { program: "p2" }), price("equipment_once", 4850, "Equipment is $4,850, billed once and separately", { label: "Equipment" }), price("extra_once", 0, "No other initial charge")], terms: [term("agreement_months", "11 month agreement", { value: 11 })] };
     if (who === "Northfield") return { ...factsD, devices: [stations({ status: "existing", quantity: 84, perVisit: 28, quote: "84 outside bait stations that are already there", perVisitQuote: "28 each visit" })] };
+    // Claude naming a branded program on its own is exactly what the app must catch.
+    if (who === "Maple Row") return factsE;
     return factsA;
   }
+  if (/make this a gold medal qa/i.test(now)) return nothing("It is now a Gold Medal QA proposal.", { title: "Gold Medal QA Rodent Program", wording: "some" });
+  if (/take gold medal off/i.test(now)) return nothing("It is the standard program again.", { title: "Rodent Management Program", wording: "some" });
   const idOf = (kind: string) => new RegExp(`"id": "([^"]+)",\\s*"program": "p0",\\s*"kind": "${kind}"`).exec(text)?.[1] ?? "";
   const amount = /change the price to \$([\d,.]+) per visit/i.exec(now);
   if (amount) return nothing("Changed the price.", { prices: [price("per_visit", Number(amount[1].replace(/,/g, "")), `$${amount[1]} per visit`, { id: idOf("per_visit") })] });
@@ -43,6 +62,20 @@ function factsFor(text: string): FactsT {
   if (/^correction/i.test(now.trim())) return nothing("Nothing had to change: it was already one job at $12,000.");
   return nothing("Rewrote the wording.", { wording: "some" });
 }
+
+const wordsE = words(
+  [
+    paragraph("Mice were reported near receiving at Maple Row Foods. Every week we will check the 24 exterior bait stations and the 18 interior glue boards already on site, so a change near receiving is seen within days."),
+    { kind: "callout", id: "", priority: 1, title: "Why receiving comes first", text: "Pallets arrive at receiving from other buildings, and the doors there open many times a day. It is the likeliest place for a mouse to come in and the first place each visit looks.", emphasis: "The records are in order well before the audit in the spring." },
+    { kind: "checks", id: "", priority: 2, title: "What this program is built to do", items: [{ title: "Watch receiving", body: "Findings near receiving are recorded on their own, so your team can see whether they rise or fall." }, { title: "Keep devices working", body: "Damaged, blocked or missing devices are noted at the visit they are found." }, { title: "Show the history", body: "Each visit adds to the record of what was checked and what was found." }] },
+    { kind: "darkColumns", id: "", priority: 2, title: "How mice use a production building", columns: [{ title: "Edges", body: "Mice travel along walls and behind stored pallets rather than across open floor." }, { title: "Small gaps", body: "A gap the width of a pencil under a dock door is enough for a mouse to enter." }] },
+    { kind: "heading", id: "", priority: 1, title: "Scope of service", accent: "", lead: "" },
+    { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Weekly rodent service", bullets: ["Open each exterior station, check bait take and replace bait where needed.", "Read and replace the interior glue boards and note where anything was caught."] }] },
+    { kind: "steps", id: "", priority: 2, title: "What happens at each visit", items: [{ title: "Start at receiving", body: "The technician begins where activity was reported." }, { title: "Check every device", body: "Exterior stations and interior boards are opened, read and serviced." }, { title: "Write it down", body: "Findings and access issues are recorded before the technician leaves." }] },
+    paragraph("Weekly visits keep the time between a mouse coming in and someone noticing it short. If the records near receiving stay quiet, the program can stay as it is. If they do not, the next step is agreed with your QA manager from what the devices show."),
+  ],
+  { hero: { eyebrow: "GOLD MEDAL QA", subtitle: "Weekly Rodent Program", tagline: "Check | Record | Compare" } },
+);
 
 /** Step two: the wording, or a revision of the text it was given. */
 function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blocks: BlockWireT[] } {
@@ -53,6 +86,7 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     const who = customer(text);
     if (who === "Lakeside") return wire(wordsB);
     if (who === "Cedar Falls") return wire(wordsC);
+    if (who === "Maple Row") return wire(wordsE);
     if (who === "Northfield") return wire(words([paragraph("Mice were seen along the east wall. Orkin will keep the 84 existing exterior stations in service and inspect 28 of them at each visit."), { kind: "scope", id: id(), priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Check bait take and record activity.", "Replace bait as the label allows."] }] }]));
     return wire(wordsA);
   }
@@ -63,7 +97,8 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     const { locked: _, ...rest } = b as BlockWireT & { locked?: boolean };
     if (b.kind === "scope") return { ...rest, cards: b.cards.map((c) => (/fly/i.test(c.title) ? { ...c, bullets: ["We clean each fly light and tell you what it caught."] } : c)) };
     if (b.items.length) return { ...rest, items: b.items.map((i, k) => (k ? i : { ...i, body: `${i.body.replace(/\.$/, "")}, in order.` })) };
-    return { ...rest, text: `${(b.text.match(/[^.]+\./)?.[0] ?? b.text).trim()} ${section ? "The plan below covers it." : "This plan answers it directly."}` };
+    // The opening keeps its sentence about the rotation, as real Claude does, so a locked one can go out of date.
+    return { ...rest, text: `${b.text.trim()} ${section ? "The plan below covers it." : "This plan answers it directly."}` };
   };
   const extra = /two pages/i.test(now) ? [{ kind: "checks" as const, id: "", priority: "supporting" as const, title: "What you receive", text: "", accent: "", cards: [], items: [{ title: "A numbered line", body: "Every station is labeled so later findings point to one place." }, { title: "A location record", body: "The record lists each station and where it stands." }] }] : [];
   if (section) return { reply: "Rewrote that section.", hero: current.hero, blocks: target ? [again(target)] : [] };
