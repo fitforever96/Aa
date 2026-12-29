@@ -130,6 +130,10 @@ export function checkPdf(text, pages, x) {
   // Things no customer document may contain.
   const secret = t.match(/\b(?:profit|margin|commission|labor rate|hourly cost|technician[- ](?:hours|minutes)|person[- ]hours|walk[- ]away|floor price|negotiat\w+|worksheet)\b/i);
   add(out, "pdf_private", "No internal costs, margins or strategy", !secret, secret?.[0] ?? "none");
+  // Step titles are printed in capitals, so "walk" is only matched the way it is written in a sentence.
+  const extra = promised(t, /\b(?:walk-?through|(?:staff|team|employee) training|(?:review|quarterly|annual|kick-?off) meetings?|business review|(?:site|station|device|placement) map|free of charge|complimentary|at no (?:additional |extra )?(?:charge|cost))\b/i);
+  extra.push(...promised(t, /\b[Ww]alk (?:the|your)\b[^.]{0,60}\bwith (?:you|your)/));
+  add(out, "pdf_extras", "No extra work that nobody priced", !extra.length, extra[0] ?? "none");
   const promise = promised(t, /\b(?:within \d+ hours|24[- ]?hour|same[- ]day|guarantee[sd]? (?:to )?(?:eliminat\w+|eradicat\w+|results)|(?:eliminate|eradicate) all|100%|pest[- ]free)\b/i);
   add(out, "pdf_promises", "No response-time or elimination promises", !promise.length, promise[0] ?? "none");
   const start = t.match(new RegExp(`\\b(?:begin|start|commenc)\\w* (?:on|by|in|the week of) (?:the \\w+ of )?${MONTH}`, "i"));
@@ -143,5 +147,27 @@ export function checkPdf(text, pages, x) {
   const long = sentences(t).filter((s) => /[a-z]/.test(s) && s.split(" ").length >= 9);
   const twice = long.filter((s, i) => long.indexOf(s) !== i);
   add(out, "write_repeat", "No sentence appears twice", !twice.length, twice[0] ?? "none");
+  return out;
+}
+
+const squash = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Everything Claude and the app put in the document has to be on the pages, each title above its own content. */
+export function checkStory(p, text) {
+  const out = [];
+  const blocks = p.story?.blocks ?? [], printed = squash(text);
+  const cards = blocks.flatMap((b) => (b.kind === "scope" ? b.cards : []));
+  add(out, "story_services", "Every service has its description", cards.length === (p.programs ?? []).length && cards.every((c) => c.bullets.length > 0), `${cards.length} of ${(p.programs ?? []).length}`);
+  const gone = cards.filter((c) => !printed.includes(squash(c.title)) || !c.bullets.slice(0, 2).every((b) => printed.includes(squash(b))));
+  add(out, "story_printed", "Every service description is printed", !gone.length, gone.map((c) => c.title).join(", ") || "all");
+  // A title with nothing under it: the next words on the page are another title.
+  const named = blocks.filter((b) => ["checks", "steps"].includes(b.kind) && b.title).map((b) => squash(b.title));
+  const heads = blocks.filter((b) => b.kind === "heading").map((b) => squash(b.title + b.accent)), labels = blocks.filter((b) => b.kind === "label").map((b) => squash(b.text));
+  const alone = (titles, others) => titles.filter((h) => { const at = printed.indexOf(h); return at >= 0 && others.some((o) => o !== h && o.length > 5 && printed.startsWith(o, at + h.length)); });
+  const orphans = [...alone(heads, heads), ...alone(labels, [...labels, ...heads, ...named])];
+  add(out, "story_titles", "No title without content under it", !orphans.length, orphans.join(", ") || "none");
+  // The same point twice inside a card.
+  const words = (s) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
+  const double = cards.flatMap((c) => c.bullets.flatMap((a, i) => c.bullets.slice(0, i).filter((b) => { const x = words(a), y = words(b); return [...x].filter((w) => y.has(w)).length / Math.min(x.size, y.size) > 0.8; }).map(() => a)));
+  add(out, "story_twice", "No bullet repeats another", !double.length, double[0] ?? "none");
   return out;
 }

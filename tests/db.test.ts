@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, it, expect, beforeEach } from "vitest";
-import { StudioDB, setDB, ensureSeeded, getSettings, activeAssumptionVersion, publishAssumptions, saveProposal, snapshotVersion, restoreVersion, exportBackup, importBackup } from "@/lib/db";
+import { StudioDB, setDB, ensureSeeded, getSettings, updateSettings, activeAssumptionVersion, publishAssumptions, saveProposal, snapshotVersion, restoreVersion, exportBackup, importBackup } from "@/lib/db";
 import { newProposal, allocationFromCatalog } from "@/lib/factories";
 import { priceProgram } from "@/lib/engine/pricing";
 import { cloneAssumptions } from "@/lib/engine/assumptions";
@@ -30,6 +30,10 @@ describe("Persistence", () => {
     expect(await d.historical.count()).toBe(0); // confidential history ships only in the private data pack
     const tin = await d.equipment.get("eq_tin_cat");
     expect(tin!.unitPriceCents).toBeNull(); // historical prices are never applied
+  });
+  it("keeps every change when two settings are saved at almost the same moment", async () => {
+    await Promise.all([updateSettings((s) => void (s.profile.name = "Jordan Sample"), d), updateSettings((s) => void (s.profile.phone = "(313) 555-0142"), d), updateSettings((s) => void (s.profile.title = "Account Manager"), d)]);
+    expect((await getSettings(d)).profile).toMatchObject({ name: "Jordan Sample", phone: "(313) 555-0142", title: "Account Manager" });
   });
   it("proposals survive a new connection (page refresh)", async () => {
     const p = await makeProposal();

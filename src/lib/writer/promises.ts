@@ -17,3 +17,18 @@ export function forbiddenPromise(sentence: string): string | null {
   if (/\bnational account/i.test(sentence)) return "it claims a National Account.";
   return null;
 }
+
+/** Work that takes time or money. A proposal may offer it only when the rep asked for it. */
+const EXTRAS: [RegExp, string][] = [
+  [/\bwalk-?throughs?\b|\bwalk (?:the|your|through)\b[^.]{0,60}\bwith (?:you|your|the site|a site|a contact)\b/i, "a walk-through"],
+  [/\b(?:staff|employee|team|tenant|resident) training\b|\btrain(?:ing)? (?:for )?(?:your|the) (?:staff|team|employees|residents|tenants)\b/i, "training"],
+  [/\b(?:review|planning|quarterly|annual|monthly|kick-?off) meetings?\b|\bbusiness reviews?\b|\bmeet with (?:you|your)\b/i, "meetings"],
+  [/\b(?:site|station|device|placement|digital) maps?\b|\bmaps? (?:of|showing) (?:every|each|all|the)\b/i, "a map"],
+  [/\bat no (?:additional |extra |added )?(?:charge|cost)\b|\bfree of charge\b|\bcomplimentary\b|\bfree (?:replacements?|service|visits?|inspections?)\b/i, "free work"],
+  [/\b(?:extra|additional|unscheduled|unlimited) (?:service )?(?:visits?|calls?)\b/i, "extra visits"],
+];
+
+/** Extra work a sentence offers, unless the rep's own words ask for the same thing. */
+export function extraWork(sentence: string, asked: string): string | null {
+  return EXTRAS.find(([re]) => re.test(sentence) && !re.test(asked))?.[1] ?? null;
+}

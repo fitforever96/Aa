@@ -40,7 +40,7 @@ export function stepsFor(p: Proposal): { title: string; items: SectionItem[] } |
     return {
       title: "How the installation is carried out",
       items: [
-        { title: "Confirm locations", body: `Walk the site with your contact and agree on each ${thing} location and access before work begins.` },
+        { title: "Confirm locations", body: `Agree on each ${thing} location and on access with your site contact before work begins.` },
         { title: "Install", body: `Place and secure each ${thing} at its agreed ${where} location.` },
         { title: "Check", body: `Confirm each ${thing} is stable, closed and clear of traffic before the crew leaves.` },
         { title: "Record", body: record || "Record final placement and identify any inaccessible locations." },

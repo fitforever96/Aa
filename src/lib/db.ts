@@ -96,6 +96,17 @@ export async function getSettings(d: StudioDB = db()): Promise<Settings> {
   return (await d.settings.get("settings"))!;
 }
 
+/** Change settings starting from what is saved now, so two quick changes never undo each other. */
+export async function updateSettings(change: (s: Settings) => void, d: StudioDB = db()): Promise<void> {
+  await d.transaction("rw", d.settings, async () => {
+    const s = await d.settings.get("settings");
+    if (!s) return;
+    change(s);
+    s.updatedAt = nowISO();
+    await d.settings.put(s);
+  });
+}
+
 export async function activeAssumptionVersion(d: StudioDB = db()): Promise<AssumptionVersion> {
   const s = await getSettings(d);
   return (await d.assumptionVersions.get(s.activeAssumptionsVersionId))!;
@@ -105,8 +116,8 @@ export async function activeAssumptionVersion(d: StudioDB = db()): Promise<Assum
 export async function publishAssumptions(next: AssumptionVersion["assumptions"], note: string, effectiveDate: string, d: StudioDB = db()) {
   const v: AssumptionVersion = { id: uid("asv"), effectiveDate, createdAt: nowISO(), note, assumptions: cloneAssumptions(next) };
   await d.assumptionVersions.add(v);
-  const s = await getSettings(d);
-  await d.settings.put({ ...s, activeAssumptionsVersionId: v.id, updatedAt: nowISO() });
+  await getSettings(d);
+  await updateSettings((s) => void (s.activeAssumptionsVersionId = v.id), d);
   return v;
 }
 

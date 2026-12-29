@@ -18,7 +18,7 @@ import { useKeyboardInset } from "@/components/dialog";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { getRecognition, type Rec } from "@/components/VoiceInput";
-import { db, restoreVersion, saveProposal } from "@/lib/db";
+import { db, restoreVersion, saveProposal, updateSettings } from "@/lib/db";
 import { useEngine, useSettings, type EngineState } from "@/lib/client";
 import { fault, providerLabel } from "@/lib/ai/meta";
 import { dropPending, findPending, keepPending, newPending, type PendingTurn } from "@/lib/composer/pending";
@@ -256,7 +256,7 @@ function Composer() {
 
   const chooseLength = async (v: DocLength) => {
     setLengthPick(v);
-    if (settings) void db().settings.put({ ...settings, defaults: { ...settings.defaults, docLength: v } });
+    void updateSettings((s) => void (s.defaults.docLength = v));
     // On an existing proposal the length changes the document right away: same information, condensed to fit.
     if (proposal && !busy) await saveProposal({ ...proposal, document: { ...proposal.document, options: { ...proposal.document.options, length: v } } });
   };

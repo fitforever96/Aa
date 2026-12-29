@@ -3,6 +3,7 @@ import React from "react";
 import { Document, Image, Page, Path, Svg, Text, View } from "@react-pdf/renderer";
 import type { StoryBlock } from "../types";
 import type { StoryModel } from "../story/resolve";
+import { printGroups } from "../story/flow";
 import { applyPlan, STORY_GROW, STORY_SCALE, STORY_SQUEEZE, type StoryPlan } from "../story/resolve";
 
 /**
@@ -91,6 +92,76 @@ function Hero({ m, z, compact }: { m: StoryModel; z: (n: number) => number; comp
   );
 }
 
+type ScopeBlock = Extract<StoryBlock, { kind: "scope" }>;
+
+/** Service cards two to a row; a single one, or the last of an odd number, takes the full width. */
+const cardRows = (b: ScopeBlock) => Array.from({ length: Math.ceil(b.cards.length / 2) }, (_, r) => b.cards.slice(r * 2, r * 2 + 2));
+
+function CardRow({ row, m, z, last }: { row: ScopeBlock["cards"]; m: StoryModel; z: (n: number) => number; last?: boolean }) {
+  return (
+    <View wrap={false} style={{ flexDirection: "row", gap: 14, marginBottom: last ? 0 : z(12) }}>
+      {row.map((c, i) => {
+        const pr = m.price(c.price);
+        return (
+          <View key={i} style={{ flex: 1 }}>
+            <View style={{ backgroundColor: K.red, borderTopLeftRadius: 6, borderTopRightRadius: 6, paddingVertical: z(7), paddingHorizontal: 11 }}>
+              <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(5.8), color: "#FFD3DA", letterSpacing: 0.25, textTransform: "uppercase" }}>{c.eyebrow}</Text>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 1 }}>
+                <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white, textTransform: "uppercase", flex: 1 }}>{c.title}</Text>
+                {pr && (
+                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white }}>
+                    {pr}
+                    {c.priceSuffix}
+                  </Text>
+                )}
+              </View>
+            </View>
+            <View style={{ borderWidth: 0.8, borderTopWidth: 0, borderColor: K.line, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, padding: z(10), paddingBottom: z(6), flexGrow: 1 }}>
+              <Bullets items={c.bullets} z={z} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A block together with the titles above it, so no title is left alone at the bottom of a page. */
+function Group({ blocks, ...r }: { blocks: StoryBlock[]; m: StoryModel; z: (n: number) => number; compact: boolean }) {
+  const main = blocks[blocks.length - 1];
+  const titles = blocks.slice(0, -1).map((b, i) => <Block key={`t${i}`} b={b} {...r} />);
+  if (main.kind === "scope") {
+    const rows = cardRows(main);
+    return (
+      <>
+        {rows.map((row, i) => {
+          const last = i === rows.length - 1;
+          return (
+            <View key={i} wrap={false} style={{ marginBottom: last ? r.z(r.compact ? 10 : 13) : 0 }}>
+              {i === 0 && titles}
+              <CardRow row={row} m={r.m} z={r.z} last={last} />
+            </View>
+          );
+        })}
+      </>
+    );
+  }
+  // Rate schedules can run over several pages, so only their title rows stay together.
+  if (!titles.length || main.kind === "schedules")
+    return (
+      <>
+        {titles}
+        <Block b={main} {...r} />
+      </>
+    );
+  return (
+    <View wrap={false}>
+      {titles}
+      <Block b={main} {...r} />
+    </View>
+  );
+}
+
 function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: number) => number; compact: boolean }) {
   const gap = z(compact ? 10 : 13);
   switch (b.kind) {
@@ -163,32 +234,7 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
         </View>
       );
     case "scope":
-      return (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, marginBottom: gap }}>
-          {b.cards.map((c, i) => {
-            const pr = m.price(c.price);
-            return (
-              <View key={i} wrap={false} style={{ width: b.cards.length === 1 || (b.cards.length % 2 === 1 && i === b.cards.length - 1) ? "100%" : "48.4%" }}>
-                <View style={{ backgroundColor: K.red, borderTopLeftRadius: 6, borderTopRightRadius: 6, paddingVertical: z(7), paddingHorizontal: 11 }}>
-                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(5.8), color: "#FFD3DA", letterSpacing: 0.25, textTransform: "uppercase" }}>{c.eyebrow}</Text>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 1 }}>
-                    <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white, textTransform: "uppercase", flex: 1 }}>{c.title}</Text>
-                    {pr && (
-                      <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white }}>
-                        {pr}
-                        {c.priceSuffix}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-                <View style={{ borderWidth: 0.8, borderTopWidth: 0, borderColor: K.line, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, padding: z(10), paddingBottom: z(6), flexGrow: 1 }}>
-                  <Bullets items={c.bullets} z={z} />
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      );
+      return <Group blocks={[b]} m={m} z={z} compact={compact} />;
     case "bigNumber":
       return (
         <View wrap={false} style={{ backgroundColor: K.dark, borderRadius: 6, padding: z(13), marginBottom: gap }}>
@@ -355,20 +401,9 @@ export function StoryDocument({ m, plan = { level: 0, drop: [] }, squeeze = 0 }:
           <Text style={{ fontSize: 6.8, color: K.ink3, letterSpacing: 0.25 }} render={({ pageNumber, totalPages }) => `SERVICE PROPOSAL  |  ${pageNumber} OF ${totalPages}`} />
         </View>
         <Hero m={m} z={z} compact={level >= 3} />
-        {blocks.map((b, i) => {
-          // A heading or label always travels with the block after it, so none is stranded at a page bottom.
-          if (i > 0 && (blocks[i - 1].kind === "heading" || blocks[i - 1].kind === "label")) return null;
-          const lead = b.kind === "heading" || b.kind === "label";
-          const next = lead ? blocks[i + 1] : undefined;
-          return next && next.kind !== "twoLists" && next.kind !== "schedules" ? (
-            <View key={i} wrap={false}>
-              <Block b={b} m={m} z={z} compact={level >= 3} />
-              <Block b={next} m={m} z={z} compact={level >= 3} />
-            </View>
-          ) : (
-            <Block key={i} b={b} m={m} z={z} compact={level >= 3} />
-          );
-        })}
+        {printGroups(blocks).map((g, i) => (
+          <Group key={i} blocks={g} m={m} z={z} compact={level >= 3} />
+        ))}
         <View wrap={false} style={{ borderTopWidth: 0.6, borderTopColor: K.line, paddingTop: 7, marginTop: 4 }}>
           <Text style={{ fontSize: z(7.6), color: K.ink3, lineHeight: 1.45 }}>
             Prepared by{" "}

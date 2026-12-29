@@ -65,16 +65,40 @@ export function Field({ label, hint, children, className }: { label: ReactNode; 
   );
 }
 
+/** Shows what is typed until the saved value catches up, so a slow phone never drops a letter. */
+function useTyped(value: string, onChange: (v: string) => void) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const sent = useRef<string[]>([]);
+  useEffect(() => {
+    const last = sent.current.at(-1);
+    if (last === undefined || (value !== last && sent.current.includes(value))) return; // an earlier letter arriving late
+    sent.current = [];
+    setTyped(null);
+  }, [value]);
+  return {
+    value: typed ?? value,
+    onChange: (e: { target: { value: string } }) => {
+      sent.current.push(e.target.value);
+      setTyped(e.target.value);
+      onChange(e.target.value);
+    },
+  };
+}
+
+export function TypedInput({ value, onChange, className = "input", ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: string; onChange: (v: string) => void }) {
+  return <input {...rest} className={className} {...useTyped(value, onChange)} />;
+}
+
 export function TextField({ label, value, onChange, placeholder, hint, type = "text", autoComplete, className, inputMode }: { label: ReactNode; value: string; onChange: (v: string) => void; placeholder?: string; hint?: ReactNode; type?: string; autoComplete?: string; className?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   return (
     <Field label={label} hint={hint} className={className}>
-      <input className="input" type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
+      <TypedInput type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} onChange={onChange} />
     </Field>
   );
 }
 
 export function TextArea({ label, value, onChange, rows = 4, placeholder, hint, className }: { label?: ReactNode; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; hint?: ReactNode; className?: string }) {
-  const el = <textarea className="input resize-y leading-relaxed" rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  const el = <textarea className="input resize-y leading-relaxed" rows={rows} placeholder={placeholder} {...useTyped(value, onChange)} />;
   return label ? (
     <Field label={label} hint={hint} className={className}>
       {el}

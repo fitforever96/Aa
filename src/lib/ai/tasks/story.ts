@@ -172,8 +172,9 @@ WHAT A STRONG PROPOSAL DOES
 - It argues for a specific response at a specific building. Follow one line of reasoning: the reported concern or finding, where it is, what Orkin will do about it, why this schedule fits, how it is documented, what access is needed, and what happens next.
 - Open with the customer's situation and the proposed answer in two or three direct sentences. A busy facility manager should understand the offer from the first paragraph.
 - Then explain, in separate short blocks: what the concern means for this kind of building; what happens at a visit, step by step; why this schedule and coverage fit; what the customer will see in writing afterward.
-- Useful blocks: a callout that gives the reason for the schedule; 3 or 4 checks for what the program is meant to achieve; one dark three-column insight on how this pest behaves in this kind of building; "Control plan at a glance" stats with the exact counts given; "steps" for what happens at each visit or how an installation is carried out; a "heading" before the scope.
-- The scope block has one card for each program, with 2 to 5 concrete bullets about how the work is done and where. Write exactly one scope block.
+- Useful blocks: a callout that gives the reason for the schedule; 3 or 4 checks for what the program is meant to achieve; one dark three-column insight on how this pest behaves in this kind of building; "steps" for what happens at each visit or how an installation is carried out; a "heading" before the scope. Use stats only for figures the bar at the top does not show (it already has the device total, the count for each visit, the schedule and the term).
+- Callouts, checks, steps, stats and dark columns carry their own title. A label is only for a paragraph that needs one.
+- The scope block has one card for each program. The app prints the counts, the schedule, the coverage and what is recorded at the top of each card. Your 2 to 5 bullets add only what those lines leave out: how the work is done, on what, and where. Write exactly one scope block.
 - Use a bigNumber block for capacity only with arithmetic given in the facts.
 
 WRITING
@@ -186,7 +187,8 @@ WRITING
 
 RULES
 - Use only the facts provided. Never invent inspection findings, activity levels, counts, dimensions, product names, case studies, statistics, certifications, response times, start dates or guarantees. Explaining what a method is and why it works is welcome when it is accurate and general.
-- Never describe work, areas, devices, visits or fees that are not in the facts, and never describe anything listed under notIncluded except to say it is not included.
+- Never describe work, areas, devices, visits or fees that are not in the facts. What is not included has its own list in the document, so leave it out of your text.
+- Never add a commitment the facts do not contain: no walk-throughs, meetings, training, maps, extra visits, free replacements or reports beyond the documentation in the facts. Never say there will be no disruption or no activity.
 - Existing devices are inspected and serviced, never installed. New devices are installed.
 - A one-time job has no schedule, no monthly or follow-up wording and no ongoing program.
 - Something reported stays "reported". Only what the rep saw is "found".

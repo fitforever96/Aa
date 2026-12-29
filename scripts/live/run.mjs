@@ -13,7 +13,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { changedFacts, checkJob, checkPdf, factsOf } from "./checks.mjs";
+import { changedFacts, checkJob, checkPdf, checkStory, factsOf } from "./checks.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
 import { writeReport } from "./report.mjs";
@@ -157,17 +157,21 @@ const shot = (s, name, full = true) => s.page.screenshot({ path: join(OUT, `${na
 
 // ─────────────────────────── Steps ───────────────────────────
 
-/** A sample rep, so no real person's details end up in a test document. */
+/** A sample rep, so no real person's details end up in a test document. Typed at full speed, as a password manager would. */
 async function setup(s) {
   await go(s, "settings");
   const { page } = s;
-  await page.getByLabel("Name", { exact: true }).fill(REP.name);
-  await page.getByLabel("Professional title").fill(REP.title);
-  await page.getByLabel("Phone", { exact: true }).fill(REP.phone);
-  await page.getByLabel("Email (shown on proposals)").fill(REP.email);
-  await sleep(600);
-  const saved = (await table(page, "settings"))[0]?.profile;
-  if (saved?.name !== REP.name || saved?.phone !== REP.phone) throw new Error("The sample rep was not saved, so the run stopped before making any document.");
+  const fields = { Name: ["name", REP.name], "Professional title": ["title", REP.title], Phone: ["phone", REP.phone], "Email (shown on proposals)": ["email", REP.email] };
+  await page.getByLabel("Name", { exact: true }).waitFor({ timeout: 30_000 });
+  for (const [label, [, value]] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value);
+  let saved = {};
+  for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250)) {
+    saved = (await table(page, "settings"))[0]?.profile ?? {};
+    if (Object.values(fields).every(([k, v]) => saved[k] === v)) return;
+  }
+  // Say what the page showed, so a failure here can be explained.
+  const seen = await page.evaluate(() => ({ fields: [...document.querySelectorAll("input")].slice(0, 5).map((i) => i.value), main: getComputedStyle(document.querySelector("main") ?? document.body).opacity, running: document.getAnimations().filter((a) => a.playState !== "finished").map((a) => a.animationName ?? a.id).slice(0, 8) })).catch(() => null);
+  throw new Error(`The sample rep was not saved, so the run stopped before making any document. Not saved: ${Object.entries(fields).filter(([, [k, v]]) => saved[k] !== v).map(([l]) => l).join(", ")}. On screen: ${JSON.stringify(seen)}`);
 }
 
 async function connect(s, name) {
@@ -327,7 +331,8 @@ async function doTurn(s, sc, turn, memo) {
     else {
       r.pdf = pdf.file;
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
-      r.checks.push(...checkPdf(pdf.text, pdf.pages, expect));
+      r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...checkStory(memo.job, pdf.text));
+      writeFileSync(join(OUT, `${name}.story.json`), JSON.stringify(memo.job.story, null, 1));
       const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
       r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));
       if (turn.changesText && usesClaude) r.checks.push(pass("text_changed", "The wording really changed", pdf.text !== memo.text));
@@ -487,7 +492,7 @@ async function scenario(key) {
     if (usesClaude && sc.rejectedKey && memo.job) out.turns.push(await rejectedKey(s, memo));
   } catch (e) {
     out.turns.push({ id: `${key}!`, name: "Setup", checks: [pass("setup", "The scenario could start", false, e.message.split("\n")[0])], calls: [] });
-    await shot(s, `${key}-stopped`);
+    await shot(s, `${key}-stopped`, false);
   } finally {
     out.errors = [...new Set(s.errors)];
     out.turns.push({ id: `${key}9`, name: "Browser console", checks: [pass("console", "No errors in the browser console", !out.errors.length, out.errors.join(" | "))], calls: [] });

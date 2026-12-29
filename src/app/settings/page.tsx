@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { ChevronRight, Download, Plus, Trash2, Upload } from "lucide-react";
-import { db, exportBackup, importBackup } from "@/lib/db";
+import { db, exportBackup, importBackup, updateSettings } from "@/lib/db";
 import { downloadBlob, useAIStatus, useSettings } from "@/lib/client";
-import { Badge, Callout, Card, Page, PageHeader, SectionTitle, Select, Spinner, TextField, Toggle, NumberField } from "@/components/ui";
+import { Badge, Callout, Card, Page, PageHeader, SectionTitle, Select, Spinner, TextField, Toggle, NumberField, TypedInput } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { formatMoney } from "@/lib/engine/money";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
@@ -25,12 +25,7 @@ export default function SettingsPage() {
   const counts = useLiveQuery(async () => ({ proposals: await db().proposals.count(), docs: await db().knowledge.count(), assets: await db().assets.count() }), []);
   const memoryWords = useLiveQuery(async () => (await db().knowledge.get("doc_master_memory"))?.text?.trim().split(/\s+/).length ?? 0, []);
   if (!s) return null;
-  const save = (fn: (x: Settings) => void) => {
-    const n = structuredClone(s);
-    fn(n);
-    n.updatedAt = new Date().toISOString();
-    db().settings.put(n);
-  };
+  const save = (fn: (x: Settings) => void) => void updateSettings(fn);
 
   const backup = async () => {
     setBusy("backup");
@@ -76,8 +71,8 @@ export default function SettingsPage() {
             <span className="field-label">Co-authors available on proposals</span>
             {s.profile.coAuthors.map((c, i) => (
               <div key={i} className="mb-2 grid grid-cols-[1fr_1fr_auto] gap-2">
-                <input className="input" value={c.name} placeholder="Name" onChange={(e) => save((x) => void (x.profile.coAuthors[i].name = e.target.value))} />
-                <input className="input" value={c.title} placeholder="Title" onChange={(e) => save((x) => void (x.profile.coAuthors[i].title = e.target.value))} />
+                <TypedInput value={c.name} placeholder="Name" onChange={(v) => save((x) => void (x.profile.coAuthors[i].name = v))} />
+                <TypedInput value={c.title} placeholder="Title" onChange={(v) => save((x) => void (x.profile.coAuthors[i].title = v))} />
                 <button className="btn-ghost btn-sm" onClick={() => save((x) => void x.profile.coAuthors.splice(i, 1))} aria-label="Remove co-author"><Trash2 size={15} /></button>
               </div>
             ))}

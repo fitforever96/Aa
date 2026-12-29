@@ -1,6 +1,6 @@
 "use client";
 
-import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion } from "./db";
+import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion, updateSettings } from "./db";
 import { newProposal } from "./factories";
 import { STARTER_TEMPLATES, applyIntake, applyTemplate } from "./templates";
 import { privateKeys } from "./private";
@@ -21,8 +21,8 @@ export async function createProposal(opts: { template?: string; intake?: IntakeE
   if (opts.title) p.title = opts.title;
   await saveProposal(p);
   if (opts.template && opts.template !== "blank") {
-    const recent = [opts.template, ...settings.recentTemplates.filter((k) => k !== opts.template)].slice(0, 4);
-    await db().settings.put({ ...settings, recentTemplates: recent });
+    const key = opts.template;
+    await updateSettings((s) => void (s.recentTemplates = [key, ...s.recentTemplates.filter((k) => k !== key)].slice(0, 4)));
   }
   return p;
 }

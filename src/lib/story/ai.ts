@@ -10,11 +10,12 @@ import { blockTexts, quoteFacts, sentenceConflict, type QuoteFacts } from "../qu
 import { termsOf } from "../quote/ledger";
 import { reasonFor } from "../writer/plan";
 import { rotationCheck } from "../writer/rationale";
-import { concernSentence, concernsOf, saleExclusions, scopeOf } from "../writer/scope";
-import { similarity } from "../writer/text";
+import { concernSentence, concernsOf, feesNote, saleExclusions, scopeOf } from "../writer/scope";
+import { saidIn, similarity } from "../writer/text";
 import { forbiddenPromise } from "../writer/promises";
 import { appLines, closingBlocks, isAppBlock, prose, scopeBlock, scopeHeading, type CardText } from "./blocks";
-import { heroFor } from "./hero";
+import { withoutBlocks } from "./flow";
+import { heroFor, heroStats } from "./hero";
 
 // ───────────────────────── What Claude is given ─────────────────────────
 
@@ -134,16 +135,20 @@ export interface Finalized {
 
 const REMOVES = /\b(?:remove|delete|drop|take (?:out|off)|leave out|cut|shorten|shorter|condense|trim|tighten|start over|redo|from scratch|re-?write (?:it|this|the (?:whole|entire|proposal|document))|less (?:text|detail)|too long|simplif\w*|(?:one|1|two|2)[- ]pages?)\b/i;
 
+const RULES_OUT = /\b(?:no|not|excluded?|without)\b/i;
+
 /** Checks every sentence against the quote. What doesn't fit is left out and reported, never quietly changed. */
 class Checker {
   readonly removed: string[] = [];
   private said: string[];
+  private excluded: string[];
   constructor(
     private q: QuoteFacts,
     private opt: Finalize,
     app: string[],
   ) {
     this.said = app.map((x) => x.replace(/^(?:Customer responsibility|Not included|Price summary|Optional service): /, ""));
+    this.excluded = [...app.filter((x) => x.startsWith("Not included: ")), feesNote(q.p) ?? ""];
   }
 
   private reject(s: string, why: string) {
@@ -194,6 +199,8 @@ class Checker {
       .filter((s) => {
         if (!this.ok(s)) return false;
         const long = s.split(/\s+/).length >= 6;
+        // The document has one list of what is not included.
+        if (RULES_OUT.test(s) && saidIn(s, this.excluded) >= 0.6) return false;
         if (long && this.said.some((x) => similarity(x, s) >= 0.8)) return false;
         if (long) this.said.push(s);
         return true;
@@ -247,6 +254,14 @@ class Checker {
   }
 }
 
+/** Figures the bar at the top already shows. */
+function repeatsBar(b: BlockOutT, p: Proposal): boolean {
+  if (b.kind !== "stats") return false;
+  const plain = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const bar = new Set(heroStats(p).map((s) => plain(s.value)));
+  return b.stats.filter((s) => bar.has(plain(s.value))).length > b.stats.length / 2;
+}
+
 const isScope = (b: StoryBlock | undefined): b is Extract<StoryBlock, { kind: "scope" }> => b?.kind === "scope";
 
 /**
@@ -284,6 +299,13 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
 
   const body: (StoryBlock | "scope")[] = [];
   const used = new Set<string>();
+  // Asked for by the rep, a second set of figures stays.
+  const wantsFigures = /\b(?:at a glance|stats|figures|numbers)\b/i.test(opt.request);
+  /** A label goes with the block it was written for. */
+  const skipped = () => {
+    const last = body.at(-1);
+    if (last && last !== "scope" && last.kind === "label" && !last.locked) body.pop();
+  };
   for (const raw of out.blocks) {
     if (raw.kind === "scope" || (raw.kind === "keep" && raw.id === "scope")) {
       if (raw.kind === "scope" && !oldScope?.locked) setCards(raw);
@@ -299,8 +321,11 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
       }
       continue;
     }
-    const b = check.block(raw);
-    if (!b) continue; // nothing usable in it; the old block, if any, is put back below
+    const b = !was && !wantsFigures && repeatsBar(raw, p) ? null : check.block(raw);
+    if (!b) {
+      if (!was) skipped(); // nothing usable in it; an old block is put back below
+      continue;
+    }
     if (was) used.add(was.id!);
     body.push({ ...b, id: was?.id ?? uid("blk"), ...(was?.role ? { role: was.role } : {}) });
   }
@@ -323,7 +348,10 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
   const blocks: StoryBlock[] = [];
   body.forEach((b) => {
     if (b !== "scope") return void blocks.push(b);
-    if (blocks.at(-1)?.kind !== "heading") blocks.push(scopeHeading(p));
+    let at = blocks.length - 1;
+    while (blocks[at]?.kind === "label") at--;
+    if (blocks[at]?.kind !== "heading") blocks.splice((at = at + 1), 0, scopeHeading(p));
+    blocks[at] = { ...blocks[at], priority: 1 };
     blocks.push(scopeBlock(p, cards, oldScope?.locked));
   });
   ensureSituation(blocks, p);
@@ -333,7 +361,7 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
   return {
     story: {
       hero: { ...base, eyebrow: check.line(out.hero.eyebrow).toUpperCase() || base.eyebrow, subtitle: check.line(out.hero.subtitle) || base.subtitle, tagline: check.line(out.hero.tagline) || base.tagline },
-      blocks: [...blocks.filter((b, i) => !(b.kind === "label" && (!blocks[i + 1] || blocks[i + 1].kind === "label" || blocks[i + 1].kind === "heading"))), ...closingBlocks(p, sections)],
+      blocks: withoutBlocks([...blocks, ...closingBlocks(p, sections)]),
       source: "ai",
       updatedAt: new Date().toISOString(),
     },
@@ -367,14 +395,17 @@ export function upgradeStory(story: Story, p: Proposal, sections: ProposalSectio
  */
 export function reconcileStory(story: Story, p: Proposal, sections: ProposalSection[], mentioned?: Set<number>): Finalized {
   const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story }, appLines(p, sections));
-  const blocks = story.blocks.flatMap((b): StoryBlock[] => {
-    if (b.locked) return [b];
-    if (b.kind === "scope") return [{ ...b, cards: b.cards.map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: (c.extra ?? []).map(check.text).filter(Boolean) })) }];
+  const emptied = new Set<StoryBlock>();
+  const all = story.blocks.map((b): StoryBlock => {
+    if (b.locked) return b;
+    if (b.kind === "scope") return { ...b, cards: b.cards.map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: (c.extra ?? []).map(check.text).filter(Boolean) })) };
     const out = isAppBlock(b) ? null : toOut(b, p);
-    if (!out) return [b];
+    if (!out) return b;
     const next = check.block(out);
-    return next ? [{ ...next, id: b.id, priority: b.priority, ...(b.role ? { role: b.role } : {}) }] : [];
+    if (!next) emptied.add(b);
+    return next ? { ...next, id: b.id, priority: b.priority, ...(b.role ? { role: b.role } : {}) } : b;
   });
+  const blocks = withoutBlocks(all, (b) => emptied.has(b));
   ensureReasons(blocks, p);
   return { story: { ...story, blocks }, removed: check.removed };
 }

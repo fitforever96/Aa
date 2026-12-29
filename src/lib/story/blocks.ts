@@ -3,7 +3,7 @@ import { firstSentences } from "../pdf/condense";
 import { chargesOf, UNIT_CAPTION, type Charge } from "../quote/charges";
 import { feesNote, nextStepFor, saleExclusions, scopeOf } from "../writer/scope";
 import { responsibilitiesFor } from "../writer/plan";
-import { distinct, similarity } from "../writer/text";
+import { distinct, saidIn, similarity } from "../writer/text";
 import { heroStats } from "./hero";
 
 /**
@@ -34,7 +34,8 @@ export function scopeCards(p: Proposal, text: Map<ID, CardText> = new Map()): Sc
     const s = scopeOf(p, pr);
     const own = text.get(pr.id);
     const lines = s.lines.map((l) => l.text);
-    const extra = distinct((own?.extra ?? []).filter((x) => x.trim() && !lines.some((l) => similarity(l, x) >= 0.55)), 0.7);
+    // The app's own lines come first; a bullet that only says them again is left out.
+    const extra = distinct((own?.extra ?? []).filter((x) => x.trim() && !lines.some((l) => similarity(l, x) >= 0.55) && saidIn(x, lines) < 0.7), 0.7);
     return { programId: pr.id, eyebrow: s.timing, title: own?.title?.trim() || pr.name, price: null, priceSuffix: "", bullets: [...lines, ...extra], extra };
   });
 }

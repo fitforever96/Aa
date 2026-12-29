@@ -11,6 +11,17 @@ export function similarity(a: string, b: string): number {
   return shared / new Set([...x, ...y]).size;
 }
 
+const SMALL = new Set("the and for with that this from after each every will our your are was were has have been any all into over per its their they them then than not you a an of at on in to is be by or it as no so we us".split(" "));
+const meaning = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w && !SMALL.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:es|s|ed|ing)$/, "") : w)));
+
+/** How much of a sentence the other lines already say between them: 0 = nothing, 1 = all of it. */
+export function saidIn(sentence: string, lines: string[]): number {
+  const own = meaning(sentence);
+  if (!own.size) return 0;
+  const there = new Set(lines.flatMap((l) => [...meaning(l)]));
+  return [...own].filter((w) => there.has(w)).length / own.size;
+}
+
 /** Drop items that say nearly the same thing as an earlier one (several services share wording). */
 export function distinct(items: string[], share = 0.6): string[] {
   const kept: string[] = [];

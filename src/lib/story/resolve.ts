@@ -5,6 +5,7 @@ import { buildPdfModel, formatDateLong, type PdfModel } from "../pdf/model";
 import { firstSentences } from "../pdf/condense";
 import { refreshStory } from "./blocks";
 import { composeStory } from "./compose";
+import { withoutBlocks } from "./flow";
 
 /** Everything the portrait story PDF needs. Prices are resolved here, from the pricing engine only. */
 export interface StoryModel {
@@ -89,7 +90,7 @@ export interface StoryPlan {
   grow?: number;
 }
 
-/** Least valuable optional blocks go first; essential (priority 1) blocks are never dropped. */
+/** Least valuable optional blocks go first; essential (priority 1) and locked blocks are never dropped. */
 const DROP_ORDER: StoryBlock["kind"][] = ["sources", "note", "paragraph", "darkColumns", "steps", "checks", "stats", "bigNumber", "callout", "heading"];
 
 /**
@@ -102,7 +103,7 @@ export function storyPlans(blocks: StoryBlock[], length: DocLength): StoryPlan[]
   const optional = (pri: number) =>
     blocks
       .map((b, i) => ({ b, i }))
-      .filter(({ b }) => b.priority === pri && b.kind !== "label")
+      .filter(({ b }) => b.priority === pri && b.kind !== "label" && !b.locked)
       .sort((a, b) => DROP_ORDER.indexOf(a.b.kind) - DROP_ORDER.indexOf(b.b.kind) || b.i - a.i)
       .map(({ i }) => i);
   const plans: StoryPlan[] = [{ level: 0, drop: [] }];
@@ -129,12 +130,10 @@ export function storyPlans(blocks: StoryBlock[], length: DocLength): StoryPlan[]
   return plans;
 }
 
-/** Apply a plan; a label whose content block was dropped goes with it. */
+/** Apply a plan. The title of a block that is left out goes with it. */
 export function applyPlan(blocks: StoryBlock[], plan: StoryPlan): StoryBlock[] {
   const gone = new Set(plan.drop);
-  const kept = blocks.filter((_, i) => !gone.has(i));
-  const out = kept.filter((b, i) => !(b.kind === "label" && (!kept[i + 1] || kept[i + 1].kind === "label" || kept[i + 1].kind === "heading")));
-  return condenseStory(out, plan.level);
+  return withoutBlocks(condenseStory(withoutBlocks(blocks, (_, i) => gone.has(i)), plan.level));
 }
 
 /**
@@ -151,7 +150,7 @@ export function condenseStory(blocks: StoryBlock[], level: number): StoryBlock[]
   for (const b of blocks) {
     if (level >= 3 && b.kind === "stats" && b.role !== "scope") continue; // the counts are already in the scope lines
     if (level >= 3 && b.kind === "priceStrip" && b.items.every((i) => shown.has(key(i.price)))) continue;
-    if (level < 2 || b.role === "next" || b.role === "guarantee") {
+    if (level < 2 || b.locked || b.role === "next" || b.role === "guarantee") {
       out.push(b);
       continue;
     }

@@ -267,7 +267,7 @@ export const MODEL_CONTEXT: Record<PropertyModel, { risks: { title: string; body
     risks: [
       { title: "Production continuity", body: "Pest activity in production and support areas can interrupt operations and inspections." },
       { title: "Docks + perimeter", body: "Loading docks and long perimeter walls are the most common rodent entry routes." },
-      { title: "Audit readiness", body: "Device maps, service records and trend data support internal and third-party audits." },
+      { title: "Audit readiness", body: "Service records and trend data support internal and third-party audits." },
       { title: "Scale", body: "Large footprints require a disciplined device layout and route so nothing is missed." },
     ],
   },

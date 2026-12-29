@@ -8,6 +8,7 @@ import { coverageConflict, deviceNoun, termsOf } from "./ledger";
 import { readFacts, splitSentences, type Fact, type FactOf } from "./read";
 import { routesOf, type Route } from "./understood";
 import { storyOf } from "../story/resolve";
+import { extraWork } from "../writer/promises";
 
 /**
  * "Matches your instructions": every accepted requirement compared with the job, the estimate and
@@ -60,6 +61,22 @@ const clip = (s: string, n = 180) => (s.length > n ? `${s.slice(0, n - 1).trimEn
 
 // ───────────────────────── What the quote allows a sentence to say ─────────────────────────
 
+/** Letters and digits only, so line breaks, hyphens and capitals in the PDF make no difference. */
+const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The lines that carry the deal and must be in the finished document word for word. */
+export function dealLines(p: Proposal): { programId: ID | null; what: string; line: string }[] {
+  const out: { programId: ID | null; what: string; line: string }[] = [];
+  for (const b of storyOf(p).blocks) {
+    if (b.kind === "scope") for (const c of b.cards) out.push(...[c.title, ...c.bullets.filter((x) => c.programId && !(c.extra ?? []).includes(x))].map((line) => ({ programId: c.programId ?? null, what: `What ${c.title} includes`, line })));
+    else if (b.role === "terms" && b.kind === "twoLists") out.push(...[b.left, b.right].flatMap((l) => l.items.map((line) => ({ programId: null, what: l.title, line }))));
+    else if (b.role === "prices" && b.kind === "priceStrip") out.push(...b.items.map((i) => ({ programId: null, what: "Price summary", line: i.label })), ...(b.note ? [{ programId: null, what: "Price summary", line: b.note }] : []));
+    else if (b.role === "options" && b.kind === "charge") out.push({ programId: null, what: "Optional service", line: b.title });
+    else if (b.role === "next" && b.kind === "paragraph") out.push({ programId: null, what: "Next step", line: b.text });
+  }
+  return out.filter((x) => squash(x.line));
+}
+
 export interface QuoteFacts {
   p: Proposal;
   programs: { pr: ServiceProgram; once: boolean; routes: Route[] }[];
@@ -69,6 +86,8 @@ export interface QuoteFacts {
   allOnce: boolean;
   noInterior: boolean;
   noSize: boolean;
+  /** Everything the rep wrote. */
+  asked: string;
   source: (kind: QuoteTerm["kind"]) => string;
 }
 
@@ -81,6 +100,7 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
     allOnce: p.programs.every((pr) => pr.chargeType === "one_time"),
     noInterior: termsOf(p).some((t) => t.kind === "interior"),
     noSize: termsOf(p).some((t) => t.kind === "site_size"),
+    asked: [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`)].join("\n"),
     source: (kind) => termsOf(p).find((t) => t.kind === kind)?.source ?? "",
   };
 }
@@ -134,6 +154,8 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   if (q.noSize && SIZE.test(s)) return { kind: "size", title: "Building size is shown", source: q.source("site_size"), consequence: "You asked to leave the size out.", fixes: ["wording"] };
   if (q.noInterior && !negative && INTERIOR.test(s)) return { kind: "interior", title: "Interior work is described", source: q.source("interior"), consequence: "The quote has no interior service, so this would be done without being paid for.", fixes: ["wording", "expand"], scope: {} };
   if (q.allOnce && !negative && REPEATS.test(s)) return { kind: "recurring", title: "Ongoing service is described", source: q.source("recurring_service") || q.source("cadence"), consequence: "This is a one-time job. The customer could expect visits nobody has priced.", fixes: ["wording", "manual"] };
+  const extra = scope === "all" && !negative ? extraWork(s, q.asked) : null;
+  if (extra) return { kind: "extra", severity: "warn", title: "Extra work nobody priced", source: "", consequence: `The quote doesn’t include ${extra}, but the customer could expect it.`, fixes: ["wording", "manual"] };
   if (scope === "strict") {
     const every = of("coverage").find((f) => f.all);
     if (!every) return null;
@@ -457,6 +479,14 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; mentio
   };
   documentSentences(p).forEach((s) => check(s, "all"));
   if (opts.pdfText?.trim()) pdfSentences(opts.pdfText).forEach((s) => check(s, "strict"));
+
+  // Nothing that carries the deal may be left out of the finished pages, whatever the page count.
+  if (text && (p.document.options.layout ?? "story") !== "classic") {
+    const printed = squash(text);
+    const gone = new Map<string, { programId: ID | null; lines: string[] }>();
+    for (const l of dealLines(p)) if (!printed.includes(squash(l.line))) gone.set(l.what, { programId: l.programId, lines: [...(gone.get(l.what)?.lines ?? []), l.line] });
+    for (const [what, g] of gone) add({ severity: "fail", title: `Missing from the PDF: ${what.replace(/^W/, "w")}`, source: "", found: `The finished PDF doesn’t say “${clip(g.lines[0], 120)}”${g.lines.length > 1 ? ` and ${g.lines.length - 1} more` : ""}.`, consequence: "The customer would not see everything they are paying for.", where: "document", fixes: ["refresh", "manual"], programId: g.programId });
+  }
 
   // The same charge printed more than once reads as two fees.
   if (text)
