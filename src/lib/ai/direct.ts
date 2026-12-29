@@ -62,13 +62,16 @@ async function sorted(e: unknown, ai: AIName): Promise<DirectFault> {
 
 /**
  * OpenAI refuses a key without the header that lets a browser read the answer, so it looks like a lost
- * connection. Asked for its model, it does say why.
+ * connection. Asked for its model, it does say why. When that works and no answer even started, the
+ * credit may be used up: that refusal may be unreadable too.
  */
 async function reason(e: unknown, ai: AIName, apiKey: string, signal?: AbortSignal): Promise<DirectFault> {
   const f = await sorted(e, ai);
   if (ai !== "openai" || f.fault.kind !== "network" || signal?.aborted || (typeof navigator !== "undefined" && navigator.onLine === false)) return f;
-  const why = await ping(ai, apiKey, { maxRetries: 0, timeout: 8_000 }).then(() => null, (x) => (x instanceof DirectFault ? x : null));
-  return why && !["network", "timeout"].includes(why.fault.kind) ? why : f;
+  const why = await ping(ai, apiKey, { maxRetries: 0, timeout: 8_000 }).then(() => "fine" as const, (x) => (x instanceof DirectFault ? x : null));
+  if (why !== "fine") return why && !["network", "timeout"].includes(why.fault.kind) ? why : f;
+  if (!(e instanceof (await import("openai")).APIConnectionError)) return f;
+  return new DirectFault({ ...f.fault, message: "OpenAI accepts your key, but its answer didn’t arrive.", action: "Keep the app open and retry. If it happens again, your credit there may be used up: look under Billing at platform.openai.com." });
 }
 
 export class DirectFault extends Error {
