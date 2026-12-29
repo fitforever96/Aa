@@ -18,6 +18,10 @@ on:
         type: choice
         options: [claude, openai, both]
         default: claude
+      quick:
+        description: "Only the quick check of the answer formats"
+        type: boolean
+        default: false
       live:
         description: "Use the published app"
         type: boolean
@@ -57,7 +61,7 @@ jobs:
 
   build:
     name: Type check, unit tests, build
-    if: ${{ !contains(github.event.head_commit.message, '[formats only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[formats only]') && !inputs.quick }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
