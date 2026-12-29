@@ -184,6 +184,8 @@ export const Body = z
     section: z.string().max(80).nullable(),
     photos: z.array(z.object({ key: z.string().max(80), name: z.string().max(200), caption: z.string().max(400) })).max(24),
     lookupNotes: z.string().max(60_000).nullable(),
+    /** How the rep likes this kind of proposal built and written, from a reference they approved. */
+    style: z.object({ outline: z.array(z.string().max(300)).max(10), pacing: z.string().max(500), sentences: z.array(z.string().max(300)).max(6) }).nullable().default(null),
     attachments: z.array(z.object({ kind: z.enum(["image", "pdf", "text"]), name: z.string().max(300), mediaType: z.string().max(100), data: z.string() })).max(12),
   })
   .strict();
@@ -310,6 +312,16 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Story
     `LINES THE APP ADDS (already in the document; do not repeat):\n${body.added.map((t) => `- ${t}`).join("\n") || "(none)"}`,
     body.photos.length ? `PHOTOS that can be placed with a photo block, only where one supports a point:\n${body.photos.map((x) => `- ${x.key}: ${x.name}${x.caption ? ` (${x.caption})` : ""}`).join("\n")}` : "",
     body.lookupNotes ? `LOOKUP NOTES (web research; use only what is relevant to this site):\n${body.lookupNotes}` : "",
+    body.style && body.mode === "new"
+      ? [
+          "HOW THE REP LIKES THIS KIND OF PROPOSAL. A way of building and writing, approved by the rep. It is not content: take no fact, service or promise from it, skip a part this job has no facts for, and let the facts and the request decide first.",
+          body.style.outline.length ? `Order:\n${body.style.outline.map((x, i) => `${i + 1}. ${x}`).join("\n")}` : "",
+          body.style.pacing ? `Pace: ${body.style.pacing}` : "",
+          body.style.sentences.length ? `Sentence patterns to write in the spirit of, never word for word:\n${body.style.sentences.map((x) => `- ${x}`).join("\n")}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : "",
     body.current ? `CURRENT TEXT:\n${JSON.stringify(body.current, null, 1)}` : "",
     body.transcript.length ? `CONVERSATION SO FAR:\n${body.transcript.map((t) => `${t.role === "user" ? "REP" : "YOU"}: ${t.text}`).join("\n")}` : "",
     `LENGTH: ${designed ? designedBudget(body.length, body.pages) : BUDGET[body.length === "auto" ? "full" : body.length]}`,

@@ -10,7 +10,7 @@ import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZo
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
 import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
-import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, workOf, writeTerms } from "../quote/ledger";
+import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, withoutPrice, workOf, writeTerms } from "../quote/ledger";
 import { autoProgramName, autoTitle } from "../quote/naming";
 import { addDisplay, displayAsked, totalTopics } from "../quote/display";
 import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
@@ -954,7 +954,7 @@ const givenName = (p: Proposal, s: string, said: Said): string => {
   const name = cleanName(s);
   return unaskedName(name, { brands: brandsAllowed(p), own: ownNames(p), asked: [said.request, ...said.earlier, ...said.files.map((x) => x.text)].join("\n") }) ? "" : name;
 };
-const cleanName = (s: string) => s.replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ").replace(/[.;:,\s]+$/, "").trim().slice(0, 90);
+const cleanName = (s: string) => withoutPrice(s.replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ")).replace(/[.;:,\s]+$/, "").trim().slice(0, 90);
 
 const distinctSchedules = (list: FactOf<"cadence">[]) => list.map((x) => x.frequency).filter((x, i, all) => all.findIndex((y) => sameSchedule(x, y)) === i);
 

@@ -29,6 +29,7 @@ import { arrangePages, looksOf, pagesNamed } from "./pages";
 import { lookAt, pictureLines, withoutPictures, withPhoto, type Looked } from "./pictures";
 import { addDisplay, writeDisplay } from "../quote/display";
 import { captionOf, isPlan, markOn, mayChoose, mayPrint, picturesIn, whyNot } from "../pictures";
+import { styleReference } from "../style";
 
 export type ComposeStep = "read" | "lookup" | "compose" | "apply" | "write" | "design" | "check";
 
@@ -331,6 +332,7 @@ async function claudeTurn(t: ClaudeTurn) {
   const dealChanged = !!base && compareQuotes(base, p).some((c) => c.group !== "format");
   const write = work.written == null && (!base || work.facts.wording !== "none" || lengthChanged || deal(base) !== deal(p));
   const calls = [...work.calls];
+  let built = "";
   let text = work.written ?? work.facts.reply;
   const dropped = [...work.dropped];
   if (write) {
@@ -345,7 +347,9 @@ async function claudeTurn(t: ClaudeTurn) {
     const named = pages && !dealChanged && !lengthChanged ? pagesNamed(request, Math.max(1, ...pages.values())) : null;
     const only = pages && named ? { ids: new Set([...pages].filter(([, n]) => named.has(n)).map(([id]) => id)), cover: named.has(1) } : undefined;
     try {
-      const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages, library: deps.capabilities });
+      const like = prev ? null : await styleReference(p, request);
+      if (like) built = ` Built like your style reference “${like.name.replace(/\.\w{2,4}$/, "")}”, without anything about that customer.`;
+      const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages, library: deps.capabilities, style: like?.style });
       const r = await aiCall<StoryOutput>("/api/ai/story", body, settings, signal);
       if (r.meta) calls.push(r.meta);
       const known = [request, ...said.earlier, ...said.files.map((f) => f.text), work.lookup ?? "", JSON.stringify(body.facts), ...addedLines(p, sections)];
@@ -375,7 +379,7 @@ async function claudeTurn(t: ClaudeTurn) {
   } catch (e) {
     throw failed(e, { ...work, proposal: p, dropped, calls, written: text });
   }
-  return { proposal: p, reply: text.trim() || "Done.", assumptions: work.assumptions, dropped: [...new Set(dropped)], questions: work.questions, source: sourceOf(calls) };
+  return { proposal: p, reply: `${text.trim() || "Done."}${built}`, assumptions: work.assumptions, dropped: [...new Set(dropped)], questions: work.questions, source: sourceOf(calls) };
 }
 
 /** What Claude is asked when the deal changed outside the conversation. No terms in it, so none can be misread. */

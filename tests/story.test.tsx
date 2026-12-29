@@ -103,6 +103,18 @@ describe("Claude-written story safety", () => {
     expect(story.source).toBe("ai");
   });
 
+  it("a reason under its own heading takes that heading instead of a second one", () => {
+    const heading = (title: string) => ({ kind: "heading" as const, id: "", priority: 1 as const, title, accent: "", lead: "" });
+    const reason = (title: string) => ({ kind: "callout" as const, id: "", priority: 1 as const, title, text: "Weekly visits show a change before it spreads.", emphasis: "" });
+    const titles = (...extra: Parameters<typeof draft>) => finalize(warehouse(), draft(...extra)).story.blocks.flatMap((b) => (b.kind === "heading" || b.kind === "callout" ? [`${b.kind}: ${b.title}`] : []));
+    expect(titles([heading("Why this visit schedule"), reason("")]).filter((t) => /why/i.test(t))).toEqual(["callout: Why this visit schedule"]);
+    // A title of its own stays, and a reason that stands alone still gets one.
+    expect(titles([heading("The schedule"), reason("Why weekly")])).toEqual(expect.arrayContaining(["heading: The schedule", "callout: Why weekly"]));
+    expect(titles([reason("")])).toContain("callout: Why this plan");
+    // More text under the same heading needs the heading.
+    expect(titles([heading("The schedule"), reason(""), { kind: "paragraph", id: "", priority: 1, text: "The route starts at the docks." }])).toEqual(expect.arrayContaining(["heading: The schedule", "callout: Why this plan"]));
+  });
+
   it("facts sent to Claude carry no prices, costs or internal rates", () => {
     const p = warehouse();
     p.internalNotes = "SENTINEL-FLOOR 4400";

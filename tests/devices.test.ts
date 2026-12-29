@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deviceKeyOf, deviceNoun, deviceTag, fits, plainName } from "@/lib/quote/devices";
+import { withoutPrice } from "@/lib/quote/ledger";
 import { factsOf, readFacts } from "@/lib/quote/read";
 import { SEED_EQUIPMENT } from "@/lib/seed";
 
@@ -49,5 +50,19 @@ describe("a device keeps the name the rep gave it", () => {
     expect(fits("indoor_device", "glue_board")).toBe(true);
     expect(fits("tin_cat", "trap")).toBe(false);
     expect(fits("station", "tin_cat")).toBe(false);
+  });
+});
+
+describe("a name without the price next to it", () => {
+  it("drops the amount and its unit, and nothing else", () => {
+    for (const [said, name] of [
+      ["12 interior traps, $95 per month", "12 interior traps"],
+      ["12 interior traps for $95/month", "12 interior traps"],
+      ["Drain treatment ($1,250.00 each visit)", "Drain treatment"],
+      ["Quarterly web removal at $140", "Quarterly web removal"],
+      ["Fly light service", "Fly light service"],
+      ["Station check, 24 per visit", "Station check, 24 per visit"],
+      ["$95", "$95"],
+    ]) expect(withoutPrice(said), said).toBe(name);
   });
 });

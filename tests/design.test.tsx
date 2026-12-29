@@ -299,3 +299,34 @@ describe("pages that would stay half empty", () => {
     expect(own.pages[0].bands).toHaveLength(1);
   });
 });
+
+describe("small words on a page", () => {
+  const band = (id: string) => [{ width: 100, tone: "plain" as const, ids: [id] }];
+  const base: Omit<DesignPlan, "pages"> = { orientation: "portrait", backdrop: "#FFFFFF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", face: "Lato", titleScale: 1, coverPhoto: "", leftOut: [] };
+  const page = (...list: string[]) => ({ label: "", inverse: false, bands: list.map(band) });
+
+  it("a page is named after the short heading at its top", () => {
+    const p = quote(C);
+    p.story = storyOf(p);
+    p.story.blocks.push({ id: "rep", kind: "heading", priority: 1, title: "Reporting", accent: "", lead: "" }, { id: "rep2", kind: "paragraph", priority: 1, text: "The report follows each visit." });
+    const x = materialOf(p, []);
+    const u = x.units.find((k) => k.title?.text === "Reporting")!;
+    const rest = x.units.filter((k) => k.kind !== "cover" && k.id !== u.id).map((k) => k.id);
+    const d = design(p, [], fonts, { ...base, pages: [page("cover"), page(u.id), page(...rest)] });
+    const at = d.laid.pages.findIndex((g) => g.ids[0] === u.id);
+    expect(d.laid.pages[at].label).toBe("Reporting");
+  });
+
+  it("no line of the cover says the site twice", () => {
+    const p = quote(A);
+    p.property.name = "Transit garage";
+    p.story = storyOf(p);
+    Object.assign(p.story.hero, { tagline: "Fewer mice at the pumps", subtitle: "Rodent service for the transit garage" });
+    const ids = materialOf(p, []).units.map((k) => k.id);
+    for (const pages of [[page("cover"), page(...ids.filter((k) => k !== "cover"))], [page(...ids)]]) {
+      const lines = design(p, [], fonts, { ...base, pages }).laid.pages[0].ops.flatMap((o) => (o.t === "text" ? [o.text] : []));
+      expect(lines.some((t) => /transit garage/i.test(t))).toBe(true);
+      expect(lines.filter((t) => /transit garage.*transit garage/i.test(t))).toEqual([]);
+    }
+  });
+});

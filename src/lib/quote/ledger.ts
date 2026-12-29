@@ -174,10 +174,14 @@ export const programNamed = (p: Proposal, quote: string): ServiceProgram | null 
  * Work the customer may add or leave: an optional service, an add-on, an alternate in a bid. It has its
  * own price, is never part of the scope or of a total, and no cost is planned for it.
  */
+const UNIT_END = /[\s,;:(]+(?:(?:billed|charged|priced|at|for)\s+)?(?:(?:per|an?|each|every)\s+(?:service\s+)?(?:visit|month)|monthly|each)\)?\.?$/i;
+const PRICE_END = /[\s,;:(]+(?:(?:billed|charged|priced)\s+)?(?:(?:at|for)\s+)?\$\s?\d[\d,]*(?:\.\d{1,2})?(?:\s*(?:\/|per|an?|each|every)\s*(?:service\s+)?(?:visit|month|one|piece)?)?\)?\.?$/i;
+/** The price stands next to the name: "12 interior traps, $95 per month" is "12 interior traps". */
+export const withoutPrice = (name: string) => name.replace(PRICE_END, "").trim() || name;
+
 export function addOption(p: Proposal, o: { id?: ID; name: string; cents: Cents | null; unit?: BillUnit | "each" | "term" | "hour" | null; description?: string }): SpecialtyItem {
   const basis = o.unit === "visit" ? "per visit" : o.unit === "month" ? "per month" : o.unit === "each" ? "each" : "";
-  // The billing unit stands under the price: "12 interior traps, per month" is "12 interior traps".
-  o = { ...o, name: o.name.replace(/[\s,;:(]+(?:(?:billed|charged|priced|at|for)\s+)?(?:(?:per|an?|each|every)\s+(?:service\s+)?(?:visit|month)|monthly|each)\)?\.?$/i, "").trim() || o.name };
+  o = { ...o, name: withoutPrice(o.name).replace(UNIT_END, "").trim() || o.name };
   const old = p.specialtyItems.find((s) => s.id === o.id) ?? p.specialtyItems.find((s) => itemKey(s.name) === itemKey(o.name));
   if (old) {
     Object.assign(old, { name: o.name || old.name, priceCents: o.cents, approved: true, ...(basis || o.unit ? { basis } : {}) });

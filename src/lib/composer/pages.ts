@@ -9,6 +9,7 @@ import { askDesign, lookOf } from "../design/ask";
 import { db } from "../db";
 import { designFonts } from "../design/fonts";
 import type { Laid } from "../design/layout";
+import { styleReference } from "../style";
 
 /**
  * When Claude arranges the pages. The first version of a document always gets a design made for it.
@@ -80,7 +81,8 @@ export async function arrangePages(o: { base: Proposal | null; p: Proposal; asse
   if (!isDesigned(p) || !(o.force || (await needsDesign(o.base, p, o.assets)))) return null;
   o.onStart?.();
   try {
-    const r = await askDesign({ p, assets: o.assets, request: o.request, wishes: wishesOf(p), recent: p.design ? [] : await recentLooks(p), settings: o.settings, signal });
+    const like = p.design ? null : await styleReference(p, o.request);
+    const r = await askDesign({ p, assets: o.assets, request: o.request, wishes: wishesOf(p), recent: p.design || like ? [] : await recentLooks(p), style: like?.style.look, settings: o.settings, signal });
     p.design = r.design;
     return { calls: r.calls, reason: r.design.reason, note: null };
   } catch (e) {

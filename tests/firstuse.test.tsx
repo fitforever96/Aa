@@ -1,5 +1,7 @@
 import "fake-indexeddb/auto";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
+import { NumberField } from "@/components/ui";
 import { readBackup } from "@/components/settings/RestoreSheet";
 import { ownFigures } from "@/components/proposal/AskClaude";
 import { priceOf } from "@/components/proposal/LiveEstimate";
@@ -130,5 +132,16 @@ describe("The check in Settings", () => {
     const wrong = trialQuote(p, 19500);
     expect(wrong.ok).toBe(false);
     expect(wrong.detail).toMatch(/Expected 24 stations, monthly, \$195/);
+  });
+});
+
+describe("a number with plus and minus", () => {
+  it("its label belongs to the number, and each button says what it changes", () => {
+    const html = renderToStaticMarkup(<NumberField label="Tin Cats" value={4} onChange={() => {}} stepper />);
+    const own = html.match(/<label[^>]* for="([^"]+)"/)?.[1];
+    expect(own).toBeTruthy();
+    expect(html).toMatch(new RegExp(`<input[^>]* id="${own}"`));
+    expect(html).toContain('aria-label="Decrease Tin Cats"');
+    expect(html).toContain('aria-label="Increase Tin Cats"');
   });
 });

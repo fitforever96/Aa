@@ -1,11 +1,11 @@
 "use client";
 
-import { pageImage, withPdf } from "../pdf/reader";
+import { lookOfPdf, pageImage, withPdf } from "../pdf/reader";
 
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 export const IMPORT_ACCEPT = ".pdf,.docx,.txt,.md,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/json";
 
-export type ReadResult = { kind: "pdf" | "docx" | "text" | "json"; text: string; pages?: number; bytes: Uint8Array };
+export type ReadResult = { kind: "pdf" | "docx" | "text" | "json"; text: string; pages?: number; look?: string; bytes: Uint8Array };
 
 export async function readImportFile(file: File): Promise<ReadResult> {
   if (file.size > MAX_IMPORT_BYTES) throw new Error("File is larger than 25 MB.");
@@ -26,7 +26,8 @@ export async function readImportFile(file: File): Promise<ReadResult> {
         }
         text += "\n\n";
       }
-      return { kind: "pdf", text, pages: doc.numPages, bytes };
+      const look = await lookOfPdf(doc).catch(() => undefined);
+      return { kind: "pdf", text, pages: doc.numPages, look, bytes };
     });
   }
   if (name.endsWith(".docx")) {

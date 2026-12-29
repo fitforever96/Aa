@@ -1,4 +1,4 @@
-import type { ChatTurn, ID, Proposal, ProposalSection, Story, VerifiedCapability } from "../types";
+import type { ChatTurn, ID, Proposal, ProposalSection, Story, StyleNotes, VerifiedCapability } from "../types";
 import type { z } from "zod";
 import type { Body } from "../ai/tasks/story";
 import { chargesOf } from "../quote/charges";
@@ -21,7 +21,7 @@ export function coverAmounts(p: Proposal, texts: string[]): (text: string) => st
 }
 
 /** What the writer is given for this proposal. */
-export function storyBody(p: Proposal, sections: ProposalSection[], o: { mode: StoryBody["mode"]; request: string; chat: ChatTurn[]; prev: Story | null; section?: ID | null; photos?: StoryBody["photos"]; lookup?: string | null; attachments?: StoryBody["attachments"]; /** Page of each block in the document the rep is looking at. */ pages?: Map<ID, number>; /** Approved wording about Orkin programs. */ library?: VerifiedCapability[] }): StoryBody {
+export function storyBody(p: Proposal, sections: ProposalSection[], o: { mode: StoryBody["mode"]; request: string; chat: ChatTurn[]; prev: Story | null; section?: ID | null; photos?: StoryBody["photos"]; lookup?: string | null; attachments?: StoryBody["attachments"]; /** Page of each block in the document the rep is looking at. */ pages?: Map<ID, number>; /** Approved wording about Orkin programs. */ library?: VerifiedCapability[]; style?: StyleNotes | null }): StoryBody {
   const said = [...o.chat.filter((t) => t.role === "user").map((t) => t.text), o.request];
   const cover = coverAmounts(p, said);
   const current = o.prev && currentText(p, o.prev);
@@ -41,6 +41,7 @@ export function storyBody(p: Proposal, sections: ProposalSection[], o: { mode: S
     photos: o.photos ?? [],
     lookupNotes: o.lookup ?? null,
     attachments: o.attachments ?? [],
+    style: o.style ? { outline: o.style.outline, pacing: o.style.pacing, sentences: o.style.sentences } : null,
   };
 }
 

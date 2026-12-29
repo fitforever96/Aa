@@ -136,7 +136,7 @@ async function recordCall(s, r) {
     const parts = (sent.messages ?? []).flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text").map((b) => b.text)));
     Object.defineProperty(call, "sent", { value: parts.join("\n"), enumerable: false });
     const has = Object.keys(sent.output_config?.format?.schema?.properties ?? {});
-    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages" }).find(([k]) => has.includes(k))?.[1] ?? "other";
+    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document" }).find(([k]) => has.includes(k))?.[1] ?? "other";
     call.memory = JSON.stringify(sent.system ?? "").includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
   } catch { /* not JSON */ }
   try {
@@ -278,6 +278,48 @@ async function trialRun(s, name, memory) {
   out.push(pass("trial_memory", "It says which memory was used", (memory ? /written with your master memory/i : /isn’t loaded/i).test(lines), lines));
   out.push(pass("trial_clean", "Its sample proposal is gone afterwards", (await table(page, "proposals")).length === before));
   await go(s, `compose?id=${s.job}`);
+  return out;
+}
+
+/** A past proposal becomes a style reference: Claude says how it is written, the rep approves it, and none of its facts are in the notes. */
+async function styleRun(s, name, x) {
+  const { page } = s, out = [];
+  await go(s, "knowledge?tab=documents");
+  await page.locator('input[type="file"]').first().setInputFiles(join("scripts/live/papers", x.file));
+  await page.getByRole("button", { name: `Use its style: ${x.file}` }).click({ timeout: 30_000 });
+  const sheet = page.getByRole("dialog", { name: "Style reference" });
+  await sheet.getByLabel("The order").waitFor({ timeout: WAIT });
+  const fields = await sheet.locator("input, textarea").evaluateAll((e) => e.map((f) => f.value));
+  const [order, sentences] = [await sheet.getByLabel("The order").inputValue(), await sheet.getByLabel("Sentences you come back to").inputValue()];
+  await shot(s, `${name}-notes`, false);
+  out.push(pass("style_notes", "Claude describes the order, the pace and the sentences", order.split("\n").length >= 3 && /\[[^\]]+\]/.test(sentences), fields.join(" / ")));
+  out.push(pass("style_private", "No name, place, count, price or promise of that customer is in the notes", !x.never.test(fields.join("\n")) && !/\d|\$/.test(fields.join("\n")), fields.join(" / ").match(x.never)?.[0] ?? ""));
+  await sheet.getByRole("button", { name: "Use this style" }).click();
+  await sheet.waitFor({ state: "hidden" });
+  out.push(pass("style_on", "The past proposal shows that its style is in use", await page.getByRole("button", { name: `Style in use: ${x.file}` }).isVisible().catch(() => false)));
+  await go(s, "compose");
+  return out;
+}
+
+/** A finished proposal is read by Claude, the rep ticks what is right, and it becomes a draft. */
+async function importRun(s, name, x) {
+  const { page } = s, out = [];
+  await go(s, "import");
+  await page.locator('input[type="file"]').first().setInputFiles(join("scripts/live/papers", x.file));
+  await page.getByRole("button", { name: "Have Claude read it" }).click({ timeout: 30_000 });
+  await page.getByText("Claude has read this document.").waitFor({ timeout: WAIT });
+  const read = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  await shot(s, `${name}-read`);
+  for (const [what, r] of Object.entries(x.finds)) out.push(pass("import_found", `Claude found the ${what}`, r.test(read), read));
+  const ticked = () => page.locator('[role="checkbox"][aria-checked="true"]').count();
+  out.push(pass("import_ticks", "Nothing is used before the rep has ticked it", (await ticked()) === 0, `${await ticked()} ticked`));
+  await page.getByRole("button", { name: "Tick all" }).click();
+  await page.getByRole("button", { name: "Give it a new design" }).click();
+  await page.waitForURL(/proposal\?id=/, { timeout: 30_000 });
+  const p = await jobOf(page), pr = p?.programs?.[0];
+  const got = { customer: p?.customer.name, devices: p?.programs.flatMap((g) => g.equipment.map((e) => e.quantity)), prices: p?.programs.map((g) => g.pricing?.recurringOverride?.cents ?? null), schedule: pr?.frequency.kind };
+  const want = x.makes;
+  out.push(pass("import_draft", "The new draft has the document's customer, stations, price and schedule", got.customer === want.customer && got.devices.includes(want.devices) && got.prices.includes(want.price) && got.schedule === want.schedule, JSON.stringify(got)));
   return out;
 }
 
@@ -449,6 +491,10 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("compare", "The change can be compared, and no price or term is in it", text.length > 80 && !/\$\d+[^$]{0,30}→/.test(text), text));
       await sheet.getByRole("button", { name: "Close" }).first().click();
       await sheet.waitFor({ state: "hidden" });
+    } else if (turn.style) {
+      r.checks.push(...(await styleRun(s, name, turn.style)));
+    } else if (turn.import) {
+      r.checks.push(...(await importRun(s, name, turn.import)));
     } else if (turn.trial) {
       s.job = memo.job.id;
       r.checks.push(...(await trialRun(s, name, !!sc.memory)));
@@ -477,6 +523,12 @@ async function doTurn(s, sc, turn, memo) {
       const allowed = Array.isArray(turn.keepsFacts) ? turn.keepsFacts : [];
       const moved = changedFacts(factsOf(before), factsOf(memo.job)).filter((c) => !allowed.some((a) => c.split(":")[0].endsWith(a)));
       r.checks.push(pass("kept", allowed.length ? `Only the ${allowed.join(" and ")} changed` : "Every price, count, schedule and term stayed the same", !moved.length, moved.join("; ")));
+    }
+    if (turn.builtLike) {
+      const mine = s.calls.slice(from).filter((c) => c.sent);
+      const wrote = mine.find((c) => c.task === "writes");
+      r.checks.push(pass("style_used", "Claude wrote with the approved style, and the app says so", !!wrote && /HOW THE REP LIKES THIS KIND OF PROPOSAL/.test(wrote.sent) && (await page.getByText(`Built like your style reference “${turn.builtLike}”`).count()) > 0));
+      r.checks.push(pass("style_sent_clean", "Nothing from that past proposal was sent along", !mine.some((c) => turn.never.test(c.sent)), mine.map((c) => c.sent.match(turn.never)?.[0]).filter(Boolean).join(", ")));
     }
     if (turn.sameStory) r.checks.push(pass("same_story", "Only the presentation changed: every word Claude wrote is the same", !changedPieces(before, memo.job).ids.length, `${changedPieces(before, memo.job).ids.length} pieces of text changed`));
     if (turn.pageTwo) {
@@ -529,11 +581,11 @@ async function doTurn(s, sc, turn, memo) {
     await Promise.allSettled(s.pending);
     r.calls = s.calls.slice(from);
     r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
-    if ((turn.say || turn.asksClaude) && usesClaude) {
+    if ((turn.say || turn.asksClaude || turn.style || turn.import) && usesClaude) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : "Claude answered: HTTP 200 with a request ID", good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
-    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message/.test(c.task ?? "") && c.task !== "other");
+    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message|learns a style|reads a document/.test(c.task ?? "") && c.task !== "other");
     if (wrote.length) r.checks.push(pass("memory_sent", sc.memory ? "Every request that reads notes, designs or writes carried the master memory" : "Without a master memory the general writing rules were used", wrote.every((c) => c.memory === !!sc.memory), wrote.map((c) => `${c.task}: ${c.memory ? "with" : "without"}`).join(", ")));
     if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0 && !s.pings.length, `${r.calls.length} calls`));
   }
@@ -676,7 +728,7 @@ async function scenario(key) {
       const bad = r.checks.filter((c) => c.status === "fail");
       log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}${sc.device === "phone" && report.phoneMemory ? `, pages up to ${report.phoneMemory} MB so far` : ""}`);
       for (const c of bad) log(`     ✗ ${c.label}: ${c.detail}`);
-      if (!memo.job) break;
+      if (!memo.job && !turn.style) break;
       memo.first ??= memo.job;
     }
     if (usesClaude && sc.rejectedKey && memo.job) out.turns.push(await rejectedKey(s, memo));
@@ -712,7 +764,7 @@ const watch = setInterval(() => {
 
 try {
   for (let i = 0; i < 50 && !(await fetch(BASE).then((r) => r.ok).catch(() => false)); i++) await sleep(200);
-  const queue = Object.keys(SCENARIOS).filter((k) => !ONLY.length || ONLY.includes(k));
+  const queue = Object.keys(SCENARIOS).filter((k) => (usesClaude || !SCENARIOS[k].claudeOnly) && (!ONLY.length || ONLY.includes(k)));
   await Promise.all(Array.from({ length: PARALLEL }, async () => { for (let k; (k = queue.shift()); ) await scenario(k); }));
 } finally {
   clearInterval(watch);

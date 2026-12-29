@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ClipboardList, Eye, FileDown, RotateCcw, Save, Scale, TrendingUp } from "lucide-react";
+import { ClipboardList, Eye, FileDown, PenLine, RotateCcw, Save, Scale, TrendingUp } from "lucide-react";
 import { ActionRow } from "@/components/ActionRow";
 import { DocumentCard, DocumentStatus } from "@/components/DocumentCard";
 import { LengthPicker, pickLength } from "@/components/LengthPicker";
@@ -15,12 +15,14 @@ import { Badge, Callout, Card, More, SectionTitle, Spinner, TextArea, TextField 
 import { useToast } from "@/components/shell/Toast";
 import { qcSummary } from "@/lib/qc";
 import { db, restoreVersion, snapshotVersion } from "@/lib/db";
+import { styleDocId, styleDocOf } from "@/lib/style";
+import { StyleNotesSheet } from "@/components/knowledge/StyleSheet";
 import { approvalState, changeStatus, STATUS_LABEL } from "@/lib/actions";
 import { relTime, safeFileName, shareOrDownload } from "@/lib/client";
 import { movesFromFinding } from "@/lib/negotiation/moves";
 import { handoffState, type HandoffState } from "@/lib/ops/store";
 import { openQuestion } from "@/lib/quote/understood";
-import type { ProposalStatus } from "@/lib/types";
+import type { KnowledgeDoc, ProposalStatus } from "@/lib/types";
 import { useCustomerPdf } from "@/lib/useCustomerPdf";
 import { ChecksCard } from "./ChecksCard";
 import type { StepProps } from "./types";
@@ -44,6 +46,8 @@ export function StepReview(props: StepProps) {
   const [aside, setAside] = useState(false);
   const [preview, setPreview] = useState(false);
   const [handoff, setHandoff] = useState<"sheet" | "sale" | null>(null);
+  const [learn, setLearn] = useState(false);
+  const learned = useLiveQuery(() => db().knowledge.get(styleDocId(p.id)), [p.id]);
   const versions = useLiveQuery(() => db().versions.where("proposalId").equals(p.id).reverse().sortBy("versionNumber"), [p.id]);
   // Matches your instructions has its own card. This list is about completeness and quality.
   const checks = useMemo(() => doc.checks.filter((c) => !c.id.startsWith("terms_")), [doc.checks]);
@@ -132,6 +136,7 @@ export function StepReview(props: StepProps) {
           <ActionRow icon={TrendingUp} label="Profitability" state={costs} onClick={() => goStep(8)} />
           {!open?.blocking && <ActionRow icon={Scale} label="Negotiate" onClick={() => negotiate()} />}
           <ActionRow icon={ClipboardList} label="Operations handoff" state={<Badge tone={stage.tone}>{stage.text}</Badge>} onClick={() => setHandoff("sheet")} />
+          {approval === "current" && p.story && <ActionRow icon={PenLine} label="Write similar jobs like this one" state={learned?.style?.on ? <Badge tone="ok">In use</Badge> : undefined} onClick={() => setLearn(true)} />}
           <ActionRow icon={FileDown} label="Internal estimate PDF" state={busy === "internal" ? <Spinner size={14} /> : <Badge>Internal</Badge>} disabled={!!busy} onClick={() => void internal()} />
         </nav>
       </div>
@@ -228,7 +233,13 @@ export function StepReview(props: StepProps) {
       </div>
 
       {preview && doc.pdf && <PageViewer pages={doc.pdf.previews} title={p.customer.name || p.title} onClose={() => setPreview(false)} />}
+      {learn && <LearnStyle p={p} saved={learned} onClose={() => setLearn(false)} />}
       {handoff && <HandoffSheet proposal={p} update={update} commit={commit} held={held} start={handoff} onClose={() => setHandoff(null)} />}
     </div>
   );
+}
+
+function LearnStyle({ p, saved, onClose }: { p: StepProps["proposal"]; saved: KnowledgeDoc | undefined; onClose: () => void }) {
+  const [from] = useState(() => styleDocOf(p));
+  return <StyleNotesSheet doc={saved ?? from.doc} text={from.text} onClose={onClose} />;
 }

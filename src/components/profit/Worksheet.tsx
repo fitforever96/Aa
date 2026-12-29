@@ -47,7 +47,7 @@ function Section({ title, value, open, onToggle, children }: { title: string; va
  * Price & Profit. The quote fills it in, and the rep answers only what the quote can't know. Used on
  * the Profitability step, over the chat, and for a quick estimate.
  */
-export function Worksheet({ proposal, onQuote, onNegotiate }: { proposal: Proposal; onQuote?: () => void; onNegotiate?: () => void }) {
+export function Worksheet({ proposal, onQuote, onNegotiate, onUse }: { proposal: Proposal; onQuote?: () => void; onNegotiate?: () => void; onUse?: () => void }) {
   const s = useSheet(proposal);
   const toast = useToast();
   const [view, setView] = useState<View>("combined");
@@ -89,7 +89,7 @@ export function Worksheet({ proposal, onQuote, onNegotiate }: { proposal: Propos
     <div className="space-y-4" data-testid="worksheet">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="flex items-center gap-1.5 text-[13px] text-ink3">
-          <Lock size={13} /> Internal · {profit.period} · version {proposal.quote?.version ?? 1} · saved on this device only
+          <Lock size={13} /> Internal · {profit.period} · {onUse ? "" : `version ${proposal.quote?.version ?? 1} · `}saved on this device only
         </p>
         {profit.views.length > 1 && <Segmented size="sm" value={shown} onChange={setView} options={profit.views.map((v) => ({ value: v, label: VIEW[v] }))} className="w-full sm:w-[320px]" />}
       </div>
@@ -114,7 +114,7 @@ export function Worksheet({ proposal, onQuote, onNegotiate }: { proposal: Propos
                   answer(ask)
                 ) : onQuote ? (
                   <button className="btn-primary" onClick={onQuote}>
-                    Open the quote
+                    {onUse ? "Enter a price" : "Open the quote"}
                   </button>
                 ) : null}
               </div>
@@ -124,7 +124,12 @@ export function Worksheet({ proposal, onQuote, onNegotiate }: { proposal: Propos
                 <h3 className="text-[17px] font-semibold leading-snug">
                   {f.profit != null && f.profit < 0 ? "At this price the work costs more than it brings in." : `${usd(profit.sums.combined.profit)} estimated profit, ${pct(profit.sums.combined.margin)} margin.`}
                 </h3>
-                <p className="mt-1 text-[13.5px] leading-snug text-ink3">If the customer asks for a lower price or more work, compare your options before you answer.</p>
+                <p className="mt-1 text-[13.5px] leading-snug text-ink3">{onUse ? "Take these figures into a proposal, so you don’t enter them twice." : "If the customer asks for a lower price or more work, compare your options before you answer."}</p>
+                {onUse && (
+                  <button className="btn-primary mt-3.5" onClick={onUse}>
+                    Use it in a proposal
+                  </button>
+                )}
                 {onNegotiate && (
                   <button className="btn-primary mt-3.5" onClick={onNegotiate}>
                     <Scale size={17} /> Negotiation Assistant

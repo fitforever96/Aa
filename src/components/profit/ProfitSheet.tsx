@@ -5,7 +5,7 @@ import type { Proposal } from "@/lib/types";
 import { Worksheet } from "./Worksheet";
 
 /** The worksheet over the screen the rep is on. Closing it goes back to exactly where they were. */
-export function ProfitSheet({ proposal, onClose, onNegotiate, onQuote }: { proposal: Proposal; onClose: () => void; onNegotiate?: () => void; onQuote?: () => void }) {
+export function ProfitSheet({ proposal, onClose, onNegotiate, onQuote, onUse }: { proposal: Proposal; onClose: () => void; onNegotiate?: () => void; onQuote?: () => void; onUse?: () => void }) {
   return (
     <Sheet
       open
@@ -19,7 +19,7 @@ export function ProfitSheet({ proposal, onClose, onNegotiate, onQuote }: { propo
         </span>
       }
     >
-      <Worksheet proposal={proposal} onNegotiate={onNegotiate} onQuote={onQuote} />
+      <Worksheet proposal={proposal} onNegotiate={onNegotiate} onQuote={onQuote} onUse={onUse} />
     </Sheet>
   );
 }

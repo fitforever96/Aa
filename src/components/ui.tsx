@@ -59,11 +59,11 @@ export function SectionTitle({ children, action, className }: { children: ReactN
 /** The hint under a field describes it to a screen reader; only the label is its name. */
 const Hint = createContext<string | undefined>(undefined);
 
-export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+export function Field({ label, hint, children, className, htmlFor }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string; htmlFor?: string }) {
   const id = useId();
   return (
     <div className={className}>
-      <label className="block">
+      <label className="block" htmlFor={htmlFor}>
         <span className="field-label">{label}</span>
         <Hint.Provider value={hint ? id : undefined}>{children}</Hint.Provider>
       </label>
@@ -124,6 +124,9 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
   const [raw, setRaw] = useState(value == null ? "" : String(value));
   const focused = useRef(false);
   const unit = useId();
+  // The label belongs to the number, not to the first button next to it.
+  const own = useId();
+  const of = typeof label === "string" ? ` ${label}` : "";
   useEffect(() => {
     if (!focused.current) setRaw(value == null ? "" : String(value));
   }, [value]);
@@ -143,11 +146,12 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
   const input = (
     <div className="relative flex items-stretch">
       {stepper && (
-        <button type="button" className="btn-secondary !rounded-r-none !px-3" onClick={() => bump(-step)} aria-label="Decrease">
+        <button type="button" className="btn-secondary !rounded-r-none !px-3" onClick={() => bump(-step)} aria-label={`Decrease${of}`}>
           <Minus size={16} />
         </button>
       )}
       <input
+        id={own}
         className={clsx("input num", stepper && "!rounded-none text-center", suffix && "pr-14")}
         aria-describedby={suffix && !stepper ? unit : undefined}
         inputMode={decimal || step < 1 ? "decimal" : "numeric"}
@@ -165,14 +169,14 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
         </span>
       )}
       {stepper && (
-        <button type="button" className="btn-secondary !rounded-l-none !px-3" onClick={() => bump(step)} aria-label="Increase">
+        <button type="button" className="btn-secondary !rounded-l-none !px-3" onClick={() => bump(step)} aria-label={`Increase${of}`}>
           <Plus size={16} />
         </button>
       )}
     </div>
   );
   return label ? (
-    <Field label={label} hint={hint} className={className}>
+    <Field label={label} hint={hint} className={className} htmlFor={own}>
       {input}
     </Field>
   ) : (

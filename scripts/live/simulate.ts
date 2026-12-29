@@ -9,7 +9,7 @@ import type { LookWireT } from "../../src/lib/ai/tasks/look";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
-import { industry } from "../../tests/industries";
+import { PAST_READ, PAST_STYLE, industry } from "../../tests/industries";
 import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, pagesFor, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
 
 /** The part of a browser page this file uses, so the app does not depend on the test browser. */
@@ -206,6 +206,8 @@ function designFor(text: string) {
 export const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
   if (has("pictures")) return lookFor(text);
+  if (has("sentences")) return PAST_STYLE;
+  if (has("serviceScope")) return PAST_READ;
   if (has("samePrice")) return readingFor(text);
   if (has("replies")) return repliesFor(text);
   if (has("prices")) return factsFor(text);

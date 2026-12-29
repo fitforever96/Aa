@@ -105,7 +105,9 @@ export function checkJob(p, x) {
 export function checkPdf(text, pages, x) {
   const out = [];
   const t = text.replace(/\s+/g, " ");
-  const [least, most] = Array.isArray(x.pages) ? x.pages : [x.pages, x.pages];
+  // A landscape page holds about two thirds of a portrait one, so the same text needs more of them.
+  const lying = (pages[0]?.size?.[0] ?? 0) > (pages[0]?.size?.[1] ?? 0);
+  const [least, most] = Array.isArray(x.pages) ? [x.pages[0], lying ? Math.ceil(x.pages[1] * 1.4) : x.pages[1]] : [x.pages, x.pages];
   add(out, "pdf_pages", least === most ? `${most} page${most === 1 ? "" : "s"}` : `${least} to ${most} pages`, pages.length >= least && pages.length <= most, `${pages.length} page(s)`);
   add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q) => q.words >= 60 && q.fill >= 0.45), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
   add(out, "pdf_clip", "Nothing runs off the page", pages.every((q) => q.clipped === 0), pages.map((q) => q.clipped).join(", "));

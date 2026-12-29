@@ -1,4 +1,6 @@
 import type { FactsT } from "../src/lib/ai/tasks/compose";
+import type { z } from "zod";
+import type { Out as ExtractOut } from "../src/lib/ai/tasks/extract";
 import type { BlockWireT, StoryOutput } from "../src/lib/ai/tasks/story";
 import { detail, facts, nothing, paragraph, price, program, stations, term, words } from "./claude";
 
@@ -171,6 +173,53 @@ const M: Industry = {
   edits: [],
 };
 
+/** The job that is written in the style of an approved past proposal. */
+const N: Industry = {
+  is: /cobalt ridge/i,
+  facts: facts({
+    details: [detail("customer", "Cobalt Ridge Distribution"), detail("city", "Toledo"), detail("property_type", "Distribution center", "Distribution"), detail("audience", "Warehouse manager", "the warehouse manager")],
+    facility: "warehouse",
+    programs: [program({ name: "Exterior Rodent Service", frequency: "monthly", quote: "all checked every month" })],
+    devices: [stations({ status: "existing", quantity: 40, quote: "40 existing exterior stations" })],
+    findings: ["Drivers reported mice by dock 5."],
+    prices: [price("per_visit", 240, "$240 per visit")],
+  }),
+  words: words([
+    paragraph("Drivers reported mice by dock 5. We start there each month and follow the wall, so the first thing we read is the station closest to that report."),
+    scope(card("p0", "Exterior service", "Start at the station closest to dock 5.", "Replace bait where it was taken.")),
+    { kind: "callout", id: "", priority: 2, title: "Why once a month", text: "A monthly check shows whether feeding near dock 5 is rising or falling before it reaches the building.", emphasis: "" },
+  ], { hero: { eyebrow: "COMMERCIAL RODENT CONTROL", subtitle: "Exterior station service", tagline: "Rodent control along the docks" } }),
+  edits: [],
+};
+
+/** What a past proposal teaches. Two lines carry a fact and a promise on purpose: the app has to take them out. */
+export const PAST_STYLE = {
+  industry: "Warehouse, distribution center",
+  job: "Rodent control, exterior stations",
+  outline: ["Opens with the reported problem and where it was seen", "Explains the route from the first stop onward", "Says what the first month will show", "Names what the customer takes care of", "Gives the contact, Casey Morgan", "Ends with the price and one next step"],
+  pacing: "Short sections that get to the point in two sentences. The price comes near the end.",
+  sentences: ["[Who] reported [what] near [place].", "By [visit] we know whether [activity] is falling.", "We return within 24 hours at no charge."],
+  look: ["Short headings that name a place or a decision"],
+};
+
+const sure = <T>(value: T, evidence: string) => ({ value, confidence: "high" as const, evidence });
+/** What Claude reads in papers/past-proposal.txt. */
+export const PAST_READ: z.infer<typeof ExtractOut> = {
+  customer: sure("Harrow Lane Storage", "Prepared for Harrow Lane Storage"),
+  propertyName: sure("Building C", "88 Tamsin Court, Building C"),
+  address: sure("88 Tamsin Court", "88 Tamsin Court"),
+  contact: sure("Casey Morgan", "Casey Morgan is our contact"),
+  serviceScope: ["Inspect 34 stations around Building C at every visit"],
+  frequencies: [{ program: "Rodent service", frequency: "Twice a month", evidence: "34 stations, twice a month" }],
+  equipment: [{ name: "Exterior rodent station", quantity: 34, unitPrice: null, evidence: "We inspect 34 stations", confidence: "high" }],
+  charges: [{ label: "Rodent service", kind: "recurring", amount: "$612", basis: "per visit", evidence: "$612 per visit", confidence: "high" }],
+  contractDuration: { value: null, confidence: "low", evidence: "" },
+  exclusions: [],
+  guarantees: ["Return within 24 hours at no charge"],
+  customerResponsibilities: ["Repair the seal at door 9"],
+  notes: [],
+};
+
 /** Which conversation a request belongs to. K before G: a plant that packs food is not the packaging plant. */
 /** The made-up job of the one-tap check in Settings. */
 const TRIAL: Industry = {
@@ -190,4 +239,4 @@ const TRIAL: Industry = {
   edits: [{ say: /make it \$195/i, facts: (t) => facts({ reply: "Changed the price and shortened the opening.", wording: "some", prices: [price("per_visit", 195, "Make it $195 per visit", { id: idOf(t, "per_visit") })] }), words: swap(/Maple Court Storage keeps goods for other companies, so the outside of the building is the first line\. /, "") }],
 };
 
-export const industry = (sent: string) => [TRIAL, K, L, M, H, J, I, G].find((x) => x.is.test(sent)) ?? null;
+export const industry = (sent: string) => [TRIAL, N, K, L, M, H, J, I, G].find((x) => x.is.test(sent)) ?? null;

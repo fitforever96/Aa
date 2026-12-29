@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { FileUp, Search, Trash2 } from "lucide-react";
+import { FileUp, PenLine, Search, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { Badge, Card, SectionTitle, Select, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
@@ -10,10 +10,12 @@ import { IMPORT_ACCEPT, readImportFile } from "@/lib/import/files";
 import { chunkText, search } from "@/lib/retrieval";
 import { uid, nowISO } from "@/lib/ids";
 import { relTime } from "@/lib/client";
-import type { KnowledgeFact } from "@/lib/types";
+import { MASTER_MEMORY_ID } from "@/lib/memory";
+import type { KnowledgeDoc, KnowledgeFact } from "@/lib/types";
+import { StyleNotesSheet } from "./StyleSheet";
 
 function extractFacts(docId: string, text: string): KnowledgeFact[] {
-  const lines = text.split(/\n|(?<=\.)\s+/).map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l.length > 30 && l.length < 400);
+  const lines = text.replace(/\.\s+/g, ".\n").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l.length > 30 && l.length < 400);
   const cats: [RegExp, string][] = [
     [/\$\s?\d/, "Pricing precedent"],
     [/rotation|apartments? per visit|units? per/i, "Multifamily rotation methodology"],
@@ -38,6 +40,7 @@ export function DocumentsTab() {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [openDoc, setOpenDoc] = useState<string | null>(null);
+  const [style, setStyle] = useState<KnowledgeDoc | null>(null);
   const hits = q.trim() && docs ? search(docs, q, 6) : [];
 
   const upload = async (files: FileList | null) => {
@@ -48,7 +51,7 @@ export function DocumentsTab() {
         const r = await readImportFile(f);
         if (r.kind === "json") throw new Error("This is an app file. Open it under Import, or restore it as a backup in Settings.");
         const id = uid("doc");
-        await db().knowledge.add({ id, name: f.name, mime: f.type || r.kind, size: f.size, uploadedAt: nowISO(), text: r.text.slice(0, 2_000_000), chunks: chunkText(r.text), facts: extractFacts(id, r.text), extractionMethod: r.kind === "pdf" ? "pdf_text" : r.kind === "docx" ? "docx" : "plain_text", notes: "" });
+        await db().knowledge.add({ id, name: f.name, mime: f.type || r.kind, size: f.size, uploadedAt: nowISO(), text: r.text.slice(0, 2_000_000), chunks: chunkText(r.text), facts: extractFacts(id, r.text), extractionMethod: r.kind === "pdf" ? "pdf_text" : r.kind === "docx" ? "docx" : "plain_text", notes: "", ...(r.look ? { look: r.look } : {}) });
       }
       toast("Added to your past proposals", "ok");
     } catch (e) {
@@ -75,7 +78,7 @@ export function DocumentsTab() {
       </div>
       <div className="relative">
         <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3" />
-        <input className="input pl-10" placeholder="Search, for example warehouse dock" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input pl-10" aria-label="Search your past proposals" placeholder="Search, for example warehouse dock" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {hits.length > 0 && (
         <Card pad={false} className="divide-hair overflow-hidden">
@@ -95,8 +98,13 @@ export function DocumentsTab() {
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <button className="min-w-0 text-left" onClick={() => setOpenDoc(openDoc === d.id ? null : d.id)}>
                 <div className="truncate text-[14px] font-semibold">{d.name}</div>
-                <div className="text-[12px] text-ink3">{(d.size / 1024).toFixed(0)} KB · {d.facts.length === 1 ? "1 note" : `${d.facts.length} notes`} to look through · {relTime(d.uploadedAt)}</div>
+                <div className="text-[12px] text-ink3">{d.text ? `${(d.size / 1024).toFixed(0)} KB · ${d.facts.length === 1 ? "1 note" : `${d.facts.length} notes`} to look through · ` : "From an approved proposal, style only · "}{relTime(d.uploadedAt)}</div>
               </button>
+              {(d.text || d.style) && d.id !== MASTER_MEMORY_ID && (
+                <button className={d.style?.on ? "chip chip-on ml-auto shrink-0" : "chip ml-auto shrink-0"} onClick={() => setStyle(d)} aria-label={`${d.style?.on ? "Style in use" : "Use its style"}: ${d.name}`}>
+                  <PenLine size={14} /> {d.style?.on ? "Style in use" : "Use its style"}
+                </button>
+              )}
               <button className="btn-ghost btn-sm" onClick={() => confirm("Remove this document from your past proposals?") && db().knowledge.delete(d.id)} aria-label="Delete document"><Trash2 size={15} /></button>
             </div>
             {openDoc === d.id && (
@@ -129,6 +137,7 @@ export function DocumentsTab() {
           </div>
         ))}
       </Card>
+      {style && <StyleNotesSheet doc={style} text={style.text} onClose={() => setStyle(null)} />}
     </div>
   );
 }

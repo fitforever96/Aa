@@ -430,7 +430,9 @@ function finish(m: StoryModel, all: Unit[], plan: DesignPlan, drafts: Draft[], s
       y += h;
     });
     const ids = [...(d.cover ? [COVER] : []), ...new Set(d.slabs.flatMap((s) => s.slab.ids))];
-    const label = d.label || pageLabel(ids, kinds);
+    // "Reporting" at the top of a page is also its name.
+    const own = all.find((x) => x.id === ids[0])?.title?.text ?? "";
+    const label = d.label || (own.length <= 22 ? own : "") || pageLabel(ids, kinds);
     furniture(ops, c, F, { label: d.cover ? "" : label, header: !d.cover, page: i + 1, of: drafts.length, investment: investment != null && investment !== i, place: m.address.split(",").slice(-2).join(",").trim() });
     const page = F.H - F.foot - F.top;
     const holes = d.slabs.flatMap(({ slab }) => {

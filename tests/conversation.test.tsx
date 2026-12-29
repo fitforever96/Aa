@@ -831,7 +831,7 @@ describe("corrections and yeses", () => {
       facility: "government",
       programs: [program({ frequency: "monthly", quote: "40 exterior stations serviced monthly" })],
       devices: [stations({ quantity: 40, quote: "40 exterior stations" })],
-      prices: [price("per_month", 325, "$325 per month"), price("option", 95, "$95 per month", { label: "Alternate 1: 12 interior traps, per month" })],
+      prices: [price("per_month", 325, "$325 per month"), price("option", 95, "$95 per month", { label: "Alternate 1: 12 interior traps, $95 per month" })],
     });
     const { proposal: p, turn } = await say(
       null,

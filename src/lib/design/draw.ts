@@ -704,7 +704,9 @@ export function masthead(c: Ctx, W: number, margin: number, filled: boolean): Bo
   x.text(words.label, s.label, { x: 24 * c.u });
   x.gap(6 * c.u).text(words.headline, s.masthead, { w: Math.min(room, s.masthead.size * 17), balance: true });
   x.gap(7 * c.u).text(c.m.customer, { ...s.lead, weight: 700, fill: c.pal.ink });
-  x.text([words.program, siteOf(c), c.m.address].filter(Boolean).join("  ·  "), s.dim);
+  // "Rodent control at the transit garage · Transit garage" says it twice.
+  const site = siteOf(c);
+  x.text([words.program, words.program.toLowerCase().includes(site.toLowerCase()) ? "" : site, c.m.address].filter(Boolean).join("  ·  "), s.dim);
   if (img) x.text(lines.join("  ·  "), s.dim);
   if (c.m.hero.stats.length > 1 && c.dense !== 2) {
     x.gap(13 * c.u);

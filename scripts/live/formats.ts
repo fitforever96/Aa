@@ -15,13 +15,14 @@ import { Facts } from "../../src/lib/ai/tasks/compose";
 import { DesignWire } from "../../src/lib/ai/tasks/design";
 import { Out as Extract } from "../../src/lib/ai/tasks/extract";
 import { LookWire } from "../../src/lib/ai/tasks/look";
+import { StyleWire } from "../../src/lib/ai/tasks/style";
 import { Out as Negotiate } from "../../src/lib/ai/tasks/negotiate";
 import { Out as Recommend } from "../../src/lib/ai/tasks/recommend";
 import { Out as Reply } from "../../src/lib/ai/tasks/reply";
 import { StoryWire } from "../../src/lib/ai/tasks/story";
 import { Out as Write } from "../../src/lib/ai/tasks/write";
 
-const FORMATS: Record<string, z.ZodType> = { "compose (facts)": Facts, "story (wording)": StoryWire, "design (pages)": DesignWire, "look (pictures)": LookWire, negotiate: Negotiate, reply: Reply, command: Command, extract: Extract, recommend: Recommend, write: Write };
+const FORMATS: Record<string, z.ZodType> = { "compose (facts)": Facts, "story (wording)": StoryWire, "design (pages)": DesignWire, "look (pictures)": LookWire, "style (references)": StyleWire, negotiate: Negotiate, reply: Reply, command: Command, extract: Extract, recommend: Recommend, write: Write };
 
 const schemaOf = (s: z.ZodType) => {
   const raw = z.toJSONSchema(s, { target: "draft-7" }) as Record<string, unknown>;

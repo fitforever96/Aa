@@ -43,6 +43,8 @@ export const Body = z
     wishes: z.array(z.string().max(600)).max(20),
     /** How the rep's last proposals looked, newest first. Format, colors and type only. */
     recent: z.array(z.string().max(240)).max(6),
+    /** What the rep likes about the look of this kind of proposal, from a reference they approved. */
+    style: z.array(z.string().max(300)).max(5).default([]),
     audience: z.record(z.string(), z.unknown()),
     /** Most pages allowed, or null for as many as the content needs. */
     most: z.number().int().min(1).max(60).nullable(),
@@ -113,6 +115,7 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Desig
     `PIECES, in the order they were written:\n${body.pieces.map((x) => `- ${x.id} (${x.kind}, ${x.required ? "required" : "optional"}) portrait ${pct(x.portrait.full)} full width, ${pct(x.portrait.half)} half; landscape ${pct(x.landscape.full)} full, ${pct(x.landscape.half)} half${x.kind === "cover" ? "" : fits(x.portrait)}. ${x.text}`).join("\n")}`,
     `PHOTOS: ${body.photos.length ? `\n${body.photos.map((x) => `- ${x.id}: ${x.about} (${x.shape}${x.inText ? ", stands in the text" : ", free for the cover"})`).join("\n")}` : "none"}`,
     body.wishes.length ? `WHAT THE REP ASKED FOR ABOUT THE LOOK, oldest first; the latest wins:\n${body.wishes.map((w) => `- ${w}`).join("\n")}` : "",
+    body.style.length ? `HOW THE REP LIKES THIS KIND OF PROPOSAL TO LOOK, from a finished one they approved as a reference. Follow its character, not its page plan; what the rep asked for above wins:\n${body.style.map((x) => `- ${x}`).join("\n")}` : "",
     body.recent.length ? `RECENT PROPOSALS by this rep looked like this:\n${body.recent.map((r) => `- ${r}`).join("\n")}` : "",
     body.current ? `CURRENT DESIGN:\n${JSON.stringify(body.current)}` : "",
     `REQUEST NOW:\n${body.request || "Design the proposal."}`,

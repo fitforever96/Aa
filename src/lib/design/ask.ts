@@ -97,7 +97,7 @@ export function tighten(plan: DesignPlan, x: Material, fonts: Fonts, fine: (plan
   return best;
 }
 
-export async function askDesign(o: { p: Proposal; assets: Asset[]; request: string; wishes: string[]; recent?: string[]; settings: Settings; signal?: AbortSignal; fonts?: Fonts }): Promise<{ design: ProposalDesign; calls: AIMeta[] }> {
+export async function askDesign(o: { p: Proposal; assets: Asset[]; request: string; wishes: string[]; recent?: string[]; style?: string[]; settings: Settings; signal?: AbortSignal; fonts?: Fonts }): Promise<{ design: ProposalDesign; calls: AIMeta[] }> {
   const { p, assets, settings, signal } = o;
   const fonts = o.fonts ?? (await designFonts());
   const now = p.design ? design(p, assets, fonts) : null;
@@ -116,6 +116,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
         request: hideAmounts(o.request).slice(0, 60_000),
         wishes: o.wishes.slice(-20).map((w) => hideAmounts(w).slice(0, 600)),
         recent: (o.recent ?? []).slice(0, 4),
+        style: (o.style ?? []).slice(0, 5),
         audience: audienceOf(p),
         most: x.limits.most,
         priceLater: x.limits.priceLater,

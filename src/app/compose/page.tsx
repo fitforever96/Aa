@@ -364,6 +364,11 @@ function Composer() {
         }
       >
         {showEmpty && <EmptyHero memoryWords={memoryWords} onPick={startMessage} />}
+        {id && loaded === undefined && !busy && !failed && (
+          <p role="status" className="msg-in mt-10 flex items-center justify-center gap-2.5 text-[14px] text-ink3" style={{ animationDelay: "300ms", animationFillMode: "both" }}>
+            <Spinner size={15} /> Opening your proposal
+          </p>
+        )}
 
         {proposal && chat.length === 0 && !busy && (
           <AssistantShell label="CLAUDE">

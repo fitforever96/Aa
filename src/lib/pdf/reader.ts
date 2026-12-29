@@ -41,3 +41,28 @@ export async function pageImage(page: PDFPageProxy, scale: number, type: "image/
     page.cleanup();
   }
 }
+
+/** What a finished document looks like, measured on this device: how many pages, their format and their ground. */
+export async function lookOfPdf(doc: PDFDocumentProxy): Promise<string> {
+  const size = (await doc.getPage(1)).getViewport({ scale: 1 });
+  const dark: boolean[] = [];
+  for (const n of [...new Set([1, Math.ceil(doc.numPages / 2), doc.numPages])]) {
+    const page = await doc.getPage(n);
+    const viewport = page.getViewport({ scale: 120 / size.width });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    try {
+      await page.render({ canvas, viewport }).promise;
+      const d = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let light = 0;
+      for (let i = 0; i < d.length; i += 4) light += d[i] + d[i + 1] + d[i + 2];
+      dark.push(light / (d.length / 4) / 3 < 110);
+    } finally {
+      canvas.width = canvas.height = 0;
+      page.cleanup();
+    }
+  }
+  const ground = dark.every(Boolean) ? "dark pages" : dark.some(Boolean) ? "light pages with a dark opening or closing page" : "light pages";
+  return `${doc.numPages} ${doc.numPages === 1 ? "page" : "pages"}, ${size.width > size.height ? "landscape" : "portrait"}, ${ground}`;
+}

@@ -277,7 +277,7 @@ class Checker {
       case "callout": {
         const text = this.text(b.text);
         const emphasis = this.text(b.emphasis);
-        return text || emphasis ? { ...base, kind: "callout", title: this.line(b.title) || "Why this plan", text: text || emphasis, emphasis: text ? emphasis : "" } : null;
+        return text || emphasis ? { ...base, kind: "callout", title: this.line(b.title) || REASON, text: text || emphasis, emphasis: text ? emphasis : "" } : null;
       }
       case "checks":
       case "steps": {
@@ -319,6 +319,19 @@ const isScope = (b: StoryBlock | undefined): b is Extract<StoryBlock, { kind: "s
  * blocks Claude forgot are restored, sentences that don't fit the quote are left out and reported,
  * and the deal lines are written by the app.
  */
+const REASON = "Why this plan";
+/** A heading right above a reason without a title of its own is that title: "Why this visit schedule", then the text. */
+function nameReasons(blocks: StoryBlock[]): StoryBlock[] {
+  const out = [...blocks];
+  for (let i = out.length - 2; i >= 0; i--) {
+    const [head, b, next] = [out[i], out[i + 1], out[i + 2]];
+    if (head.kind !== "heading" || head.accent || head.lead || head.locked || b.kind !== "callout" || b.title !== REASON || b.locked || b.role) continue;
+    if (next && next.kind !== "heading" && next.kind !== "label" && !("title" in next && next.title)) continue;
+    out.splice(i, 2, { ...b, title: head.title });
+  }
+  return out;
+}
+
 export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: ProposalSection[], opt: Finalize): Finalized {
   const q = quoteFacts(p, opt.mentioned);
   const check = new Checker(q, opt, appLines(p, sections));
@@ -413,7 +426,7 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
   return {
     story: {
       hero: opt.only && !opt.only.cover && opt.prev ? opt.prev.hero : check.hero(out.hero, heroFor(p)),
-      blocks: withoutBlocks([...blocks, ...closingBlocks(p, sections)]),
+      blocks: withoutBlocks([...(opt.only ? blocks : nameReasons(blocks)), ...closingBlocks(p, sections)]),
       source: "ai",
       updatedAt: new Date().toISOString(),
     },

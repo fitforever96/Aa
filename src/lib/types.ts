@@ -960,6 +960,23 @@ export interface KnowledgeDoc {
   facts: KnowledgeFact[];
   extractionMethod: "pdf_text" | "docx" | "plain_text" | "ai_ocr" | "none";
   notes: string;
+  /** Pages, format and ground, measured when it was added. */
+  look?: string;
+  /** How it is built and written, when the rep made it a style reference. */
+  style?: StyleNotes | null;
+}
+
+/** How the rep builds and writes a kind of proposal. No facts, names, prices or promises of any customer. */
+export interface StyleNotes {
+  /** Approved by the rep. Until then nothing uses it. */
+  on: boolean;
+  at: ISODate;
+  industry: string;
+  job: string;
+  outline: string[];
+  pacing: string;
+  sentences: string[];
+  look: string[];
 }
 
 /** The approved agreement a rep supplied. The file itself is an asset; this is what the quote is compared with. */

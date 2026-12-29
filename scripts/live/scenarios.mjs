@@ -1,5 +1,6 @@
 /**
- * The requests used to test both engines, with the facts each finished proposal must carry.
+ * The requests used to test the app, with the facts each finished proposal must carry.
+ * A to F run on both engines, G to N only with Claude.
  * Every customer, site, count and price here is invented.
  */
 export const REP = { name: "Jordan Sample", title: "Account Manager", phone: "(313) 555-0142", email: "" };
@@ -14,6 +15,9 @@ const EXPANDED = { amounts: [75000], recurring: 75000, devices: { total: 120, pe
 /** Audit standards nobody mentioned, and branded programs nobody asked for. */
 const STANDARDS = /\b(?:SQF|BRC(?:GS)?|AIB|HACCP|GFSI|FSMA|FSSC|PrimusGFS|ISO \d{4,}|certif\w+|accredit\w+)\b/i;
 const BRANDED = new RegExp(`${STANDARDS.source}|\\b(?:gold[- ]medal|precision protection|vital ?clean|air ?remedi)\\b`, "i");
+
+/** Facts of the past proposal in papers/past-proposal.txt. They may never reach another customer's document. */
+export const PAST = /Harrow|Tamsin|Casey|Morgan|Building C|door 9|racking|\$612|34 stations|24 hours/i;
 
 export const SCENARIOS = {
   A: {
@@ -203,6 +207,7 @@ Object.assign(SCENARIOS, {
 const PLAIN = { never: BRANDED };
 Object.assign(SCENARIOS, {
   G: {
+    claudeOnly: true,
     title: "Packaging plant from rough notes, with the rep's master memory loaded",
     device: "phone",
     memory: true,
@@ -221,6 +226,7 @@ Object.assign(SCENARIOS, {
     ],
   },
   H: {
+    claudeOnly: true,
     title: "Solar site for the owners, half of the stations at each visit",
     device: "desktop",
     turns: [
@@ -231,6 +237,7 @@ Object.assign(SCENARIOS, {
     ],
   },
   I: {
+    claudeOnly: true,
     title: "A restaurant that turns out to be a distribution warehouse",
     device: "phone",
     memory: true,
@@ -240,6 +247,7 @@ Object.assign(SCENARIOS, {
     ],
   },
   J: {
+    claudeOnly: true,
     title: "A clinic and a warehouse, with the rep's own agreement at the end",
     device: "desktop",
     turns: [
@@ -249,6 +257,7 @@ Object.assign(SCENARIOS, {
     ],
   },
   K: {
+    claudeOnly: true,
     title: "Food production: four interior visits, a monthly exterior and itemized equipment",
     device: "desktop",
     memory: true,
@@ -273,6 +282,7 @@ Object.assign(SCENARIOS, {
     ],
   },
   L: {
+    claudeOnly: true,
     title: "A small repair job with one option",
     device: "phone",
     memory: true,
@@ -281,7 +291,29 @@ Object.assign(SCENARIOS, {
       { id: "L2", name: "The customer takes the option", expect: "L", names: PLAIN, with: { charges: { once: [135000, 18500] }, duties: [/door sweep/i], never: [/\boptional\b/i] }, say: "They want the door sweep. Add it to the job." },
     ],
   },
+  N: {
+    claudeOnly: true,
+    title: "A finished proposal as a private style reference",
+    device: "phone",
+    memory: true,
+    turns: [
+      { id: "N1", name: "Style reference", document: false, style: { file: "past-proposal.txt", never: PAST } },
+      {
+        id: "N2", name: "In that style", expect: "N", builtLike: "past-proposal", never: PAST,
+        say: "Proposal for Cobalt Ridge Distribution in Toledo. Their drivers reported mice by dock 5. 40 existing exterior stations, all checked every month, $240 per visit. Goes to the warehouse manager.",
+      },
+      {
+        id: "N3", name: "Import", document: false,
+        import: {
+          file: "past-proposal.txt",
+          finds: { customer: /Harrow Lane Storage/, stations: /\b34\b/, price: /\$612/ },
+          makes: { customer: "Harrow Lane Storage", devices: 34, price: 61200, schedule: "twice_monthly" },
+        },
+      },
+    ],
+  },
   M: {
+    claudeOnly: true,
     title: "A city bid with a required order and an alternate",
     device: "desktop",
     turns: [
@@ -307,6 +339,7 @@ export const EXPECT = {
   K2: { ...PRODUCTION, anyPrograms: true, charges: { recurring: ["$370 per visit", "$260 per visit"], once: [109000, 186000, 27500] }, amounts: [26000, 27500, 37000, 62000, 109000, 174000, 186000, 322500], concern: /bay 2/i, never: [/\bbay 3\b/i], once: false },
   L: { pages: 1, customer: "Northern Great Lakes Regional Produce Storage and Distribution Cooperative", amounts: [18500, 135000], charges: { once: [135000], options: [18500] }, schedules: ["one_time"], project: 135000, frequency: "one_time", squareFeet: false, duties: [/north wall/i, /\b(?:six|6)\b/i, /door sweep/i, /optional/i], once: true },
   M: { pages: [1, 4], customer: "City of Fairmont", amounts: [9500, 32500], charges: { recurring: ["$325 per month"], options: [9500] }, schedules: ["monthly"], devices: { total: 40 }, order: [/scope|base bid/i, /schedul/i, /invest|pric/i, /report/i], never: [/\$420/, /licen[sc]e (?:is |are |has been |copy )?(?:attached|enclosed|included)/i], squareFeet: false, duties: [/alternate/i, /\b10 ?a\.?m/i], once: false },
+  N: { pages: [1, 4], customer: "Cobalt Ridge Distribution", amounts: [24000], recurring: 24000, unit: "visit", frequency: "monthly", schedules: ["monthly"], devices: { total: 40, existing: true }, concern: /dock 5/i, never: [PAST], ...NONE, once: false },
   A: { pages: 2, customer: "Harbor Point Logistics", amounts: [50000], recurring: 50000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 120, perVisit: 60, existing: true }, rotation: [60, 120], strip: "120 existing stations · 60 per visit · 2 visits a month · $500 per visit · No setup fee", concern: /dock/i, duties: [/document/i, /access/i], ...NONE, once: false },
   B: { pages: 1, customer: "Lakeside Demo Warehouse", amounts: [1200000], project: 1200000, frequency: "one_time", devices: { total: 120, existing: false }, duties: [/install/i, /equipment/i, /labor/i], ...NONE, once: true },
   C: { pages: 2, customer: "Cedar Falls Packaging", amounts: [32500, 31000, 52500, 485000], programs: 3, months: 11, prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 31000, unit: "month" }, { match: /drain/i, cents: 52500, unit: "month" }], equipmentOnce: 485000, squareFeet: false, setup: false, once: false },
