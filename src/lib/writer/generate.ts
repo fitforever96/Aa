@@ -2,7 +2,7 @@ import type { Proposal, ProposalKind, ProposalSection, SectionType, ServiceCateg
 import { MODEL_CONTEXT, SERVICE_COPY } from "./library";
 import { DEFAULT_EXCLUSIONS, SEED_CAPABILITIES, specialtyLine } from "../seed";
 import { goalsFor, isDeviceJob, isStationJob, reasonFor, responsibilitiesFor, stepsFor, summaryFor } from "./plan";
-import { accessLine, concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf } from "./scope";
+import { accessLine, concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf, siteInText } from "./scope";
 import { newSection } from "../commands/ops";
 import { frequencyLabel } from "../engine/frequency";
 import { SERVICE_LABELS } from "../engine/assumptions";
@@ -65,7 +65,7 @@ function customerName(p: Proposal) {
   return p.customer.name || p.property.name || "your organization";
 }
 function siteName(p: Proposal) {
-  return p.property.name || p.customer.name || "the property";
+  return siteInText(p) || "the property";
 }
 function services(p: Proposal): ServiceCategory[] {
   const s = new Set<ServiceCategory>();
@@ -151,7 +151,7 @@ function deviceSection(type: SectionType, p: Proposal): Partial<ProposalSection>
     case "investment":
       return { eyebrow: once ? "Project Investment" : "Service Investment", headline: "Clear terms.", headlineAccent: "Exact pricing.", body: feesNote(p), contractual: true };
     case "customer_responsibilities":
-      return { eyebrow: "Customer Responsibilities", headline: "A shared program.", headlineAccent: "Shared accountability.", body: bullets(responsibilitiesFor(p) ?? []), contractual: true };
+      return { eyebrow: "Customer Responsibilities", headline: "A shared program.", headlineAccent: "Shared accountability.", body: bullets(responsibilitiesFor(p)), contractual: true };
     case "conclusion":
       return { eyebrow: "Next Step", headline: install ? "Ready to install at" : "A program built around", headlineAccent: `${site}.`, body: nextStepFor(p) };
     default:
@@ -358,9 +358,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
     case "portfolio_schedules":
       return s({ eyebrow: "Property Schedules", headline: "Property-specific rates.", body: "Each schedule identifies the community, service frequency, rotation minimum, apartments per visit and per-visit pricing.", contractual: true });
     case "customer_responsibilities": {
-      const resp = new Set<string>([accessLine(p)]);
-      svc.forEach((x) => SERVICE_COPY[x].responsibilities.forEach((r) => resp.add(r)));
-      return s({ eyebrow: "Customer Responsibilities", headline: "A shared program.", headlineAccent: "Shared accountability.", body: [...resp].slice(0, 8).map((r) => `- ${r}`).join("\n"), contractual: true });
+      return s({ eyebrow: "Customer Responsibilities", headline: "A shared program.", headlineAccent: "Shared accountability.", body: responsibilitiesFor(p).map((r) => `- ${r}`).join("\n"), contractual: true });
     }
     case "implementation":
       return s({

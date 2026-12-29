@@ -33,6 +33,14 @@ export interface FileFacts {
 
 /** The file the customer gets: the proposal, and the supplied agreement behind it when the rep asked for that. */
 export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
+  try {
+    return await customerPdf(p, assets);
+  } catch (e) {
+    await import("./ProposalDocument").then((m) => m.forgetPdfFonts(), () => undefined);
+    throw e;
+  }
+}
+async function customerPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
   const own = await proposalPdf(p, await ringed(p, assets.filter(isPicture)));
   const wanted = agreementGoesLast(p);
   const file = wanted && assets.find((a) => a.id === wanted.assetId);

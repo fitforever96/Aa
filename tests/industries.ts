@@ -109,9 +109,9 @@ const K: Industry = {
     facility: "large_industrial",
     findings: ["Mice were reported at the dock door in Bay 3."],
     programs: [program({ id: "p0", name: "Interior Service", frequency: "visits_per_month", visits: 4, quote: "Interior service four times a month" }), program({ id: "p1", name: "Exterior Service", services: ["exterior_baiting"], frequency: "monthly", quote: "Exterior service once a month" })],
-    devices: [stations({ program: "p0", kind: "other", name: "Interior trap", location: "interior", quantity: 28, quote: "28 interior traps" }), stations({ program: "p1", quantity: 22, quote: "22 exterior stations" }), stations({ program: "p0", kind: "insect_light_trap", name: "Fly light", location: "interior", quantity: 4, quote: "4 fly lights" })],
+    devices: [stations({ program: "p0", kind: "tin_cat", name: "Interior traps", location: "interior", quantity: 28, quote: "28 interior traps" }), stations({ program: "p1", quantity: 22, quote: "22 exterior stations" }), stations({ program: "p0", kind: "insect_light_trap", name: "Fly light", location: "interior", quantity: 4, quote: "4 fly lights" })],
     prices: [price("per_visit", 355, "Interior service four times a month at $355 per visit"), price("per_visit", 260, "Exterior service once a month at $260", { program: "p1" }), price("equipment_once", 1090, "Equipment is $1,090", { label: "Equipment", program: "p0" }), price("equipment_each", 620, "three new fly lights at $620 each", { label: "Fly lights", program: "p0" }), price("equipment_once", 275, "a $275 sconce", { label: "Decorative sconce", program: "p0" })],
-    terms: [term("installation_included", "installation included"), term("show_totals", "Show the monthly total", { text: "monthly" }), term("show_totals", "the total due at installation", { text: "one-time" }), term("reporting", "InSite reporting", { text: "Findings are recorded in Orkin InSite." })],
+    terms: [term("installation_included", "installation included"), term("timing", "during one of those visits", { text: "Exterior service is done during one of the four monthly interior visits." }), term("show_totals", "Show the monthly total", { text: "monthly" }), term("show_totals", "the total due at installation", { text: "one-time" }), term("reporting", "InSite reporting", { text: "Findings are recorded in Orkin InSite." })],
     guarantee: "include",
   }),
   words: words([
@@ -133,10 +133,10 @@ const L: Industry = {
   facts: facts({
     details: [detail("customer", "Northern Great Lakes Regional Produce Storage and Distribution Cooperative"), detail("city", "Grand Rapids"), detail("state", "MI"), detail("property_type", "Produce warehouse", "Produce Storage and Distribution")],
     facility: "warehouse",
-    findings: ["A mouse was seen along the north wall."],
-    programs: [program({ name: "Gap Sealing at the North Wall", services: ["custom"], frequency: "one_time", quote: "One-time job" })],
+    findings: ["A mouse was reported seen along the north wall.", "Six gaps along the north wall need sealing."],
+    programs: [program({ name: "Gap Sealing at the North Wall", services: ["rodent"], frequency: "one_time", quote: "One-time job" })],
     prices: [price("whole_job", 1350, "$1,350 for the whole job"), price("option", 185, "$185 if they want it", { label: "Door sweep for the back door" })],
-    terms: [term("equipment_included", "materials included"), term("no_photos", "No photos")],
+    terms: [term("no_recurring_service", "One-time job"), term("equipment_included", "materials included", { text: "Materials are included in the job price." }), term("no_photos", "No photos")],
     title: "Gap Sealing at the North Wall",
     length: "one_page",
   }),
@@ -145,17 +145,17 @@ const L: Industry = {
     scope(card("p0", "Sealing the north wall", "Close all six gaps along the north wall.", "Check each repair before we leave.")),
     { kind: "steps", id: "", priority: 2, title: "How the job runs", items: [{ title: "Find", body: "We confirm the six gaps with your contact and look at the wall between them." }, { title: "Seal", body: "Each gap is closed with material a mouse cannot chew through." }, { title: "Check", body: "We go over every repair and tell you what we saw along the wall." }] },
   ], { hero: { eyebrow: "COMMERCIAL PEST CONTROL", subtitle: "One-time gap sealing", tagline: "Closing the gap at the north wall" } }),
-  edits: [{ say: /they want the door sweep/i, facts: () => nothing("The door sweep is part of the job now.", { prices: [price("extra_once", 185, "They want the door sweep. Add it to the job.", { id: "option_0", label: "Door sweep for the back door" })], wording: "some" }), words: (b) => b.map((x) => (x.kind === "scope" ? { ...x, cards: x.cards.map((c) => ({ ...c, bullets: [...c.bullets, "Fit a door sweep at the back door."] })) } : x)) }],
+  edits: [{ say: /they want the door sweep/i, facts: () => nothing("The door sweep is part of the job now.", { prices: [price("extra_once", 185, "a door sweep for the back door, $185", { id: "option_0", label: "Door sweep for the back door" })], wording: "some" }), words: (b) => b.map((x) => (x.kind === "scope" ? { ...x, cards: x.cards.map((c) => ({ ...c, bullets: [...c.bullets, "Fit a door sweep at the back door."] })) } : x)) }],
 };
 
 const M: Industry = {
   is: /city of fairmont/i,
   facts: facts({
-    details: [detail("customer", "City of Fairmont Public Works"), detail("property_type", "Transit garage")],
+    details: [detail("customer", "City of Fairmont Public Works"), detail("site_name", "Transit garage", "transit garage"), detail("property_type", "municipal transit garage", "transit garage")],
     facility: "government",
     programs: [program({ frequency: "monthly", quote: "serviced monthly" })],
     devices: [stations({ quantity: 40, quote: "40 exterior stations" })],
-    prices: [price("per_month", 325, "$325 per month"), price("option", 95, "Alternate 1: 12 interior traps, $95 per month", { label: "Alternate 1: 12 interior traps" })],
+    prices: [price("per_month", 325, "$325 per month"), price("option", 95, "$95 per month", { label: "Alternate 1: 12 interior traps, per month" })],
     terms: [term("timing", "Service only on weekdays between 6 and 10 a.m.", { text: "Service takes place on weekdays between 6 and 10 a.m." })],
     questions: ["The city requires a copy of the state pesticide license, and it isn't attached yet. Can you add it before this goes out?"],
   }),

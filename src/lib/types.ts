@@ -311,8 +311,10 @@ export interface QuoteTerm {
   text?: string;
   /** Concerns only: someone told us, or we saw it during an inspection. */
   basis?: "reported" | "observed";
+  /** Concerns only: numbered places the rep corrected ("Bay 3" is "Bay 2" now). */
+  moved?: { from: string; to: string }[];
   /** Instructions only: what kind of promise it is. */
-  topic?: "access" | "timing" | "promise";
+  topic?: "access" | "timing" | "promise" | "option" | "work";
   /** Display terms only. */
   show?: DisplayTopic;
   /** Display directions about one picture. */

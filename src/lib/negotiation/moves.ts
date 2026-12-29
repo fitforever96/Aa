@@ -11,6 +11,7 @@ import { chargesOf, UNIT_LABEL, type Charge, type ChargeUnit } from "../quote/ch
 import { addTerm, deviceNoun, deviceTag, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import type { Finding } from "../quote/match";
 import { splitSentences } from "../quote/read";
+import { deviceIn, fits as mayMean } from "../quote/devices";
 import { correct, routesOf, type Route } from "../quote/understood";
 import { scopeOf, statedTerm, timingOf } from "../writer/scope";
 
@@ -112,7 +113,10 @@ export function movesFrom(p: Proposal, r: NegotiationReadT, message: string): Re
     const base = { id: uid("move"), words };
     const tag = c.device === "none" || c.device === "other" ? null : (TAG_OF[c.device] ?? null);
     const pool = (named ? [named] : p.programs).flatMap((pr) => routesOf(pr).map((route) => ({ pr, route })));
-    const at = tag ? pool.find((x) => x.route.key === tag) : [...pool].sort((a, b) => b.route.total - a.route.total)[0];
+    // The customer's own word decides between the devices on the quote. Without one, the largest route is meant.
+    const word = deviceIn(words.toLowerCase()) ?? (["trap", "monitor"] as const).find((k) => new RegExp(`\\b${k}s?\\b`, "i").test(words));
+    const at =
+      (tag && pool.find((x) => x.route.key === tag)) || (word && pool.find((x) => x.route.key === word || mayMean(word, x.route.key))) || (tag || word ? undefined : [...pool].sort((a, b) => b.route.total - a.route.total)[0]);
     const push = (m: Move) => {
       if (!out.moves.some((o) => o.kind === m.kind && o.programId === m.programId && JSON.stringify({ ...o, id: 0, words: 0 }) === JSON.stringify({ ...m, id: 0, words: 0 }))) out.moves.push(m);
     };
@@ -128,7 +132,7 @@ export function movesFrom(p: Proposal, r: NegotiationReadT, message: string): Re
       else if (all || c.devicesPerVisit) push({ ...base, programId: at.pr.id, kind: "coverage", device: at.route.key, perVisit: all ? null : c.devicesPerVisit });
       else ask(`How many ${short} should be checked at each visit?`);
     } else if (c.kind === "device_count" || (c.kind === "add_work" && c.devicesAdded > 0 && tag)) {
-      if (c.devicesAdded) push({ ...base, programId: (at?.pr ?? named ?? p.programs[0]).id, kind: "add", device: at?.route.key ?? tag ?? "station", count: c.devicesAdded, status: c.deviceStatus === "existing" || c.deviceStatus === "replacement" ? c.deviceStatus : "new" });
+      if (c.devicesAdded) push({ ...base, programId: (at?.pr ?? named ?? p.programs[0]).id, kind: "add", device: at?.route.key ?? tag ?? word ?? "station", count: c.devicesAdded, status: c.deviceStatus === "existing" || c.deviceStatus === "replacement" ? c.deviceStatus : "new" });
       else if (!at) ask("Which devices should change, and how many should there be?");
       else {
         const next = c.deviceTotal || (c.devicesRemoved ? Math.max(0, at.route.total - c.devicesRemoved) : 0);

@@ -668,3 +668,182 @@ describe("a change to one page", () => {
     ["Fix page 9", null],
   ])("%s", (request, pages) => expect(pagesNamed(request, 3) && [...pagesNamed(request, 3)!].sort()).toEqual(pages));
 });
+
+/** The facts below are what the live writer returned for these messages, word for word where it mattered. */
+describe("corrections and yeses", () => {
+  const PLANT =
+    "Proposal for Willow Bend Foods, a food production plant in Dayton, Ohio. The plant manager decides. Mice were reported at the dock door in Bay 3. 28 interior traps, 22 exterior stations and 4 fly lights. Interior service four times a month at $355 per visit. Exterior service once a month at $260, during one of those visits. Equipment is $1,090, plus three new fly lights at $620 each and a $275 sconce, installation included. Show the monthly total and the total due at installation. Include the Triple Guarantee and InSite reporting.";
+  const plant = facts({
+    details: [detail("customer", "Willow Bend Foods"), detail("city", "Dayton"), detail("state", "Ohio"), detail("property_type", "food production plant", "a food production plant"), detail("audience", "plant manager", "The plant manager decides")],
+    facility: "large_industrial",
+    findings: ["Mice were reported at the dock door in Bay 3."],
+    programs: [
+      program({ id: "p0", name: "Interior Rodent and Fly Service", services: ["rodent", "interior_trapping", "fly"], frequency: "visits_per_month", visits: 4, quote: "Interior service four times a month" }),
+      program({ id: "p1", name: "Exterior Rodent Station Service", services: ["rodent", "exterior_baiting"], frequency: "monthly", quote: "Exterior service once a month" }),
+    ],
+    devices: [
+      stations({ program: "p0", kind: "tin_cat", name: "Interior traps", location: "interior", quantity: 28, quote: "28 interior traps" }),
+      stations({ program: "p1", name: "Exterior stations", quantity: 22, quote: "22 exterior stations" }),
+      stations({ program: "p0", kind: "insect_light_trap", name: "Fly lights", location: "interior", quantity: 4, quote: "4 fly lights" }),
+    ],
+    prices: [
+      price("per_visit", 355, "$355 per visit"),
+      price("per_visit", 260, "once a month at $260", { program: "p1" }),
+      price("equipment_once", 1090, "Equipment is $1,090", { label: "Equipment" }),
+      price("equipment_each", 620, "three new fly lights at $620 each", { label: "New fly light" }),
+      price("equipment_once", 275, "a $275 sconce", { label: "Sconce" }),
+    ],
+    terms: [
+      term("installation_included", "installation included"),
+      term("timing", "during one of those visits", { text: "Exterior service is done during one of the four monthly interior visits." }),
+      term("reporting", "InSite reporting", { text: "We will provide InSite reporting for the account." }),
+      term("show_totals", "Show the monthly total", { text: "monthly" }),
+      term("show_totals", "the total due at installation", { text: "one-time" }),
+    ],
+    guarantee: "include",
+  });
+  const about = words(
+    [
+      paragraph("Mice were reported at the dock door in Bay 3. The first visit starts at that door and follows the wall to the first row of pallets."),
+      { kind: "callout", id: "", priority: 1, title: "Why Bay 3 comes first", text: "Bay 3 is where mice were reported, so its traps are read before the rest of the route.", emphasis: "" },
+      { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior service", bullets: ["Read the traps on both sides of the Bay 3 dock door first"] }, { program: "p1", title: "Exterior service", bullets: ["Open and check each exterior station"] }] },
+    ],
+    { hero: { eyebrow: "COMMERCIAL RODENT CONTROL", subtitle: "Interior and exterior rodent service", tagline: "Mice at the Bay 3 dock door" } },
+  );
+  const MOVE = "Move the issue to Bay 2, make interior service $370 per visit, and keep the explanation shorter.";
+  const moved = facts({ reply: "Moved the reported issue to the Bay 2 dock door.", findings: ["Mice were reported at the dock door in Bay 2."], prices: [price("per_visit", 370, "make interior service $370 per visit", { id: "p0_recurring" })], wording: "some" });
+  const keepAll = (p: Proposal) => words(p.story!.blocks.filter((b) => !b.role || b.role === "scope").map((b) => ({ kind: "keep", id: b.id! }) as never));
+  const concerns = (p: Proposal) => p.terms!.filter((t) => t.kind === "concern").map((t) => t.text);
+
+  it("puts a promise under the service it is about, without its price", async () => {
+    const { proposal: p } = await say(null, PLANT, plant, about);
+    const [inside, outside] = p.programs;
+    const scope = p.story!.blocks.find((b) => b.kind === "scope");
+    const card = (id: string) => (scope?.kind === "scope" ? scope.cards.find((c) => c.programId === id)!.bullets : []);
+    expect(card(outside.id)).toContain("Exterior service is done during one of the four monthly interior visits.");
+    expect(card(inside.id).join(" ")).not.toMatch(/exterior/i);
+    expect([...card(inside.id), ...card(outside.id)].join(" ")).not.toMatch(/\$/);
+    expect([...card(inside.id), ...card(outside.id)].filter((x) => !/\.$/.test(x))).toEqual([]);
+    const f = await pdf(p);
+    expect(f.problems).toEqual([]);
+    // Nobody mentioned drains, so neither the reason for the schedule nor the customer's part does.
+    expect(f.text).not.toMatch(/\bdrains?\b|breeding/i);
+  });
+
+  it("moves a finding everywhere, also in text that is kept word for word", async () => {
+    const { proposal: p } = await say(null, PLANT, plant, about);
+    const { proposal: q } = await say(p, MOVE, moved, keepAll(p));
+    expect(concerns(q)).toEqual(["Mice were reported at the dock door in Bay 2."]);
+    expect(money(q).filter(([, unit]) => unit === "visit")).toEqual([[37000, "visit"], [26000, "visit"]]);
+    expect(q.programs.map((x) => x.equipment.map((e) => e.quantity))).toEqual(p.programs.map((x) => x.equipment.map((e) => e.quantity)));
+    const f = await pdf(q);
+    expect(f.problems).toEqual([]);
+    expect(f.text).not.toMatch(/bay\s*3/i);
+    expect(times(f.text, "Bay 2")).toBeGreaterThan(3);
+    // Back again, and a sentence about the old place is caught from now on.
+    const { proposal: r } = await say(q, "Sorry, it was Bay 3 after all.", nothing("Moved it back.", { findings: ["Mice were reported at the dock door in Bay 3."], wording: "some" }), keepAll(q));
+    expect(concerns(r)).toEqual(["Mice were reported at the dock door in Bay 3."]);
+    expect((await pdf(r)).text).not.toMatch(/bay\s*2/i);
+  });
+
+  it("a sentence that still names the old place is not used, and in a locked section it holds the PDF", async () => {
+    const { proposal: p } = await say(null, PLANT, plant, about);
+    const stale = words([...keepAll(p).blocks, paragraph("The traps at Bay 3 are read at every visit. The dock team hears about a full trap the same day it is found.")]);
+    const { proposal: q, turn } = await say(p, MOVE, moved, stale);
+    expect((await pdf(q)).text).not.toMatch(/bay\s*3/i);
+    expect((turn.guards ?? []).join(" ")).toMatch(/You changed Bay 3 to Bay 2/);
+    const locked = structuredClone(p);
+    locked.story!.blocks.find((b) => b.kind === "callout" && !b.role)!.locked = true;
+    await db().proposals.put(structuredClone(locked));
+    const { proposal: r } = await say(locked, MOVE, moved, keepAll(locked));
+    expect((await pdf(r)).problems.join(" ")).toMatch(/An earlier place is still named/);
+  });
+
+  it("a second place is one more finding, not a correction", async () => {
+    const { proposal: p } = await say(null, PLANT, plant, about);
+    const { proposal: q } = await say(p, "They also saw mice at the dock door in Bay 5.", nothing("Added Bay 5.", { findings: ["Mice were reported at the dock door in Bay 3.", "Mice were reported at the dock door in Bay 5."], wording: "some" }), keepAll(p));
+    expect(concerns(q)).toEqual(["Mice were reported at the dock door in Bay 3.", "Mice were reported at the dock door in Bay 5."]);
+    expect((await pdf(q)).text).toMatch(/Bay 3/);
+  });
+
+  const REPAIR = "One-time job for Northern Great Lakes Regional Produce Storage and Distribution Cooperative in Grand Rapids, MI. Seal six gaps along the north wall where a mouse was seen, $1,350 for the whole job, materials included. No photos. Optional: a door sweep for the back door, $185 if they want it. One page.";
+  const repair = facts({
+    details: [detail("customer", "Northern Great Lakes Regional Produce Storage and Distribution Cooperative"), detail("city", "Grand Rapids"), detail("state", "MI")],
+    facility: "warehouse",
+    findings: ["A mouse was reported seen along the north wall.", "Six gaps along the north wall need sealing."],
+    programs: [program({ name: "North Wall Rodent Exclusion", services: ["rodent"], frequency: "one_time", quote: "One-time job" })],
+    prices: [price("whole_job", 1350, "$1,350 for the whole job"), price("option", 185, "$185 if they want it", { label: "Door sweep for the back door" })],
+    terms: [term("no_recurring_service", "One-time job"), term("equipment_included", "materials included", { text: "Materials are included in the job price." }), term("no_photos", "No photos")],
+    title: "North Wall Rodent Exclusion",
+    length: "one_page",
+  });
+  const sealing = words([paragraph("A mouse was reported along the north wall. Our answer is to seal the gaps along that wall."), { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "North Wall Rodent Exclusion", bullets: ["Note any further openings for your team to repair"] }] }]);
+  // The words of the yes are in this message; the quote points at the message the price came from.
+  const yes = (amount = 185) => nothing("The door sweep is part of the job now.", { prices: [price("extra_once", amount, "a door sweep for the back door, $185", { id: "option_0", label: "Door sweep for the back door" })], wording: "some" });
+
+  it("a repair says how much is done, and asks the customer only for what the job needs", async () => {
+    const { proposal: p } = await say(null, REPAIR, repair, sealing);
+    expect(concerns(p)).toHaveLength(2);
+    const f = await pdf(p);
+    expect(f.problems).toEqual([]);
+    expect(f.text).toMatch(/Seal\s+(?:six|6)\s+gaps\s+along\s+the\s+north\s+wall/);
+    expect(f.text).toMatch(/Materials\s+are\s+included\s+in\s+the\s+project\s+price/);
+    expect(f.text).not.toMatch(/devices?|equipment is/i);
+  });
+
+  it.each([
+    ["They want the door sweep. Add it to the job.", 185, [135000, 18500]],
+    ["They said yes to the door sweep.", 185, [135000, 18500]],
+    ["Add the option.", 185, [135000, 18500]],
+    ["They'll take the door sweep for $150.", 150, [135000, 15000]],
+    ["Include the door sweep at no extra charge.", 0, [135000]],
+  ])("%s", async (request, amount, cents) => {
+    const { proposal: p } = await say(null, REPAIR, repair, sealing);
+    const { proposal: q } = await say(p, request, yes(amount), sealing);
+    expect(q.specialtyItems).toEqual([]);
+    expect(chargesOf(q).map((c) => c.cents)).toEqual(cents);
+    const f = await pdf(q);
+    expect(f.problems).toEqual([]);
+    expect(f.text).toMatch(/Door\s+sweep\s+for\s+the\s+back\s+door\./);
+    expect(f.text).not.toMatch(/\boptional\b/i);
+  });
+
+  it("the work and its charge are shown once, and leave together", async () => {
+    const { proposal: p } = await say(null, REPAIR, repair, sealing);
+    const { proposal: q } = await say(p, "They want the door sweep. Add it to the job.", yes(), sealing);
+    const shown = understood(q).flatMap((g) => g.items).filter((i) => /door sweep/i.test(`${i.label} ${i.detail}`));
+    expect(shown.map((i) => i.label)).toEqual(["Door sweep for the back door $185 once"]);
+    const { proposal: r } = await say(q, "Take the door sweep off again.", nothing("The door sweep is out.", { removed: [{ id: "p0_add_initial_0", quote: "Take the door sweep off again." }] }));
+    expect(chargesOf(r).map((c) => c.cents)).toEqual([135000]);
+    expect((await pdf(r)).text).not.toMatch(/door\s+sweep/i);
+  });
+
+  it.each(["What would the door sweep cost by itself?", "They want to think about the door sweep.", "They want the door sweep for free.", "Make the explanation shorter."])("is not a yes: %s", async (request) => {
+    const { proposal: p } = await say(null, REPAIR, repair, sealing);
+    const r = await say(p, request, { ...yes(), wording: "none" });
+    expect(r.proposal.specialtyItems).toHaveLength(1);
+    expect(chargesOf(r.proposal).map((c) => c.phase)).toEqual(["initial", "option"]);
+  });
+
+  it("an option is named without its billing unit, and what is missing is said to the rep only", async () => {
+    const bid = facts({
+      details: [detail("customer", "City of Fairmont Public Works")],
+      facility: "government",
+      programs: [program({ frequency: "monthly", quote: "40 exterior stations serviced monthly" })],
+      devices: [stations({ quantity: 40, quote: "40 exterior stations" })],
+      prices: [price("per_month", 325, "$325 per month"), price("option", 95, "$95 per month", { label: "Alternate 1: 12 interior traps, per month" })],
+    });
+    const { proposal: p, turn } = await say(
+      null,
+      "Bid for the City of Fairmont Public Works transit garage. Base bid: 40 exterior stations serviced monthly, $325 per month. Alternate 1: 12 interior traps, $95 per month. They also require a copy of our state pesticide license. I don't have it yet, so remind me and don't say it's attached.",
+      bid,
+      words([paragraph("This bid covers the exterior stations at the transit garage. The copy of our state pesticide license requested in the bid requirements is not included in this document. After each visit the city receives a written record.")]),
+    );
+    expect(p.specialtyItems[0].name).toBe("Alternate 1: 12 interior traps");
+    const f = await pdf(p);
+    expect(f.problems).toEqual([]);
+    expect(f.text).not.toMatch(/licen[sc]e/i);
+    expect(f.text).toMatch(/written\s+record/);
+    expect((turn.guards ?? []).join(" ")).toMatch(/license/);
+  });
+});

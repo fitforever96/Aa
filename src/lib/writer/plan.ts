@@ -2,7 +2,8 @@ import type { Proposal, SectionItem, ServiceCategory, ServiceProgram } from "../
 import { TRAPS } from "../quote/devices";
 import { countWord } from "../engine/coverage";
 import { termsOf } from "../quote/ledger";
-import { concernsOf, concernSentence, cadencePhrase, offerFor, scopeOf, type ProgramScope } from "./scope";
+import { SERVICE_COPY } from "./library";
+import { accessLine, concernsOf, concernSentence, cadencePhrase, offerFor, scopeOf, type ProgramScope } from "./scope";
 import { frequencyRationale } from "./rationale";
 import { asSentence, distinct, lower } from "./text";
 
@@ -73,9 +74,9 @@ export function reasonFor(p: Proposal, pr: ServiceProgram): { title: string; tex
     return at > 0 ? { title, text: text.slice(0, at + 1), emphasis: text.slice(at + 2) } : { title, text, emphasis: "" };
   }
   const phrase = cadencePhrase(pr);
-  const verb = /visits/.test(phrase) ? "keep" : "keeps";
+  const [verb, shows] = /visits/i.test(phrase) ? ["keep", "show"] : ["keeps", "shows"];
   const names = s.routes.length === 1 ? s.routes[0].short : "devices";
-  const parts = [`${phrase} ${verb} the ${names} in working order and show a change in rodent activity early.`];
+  const parts = [`${phrase} ${verb} the ${names} in working order and ${shows} a change in rodent activity early.`];
   for (const r of s.routes) {
     const n = r.coverage.groups.length;
     if (r.coverage.rotates && n <= 6) parts.push(`Dividing the ${r.total.toLocaleString("en-US")} ${r.short} into ${countWord(n)} groups keeps each visit thorough, and every one is still inspected ${r.coverage.cycle}.`);
@@ -114,11 +115,25 @@ export function summaryFor(p: Proposal): string {
   return [...concerns.map(concernSentence), offerFor(p), close].filter(Boolean).join(" ");
 }
 
-/** What the customer looks after. */
-export function responsibilitiesFor(p: Proposal): string[] | null {
-  if (!isDeviceJob(p)) return null;
+/** A duty that prepares a one-time job. The others are about ongoing service. */
+const PREPARES = /\b(?:preparation|checklist|notices|electrical|heat-sensitive|escort|odors)\b/i;
+const ABOUT_DEVICES = /\b(?:devices?|stations?|traps?)\b/i;
+const ABOUT_DRAINS = /\bdrains?\b/i;
+
+/** What the customer looks after. Only what this job needs. */
+export function responsibilitiesFor(p: Proposal): string[] {
   const station = isStationJob(p);
   const once = p.programs.every((pr) => pr.chargeType === "one_time");
+  if (!isDeviceJob(p)) {
+    const devices = p.programs.some((pr) => pr.equipment.some((e) => e.quantity > 0));
+    const services = [...new Set(p.programs.flatMap((pr) => pr.services))];
+    const drains = services.some((x) => x === "drain" || x === "american_cockroach") || ABOUT_DRAINS.test(termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`).join(" "));
+    const own = services.flatMap((x) => SERVICE_COPY[x].responsibilities).filter((r) => (once ? PREPARES.test(r) : !ABOUT_DEVICES.test(r) && (drains || !ABOUT_DRAINS.test(r))));
+    const out = [accessLine(p), ...own];
+    if (devices && !once) out.push("Keep the devices clear, and do not move or remove them.", "Report new activity or damaged devices between visits.");
+    else if (once) out.push("Keep the work areas clear on the day of service.");
+    return distinct(out, 0.8).slice(0, 8);
+  }
   const things = station ? "stations" : "devices";
   const out = [station ? "Provide safe access to the agreed exterior locations." : "Provide safe access to every device location.", "Name a site contact and point out any restricted areas."];
   if (once) out.push(`Keep the work areas clear on the day of service.`);

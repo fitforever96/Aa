@@ -9,4 +9,5 @@ export NEXT_PUBLIC_BUILD_ID="$(git rev-parse --short HEAD 2>/dev/null || echo lo
 PAGES=1 npx next build
 touch out/.nojekyll
 printf '{"build":"%s"}\n' "$NEXT_PUBLIC_BUILD_ID" > out/build.json
+node scripts/stamp-sw.cjs
 echo "Static site in ./out"

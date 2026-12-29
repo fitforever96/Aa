@@ -137,7 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
         {!online && (
           <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
-            <div className="mt-1 flex items-center gap-1.5 rounded-full bg-warn/20 px-3 py-1 text-[12px] font-medium text-warn backdrop-blur">
+            <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
               <WifiOff size={13} /> No internet. Claude reconnects on its own.
             </div>
           </div>

@@ -83,7 +83,7 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
       </div>
       {doc.error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t hairline px-4 py-3 text-[13.5px] text-warn">
-          <span className="min-w-0 flex-1">The PDF couldn’t be made: {doc.error}</span>
+          <span className="min-w-0 flex-1">{doc.error}</span>
           <button className="btn-secondary !py-2 text-[13px]" onClick={doc.render}>
             Try again
           </button>

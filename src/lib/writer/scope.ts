@@ -2,7 +2,7 @@ import type { ID, Proposal, QuoteTerm, ServiceProgram } from "../types";
 import { countWord, rotationText, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, termMonthsOf } from "../engine/frequency";
 import { SERVICE_LABELS } from "../engine/assumptions";
-import { termsForProgram, termsOf } from "../quote/ledger";
+import { suppliedIn, termsForProgram, termsOf } from "../quote/ledger";
 import { routesOf, type Route } from "../quote/understood";
 import { asSentence, list, lower } from "./text";
 
@@ -58,13 +58,13 @@ export function scopeOf(p: Proposal, pr: ServiceProgram): ProgramScope {
   const once = pr.chargeType === "one_time";
   const routes = routesOf(pr);
   const lines: ScopeLine[] = [];
-  const where = (r: Route) => `agreed ${r.location} locations`;
+  const where = (r: Route, n: number) => (n === 1 ? `an agreed ${r.location} location` : `agreed ${r.location} locations`);
   for (const r of routes) {
     const known = statusKnown(r);
     const added = known ? r.added + r.replaced : 0;
     const name = (n: number, word: string) => `${num(n)} ${word ? `${word} ` : ""}${r.noun}`;
-    if (r.replaced && known) lines.push({ role: "install", text: `Replace ${name(r.replaced, "")} at ${where(r)}.` });
-    if (r.added && known) lines.push({ role: "install", text: `Install ${name(r.added, once ? "" : "new")} at ${where(r)}.` });
+    if (r.replaced && known) lines.push({ role: "install", text: `Replace ${name(r.replaced, "")} at ${where(r, r.replaced)}.` });
+    if (r.added && known) lines.push({ role: "install", text: `Install ${name(r.added, once ? "" : "new")} at ${where(r, r.added)}.` });
     if (once) {
       if (!added) lines.push({ role: "devices", text: `Inspect and service ${name(r.total, known && r.existing ? "existing" : "")}.` });
       continue;
@@ -73,7 +73,7 @@ export function scopeOf(p: Proposal, pr: ServiceProgram): ProgramScope {
     if (r.coverage.rotates) {
       lines.push({ role: "devices", text: `Service ${name(r.total, word)}, with every one covered ${r.coverage.cycle}.` });
       lines.push({ role: "coverage", text: rotationText(pr, { ...r.lines[0], quantity: r.total, groups: r.lines.length === 1 ? r.lines[0].groups : undefined, perVisit: r.lines[0].groups ? null : Math.round(r.coverage.perVisit), servicedFraction: r.coverage.perVisit / r.total }, shortNoun(r)) });
-    } else lines.push({ role: "coverage", text: `Inspect and service all ${name(r.total, word)} at every visit.` });
+    } else lines.push({ role: "coverage", text: `Inspect and service ${r.total === 1 ? `the ${word ? `${word} ` : ""}${r.noun}` : `all ${name(r.total, word)}`} at every visit.` });
   }
   if (pr.apartmentsPerVisit) lines.push({ role: "apartments", text: `Service up to ${num(pr.apartmentsPerVisit)} apartments at each visit in a set rotation.` });
   const own = (t: QuoteTerm) => t.programId === pr.id || (t.programId == null && p.programs[0] === pr);
@@ -91,9 +91,10 @@ export function feesNote(p: Proposal): string {
   const equipment = get("equipment_fee");
   const install = get("installation");
   const priced = p.programs.length === 1 && once ? "project price" : "service price";
-  if (equipment?.state === "included" && install?.state === "included") out.push(`The ${priced} includes all equipment and installation labor.`);
+  const supplied = equipment ? suppliedIn(equipment) : "Equipment";
+  if (equipment?.state === "included" && install?.state === "included") out.push(`The ${priced} includes all ${lower(supplied)} and installation labor.`.replace(/ and materials and /, ", materials and "));
   else {
-    if (equipment?.state === "included") out.push(`Equipment is included in the ${priced}.`);
+    if (equipment?.state === "included") out.push(`${supplied} ${supplied === "Equipment" ? "is" : "are"} included in the ${priced}.`);
     if (install?.state === "included") out.push(`Installation labor is included in the ${priced}.`);
   }
   const setup = once ? undefined : get("initial_fee");
@@ -131,10 +132,18 @@ export function saleExclusions(p: Proposal): string[] {
 export const accessLine = (p: Proposal): string =>
   p.programs.length > 0 && p.programs.every((pr) => pr.chargeType === "one_time") ? "Provide access to the work areas and a point of contact on the day of the work." : "Provide access to scheduled service areas and a point of contact for each visit.";
 
+const COMMON = "main|north|south|east|west|central|upper|lower|front|rear|new|old|first|second|transit|public|corporate|regional|city|downtown|distribution|storage|cold|warehouse|clinic|plant|office|restaurant|garage|school|hotel|store|building|facility|site|kitchen|yard";
+/** The site in running text. "Transit garage" describes a place, so it gets its article; "Willow Bend Foods" is a name. */
+export function siteInText(p: Proposal): string {
+  const name = (p.property.name || p.customer.name).trim();
+  if (!/^[A-Z][a-z]+(?: [a-z]+)+$/.test(name) && !new RegExp(`^(?:${COMMON})$`, "i").test(name)) return name;
+  return `the ${new RegExp(`^(?:${COMMON})\\b`, "i").test(name) ? lower(name) : name}`;
+}
+
 /** One thing to do next. */
 export function nextStepFor(p: Proposal): string {
   const scopes = p.programs.map((pr) => scopeOf(p, pr));
-  const site = p.property.name || p.customer.name;
+  const site = siteInText(p);
   if (scopes.every((s) => s.once)) return `Next step: approve the proposal and confirm site access so the branch can schedule the ${scopes.some((s) => s.install) ? "installation" : "work"}.`;
   const groups = Math.max(1, ...scopes.flatMap((s) => s.routes.map((r) => r.coverage.groups.length)));
   const access = groups > 1 ? ` and access to ${groups === 2 ? "both" : "all"} ${scopes.flatMap((s) => s.routes).every((r) => r.key === "station") ? "station" : "device"} groups` : "";
@@ -149,7 +158,7 @@ export const concernSentence = (text: string) => asSentence(text.replace(/^((?:[
 
 /** The offer in one sentence for each program. */
 export function offerFor(p: Proposal): string {
-  const site = p.property.name || p.customer.name || "the property";
+  const site = siteInText(p) || "the property";
   const scopes = p.programs.map((pr) => scopeOf(p, pr));
   if (p.programs.length > 1) return `Orkin will provide ${countWord(p.programs.length)} services at ${site}: ${list(p.programs.map((pr, i) => `${pr.name} (${lower(scopes[i].timing)})`))}.`;
   const [pr, s] = [p.programs[0], scopes[0]];

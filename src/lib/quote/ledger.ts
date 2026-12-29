@@ -129,7 +129,8 @@ export function priceEach(p: Proposal, pr: ServiceProgram, x: { say: Pick<QuoteT
     questions.push(`How many are sold at ${formatMoney(say.cents).replace(/\.00$/, "")} each? I found it in “${say.source}”.`);
     return;
   }
-  const name = hit ? `${fact.adds ? "additional " : ""}${deviceNoun(hit.tag, count)}` : (what || x.label).toLowerCase().replace(/^(?:more|additional|new)\s+/, fact.adds ? "additional " : "");
+  const more = !fact.adds ? "" : /\bnew\b/i.test(say.source) ? "new " : "additional ";
+  const name = hit ? `${more}${deviceNoun(hit.tag, count)}` : (what || x.label).toLowerCase().replace(/^(?:more|additional|new)\s+/, more);
   addTerm(p, { ...each, cents: say.cents * count, each: say.cents, count, text: `${count.toLocaleString("en-US")} ${name}`, programId: (hit?.program ?? pr).id });
 }
 
@@ -175,6 +176,8 @@ export const programNamed = (p: Proposal, quote: string): ServiceProgram | null 
  */
 export function addOption(p: Proposal, o: { id?: ID; name: string; cents: Cents | null; unit?: BillUnit | "each" | "term" | "hour" | null; description?: string }): SpecialtyItem {
   const basis = o.unit === "visit" ? "per visit" : o.unit === "month" ? "per month" : o.unit === "each" ? "each" : "";
+  // The billing unit stands under the price: "12 interior traps, per month" is "12 interior traps".
+  o = { ...o, name: o.name.replace(/[\s,;:(]+(?:(?:billed|charged|priced|at|for)\s+)?(?:(?:per|an?|each|every)\s+(?:service\s+)?(?:visit|month)|monthly|each)\)?\.?$/i, "").trim() || o.name };
   const old = p.specialtyItems.find((s) => s.id === o.id) ?? p.specialtyItems.find((s) => itemKey(s.name) === itemKey(o.name));
   if (old) {
     Object.assign(old, { name: o.name || old.name, priceCents: o.cents, approved: true, ...(basis || o.unit ? { basis } : {}) });
@@ -185,9 +188,18 @@ export function addOption(p: Proposal, o: { id?: ID; name: string; cents: Cents 
   return item;
 }
 
+/** What an included charge covers, in the rep's own word: "materials included" is not equipment. */
+export function suppliedIn(t: QuoteTerm): "Equipment" | "Materials" | "Equipment and materials" {
+  if (!/\bmaterials?\b/i.test(t.source)) return "Equipment";
+  return /\b(?:equipment|devices?|stations?|traps?|fly lights?)\b/i.test(t.source) ? "Equipment and materials" : "Materials";
+}
+
 export function dropTerms(p: Proposal, match: (t: QuoteTerm) => boolean) {
   if (p.terms) p.terms = p.terms.filter((t) => !match(t));
 }
+
+/** An option the customer took is a charge and a line of work. This is the work that belongs to a charge. */
+export const workOf = (label: string) => (t: QuoteTerm) => t.kind === "instruction" && t.topic === "option" && itemKey(t.text ?? "") === itemKey(label);
 
 // ───────────────────────── Which program is a sentence about ─────────────────────────
 
@@ -814,7 +826,7 @@ export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTe
       const t = after.terms.find((x) => x.kind === "price" && x.refId === l.id);
       if (t && o && (o.amountCents !== l.amountCents || o.label !== l.label)) edited(t, { cents: l.amountCents, text: l.label }, formatMoney(o.amountCents));
     }
-    for (const o of old.pricing.additionalInitial) if (!pr.pricing.additionalInitial.some((l) => l.id === o.id)) after.terms = after.terms.filter((t) => t.refId !== o.id);
+    for (const o of old.pricing.additionalInitial) if (!pr.pricing.additionalInitial.some((l) => l.id === o.id)) after.terms = after.terms.filter((t) => t.refId !== o.id && !workOf(o.label)(t));
   }
   if (before.document.options.contractMonths !== after.document.options.contractMonths) {
     const t = after.terms.find((x) => x.kind === "term" && x.programId == null);

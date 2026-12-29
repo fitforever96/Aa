@@ -147,6 +147,9 @@ const REFERS_BACK = /^(?:they|it|its|their|these|those|this|that|both|each of (?
 const RULES_OUT = /\b(?:no|not|excluded?|without)\b/i;
 
 /** Checks every sentence against the quote. What doesn't fit is left out and reported, never quietly changed. */
+/** "The copy of our license is not included in this document" is a note to the rep. */
+const MISSING = /\b(?:cop(?:y|ies)|licen[sc]es?|certificates?|certifications?|forms?|attachments?|references|paperwork|insurance|documents? (?:you )?request\w*)\b[^.]*\b(?:not (?:yet )?(?:included|attached|enclosed|provided|part of)|missing|to follow|sent separately|will be (?:added|attached|sent|provided))\b/i;
+
 class Checker {
   readonly removed: string[] = [];
   private said: string[];
@@ -177,6 +180,10 @@ class Checker {
         return false;
       }
       if (!comparison) return false; // the price summary already says it
+    }
+    if (MISSING.test(s)) {
+      this.reject(s, "what is still to be added is for you, not for the customer.");
+      return false;
     }
     const promise = forbiddenPromise(s);
     if (promise) {

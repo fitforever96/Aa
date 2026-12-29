@@ -10,10 +10,11 @@ import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZo
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
 import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
-import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, writeTerms } from "../quote/ledger";
+import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, workOf, writeTerms } from "../quote/ledger";
 import { autoProgramName, autoTitle } from "../quote/naming";
 import { addDisplay, displayAsked, totalTopics } from "../quote/display";
 import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
+import { names, placesMoved, withPlaces } from "../quote/moved";
 import { factsOf, readFacts, splitEvidence, splitSentences, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 import { setLength } from "./length";
@@ -159,7 +160,7 @@ export function toFacts(p: Proposal): CurrentFacts {
     else if (t.kind === "installation" && t.state !== "confirmed") say(t.state === "included" ? "installation_included" : "no_installation");
     else if (t.kind === "equipment_fee" && t.state === "included") say("equipment_included");
     else if (t.kind === "record") say("reporting", 0, t.text);
-    else if (t.kind === "instruction") say(t.topic ?? "promise", 0, t.text);
+    else if (t.kind === "instruction") say(t.topic === "access" || t.topic === "timing" ? t.topic : "promise", 0, t.text);
     else if (t.kind === "display" && !t.assetId) {
       const topic = t.show?.startsWith("total") ? "total" : t.show;
       const kind = (Object.keys(SHOWS) as TermFact[]).find((k) => SHOWS[k]!.show === topic && SHOWS[k]!.on === (t.state !== "excluded"));
@@ -241,6 +242,8 @@ const flat = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9$%]+/g, " ").tr
 export class Sources {
   private groups: { lines: Line[]; joined: string; starts: number[] }[] = [];
   readonly now: Line[];
+  /** Every sentence of this message, also what the customer wants and what is only about wording. */
+  readonly direct: Line[];
   readonly evidence: Line[];
   readonly all: Line[];
 
@@ -251,6 +254,7 @@ export class Sources {
     const split = splitEvidence(said.request);
     const line = (origin: Origin) => (text: string): Line => ({ text, origin });
     const direct = splitSentences(split.directions).map((text): Line => ({ text, origin: isAsk(text, revision) ? "asked" : revision && onlyWording(text) ? "wording" : "now" }));
+    this.direct = direct;
     this.now = direct.filter((l) => l.origin === "now");
     this.evidence = [...splitSentences(split.evidence).map(line("evidence")), ...said.earlier.flatMap((m) => splitSentences(splitEvidence(m).evidence)).map(line("evidence"))];
     const groups = [direct, this.evidence, ...said.earlier.map((m, i) => splitSentences(splitEvidence(m).directions).map((text): Line => ({ text, origin: isAsk(text, i > 0) ? "evidence" : "earlier" }))).reverse(), ...said.files.map((f) => splitSentences(f.text).map(line("file"))), splitSentences(said.lookup ?? "").map(line("lookup"))];
@@ -532,6 +536,16 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
 
   // ── What the rep ruled out or added ──
   const covered = new Set<string>(); // sentences whose terms Claude already listed, by kind
+  /** The one service a sentence is about, when the rep said both together. */
+  const serviceOf = (at: Found): ID | null => {
+    if (p.programs.length < 2) return null;
+    const hits = new Set(f.programs.filter((x) => src.locate(x.quote)?.lines.some((l) => at.lines.includes(l))).map((x) => programOf(x.id)?.id));
+    return hits.size === 1 ? ([...hits][0] ?? null) : null;
+  };
+  const addPromise = (t: Omit<Parameters<typeof addTerm>[1], "text">, text: string, source: string) => {
+    const said = promise(text, source, src);
+    if (said) addTerm(p, { ...t, text: said });
+  };
   const cover = (kind: QuoteTerm["kind"], lines: Line[]) => lines.forEach((l) => covered.add(`${kind}|${l.text}`));
   for (const t of f.terms) {
     if (shown?.terms.some((o) => o.kind === t.kind && o.value === t.value && o.text === t.text)) continue;
@@ -593,14 +607,14 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         if (joined(/\binstall|\bset ?up|\blabor|\beverything\b/i)) addTerm(p, { ...mine, kind: "installation", state: "included" });
         break;
       case "reporting":
-        addTerm(p, { ...whole, kind: "record", state: "confirmed", text: promise(t.text, at.text) });
+        addPromise({ ...whole, programId: serviceOf(at), kind: "record", state: "confirmed" }, t.text, at.text);
         cover("record", at.lines);
         break;
       case "access":
       case "timing":
       case "promise":
         // Something about money or devices is a term of its own, not a loose promise.
-        if (t.text.trim() && !/\$/.test(t.text)) addTerm(p, { ...whole, kind: "instruction", state: "confirmed", topic: t.kind, text: promise(t.text, at.text) });
+        if (t.text.trim() && !/\$/.test(t.text)) addPromise({ ...whole, programId: serviceOf(at), kind: "instruction", state: "confirmed", topic: t.kind }, t.text, at.text);
         cover("record", at.lines);
     }
   }
@@ -698,12 +712,21 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     }
     if (slot?.option) {
       // The customer takes it: now it is part of the deal.
-      if (!at || at.origin !== "now") continue;
+      const yes = at?.origin === "now" ? at : takesOption(slot.option, p.specialtyItems.length, src);
+      if (!yes) continue;
       const target = pr ?? p.programs[0];
       const { option } = slot;
       p.specialtyItems = p.specialtyItems.filter((s) => s !== option);
       const basis = /month/.test(option.basis) ? "month" : /visit/.test(option.basis) ? "visit" : "once";
-      if (option.priceCents != null || cents) addTerm(p, { kind: "price", state: "confirmed", origin: "request", source: at.text, cents: option.priceCents ?? cents, phase: "charge", unit: isOneTimeJob(p, target) ? "once" : basis, text: option.name.replace(/^(?:optional|(?:add )?alternate(?: (?:no\.? ?)?\w)?)\s*:?\s*/i, "").replace(/^./, (c) => c.toUpperCase()), programId: target.id });
+      const work = option.name.replace(/^(?:optional|(?:add )?alternate(?: (?:no\.? ?)?\w)?)\s*:?\s*/i, "").replace(/^./, (c) => c.toUpperCase());
+      // Another amount counts only when it stands in this message. "At no charge" takes the price off.
+      const fact = src.now.flatMap((l) => factsOf(read(l.text), "price")).find((y) => cents > 0 && y.cents === cents);
+      if (fact) used.set(fact, { program: target, phase: "charge" });
+      const free = !fact && !cents && /\bfree\b|\bno (?:extra |additional )?(?:cost|charge)\b|\bsame price\b|\bwaiv\w*|\bon (?:us|the house)\b/i.test(yes.text);
+      // The work belongs to the scope from now on, whoever writes the text.
+      addTerm(p, { kind: "instruction", topic: "option", state: "confirmed", origin: "request", source: yes.text, text: `${work}.`, programId: target.id });
+      if (free) continue;
+      if (option.priceCents != null || cents) addTerm(p, { kind: "price", state: "confirmed", origin: "request", source: yes.text, cents: fact ? cents : (option.priceCents ?? cents), phase: "charge", unit: isOneTimeJob(p, target) ? "once" : basis, text: work, programId: target.id });
       continue;
     }
     const { phase, unit } = PRICE[x.kind];
@@ -829,7 +852,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       const { pricing } = price.program;
       pricing.additionalInitial = pricing.additionalInitial.filter((l) => l !== price.line);
       pricing.additionalRecurring = pricing.additionalRecurring.filter((l) => l !== price.line);
-      dropTerms(p, (t) => t.refId === price.line!.id);
+      dropTerms(p, (t) => t.refId === price.line!.id || workOf(price.line!.label)(t));
     } else if (price?.option) p.specialtyItems = p.specialtyItems.filter((s) => s !== price.option);
     else if (price?.piece) {
       const { piece, program: owner } = price;
@@ -880,6 +903,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
 
   // ── What was reported or found ──
   addFindings(p, f.findings, base, src);
+  addWork(p, src);
 
   // ── Amounts the rep gave that ended up nowhere ──
   const placed = () => new Set([...chargesOf(p).map((c) => c.cents), ...termsOf(p).filter((t) => t.kind === "price").map((t) => t.cents ?? 0), ...p.programs.flatMap((pr) => [...pr.pricing.additionalInitial, ...pr.pricing.additionalRecurring].map((l) => l.amountCents))]);
@@ -940,14 +964,33 @@ const sentenceWith = <K extends Fact["kind"]>(src: Sources, kind: K, test: (x: F
 };
 
 /** Claude's sentence when it stays with the rep's words; otherwise the rep's own. */
-function promise(text: string, source: string): string {
+function promise(text: string, source: string, src: Sources): string {
   const t = text.trim().replace(/\s+/g, " ");
-  const reading = factsOf(read(source), "record")[0]?.text;
-  if (!t) return reading ?? source;
-  const extra = numbersIn(t).filter((n) => !numbersIn(source).includes(n));
-  if (extra.length || /\b(?:24[- ]hour|same[- ]day|within \d+|immediately|guarantee\w*)\b/i.test(t)) return reading ?? source;
+  // An amount in the same sentence belongs to the price list, which prints it once.
+  const own = factsOf(read(source), "record")[0]?.text ?? source.replace(AMOUNT, "").replace(/\s+([,.;])/g, "$1").trim();
+  const plain = /\$/.test(own) ? "" : own;
+  if (!t) return plain;
+  // "One of the four monthly visits" may use a number from any sentence, but no new one.
+  const extra = numbersIn(t).filter((n) => n !== 1 && !numbersIn(source).includes(n) && !src.hasNumber(n));
+  if (extra.length || /\b(?:24[- ]hour|same[- ]day|within \d+|immediately|guarantee\w*)\b/i.test(t)) return plain;
   return /[.!]$/.test(t) ? t : `${t}.`;
 }
+
+const TAKES = /\b(?:add|includ\w*|put|takes?|taking|accept\w*|approv\w*|go(?:ing)? (?:ahead )?with|wants?|yes|sold|order\w*|part of the (?:job|deal|work))\b/i;
+const UNDECIDED = /\b(?:know|ask\w*|wonder\w*|maybe|think\w*|consider\w*|later|decid\w*|not (?:yet|now|sure))\b|\?/i;
+/** A customer who wants it cheaper or for free is negotiating. The rep may give it away. */
+const HAGGLES = /\bfree\b|\bno (?:extra |additional )?(?:cost|charge)\b|\bsame price\b|\bthrow\w* in\b|\binstead\b|\bcheaper\b|\bless\b|\bdiscount\b/i;
+/** The words that take an option into the job. Claude may quote the older message its price came from. */
+function takesOption(o: SpecialtyItem, options: number, src: Sources): { text: string } | null {
+  const w = content(o.name).filter((x) => !/^(?:option|alternat|servic|add)/.test(x));
+  const named = (l: Line) => w.length > 0 && content(l.text).filter((x) => w.includes(x)).length >= Math.min(2, w.length);
+  const said = src.direct.filter((l) => l.origin !== "wording" && TAKES.test(l.text) && !UNDECIDED.test(l.text) && (l.origin === "now" || !HAGGLES.test(l.text)));
+  const line = said.find(named) ?? said.find((l) => l.origin === "now" && (/\b(?:both|all|options|alternates|add-ons)\b/i.test(l.text) || (options === 1 && /\b(?:it|that|this|option|alternate|add-on)\b/i.test(l.text)) || (src.direct.some(named) && /\b(?:it|that|this)\b/i.test(l.text))));
+  return line ? { text: line.text } : null;
+}
+
+/** "at $260 per visit", in a sentence that also promises something. */
+const AMOUNT = /,?\s*(?:(?:at|for|is|costs?)\s+)?\$\s?\d[\d,.]*(?:\s*(?:per|an?|each|every|\/)\s*(?:visit|month|service|one))?/gi;
 
 /** What to call a device that Claude lists. The rep's own word decides, then the name Claude gave it. */
 function tagFor(d: FactsT["devices"][number]): string {
@@ -980,12 +1023,62 @@ function ensureLine(p: Proposal, pr: ServiceProgram, tag: string, d: FactsT["dev
 const STOP = new Set("the and for with that this from were was are has have been near reported found activity some there their which into over about".split(" "));
 const content = (s: string) => [...new Set(flat(s).trim().split(" ").filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(?:ing|ed|es|s)$/, "")))];
 
+/**
+ * "Move the issue to Bay 2": Claude returns the finding that is already on the quote, with the word or
+ * number the rep just gave. It takes the place of the old one.
+ */
+function correctedFinding(text: string, terms: QuoteTerm[], list: string[], src: Sources): { t: QuoteTerm; line: Line } | undefined {
+  const words = (s: string) => flat(normalizeNumberWords(s)).trim().split(" ").filter((w) => w && !STOP.has(w));
+  const told = src.direct.filter((l) => l.origin !== "asked");
+  const w = content(text);
+  return terms
+    .filter((t) => t.text && !list.includes(t.text))
+    .map((t) => {
+      const was = words(t.text!);
+      const fresh = words(text).filter((x) => !was.includes(x));
+      const line = told.find((l) => fresh.some((x) => words(l.text).includes(x)));
+      const known = told.flatMap((l) => words(l.text.replace(/\b(?:first|second|third|fourth|fifth|sixth)\b/gi, (x) => `${x} ${["first", "second", "third", "fourth", "fifth", "sixth"].indexOf(x.toLowerCase()) + 1}`)));
+      const shared = content(t.text!).filter((x) => w.includes(x)).length;
+      const fits = !!line && fresh.every((x) => known.includes(x) || !/\d/.test(x)) && fresh.filter((x) => !known.includes(x)).length <= 1 && shared >= 0.5 * Math.min(w.length, content(t.text!).length) && shared > 0;
+      return { t, line: line!, shared, fits };
+    })
+    .filter((x) => x.fits)
+    .sort((a, b) => b.shared - a.shared)[0];
+}
+
+const VERBS = "seal|close|screen|caulk|patch|plug|block|cover|install|fit|replace|repair|clean|clear|treat|spray|fog|flush|inspect|remove|dust|foam|steam|heat|power[- ]?wash";
+/** "Seal six gaps along the north wall": the work of a job, with its count and its place. */
+const WORK = new RegExp(String.raw`\b((?:${VERBS})\w*(?: (?:up|off|out))?\s+(?:(?:the|all|about|approximately)\s+)*(?:\d[\d,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+[a-z][^,.;:$()]*?)(?=\s*(?:$|[,.;:()$]|\b(?:where|because|since|after|when|while|so|for|at) |\band (?:then )?(?:${VERBS})))`, "i");
+/** A job without devices says how much is done only in words. The scope repeats that count, whoever writes the text. */
+function addWork(p: Proposal, src: Sources) {
+  for (const pr of p.programs) {
+    if (!isOneTimeJob(p, pr) || pr.equipment.some((e) => e.quantity > 0)) continue;
+    for (const l of src.now) {
+      const plain = l.text.match(WORK)?.[1];
+      const n = plain ? numbersIn(plain) : [];
+      if (!plain || !n.length || termsOf(p).some((t) => (t.kind === "instruction" || t.kind === "record") && n.every((x) => numbersIn(t.text ?? "").includes(x)))) continue;
+      addTerm(p, { kind: "instruction", topic: "work", state: "confirmed", origin: "request", source: l.text, text: `${plain.trim().replace(/^./, (c) => c.toUpperCase())}.`, programId: p.programs.length > 1 ? pr.id : null });
+      break;
+    }
+  }
+}
+
 function addFindings(p: Proposal, findings: string[], base: Proposal | null, src: Sources) {
   const old = base ? findingsOf(base) : [];
   const taken = () => termsOf(p).filter((t) => t.kind === "concern");
   for (const raw of findings) {
     const text = raw.trim().replace(/\s+/g, " ");
     if (!text || old.includes(text)) continue;
+    const was = base ? correctedFinding(text, taken(), findings, src) : undefined;
+    if (was) {
+      const { t: term, line } = was;
+      const seen = /\b(?:found|observed|inspection)\b/i.test(text) && term.basis !== "observed";
+      const moves = placesMoved(term.text!, text);
+      const now = seen ? withPlaces(term.text!, moves) : /[.!]$/.test(text) ? text : `${text}.`;
+      const moved = [...(term.moved ?? []).map((m) => ({ ...m, to: moves.find((x) => x.from === m.to)?.to ?? m.to })), ...moves].filter((m) => !names(now, m.from));
+      Object.assign(term, { text: now, source: line.text, origin: from(line.origin), at: nowISO(), ...(moved.length ? { moved } : {}) });
+      continue;
+    }
     // The sentence it came from: the one that shares most of its words.
     const w = content(text);
     const best = src.all
@@ -1000,10 +1093,12 @@ function addFindings(p: Proposal, findings: string[], base: Proposal | null, src
     // Reported stays reported: Claude's sentence is used only when it agrees with who saw it.
     const own = reading ? (says && !observed) || extra : says && !/\b(?:i|we)\b.*\b(?:found|saw|observed|noted)\b/i.test(best.l.text);
     const wording = own ? (reading?.text ?? `${best.l.text.replace(/[.;!]*$/, "")}.`) : /[.!]$/.test(text) ? text : `${text}.`;
-    const same = taken().find((t) => t.source === best.l.text);
-    if (same) {
-      if (!same.text || same.text === reading?.text) same.text = wording;
-      continue;
+    const same = taken().filter((t) => t.source === best.l.text);
+    if (same.length) {
+      const first = same.find((t) => !t.text || t.text === reading?.text);
+      if (first) first.text = wording;
+      // One sentence can hold two findings: a mouse was seen, and there are six gaps.
+      if (first || same.some((t) => t.text === wording || content(t.text!).filter((x) => w.includes(x)).length > w.length * 0.6)) continue;
     }
     addTerm(p, { kind: "concern", programId: null, state: "confirmed", origin: from(best.l.origin), source: best.l.text, text: wording, basis: observed ? "observed" : "reported" });
   }

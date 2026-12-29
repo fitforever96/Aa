@@ -8,6 +8,7 @@ import { autoProgramName, autoTitle } from "../quote/naming";
 import { reconcileStory, upgradeStory } from "../story/ai";
 import { refreshDocument } from "../writer/generate";
 import { quoteFacts, sentenceConflict } from "../quote/match";
+import { movesOf, withPlaces } from "../quote/moved";
 import { compareQuotes } from "./changes";
 import { customerAsk, Sources } from "./facts";
 import { lengthAsked, setLength, type LengthAsk } from "./length";
@@ -116,6 +117,13 @@ export function settleText(base: Proposal, p: Proposal, deps: BuildDeps, guarant
   const q = quoteFacts(p, mentioned);
   for (const pr of p.programs) if (sentenceConflict(q, pr.name)) pr.name = autoProgramName(p, pr);
   if (sentenceConflict(q, p.title)) p.title = autoTitle(p);
+  // A corrected place is corrected everywhere, also in text that stays as it is. Locked text is the rep's own.
+  const moves = movesOf(p);
+  if (moves.length) {
+    p.title = withPlaces(p.title, moves);
+    p.document.sections = p.document.sections.map((s) => (s.locked ? s : withPlaces(s, moves)));
+    if (p.story) p.story = { ...p.story, hero: withPlaces(p.story.hero, moves), blocks: p.story.blocks.map((b) => (b.locked ? b : withPlaces(b, moves))) };
+  }
   if (!p.story) return [];
   const sections = p.document.sections.filter((s) => s.enabled);
   const r = reconcileStory(upgradeStory(p.story, p, sections), p, sections, mentioned);

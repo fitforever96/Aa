@@ -13,6 +13,7 @@ export function designFonts(): Promise<Fonts> {
     return new Fonts((fontFamily, fontWeight) => (Font.getFont({ fontFamily, fontWeight }) as unknown as { data: FontData }).data);
   })().catch((e) => {
     ready = null; // offline before the fonts were saved: try again next time
+    void import("../pdf/ProposalDocument").then((m) => m.forgetPdfFonts(), () => undefined);
     throw e;
   });
   return ready;

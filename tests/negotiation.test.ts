@@ -155,6 +155,16 @@ describe("reading the request", () => {
     expect(r.question!.options.map((o) => o.label)).toEqual(["Yes, per visit", "No, per month"]);
     expect(r.question!.options[1].moves).toMatchObject([{ kind: "price", cents: $(450) }]);
   });
+  it("the customer's own word decides which device is meant", async () => {
+    const p = await quote("Proposal for Oak Street Bakery in Toledo, OH. Monthly service, $300 per visit. 30 exterior bait stations and 12 Tin Cats.");
+    const route = (device: Change["device"], words: string, x: Partial<Change>) => read(p, words, [change({ kind: "device_count", program: "p0", words, device, ...x })]).moves;
+    // Claude may not have a name for it: "the traps" are the Tin Cats, not the larger group.
+    expect(route("other", "We only need 8 of the traps.", { deviceTotal: 8 })).toMatchObject([{ kind: "count", device: "tin_cat", count: 8 }]);
+    expect(route("none", "We only need 20 of the stations.", { deviceTotal: 20 })).toMatchObject([{ kind: "count", device: "station", count: 20 }]);
+    // A device that isn't on the quote is never taken for another one.
+    expect(route("other", "Please add 2 fly lights.", { devicesAdded: 2 })).toMatchObject([{ kind: "add", device: "fly_light", count: 2 }]);
+  });
+
   it("adds to what is there instead of replacing it", async () => {
     const p = await quote(A);
     const r = read(p, "Please add 20 more stations by the new dock.", [change({ kind: "device_count", program: "p0", words: "add 20 more stations by the new dock", device: "exterior_bait_station", devicesAdded: 20 })]);

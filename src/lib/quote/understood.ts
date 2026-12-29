@@ -7,7 +7,7 @@ import { nowISO, uid } from "../ids";
 import { deviceShort } from "./devices";
 import { displayLabel, writeDisplay } from "./display";
 import { chargesOf } from "./charges";
-import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, termsForProgram, termsOf, writeTerms } from "./ledger";
+import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, suppliedIn, termsForProgram, termsOf, workOf, writeTerms } from "./ledger";
 
 /** Where a device comes from, in the words used on every screen. */
 export const DEVICE_STATUS: { value: DeviceStatus; label: string }[] = [
@@ -144,7 +144,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     for (const c of chargesOf(p, prices).filter((x) => x.programId === pr.id && x.phase === "equipment" && !x.lineId))
       add({ kind: "charge", label: `${money(c.cents)} for ${c.label.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`, detail: c.each != null ? `${money(c.each)} each, billed once.` : "Billed once.", edit: "none", value: c.cents, refId: c.id, state: "confirmed" }, get("price", (x) => x.phase === "equipment" && x.text === "each" && pr.equipment.some((e) => c.id.endsWith(e.id) && deviceTag(e) === x.device)) ?? get("price", (x) => x.phase === "equipment"));
     const fee = get("equipment_fee");
-    if (fee) add({ kind: "equipment_fee", label: fee.state === "included" ? "Equipment included" : fee.state === "waived" ? "Equipment waived" : "No equipment charge", detail: fee.state === "included" ? "Covered by the price above." : "No charge for devices.", edit: "none" }, fee);
+    if (fee) add({ kind: "equipment_fee", label: fee.state === "included" ? `${suppliedIn(fee)} included` : fee.state === "waived" ? "Equipment waived" : "No equipment charge", detail: fee.state === "included" ? "Covered by the price above." : "No charge for devices.", edit: "none" }, fee);
     if (install && install.state !== "confirmed") add({ kind: "installation", label: install.state === "included" ? "Installation included" : "No installation", detail: install.state === "included" ? "Installation labor is part of the price." : "Nothing is installed under this quote.", edit: "none" }, install);
     if (!once && pr.termMonths) add({ kind: "term", label: `${termMonthsOf(pr, p.document.options.contractMonths)} months`, detail: "Length of this service.", edit: "months", value: pr.termMonths }, get("term"));
     return { programId: pr.id, name: pr.name, items };
@@ -176,7 +176,9 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     else if (t.kind === "left_out" && off.some((x) => x.term === t)) add(t, `${t.text} taken off`, "The document no longer offers it.");
     else if (t.kind === "program_name") add(t, t.state === "excluded" ? `Not ${t.text}` : t.text ?? "", t.state === "excluded" ? "The name stays out of the document." : "The proposal uses this program name because you asked for it.");
     else if (t.kind === "price" && t.state === "unknown") add(t, `${money(t.cents ?? 0)} not placed`, "This amount needs a decision before it can be used.");
-    else if (t.kind === "instruction") add(t, t.topic === "access" ? "Access" : t.topic === "timing" ? "Timing" : "Promise", t.text ?? "");
+    // The charge of an option the customer took already names the work.
+    else if (t.kind === "instruction" && all.some((x) => x.kind === "price" && workOf(x.text ?? "")(t))) continue;
+    else if (t.kind === "instruction") add(t, t.topic === "access" ? "Access" : t.topic === "timing" ? "Timing" : t.topic === "work" || t.topic === "option" ? "Work" : "Promise", t.text ?? "");
     else if (t.kind === "display") add(t, displayLabel(t), t.show === "look" ? "Claude follows this when it designs the pages." : "How the PDF is shown. It doesn’t change the deal.", { edit: "drop", state: "confirmed" });
   }
   for (const s of p.specialtyItems.filter((x) => x.approved && x.name.trim()))

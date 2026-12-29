@@ -22,6 +22,13 @@ interface Rendered {
 
 export type ExportResult = "shared" | "downloaded" | "cancelled" | "blocked";
 
+/** A part of the app or a font didn't arrive. The proposal is fine, and the next try usually works. */
+const DROPPED = /load chunk|loading chunk|dynamically imported|importing a module|failed to fetch|load failed|network|i\/o read|internal error/i;
+export const pdfError = (e: unknown) => {
+  const said = e instanceof Error ? e.message : "";
+  return DROPPED.test(said) ? { text: "The connection dropped while the PDF was being made. Your proposal is saved.", again: true } : { text: said ? `The PDF couldn’t be made: ${said}` : "The PDF couldn’t be made.", again: false };
+};
+
 /**
  * The customer PDF of a proposal, the checks that belong to that exact file, and the one way to
  * send it out. Every screen that shows or exports the document uses this, so a conflict found here
@@ -39,6 +46,7 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
+  const dropped = useRef(false);
   // The latest proposal and files, without restarting a render that is already right.
   const now = useRef({ proposal, assets, cover });
   now.current = { proposal, assets, cover };
@@ -57,8 +65,14 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
         const blob = await generateCustomerPdf(p!, all);
         const [previews, qa] = await Promise.all([renderPreviews(blob, width), inspectPdf(blob)]);
         if (!cancelled) setPdf({ key, blob, previews, qa, fit: blob.fit ?? null, used: blob.used ?? [] });
+        dropped.current = false;
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "The PDF couldn't be made.");
+        if (cancelled) return;
+        const what = pdfError(e);
+        setError(what.text);
+        // Once by itself after a moment, then again as soon as the phone has a connection.
+        if (what.again && !dropped.current && navigator.onLine) setTimeout(() => setAsked((n) => n + 1), 1500);
+        dropped.current = what.again;
       } finally {
         if (!cancelled) setRendering(false);
       }
@@ -69,6 +83,12 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
       setRendering(false);
     };
   }, [ready, paused, key, have, auto, asked, width]);
+
+  useEffect(() => {
+    const retry = () => dropped.current && setAsked((n) => n + 1);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, []);
 
   const current = !!pdf && pdf.key === key;
   const checks = useMemo(() => (proposal ? runQC(proposal, current ? pdf!.qa : null) : []), [proposal, current, pdf]);

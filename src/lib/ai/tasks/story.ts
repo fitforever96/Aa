@@ -200,6 +200,8 @@ const RULES = `RULES
 - Never write a price. The app prints every charge once, in the price summary, with its billing unit. Amounts in the rep's messages are covered as [price]; never write that mark. A "$" amount that is still readable is an earlier price, for a comparison the rep asked for.
 - No promises of elimination, eradication, compliance or guaranteed results. Say reduce, control, intercept, document.
 - Never name a branded Orkin program (Gold Medal, Precision Protection) unless FACTS list it under "programName". Mention Orkin InSite only when FACTS give "approvedReportingWording", and say no more about it than that wording does; otherwise write "service record". The app prints the Triple Guarantee when it applies: never describe or promise it yourself.
+- Whatever the rep still has to attach, send, check or decide goes into "reply" and nowhere else. The document never tells the customer that something is missing from it.
+- Write about the site and the work, not about the document: no "the cards below", "this page shows" or "the bullets explain".
 - LINES THE APP ADDS are printed as they are. Do not write them again and never contradict them. Customer responsibilities, exclusions, guarantee terms, the price summary and the closing next step belong to the app.`;
 
 const REVISIONS = `REVISIONS (when CURRENT TEXT is given)

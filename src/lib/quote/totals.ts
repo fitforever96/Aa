@@ -25,6 +25,12 @@ const ORDER: TotalKind[] = ["monthly", "annual", "one_time"];
 /** Months a yearly total covers: twelve, or less when the agreement is shorter. */
 const yearOf = (p: Proposal) => Math.min(12, (p.terms ?? []).filter((t) => t.kind === "term" && t.count).at(-1)?.count ?? 12);
 
+/** "Show the total due at installation": the total carries the name the rep gave it. */
+const dueAt = (p: Proposal) => {
+  const said = (p.terms ?? []).flatMap((t) => (t.kind === "display" && t.state !== "excluded" ? [t.source.match(/\bdue (?:at|on|upon|before) (?:the )?(?:installation|start|signing|delivery|completion)\b/i)?.[0]] : [])).find(Boolean);
+  return said && `Total ${said.toLowerCase()}`;
+};
+
 /** Work out these totals, whether or not they are shown. */
 export function totalsFor(p: Proposal, kinds: TotalKind[], months = yearOf(p)): Totals {
   const out: Totals = { list: [], missing: [] };
@@ -35,7 +41,7 @@ export function totalsFor(p: Proposal, kinds: TotalKind[], months = yearOf(p)): 
   for (const kind of ORDER.filter((k) => kinds.includes(k))) {
     if (kind === "one_time") {
       if (once.length < 2) continue;
-      out.list.push({ kind, label: once.every((c) => c.phase === "equipment") ? "Equipment total" : "One-time total", caption: "Billed once", cents: once.reduce((n, c) => n + c.cents, 0) });
+      out.list.push({ kind, label: dueAt(p) ?? (once.every((c) => c.phase === "equipment") ? "Equipment total" : "One-time total"), caption: "Billed once", cents: once.reduce((n, c) => n + c.cents, 0) });
       continue;
     }
     if (!repeating.length) continue;

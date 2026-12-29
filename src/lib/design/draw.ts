@@ -472,7 +472,15 @@ function cycle(u: Unit, w: number, c: Ctx): Piece {
   const cells = groups.map((n, g) => (cw: number) => {
     const x = col(c, cw);
     const before = groups.slice(0, g).reduce((a, b) => a + b, 0);
-    x.text(`${ORDINAL[g] ?? g + 1}${per}`, s.label);
+    const title = (i: number) => `${ORDINAL[i] ?? i + 1}${per}`;
+    // One of the labels may need two lines. The rows of dots still start side by side.
+    const heights = groups.map((_, i) => {
+      const probe = col(c, cw);
+      probe.text(title(i), s.label);
+      return probe.y;
+    });
+    x.text(title(g), s.label);
+    x.y = Math.max(x.y, ...heights);
     x.gap(2 * c.u).text(`${n.toLocaleString("en-US")} ${r.short}`, { ...s.figure(18), track: 0 });
     x.gap(5 * c.u);
     // Dots fill the width and stay between 3 and 7 units wide.

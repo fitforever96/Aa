@@ -90,6 +90,18 @@ export function adoptPlan(plan: DesignPlan, units: Unit[], limits: Limits): Desi
     else list[0].bands.splice(1, 0, added);
     seen.add(u.id);
   });
+  // The dark panel belongs to the next step alone. A note planned into it goes beside or above it.
+  const last = units.find((u) => u.kind === "next")?.id;
+  for (const p of list)
+    for (let i = 0; last && i < p.bands.length; i++) {
+      const c = p.bands[i].find((x) => x.ids.includes(last) && x.ids.length > 1 && x.tone !== "plain" && x.tone !== "panel");
+      if (!c) continue;
+      const others = c.ids.filter((id) => id !== last);
+      c.ids = [last];
+      const beside = p.bands[i].find((x) => x !== c && (x.tone === "plain" || x.tone === "panel"));
+      if (beside) beside.ids.push(...others);
+      else p.bands.splice(i++, 0, [{ width: 100, tone: "plain", ids: others }]);
+    }
   // No price on page one: it moves on, and what follows it in the document goes with it.
   if (limits.priceLater && list.length) {
     const money = new Set(units.filter((u) => MONEY.has(u.kind)).map((u) => u.id));

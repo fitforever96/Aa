@@ -241,12 +241,14 @@ export function checkAgreement(pdf, paper) {
 const APP_LINES = new Set(["scope", "options", "schedules", "guarantee", "terms", "prices", "next", "sources"]);
 export const written = (p) => (p.story?.blocks ?? []).filter((b) => !APP_LINES.has(b.role)).map(({ locked, ...b }) => b);
 const wordsIn = (v) => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(wordsIn) : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => (["id", "kind", "role", "priority", "photo", "program"].includes(k) ? [] : wordsIn(x))) : []);
-/** Which pieces changed between two versions, and what stood on page one before. */
+/** The words of a piece in a fixed order, so only a real change of its text counts. */
+const textOf = (b) => (b ? JSON.stringify(Object.keys(b).sort().map((k) => [k, b[k]])) : "");
+/** Which pieces changed between two versions, and whether one of them stood on page one before. A title can also be a service's name, so running text decides. */
 export function changedPieces(before, after, pageOne = "") {
   const a = Object.fromEntries(written(before).map((b) => [b.id, b])), b = Object.fromEntries(written(after).map((x) => [x.id, x]));
-  const ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  const ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => textOf(a[k]) !== textOf(b[k]));
   const top = squash(pageOne);
-  return { ids, first: ids.filter((k) => a[k] && wordsIn(a[k]).some((w) => w.length > 20 && top.includes(squash(w)))) };
+  return { ids, first: ids.filter((k) => a[k] && wordsIn(a[k]).some((w) => w.split(/\s+/).length > 7 && top.includes(squash(w)))) };
 }
 /** Sentences of nine words or more that two documents share. The app's own lines don't count. */
 export function sharedSentences(p, q) {
@@ -266,14 +268,17 @@ export function checkStory(p, text) {
   const gone = cards.filter((c) => !printed.includes(squash(c.title)) || !c.bullets.filter((b) => !c.extra?.includes(b)).every((b) => printed.includes(squash(b))));
   add(out, "story_printed", "Every service description is printed", !gone.length, gone.map((c) => c.title).join(", ") || "all");
   // A title with nothing under it: the next words on the page are another title.
-  const named = blocks.filter((b) => ["checks", "steps"].includes(b.kind) && b.title).map((b) => squash(b.title));
   const heads = blocks.filter((b) => b.kind === "heading").map((b) => squash(b.title + b.accent)), labels = blocks.filter((b) => b.kind === "label").map((b) => squash(b.text));
   const alone = (titles, others) => titles.filter((h) => { const at = printed.indexOf(h); return at >= 0 && others.some((o) => o !== h && o.length > 5 && printed.startsWith(o, at + h.length)); });
-  const orphans = [...alone(heads, heads), ...alone(labels, [...labels, ...heads, ...named])];
+  // "Schedule" above a list with a title of its own has its content: the list.
+  const orphans = [...alone(heads, heads), ...alone(labels, [...labels, ...heads])];
   add(out, "story_titles", "No title without content under it", !orphans.length, orphans.join(", ") || "none");
   // The same point twice inside a card.
   const words = (s) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
   const double = cards.flatMap((c) => c.bullets.flatMap((a, i) => c.bullets.slice(0, i).filter((b) => { const x = words(a), y = words(b); return [...x].filter((w) => y.has(w)).length / Math.min(x.size, y.size) > 0.8; }).map(() => a)));
+  // Every amount stands in the price list, with its unit. In a line about the work it would be said twice.
+  const priced = cards.flatMap((c) => c.bullets).filter((b) => /\$\s?\d/.test(b));
+  add(out, "story_prices", "No price inside a line about the work", !priced.length, priced[0] ?? "none");
   add(out, "story_twice", "No bullet repeats another", !double.length, double[0] ?? "none");
   return out;
 }

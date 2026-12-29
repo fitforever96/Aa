@@ -175,7 +175,7 @@ function slabsOf(band: DesignColumn[], units: Map<ID, Unit>, W: number, tones: R
     return make(atomsOf(b.ids, units, w - pad * 2, c, first, w >= W * 0.5, cache));
   };
   if (list.length === 1) return [single(list[0], W, top)];
-  const cols = list.map((b, i) => ({ s: single(b, (room * b.width) / sum, top && i === 0), w: (room * b.width) / sum }));
+  const cols = list.map((b, i) => ({ s: single(b, (room * b.width) / sum, top && i === 0), w: (room * b.width) / sum, dark: b.tone === "inverse" || b.tone === "accent" }));
   const h = Math.max(...cols.map((x) => x.s.h));
   // Only pictures take up spare room. A shaded column would just get an empty end.
   const grow = cols.filter((x) => x.s.max > x.s.h).map((x) => x.s.max);
@@ -188,7 +188,8 @@ function slabsOf(band: DesignColumn[], units: Map<ID, Unit>, W: number, tones: R
       draw: (H) => {
         let x = 0;
         return cols.flatMap((k) => {
-          const ops = shift(k.s.draw(H), x, 0);
+          // A dark panel with little in it ends where its text ends, instead of standing half empty.
+          const ops = shift(k.s.draw(k.dark && k.s.h < H * 0.72 ? k.s.h : H), x, 0);
           x += k.w + gutter;
           return ops;
         });
@@ -323,14 +324,15 @@ function attempt(m: StoryModel, units: Unit[], plan: DesignPlan, scale: number, 
         const parts = left(d) > d.room * 0.16 || !d.slabs.length ? s.split?.(left(d)) : null;
         if (parts) {
           put(d, parts[0]);
-          d = open(p.label, p.inverse);
+          d = open("", p.inverse);
           queue.unshift(parts[1]);
           continue;
         }
         if (d.slabs.length || d.cover) {
           if (s.apart && s.h > bottom - F.top) queue = [...s.apart(), ...queue];
           else {
-            d = open(p.label, p.inverse);
+            // What runs over is named after what it holds: "Visit log" is no title for the price page.
+            d = open("", p.inverse);
             // It opens the page now, so its title is drawn as the page's title.
             const again = queue.length || s.apart || i < 0 ? [s] : slabsOf(b, map, W, tones, gutter, true, cache);
             queue = [...(again.length === 1 && again[0].ids.join() === s.ids.join() ? again : [s]), ...queue];

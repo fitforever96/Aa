@@ -4,7 +4,7 @@ import { captionOf, chargesOf, includedOf, type Charge } from "../quote/charges"
 import { shownTotals } from "../quote/totals";
 import { accessLine, feesNote, nextStepFor, saleExclusions, scopeOf } from "../writer/scope";
 import { responsibilitiesFor } from "../writer/plan";
-import { distinct, saidIn, similarity } from "../writer/text";
+import { asSentence, distinct, saidIn, similarity } from "../writer/text";
 import { heroStats } from "./hero";
 
 /**
@@ -36,7 +36,7 @@ export function scopeCards(p: Proposal, text: Map<ID, CardText> = new Map()): Sc
     const own = text.get(pr.id);
     const lines = s.lines.map((l) => l.text);
     // The app's own lines come first; a bullet that only says them again is left out.
-    const extra = distinct((own?.extra ?? []).filter((x) => x.trim() && !lines.some((l) => similarity(l, x) >= 0.55) && saidIn(x, lines) < 0.7), 0.7);
+    const extra = distinct((own?.extra ?? []).map(asSentence).filter((x) => x.trim() && !lines.some((l) => similarity(l, x) >= 0.55) && saidIn(x, lines) < 0.7), 0.7);
     return { programId: pr.id, eyebrow: s.timing, title: own?.title?.trim() || pr.name, price: null, priceSuffix: "", bullets: [...lines, ...extra], extra };
   });
 }
@@ -89,7 +89,7 @@ function termsBlock(p: Proposal, sections: ProposalSection[]): StoryBlock {
   // Library wording written for apartment buildings reads oddly elsewhere.
   const fit = (t: string) => (p.property.model === "multifamily" ? t : t.replace(/resident or occupant/gi, "occupant").replace(/units or areas/gi, "areas"));
   const from = (s: ProposalSection | undefined) => (s ? [...bulletLines(s.body), ...s.items.map((i) => i.title)] : []);
-  const left = edited(resp) ? from(resp) : (responsibilitiesFor(p) ?? from(resp));
+  const left = edited(resp) ? from(resp) : responsibilitiesFor(p);
   return {
     id: "terms",
     role: "terms",

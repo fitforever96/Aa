@@ -8,7 +8,8 @@ import { chargesOf, includedOf, UNIT_LABEL, type Charge } from "./charges";
 import { displayLabel } from "./display";
 import { commercialKey, hashOf } from "./key";
 import { deviceText } from "./devices";
-import { coverageConflict, deviceNoun, isGeneralEquipment, leftOut, termsOf, type LeftOut } from "./ledger";
+import { coverageConflict, deviceNoun, isGeneralEquipment, leftOut, suppliedIn, termsOf, type LeftOut } from "./ledger";
+import { movesOf, names, type Move } from "./moved";
 import { readFacts, splitSentences, type Fact, type FactOf } from "./read";
 import { shownTotals, type Totals } from "./totals";
 import { routesOf, type Route } from "./understood";
@@ -109,6 +110,8 @@ export interface QuoteFacts {
   own: string[];
   /** What the site reported, which may name the subject of a service that was taken off. */
   concerns: string[];
+  /** Numbered places the rep corrected. The old ones may not be named any more. */
+  moves: Move[];
   /** Everything the rep wrote. */
   asked: string;
   source: (kind: QuoteTerm["kind"]) => string;
@@ -132,6 +135,7 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
     brands: brandsAllowed(p),
     own: ownNames(p),
     concerns: termsOf(p).filter((t) => t.kind === "concern" && t.text).map((t) => t.text!),
+    moves: movesOf(p),
     asked: [...termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`), ...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text)].join("\n"),
     source: (kind) => termsOf(p).find((t) => t.kind === kind)?.source ?? "",
   };
@@ -195,6 +199,9 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   if (name?.kind === "brand") return { kind: "brand", title: `“${name.said}” is named, but nobody asked for it`, source: "", consequence: "It is a separate Orkin program with its own standard. The type of site or an audit doesn’t make a job one of them.", fixes: ["wording", "approve", "manual"] };
   if (name?.kind === "reporting") return { kind: "standard", title: "InSite is named, but nobody asked for it", source: "", consequence: "Orkin InSite comes with some accounts only. Ask for it in the chat when this customer has it.", fixes: ["wording", "manual"] };
   if (name && (name.kind === "standard" || scope === "all")) return { kind: "standard", severity: name.kind === "audit" ? "warn" : "fail", title: name.kind === "audit" ? "An audit nobody mentioned" : `“${name.said}” is claimed, but nobody mentioned it`, source: "", consequence: "The customer could read it as a statement about their site or as something the service delivers.", fixes: ["wording", "manual"] };
+
+  const old = q.moves.find((m) => names(s, m.from));
+  if (old) return { kind: "moved", title: "An earlier place is still named", source: termsOf(q.p).find((t) => t.moved?.some((m) => m.from === old.from))?.source ?? "", consequence: old.to ? `You changed ${old.from} to ${old.to}. The customer would read the old one.` : `${old.from} is no longer part of what was reported.`, fixes: ["wording", "manual"] };
 
   // "Keep the rotation rather than checking all 120 at every visit" offers the rotation, not the rest.
   const facts = readFacts(s.replace(TURNED_DOWN, " "));
@@ -383,7 +390,7 @@ export function termLabel(t: QuoteTerm): string {
     case "initial_fee":
       return t.state === "waived" ? "Initial charge waived" : t.state === "included" ? "Initial service included" : "No initial charge";
     case "equipment_fee":
-      return t.state === "included" ? "Equipment included" : t.state === "waived" ? "Equipment charge waived" : "No equipment charge";
+      return t.state === "included" ? `${suppliedIn(t)} included` : t.state === "waived" ? "Equipment charge waived" : "No equipment charge";
     case "extra_fees":
       return "No additional fees";
     case "installation":
@@ -529,7 +536,7 @@ function inDocument(q: QuoteFacts, t: QuoteTerm, text: string): "ok" | "missing"
     case "initial_fee":
       return has(/\bno (?:separate )?(?:initial|set-?up)\b|\binitial (?:charge|service|visit) is (?:waived|included)\b|\bno (?:additional|other) (?:charges?|fees?)\b/i);
     case "equipment_fee":
-      return t.state === "included" ? has(/\bequipment\b[^.•]{0,60}\binclud|\binclud\w*\b[^.•]{0,60}\bequipment\b/i) : has(/\bno (?:separate )?(?:[\w-]+ (?:charge )?(?:or|and) (?:no )?)?equipment (?:charge|fee|cost)\b/i);
+      return t.state === "included" ? has(/\b(?:equipment|materials?)\b[^.•]{0,60}\binclud|\binclud\w*\b[^.•]{0,60}\b(?:equipment|materials?)\b/i) : has(/\bno (?:separate )?(?:[\w-]+ (?:charge )?(?:or|and) (?:no )?)?equipment (?:charge|fee|cost)\b/i);
     case "installation":
       return t.state === "included" ? has(/\binstall\w*\b[^.•]{0,60}\binclud|\binclud\w*\b[^.•]{0,80}\binstall/i) : "not_needed";
     case "interior":

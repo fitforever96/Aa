@@ -8,7 +8,7 @@ let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
 export function loadPdfjs() {
   if (!pdfjsPromise)
     pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((m) => {
-      m.GlobalWorkerOptions.workerSrc = withBase("/pdf.worker.min.mjs");
+      m.GlobalWorkerOptions.workerSrc = withBase(`/pdf.worker.${m.version}.min.mjs`);
       return m;
     });
   return pdfjsPromise;

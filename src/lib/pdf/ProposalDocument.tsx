@@ -39,6 +39,12 @@ export function registerPdfFonts(base: string) {
   fontsRegistered = true;
 }
 
+/** The PDF library remembers a font that didn't arrive as failed for good. This lets the next try load it again. */
+export function forgetPdfFonts() {
+  Font.clear();
+  fontsRegistered = false;
+}
+
 export { C };
 
 const S = StyleSheet.create({
