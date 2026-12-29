@@ -13,7 +13,7 @@ import type {
   VerifiedCapability,
 } from "./types";
 import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
-import { DEFAULT_EXCLUSIONS, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
+import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
 import { PRIVATE_PREFIXES } from "./private";
 
@@ -81,9 +81,13 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
 /** v2: master-memory alignment for installs seeded before it existed. Adds missing records; never overwrites user edits except the rejected guarantee notes. */
 async function migrate(d: StudioDB) {
   if (!(await d.meta.get("seeded_v2"))) await alignSeeds(d);
-  // v3: the standard exclusions say the same in fewer words. Lines somebody edited stay as they are.
+  // v3: the standard exclusions say the same in fewer words, and the guarantee names its parts. What somebody edited stays as it is.
   if (!(await d.meta.get("seeded_v3")))
-    await d.transaction("rw", [d.settings, d.meta], async () => {
+    await d.transaction("rw", [d.settings, d.capabilities, d.meta], async () => {
+      for (const [id, text] of Object.entries(EARLIER_CAPABILITY_TEXT)) {
+        const mine = await d.capabilities.get(id);
+        if (mine && mine.status !== "verified" && mine.customerFacingText === text) await d.capabilities.put(SEED_CAPABILITIES.find((c) => c.id === id)!);
+      }
       const s = await d.settings.get("settings");
       if (s && EARLIER_EXCLUSIONS.some((l) => s.defaultExclusions.includes(l))) {
         const [specialty, repairs, access] = DEFAULT_EXCLUSIONS;

@@ -243,6 +243,20 @@ async function negotiate(s, name, memo, turn, h) {
   return out;
 }
 
+/** After a change is applied, Claude goes over the wording by itself. The rep does nothing, and no term may move. */
+async function rewritten(s, box, h) {
+  const line = box.getByTestId("refresh-state");
+  await line.waitFor({ timeout: 15_000 });
+  if (!h.usesClaude) return [h.pass("refresh_plain", "Without Claude it says that the wording is plain for now", /plain for now/i.test(await flat(line)), await flat(line))];
+  const agreed = factsOf(await h.jobOf(s.page));
+  const said = await until(() => flat(line), (t) => !/is updating/i.test(t), h.WAIT);
+  const job = await h.jobOf(s.page), last = job.chat.at(-1), moved = changedFacts(agreed, factsOf(job));
+  return [
+    h.pass("refreshed", "Claude updated the wording by itself", /Claude updated the wording/i.test(said) && last.role === "assistant" && last.mode === "ai", `${said} ${last.text}`),
+    h.pass("refresh_kept", "No price, count, schedule or term moved while it did", !moved.length, moved.join("; ")),
+  ];
+}
+
 /** The comparison is still there after closing it. Choose a path, read the exact change, confirm it. */
 async function apply(s, name, memo, turn, h) {
   const { page } = s, out = [];
@@ -260,6 +274,7 @@ async function apply(s, name, memo, turn, h) {
   await box.getByRole("button", { name: "Done", exact: true }).waitFor({ timeout: 30_000 });
   const done = await flat(box), job = await h.jobOf(page);
   out.push(h.pass("version", "It is saved as a new version", (job.quote?.version ?? 0) > (memo.job.quote?.version ?? 0), done.match(/This is version \d+/)?.[0] ?? done.slice(0, 200)));
+  out.push(...(await rewritten(s, box, h)));
   await h.shot(s, `${name}-applied`, false);
   memo.beforeDeal = memo.job;
   await box.getByRole("button", { name: "Done", exact: true }).click();
@@ -276,16 +291,6 @@ async function undoDeal(s, name, memo, turn, h) {
   const now = await h.jobOf(page), moved = changedFacts(factsOf(memo.beforeDeal), factsOf(now));
   await close(page);
   return [h.pass("undo", "Undo works after reopening and brings back every term", !moved.length, moved.join("; "))];
-}
-
-/** After the deal changed, Claude refreshes the wording. Terms may not move. */
-async function refresh(s, name, memo, turn, h) {
-  const { page } = s;
-  const count = memo.job.chat.filter((t) => t.role === "assistant").length;
-  const box = await openNegotiation(page);
-  await box.getByRole("button", { name: "Have Claude refresh the wording" }).click();
-  const got = await h.reply(page, count);
-  return [h.pass("refreshed", "Claude refreshed the wording", !!got.job && got.job.chat.at(-1).mode === "ai", got.fault ?? got.job?.chat.at(-1).text ?? "")];
 }
 
 // ─────────────────────────── Review and Operations handoff ───────────────────────────
@@ -378,7 +383,9 @@ async function handoff(s, name, memo, turn, h) {
     out.push(h.pass("amend_says", "It says this amends a sold deal", /Amendment to a sold deal/i.test(await flat(n)), ""));
     await n.getByRole("checkbox").check();
     await n.getByRole("button", { name: "Apply revision" }).click();
-    await n.getByRole("button", { name: "Done", exact: true }).click({ timeout: 30_000 });
+    await n.getByRole("button", { name: "Done", exact: true }).waitFor({ timeout: 30_000 });
+    out.push(...(await rewritten(s, n, h)));
+    await n.getByRole("button", { name: "Done", exact: true }).click();
     await until(async () => flat(row(page)), (t) => /Changed/i.test(t), 10_000);
     out.push(...(await h.settleLocked(s)));
     await row(page).click();
@@ -403,5 +410,5 @@ async function handoff(s, name, memo, turn, h) {
   return out;
 }
 
-const steps = { worksheet, negotiate, apply, undo: undoDeal, refresh, handoff };
+const steps = { worksheet, negotiate, apply, undo: undoDeal, handoff };
 export const DEAL = Object.fromEntries(Object.entries(steps).map(([name, run]) => [name, async (s, ...rest) => (await clear(s.page), run(s, ...rest))]));

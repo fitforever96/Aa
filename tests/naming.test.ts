@@ -4,7 +4,7 @@ import { applyFacts } from "@/lib/composer/facts";
 import { approveName, dropSentence, editQuote } from "@/lib/composer/edit";
 import { localNew, localRevision } from "@/lib/composer/local";
 import { db, ensureSeeded, saveProposal } from "@/lib/db";
-import { brandsAsked, unaskedName } from "@/lib/quote/brands";
+import { brandsAsked, insiteAsked, unaskedName } from "@/lib/quote/brands";
 import { STARTER_TEMPLATES } from "@/lib/templates";
 import { MODEL_CONTEXT, SERVICE_COPY } from "@/lib/writer/library";
 import { adoptEdits, termsOf } from "@/lib/quote/ledger";
@@ -12,6 +12,7 @@ import { acceptedLines, blockers, matchReport, quoteFacts, sentenceConflict } fr
 import { autoTitle } from "@/lib/quote/naming";
 import { understood } from "@/lib/quote/understood";
 import { finalizeAIStory, storyFacts } from "@/lib/story/ai";
+import { storyBody } from "@/lib/story/request";
 import { storyOf } from "@/lib/story/resolve";
 import type { BuildDeps } from "@/lib/quick/brief";
 import type { Proposal } from "@/lib/types";
@@ -76,6 +77,8 @@ describe("a branded program is named only when the rep asks for it", () => {
     ["Gold Medal account, weekly service.", true],
     ["Call it Healthcare Precision Protection.", true],
     ["No interior service and make it Gold Medal.", true],
+    ["They want the Gold Medal program, weekly at $300.", true],
+    ["Dont call it Gold Medal.", false],
     ["Don't call it Gold Medal.", false],
     ["This is an audited plant but it's not Gold Medal.", false],
     ["Remove the Gold Medal name.", false],
@@ -167,5 +170,29 @@ describe("titles come from the services that are sold", () => {
     expect(titled("Exterior rodent service for Birch Hall, 30 existing exterior bait stations, monthly, $200 per visit. No interior service.")).toBe("Exterior Rodent Management Program");
     expect(titled("One-time bed bug treatment at Birch Hall for $900.")).toBe("One-Time Bed Bug Service");
     expect(titled("Install 40 new exterior bait stations at Birch Hall. One time job, $4,000 total.")).toBe("Rodent Station Installation");
+  });
+});
+
+describe("InSite is mentioned only when the rep asks for it", () => {
+  it.each([
+    ["Add InSite reporting.", true],
+    ["Weekly service. They want InSite® so mention it.", true],
+    ["Can you add Orkin InSite to the reporting part?", true],
+    ["Mention InSite.\nActually leave InSite out.", false],
+    ["No InSite for this one.", false],
+    ["Don't mention InSite.\nThey do have InSite, put it in.", true],
+    ["Does InSite come with this account?", false],
+    ["Service the stations on site. Report activity after each visit.", false],
+  ])("%s", (said, yes) => expect(insiteAsked(said)).toBe(yes));
+
+  const sentence = "Your team follows every visit in Orkin InSite.";
+  it("a sentence that names it is refused until then, and the writer gets the approved wording once it is asked for", () => {
+    const p = claude(PLANT);
+    expect(sentenceConflict(quoteFacts(p), sentence)).toMatchObject({ title: expect.stringMatching(/InSite is named/) });
+    const body = (q: Proposal, request: string) => storyBody(q, [], { mode: "revise", request, chat: [], prev: null, library: deps.capabilities }).facts as { approvedReportingWording?: string };
+    expect(body(p, PLANT).approvedReportingWording).toBeUndefined();
+    const asked = claude("Mention InSite for the reports.", { details: [], programs: [], devices: [], prices: [], title: "" }, p, [PLANT]);
+    expect(sentenceConflict(quoteFacts(asked), sentence)).toBeNull();
+    expect(body(asked, "Mention InSite for the reports.").approvedReportingWording).toMatch(/online dashboard/);
   });
 });

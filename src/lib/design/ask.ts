@@ -44,10 +44,18 @@ function audienceOf(p: Proposal) {
   return { customer: f.customer, site: f.site, propertyType: f.propertyType, reader: f.reader, reported: f.reported, foundByTheRep: f.foundByTheRep, services: f.programs.map((x) => ({ name: x.name, kind: x.kind, schedule: x.schedule })), locations: p.portfolioSchedules.reduce((n, s) => n + s.rows.length, 0) || 1 };
 }
 
+/** A design in a few words, without anything about the customer: so the next proposal gets a look of its own. */
+export function lookOf(d: DesignPlan): string {
+  const cover = d.pages[0]?.bands.length === 1 ? "cover page" : `${d.pages[0]?.bands[0]?.[0]?.tone ?? "plain"} cover band`;
+  return `${d.orientation}, ${d.pages.length} ${d.pages.length === 1 ? "page" : "pages"}, backdrop ${d.backdrop}, ${d.face} headlines at ${Math.round(d.titleScale * 10) / 10}, ${cover}${d.coverPhoto ? " with a photo" : ""}`;
+}
+
 /** Amounts never reach the art director. */
 export const hideAmounts = (t: string) => t.replace(/\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d\d)?\s?(?:dollars|bucks)\b/gi, "[amount]");
 
 const shape = (ratio: number) => (ratio > 1.15 ? "wide" : ratio < 0.87 ? "tall" : "square");
+
+const name = (ids: ID[]) => ids.map((id) => `"${id}"`).join(" and ");
 
 /** What is wrong with a laid out plan, in words Claude can act on. */
 function pageProblems(plan: DesignPlan, laid: Laid, x: Material, fonts: Fonts): string[] {
@@ -58,14 +66,17 @@ function pageProblems(plan: DesignPlan, laid: Laid, x: Material, fonts: Fonts): 
     if (n > 1.06) out.push(`${page} needs ${Math.round(n * 100)}% of a page. Move pieces to another page or give long pieces more width.`);
     else if (n < (i === loads.length - 1 ? 0.35 : 0.6)) out.push(`${page} is only ${Math.round(n * 100)}% full. Move a piece there or merge it with the page beside it.`);
   });
+  laid.pages.forEach((g, i) => {
+    for (const h of g.holes) if (h.gap > 0.14 && h.area > 0.05) out.push(`On page ${i + 1} the column with ${name(h.ids)} ends ${Math.round(h.gap * 100)}% of a page above the one with ${name(h.beside)} beside it, which leaves a hole. Put another piece under it, or give each a band of its own.`);
+  });
   if (laid.over) out.push(`It comes to ${laid.pages.length} pages. The limit is ${x.limits.most}.`);
   return out;
 }
 
 /** Lower is better: how far the finished pages are from full, legible and within the limit. */
-const strain = (laid: Laid, x: Material) => laid.pages.reduce((n, g, i) => n + Math.max(0, (i === laid.pages.length - 1 ? 0.5 : 0.8) - g.fill), 0) + Math.abs(laid.scale - 1) * 2 + (laid.over ? 10 : 0) + (x.limits.most && laid.pages.length > x.limits.most ? 10 : 0);
+const strain = (laid: Laid, x: Material) => laid.pages.reduce((n, g, i) => n + Math.max(0, (i === laid.pages.length - 1 ? 0.5 : 0.8) - g.fill) + g.holes.reduce((s, h) => s + h.area * 1.3, 0), 0) + Math.abs(laid.scale - 1) * 2 + (laid.over ? 10 : 0) + (x.limits.most && laid.pages.length > x.limits.most ? 10 : 0);
 
-export async function askDesign(o: { p: Proposal; assets: Asset[]; request: string; wishes: string[]; settings: Settings; signal?: AbortSignal; fonts?: Fonts }): Promise<{ design: ProposalDesign; calls: AIMeta[] }> {
+export async function askDesign(o: { p: Proposal; assets: Asset[]; request: string; wishes: string[]; recent?: string[]; settings: Settings; signal?: AbortSignal; fonts?: Fonts }): Promise<{ design: ProposalDesign; calls: AIMeta[] }> {
   const { p, assets, settings, signal } = o;
   const fonts = o.fonts ?? (await designFonts());
   const now = p.design ? design(p, assets, fonts) : null;
@@ -82,6 +93,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
         mode: p.design ? "revise" : "new",
         request: hideAmounts(o.request).slice(0, 60_000),
         wishes: o.wishes.slice(-20).map((w) => hideAmounts(w).slice(0, 600)),
+        recent: (o.recent ?? []).slice(0, 4),
         audience: audienceOf(p),
         most: x.limits.most,
         priceLater: x.limits.priceLater,

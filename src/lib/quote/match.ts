@@ -132,7 +132,7 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
     brands: brandsAllowed(p),
     own: ownNames(p),
     concerns: termsOf(p).filter((t) => t.kind === "concern" && t.text).map((t) => t.text!),
-    asked: [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`)].join("\n"),
+    asked: [...termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`), ...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text)].join("\n"),
     source: (kind) => termsOf(p).find((t) => t.kind === kind)?.source ?? "",
   };
 }
@@ -182,6 +182,7 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
 
   const name = unaskedName(s, q);
   if (name?.kind === "brand") return { kind: "brand", title: `“${name.said}” is named, but nobody asked for it`, source: "", consequence: "It is a separate Orkin program with its own standard. The type of site or an audit doesn’t make a job one of them.", fixes: ["wording", "approve", "manual"] };
+  if (name?.kind === "reporting") return { kind: "standard", title: "InSite is named, but nobody asked for it", source: "", consequence: "Orkin InSite comes with some accounts only. Ask for it in the chat when this customer has it.", fixes: ["wording", "manual"] };
   if (name && (name.kind === "standard" || scope === "all")) return { kind: "standard", severity: name.kind === "audit" ? "warn" : "fail", title: name.kind === "audit" ? "An audit nobody mentioned" : `“${name.said}” is claimed, but nobody mentioned it`, source: "", consequence: "The customer could read it as a statement about their site or as something the service delivers.", fixes: ["wording", "manual"] };
 
   // "Keep the rotation rather than checking all 120 at every visit" offers the rotation, not the rest.
@@ -294,7 +295,7 @@ export function blockTexts(b: StoryBlock): string[] {
     case "note":
       return [b.text];
     case "callout":
-      return [b.title, b.text, b.emphasis];
+      return [b.title, b.text, ...(b.items ?? []).flatMap((i) => [i.title, i.body]), b.emphasis];
     case "checks":
     case "steps":
       return [b.title, ...b.items.flatMap((i) => [i.title, i.body])];

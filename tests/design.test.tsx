@@ -5,13 +5,14 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { DesignedDocument } from "@/lib/pdf/DesignedDocument";
 import { analyzePdf, type PdfjsLike } from "@/lib/pdf/qa";
 import { design, materialOf, planAsLaid, type Designed } from "@/lib/design";
+import { lookOf } from "@/lib/design/ask";
 import { contrast, legible, palette } from "@/lib/design/color";
 import { weakText } from "@/lib/design/draw";
 import { designFonts } from "@/lib/design/fonts";
 import type { Fonts } from "@/lib/design/type";
 import { adoptPlan, planProblems } from "@/lib/design/plan";
-import { localNew, localRevision } from "@/lib/composer/local";
-import { matchReport } from "@/lib/quote/match";
+import { localNew, localRevision, settleText } from "@/lib/composer/local";
+import { blockers, matchReport } from "@/lib/quote/match";
 import { noteDisplay } from "@/lib/quote/display";
 import { storyOf } from "@/lib/story/resolve";
 import { writeTerms } from "@/lib/quote/ledger";
@@ -195,5 +196,67 @@ describe("a page plan is repaired before it is used", () => {
     const seen = planAsLaid(d);
     expect(new Set(placed(seen))).toEqual(new Set(placed(d.plan).filter((id) => d.laid.pages.some((g) => g.ids.includes(id)))));
     expect(seen.pages.length).toBe(d.laid.pages.length);
+  });
+});
+
+describe("columns that belong together end together", () => {
+  const withPlan = (p: Proposal, width: number) => {
+    const { units } = materialOf(p, [], undefined);
+    const of = (k: string) => units.filter((u) => u.kind === k).map((u) => u.id);
+    const rest = units.filter((u) => !["cover", "scope", "terms", "prices", "next"].includes(u.kind)).map((u) => u.id);
+    const col = (ids: string[], w = 100) => ({ width: w, tone: "plain" as const, ids });
+    const plan: DesignPlan = {
+      orientation: "portrait", backdrop: "#FFFFFF", ink: "#15171A", accent: "#C8102E", highlight: "", face: "Lato", titleScale: 1, coverPhoto: "", leftOut: [],
+      pages: [{ label: "", inverse: false, bands: [[col(of("cover"))], [col(of("scope"))], ...rest.map((id) => [col([id])])] }, { label: "", inverse: false, bands: [[col(of("terms"), width), col([...of("prices"), ...of("next")], 100 - width)]] }],
+    };
+    return design(p, [], fonts, plan);
+  };
+  it("moves the line between two columns when that closes a gap, and never squeezes the lists", () => {
+    for (const width of [30, 50, 70]) {
+      const d = withPlan(quote(A), width);
+      sound(d, `terms at ${width}`);
+      // The plan says what stands next to what; the page shows where the line between them ended up.
+      const last = d.laid.pages.at(-1)!;
+      const amount = last.ops.find((o) => o.t === "text" && o.text === "$500");
+      expect(amount?.t === "text" && amount.x, `terms at ${width}`).toBeGreaterThan(last.w * 0.5);
+    }
+  });
+  it("a column that ends far above its neighbor is reported, so Claude can fill it", () => {
+    const p = quote(C, "full");
+    const { units } = materialOf(p, [], undefined);
+    const scope = units.find((u) => u.kind === "scope")!.id;
+    const next = units.find((u) => u.kind === "next")!.id;
+    const d = design(p, [], fonts, { ...planAsLaid(design(p, [], fonts)), pages: [{ label: "", inverse: false, bands: [[{ width: 100, tone: "plain", ids: units.filter((u) => u.kind === "cover").map((u) => u.id) }], [{ width: 60, tone: "plain", ids: [scope] }, { width: 40, tone: "plain", ids: [next] }]] }] });
+    const holes = d.laid.pages.flatMap((g) => g.holes);
+    expect(holes.some((h) => h.ids.includes(next) && h.beside.includes(scope) && h.gap > 0.1)).toBe(true);
+  });
+});
+
+describe("the look of earlier proposals", () => {
+  it("is described without a word about the customer, the job or the price", () => {
+    for (const [, text] of DEALS) {
+      const p = quote(text);
+      const s = lookOf(planAsLaid(design(p, [], fonts)));
+      expect(s).toMatch(/^(portrait|landscape), \d+ pages?, backdrop #[0-9A-F]{6}, /i);
+      for (const w of [p.customer.name, p.property.name, p.title, ...p.programs.map((x) => x.name)].filter(Boolean)) expect(s).not.toContain(w);
+      expect(s).not.toMatch(/\$|station|rodent/i);
+    }
+  });
+});
+
+describe("the guarantee", () => {
+  it("prints its three parts without hours or refunds, in every layout, once", async () => {
+    const base = quote(A);
+    const p = structuredClone(base);
+    settleText(base, p, deps, "include");
+    const d = design(p, [], fonts);
+    sound(d, "guarantee");
+    const text = d.laid.pages.map((_, i) => words(d, i)).join(" ");
+    for (const w of ["Response", "Reimbursement", "360° satisfaction", "signed Orkin service agreement"]) expect(text).toContain(w);
+    expect(text.match(/Triple Guarantee/g)).toHaveLength(1);
+    expect(text).not.toMatch(/\b(?:24|2|two|twenty-four)[ -]?hours?\b|refund|money back|60 days/i);
+    expect(blockers(matchReport(p))).toEqual([]);
+    const { qa } = await file(d);
+    expect(qa.pages.flatMap((g) => g.issues)).toEqual([]);
   });
 });

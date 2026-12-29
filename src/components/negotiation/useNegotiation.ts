@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SheetState } from "@/components/profit/useSheet";
 import { aiCall, useEngine, useSettings } from "@/lib/client";
 import { fault, providerLabel, type Fault } from "@/lib/ai/meta";
+import { stopRefresh } from "@/lib/composer/refresh";
 import { applyPath, previewPath, type Preview } from "@/lib/negotiation/apply";
 import { isMoney, priceText, pricesOf, type Move, type Reading } from "@/lib/negotiation/moves";
 import { compare, NO_PLAN, type Comparison, type Path, type PathId } from "@/lib/negotiation/options";
@@ -273,6 +274,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
   };
   const undo = async () => {
     if (!talk?.applied) return;
+    stopRefresh(p.id);
     const back = await restoreVersion(talk.applied.beforeVersionId);
     update((t) => void (t.applied = null));
     onStored?.(back);

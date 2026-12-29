@@ -482,7 +482,7 @@ export type StoryBlock = {
   | { kind: "heading"; title: string; accent: string; lead: string }
   | { kind: "label"; text: string }
   | { kind: "paragraph"; text: string }
-  | { kind: "callout"; title: string; text: string; emphasis: string }
+  | { kind: "callout"; title: string; text: string; emphasis: string; items?: { title: string; body: string }[] }
   | { kind: "checks"; title: string; items: { title: string; body: string }[] }
   | { kind: "darkColumns"; title: string; columns: { title: string; body: string }[] }
   | { kind: "stats"; title: string; stats: { value: string; label: string }[] }

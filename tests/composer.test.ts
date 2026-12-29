@@ -8,7 +8,7 @@ import { ensureSeeded, setDB, StudioDB, db, saveProposal } from "@/lib/db";
 import { chargesOf } from "@/lib/quote/charges";
 import { matchReport } from "@/lib/quote/match";
 import { termsOf } from "@/lib/quote/ledger";
-import { openQuestion, understood, understoodStrip } from "@/lib/quote/understood";
+import { openQuestion, routesOf, understood, understoodStrip } from "@/lib/quote/understood";
 import { priceProposal } from "@/lib/engine/pricing";
 import { visitsInTerm } from "@/lib/engine/frequency";
 import { coreCheck } from "@/lib/composer/changes";
@@ -40,7 +40,10 @@ vi.mock("@/lib/client", async (original) => {
 });
 
 import { AIError } from "@/lib/client";
-import { composeTurn, rewriteBlock, TurnError, type TurnRequest } from "@/lib/composer/run";
+import { composeTurn, refreshWording, REFRESH, rewriteBlock, TurnError, type TurnRequest } from "@/lib/composer/run";
+import { startRefresh, stopRefresh, postponeRefresh } from "@/lib/composer/refresh";
+import { applyPath } from "@/lib/negotiation/apply";
+import { refreshKey } from "@/lib/private";
 
 beforeEach(async () => {
   calls.length = 0;
@@ -492,5 +495,71 @@ describe("devices keep the rep's words from the request to the quote", () => {
     }), wordsA);
     expect(p.programs[0].equipment.map((e) => [e.quantity, e.name])).toEqual([[14, "Interior monitors"], [18, "Exterior rodent bait station"]]);
     expect(money(p)).toEqual([[21500, "visit"], [84000, "once"]]);
+  });
+});
+
+describe("the wording follows a negotiated change by itself", () => {
+  /** A: 60 stations per visit become all 120, as the Negotiation Assistant applies it. */
+  const agreed = async () => {
+    const p = await build(A, factsA, wordsA);
+    const r = await applyPath(p, [{ id: "m1", programId: p.programs[0].id, words: "check all 120 stations at every visit", kind: "coverage", device: routesOf(p.programs[0])[0].key, perVisit: null }], p.updatedAt);
+    calls.length = 0;
+    return r.proposal;
+  };
+  const fresh = words([paragraph("Rodent activity was reported near the loading docks, so all 120 stations are now checked at each visit.")], { reply: "The opening now matches the full route." });
+  const marker = async (id: string) => !!(await db().meta.get(refreshKey(id)));
+
+  it("goes straight to the text: no facts are read again, and the deal stays as agreed", async () => {
+    const p = await agreed();
+    queue.push(fresh);
+    const { proposal: next, turn } = await refreshWording({ proposalId: p.id });
+    expect(calls.map((c) => c.path).filter((x) => x !== "/api/ai/design")).toEqual(["/api/ai/story"]);
+    expect(calls[0].body).toMatchObject({ mode: "revise", request: REFRESH });
+    expect(text(next)).toContain("all 120 stations are now checked at each visit");
+    expect(money(next)).toEqual(money(p));
+    expect(routesOf(next.programs[0])[0].coverage.groups).toEqual([120]);
+    expect(next.quote).toEqual(p.quote);
+    // One reply, without words the rep never typed.
+    expect(next.chat!.slice(p.chat!.length)).toEqual([turn]);
+    expect(turn).toMatchObject({ role: "assistant", mode: "ai", text: "The opening now matches the full route." });
+    expect(turn.beforeVersionId).toBeTruthy();
+  });
+
+  it("a change made while Claude writes is kept, and Claude writes again for that version", async () => {
+    const p = await agreed();
+    const seen: Proposal[] = [];
+    queue.push(async () => {
+      await saveProposal({ ...(await db().proposals.get(p.id))!, title: "Renamed by hand" });
+      return fresh;
+    }, fresh);
+    await startRefresh(p.id, { onStored: (x) => void seen.push(x) });
+    const now = (await db().proposals.get(p.id))!;
+    expect(now.title).toBe("Renamed by hand");
+    expect(text(now)).toContain("all 120 stations are now checked at each visit");
+    expect(calls.filter((c) => c.path === "/api/ai/story")).toHaveLength(2);
+    expect(seen).toHaveLength(1);
+    await vi.waitFor(async () => expect(await marker(p.id)).toBe(false));
+  });
+
+  it("stopped: nothing is saved. Failed: the deal stays, and it is remembered for the next try", async () => {
+    const p = await agreed();
+    queue.push(async () => {
+      stopRefresh(p.id);
+      return fresh;
+    });
+    await startRefresh(p.id);
+    expect((await db().proposals.get(p.id))!.updatedAt).toBe(p.updatedAt);
+    await vi.waitFor(async () => expect(await marker(p.id)).toBe(false));
+
+    queue.length = 0;
+    queue.push(new AIError(fault("network")));
+    await startRefresh(p.id);
+    expect((await db().proposals.get(p.id))!.updatedAt).toBe(p.updatedAt);
+    expect(await marker(p.id)).toBe(true);
+    queue.push(fresh);
+    await startRefresh(p.id);
+    expect(text((await db().proposals.get(p.id))!)).toContain("all 120 stations are now checked at each visit");
+    postponeRefresh(p.id);
+    await vi.waitFor(async () => expect(await marker(p.id)).toBe(true));
   });
 });

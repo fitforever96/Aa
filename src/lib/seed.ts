@@ -164,11 +164,15 @@ export const SEED_CAPABILITIES: VerifiedCapability[] = [
     id: "cap_triple_guarantee",
     name: "Orkin Commercial Triple Guarantee",
     kind: "guarantee",
-    customerFacingText:
-      "Orkin commercial guarantee protections may be available to eligible customers. All response commitments, reimbursement provisions, remedies, exclusions and eligibility requirements are governed exclusively by the executed Orkin service agreement.",
+    customerFacingText: [
+      "Response: When you call between scheduled visits, we respond. The response commitment for your account is stated in the service agreement.",
+      "Reimbursement: If a regulatory agency fines your business solely because of a pest infestation, the agreement states when Orkin reimburses the fine.",
+      "360° satisfaction: The agreement states what Orkin provides if you are not satisfied when service starts, at any time after that, or if you decide to change providers.",
+      "Eligibility, limits and remedies are those in the signed Orkin service agreement.",
+    ].join("\n"),
     internalNotes:
-      "Check the current published wording before each use. Do not add response times, refunds, fine coverage or results that the signed agreement does not state.",
-    sourceUrl: "https://www.orkin.com/commercial",
+      "One part per line, as “Name: wording”. Based on Orkin’s published page, without its hours and day counts, because only the signed agreement can promise those. Check the current page before you mark this verified. Do not add response times, refunds, fine coverage or results that the agreement does not state.",
+    sourceUrl: "https://www.orkin.com/commercial/about/orkin-guarantee",
     status: "needs_verification",
     lastVerified: null,
   },
@@ -188,9 +192,9 @@ export const SEED_CAPABILITIES: VerifiedCapability[] = [
     name: "Orkin InSite® reporting",
     kind: "reporting",
     customerFacingText:
-      "Orkin’s online reporting options, including Orkin InSite®, help customers review completed service, field observations and trends from their digital workspace. Platform eligibility, locations, user permissions and reporting configuration are confirmed with the servicing branch.",
-    internalNotes: "Do not promise specific dashboards, alerts or multi-site features without branch confirmation.",
-    sourceUrl: "https://www.orkin.com/commercial",
+      "Orkin InSite® is an online dashboard for your pest management program. It brings together service documentation, current activity and trends over time. Availability for this account, its locations and its users is confirmed with the branch.",
+    internalNotes: "Orkin describes InSite as part of Gold Medal QA and enterprise programs. It is named in a proposal only when you ask for it. Do not promise alerts or multi-site features without branch confirmation.",
+    sourceUrl: "https://www.orkin.com/commercial/about/insite",
     status: "needs_verification",
     lastVerified: null,
   },
@@ -215,6 +219,14 @@ export const SEED_CAPABILITIES: VerifiedCapability[] = [
     lastVerified: null,
   },
 ];
+
+/** The library's wording before it named the parts of the guarantee. Replaced only where nobody has edited or verified it. */
+export const EARLIER_CAPABILITY_TEXT: Record<string, string> = {
+  cap_triple_guarantee:
+    "Orkin commercial guarantee protections may be available to eligible customers. All response commitments, reimbursement provisions, remedies, exclusions and eligibility requirements are governed exclusively by the executed Orkin service agreement.",
+  cap_insite:
+    "Orkin’s online reporting options, including Orkin InSite®, help customers review completed service, field observations and trends from their digital workspace. Platform eligibility, locations, user permissions and reporting configuration are confirmed with the servicing branch.",
+};
 
 /** Work that needs its own agreement, unless it is what is being sold: by its service, or by its name. */
 const SPECIALTY: [string, ServiceCategory[], RegExp][] = [

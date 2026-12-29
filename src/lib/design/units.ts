@@ -79,7 +79,7 @@ export function summaryOf(u: Unit, limit = 220): string {
     if (!b) return u.kind === "cycle" ? `Diagram: ${u.routes!.map((r) => `${r.total} ${r.short}, ${r.coverage.groups.length} groups taking turns`).join("; ")}` : u.kind === "devices" ? `Table of devices: ${u.routes!.map((r) => `${r.total} ${r.short}`).join(", ")}` : "Customer, program, date and contact";
     switch (b.kind) {
       case "paragraph": case "note": return b.text;
-      case "callout": return `${b.title}: ${b.text}`;
+      case "callout": return `${b.title}: ${b.items?.length ? b.items.map((i) => i.title).join(", ") : b.text}`;
       case "checks": case "steps": return `${b.title}: ${b.items.map((i) => i.title).join(", ")}`;
       case "darkColumns": return `${b.title}: ${b.columns.map((c) => c.title).join(", ")}`;
       case "stats": return b.stats.map((s) => `${s.value} ${s.label}`).join(", ");

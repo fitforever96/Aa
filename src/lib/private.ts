@@ -3,7 +3,7 @@
  * that didn't finish. They live in the `meta` table, which is not part of a backup, a customer file
  * or a request to Claude. Deleting a proposal, or replacing everything from a backup, removes them.
  */
-const PER_PROPOSAL = ["profit:v2:", "negotiation:v1:", "compose:pending:"] as const;
+const PER_PROPOSAL = ["profit:v2:", "negotiation:v1:", "compose:pending:", "compose:refresh:"] as const;
 
 /** The Price & Profit worksheet of a proposal, or of the quick estimate. */
 export const sheetKey = (id: string) => `${PER_PROPOSAL[0]}${id}`;
@@ -11,6 +11,8 @@ export const sheetKey = (id: string) => `${PER_PROPOSAL[0]}${id}`;
 export const negotiationKey = (id: string) => `${PER_PROPOSAL[1]}${id}`;
 /** A chat request that didn't finish. */
 export const pendingKey = (id: string | null) => `${PER_PROPOSAL[2]}${id ?? "new"}`;
+/** Claude still has to go over the wording of this proposal. */
+export const refreshKey = (id: string) => `${PER_PROPOSAL[3]}${id}`;
 /** Usual costs and the review rule for this device. */
 export const PROFIT_SETTINGS = "profit:settings";
 

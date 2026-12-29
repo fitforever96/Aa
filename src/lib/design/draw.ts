@@ -150,6 +150,24 @@ function callout(b: Of<"callout">, w: number, c: Ctx): Piece {
   return one(x.box());
 }
 
+/** The three parts of the guarantee, and what governs them. */
+function guarantee(b: Of<"callout">, w: number, c: Ctx): Piece {
+  const s = styles(c);
+  const p = b.items?.length ? checks(b.title, b.items, w, c, true) : callout({ ...b, emphasis: "" }, w, c);
+  const at = b.items?.length || c.tone !== "plain" ? 0 : 15 * c.u;
+  const x = col(c, w);
+  if (b.items?.length && b.text.trim()) {
+    x.text(b.text, s.body, { w: Math.min(w, s.body.size * MEASURE) });
+    x.gap(4 * c.u);
+  }
+  if (b.emphasis.trim()) {
+    x.text(b.emphasis, s.dim, { x: at, w: Math.min(w - at, s.dim.size * 60) });
+    x.gap(3 * c.u);
+  }
+  x.text("Read about the Orkin commercial guarantee", { ...s.dim, fill: c.pal.label }, { x: at, link: GUARANTEE });
+  return { ...p, rows: [...p.rows, x.box()], gap: Math.max(p.gap, 11 * c.u) };
+}
+
 function checks(title: string, items: { title: string; body: string }[], w: number, c: Ctx, numbered: boolean): Piece {
   const s = styles(c);
   const k = across(items.length, w, 158 * c.u, items.length === 4 && w > 620 * c.u ? 4 : 3);
@@ -391,17 +409,13 @@ function charges(list: Charge[], w: number, c: Ctx, title: string, note: string,
 function terms(b: Of<"twoLists">, w: number, c: Ctx): Piece {
   const s = styles(c);
   const lists = [b.left, b.right].filter((l) => l.items.length);
-  if (c.dense) {
-    const cells = lists.map((l) => (cw: number) => {
-      const x = col(c, cw);
+  const list = (l: (typeof lists)[number]) => (cw: number) => {
+    const x = col(c, cw);
+    if (c.dense) {
       x.text(l.title, s.label);
       x.gap(3 * c.u).text(l.items.join(" "), { ...s.small, fill: c.pal.text });
       return x;
-    });
-    return grid(c, w, cells, w > 300 * c.u ? lists.length : 1, 24 * c.u, 10 * c.u);
-  }
-  const list = (l: (typeof lists)[number]) => (cw: number) => {
-    const x = col(c, cw);
+    }
     x.text(l.title, s.sub, { balance: true });
     x.gap(6 * c.u);
     l.items.forEach((t, i) => {
@@ -410,8 +424,9 @@ function terms(b: Of<"twoLists">, w: number, c: Ctx): Piece {
     });
     return x;
   };
-  const gutter = 26 * c.u;
-  if (lists.length < 2 || w <= 300 * c.u) return grid(c, w, lists.map(list), 1, gutter, 16 * c.u);
+  const gutter = (c.dense ? 24 : 26) * c.u;
+  // Sentences need room: in a narrow column the lists stand below each other.
+  if (lists.length < 2 || w <= (c.dense ? 330 : 390) * c.u) return grid(c, w, lists.map(list), 1, gutter, (c.dense ? 10 : 16) * c.u);
   // The longer list gets the wider column, so both end at about the same height.
   const room = w - gutter;
   const pick = [0.34, 0.38, 0.42, 0.46, 0.5, 0.54, 0.58, 0.62, 0.66].map((share) => ({ share, h: Math.max(list(lists[0])(room * share).y, list(lists[1])(room * (1 - share)).y) })).sort((a, b) => a.h - b.h || Math.abs(a.share - 0.5) - Math.abs(b.share - 0.5))[0];
@@ -551,10 +566,7 @@ export function drawUnit(u: Unit, w: number, c: Ctx, o: Drawn = {}): Piece {
       return paragraph(b.text, w, c, !!o.lead);
     case "callout": {
       if (u.kind !== "guarantee") return callout(b, w, c);
-      const p = callout(b, w, c);
-      const x = col(c, w);
-      x.gap(5 * c.u).text("Read about the Orkin commercial guarantee", { ...s.dim, fill: c.pal.label }, { x: c.tone === "plain" ? 15 * c.u : 0, link: GUARANTEE });
-      return { ...p, rows: [...p.rows, x.box()] };
+      return guarantee(b, w, c);
     }
     case "checks":
       return checks(b.title, b.items, w, c, false);

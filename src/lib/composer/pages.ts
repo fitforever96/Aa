@@ -4,7 +4,8 @@ import { AIError } from "../client";
 import { termsOf } from "../quote/ledger";
 import { wishesOf } from "../quote/display";
 import { design, isDesigned, limitsOf } from "../design";
-import { askDesign } from "../design/ask";
+import { askDesign, lookOf } from "../design/ask";
+import { db } from "../db";
 import { designFonts } from "../design/fonts";
 import type { Laid } from "../design/layout";
 
@@ -33,6 +34,12 @@ export async function needsDesign(base: Proposal | null, p: Proposal, assets: As
   return strained(now.laid) && !strained(design(base, assets, fonts).laid);
 }
 
+/** What the rep's other recent proposals look like, so a new one doesn't repeat them out of habit. */
+async function recentLooks(p: Proposal): Promise<string[]> {
+  const list = await db().proposals.orderBy("updatedAt").reverse().filter((x) => x.id !== p.id && x.design?.source === "ai").limit(3).toArray();
+  return list.map((x) => lookOf(x.design!.plan));
+}
+
 /** Claude answered, but not with pages that can be used. Anything else says something about the connection. */
 const UNUSABLE = new Set<FaultKind>(["invalid", "refused", "truncated", "request", "other"]);
 
@@ -53,7 +60,7 @@ export async function arrangePages(o: { base: Proposal | null; p: Proposal; asse
   if (!isDesigned(p) || !(o.force || (await needsDesign(o.base, p, o.assets)))) return null;
   o.onStart?.();
   try {
-    const r = await askDesign({ p, assets: o.assets, request: o.request, wishes: wishesOf(p), settings: o.settings, signal });
+    const r = await askDesign({ p, assets: o.assets, request: o.request, wishes: wishesOf(p), recent: p.design ? [] : await recentLooks(p), settings: o.settings, signal });
     p.design = r.design;
     return { calls: r.calls, reason: r.design.reason, note: null };
   } catch (e) {

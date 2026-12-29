@@ -154,6 +154,8 @@ DETAILS
 - audience is who will read the proposal and decide ("ownership", "quality manager"), only when the rep says or shows it.
 - findings: "Rodent activity was reported near the loading docks." Say reported for what someone told the rep, found only for what the rep saw. In a revision, return the complete list when it changes.
 
+GUARANTEE: include when the rep asks for the Triple Guarantee, exclude when they rule it out, otherwise keep. Never list it as a promise, and never add it on your own.
+
 LENGTH: one_page, two_page, short (3 to 4 pages) or full, when the rep asks for a length. "Detailed" or "comprehensive" is full unless a page count is given. Any other page count is auto. Otherwise keep.
 
 QUESTIONS: only what you cannot settle. When a price, count or schedule can be read two ways, ask one focused question. At most 2.

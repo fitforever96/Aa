@@ -1,6 +1,6 @@
 import type { Proposal, ProposalKind, ProposalSection, SectionType, ServiceCategory, Settings, VerifiedCapability } from "../types";
 import { MODEL_CONTEXT, SERVICE_COPY } from "./library";
-import { DEFAULT_EXCLUSIONS, specialtyLine } from "../seed";
+import { DEFAULT_EXCLUSIONS, SEED_CAPABILITIES, specialtyLine } from "../seed";
 import { goalsFor, isDeviceJob, isStationJob, reasonFor, responsibilitiesFor, stepsFor, summaryFor } from "./plan";
 import { concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf } from "./scope";
 import { newSection } from "../commands/ops";
@@ -157,6 +157,18 @@ function deviceSection(type: SectionType, p: Proposal): Partial<ProposalSection>
     default:
       return null;
   }
+}
+
+/** Library wording in parts: "Response: …" is a part with a name, any other line stands on its own. */
+export function partsOf(text: string): { items: { title: string; body: string }[]; rest: string[] } {
+  const items: { title: string; body: string }[] = [];
+  const rest: string[] = [];
+  for (const line of text.split(/\n+/).map((l) => l.trim()).filter(Boolean)) {
+    const m = /^([^:.]{3,40}):\s+(\S.*)$/.exec(line);
+    if (m) items.push({ title: m[1].trim(), body: m[2].trim() });
+    else rest.push(line);
+  }
+  return { items, rest };
 }
 
 /** The rep's standard exclusions. The app's own line about specialty work leaves out whatever is being sold. */
@@ -331,7 +343,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
       });
     case "reporting_capability": {
       const cap = ctx.capabilities.find((c) => c.id === "cap_insite");
-      return s({ eyebrow: "Real-Time Service Visibility", headline: "Orkin InSite®", headlineAccent: "Digital pest management intelligence", body: cap?.customerFacingText ?? "", callout: "Platform eligibility, locations, user permissions and reporting configuration are confirmed with the servicing branch." });
+      return s({ eyebrow: "Service Records Online", headline: "Orkin InSite®", headlineAccent: "", body: cap?.customerFacingText ?? "", callout: "" });
     }
     case "investment":
       return s({
@@ -394,17 +406,14 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
     }
     case "triple_guarantee": {
       const cap = ctx.capabilities.find((c) => c.id === "cap_triple_guarantee");
+      // The library holds one part of the guarantee per line. No hours and no refunds: those are set by the signed agreement.
+      const { items, rest } = partsOf(cap?.customerFacingText ?? "");
       return s({
         eyebrow: "Orkin Commercial Triple Guarantee",
-        headline: "Protection you can count on.",
-        body: cap?.customerFacingText ?? "",
-        // Master memory §14: no hour-specific response commitments; terms come only from the executed agreement.
-        items: [
-          { title: "Response assurance", body: "Orkin’s commitments for responding to service requests, as defined in the executed Orkin agreement." },
-          { title: "Regulatory fine protection", body: "Provisions for eligible regulatory fines resulting from pest activity, subject to the published terms and the executed agreement." },
-          { title: "Satisfaction provisions", body: "Satisfaction-related remedies as defined by the current Orkin Commercial Triple Guarantee terms and the executed agreement." },
-        ],
-        callout: "Guarantee terms, eligibility, limitations and remedies apply only as expressly stated in the executed Orkin service agreement.",
+        headline: "What stands behind the service.",
+        body: items.length ? "" : rest.join("\n\n"),
+        items: items.length ? items : partsOf(SEED_CAPABILITIES.find((c) => c.id === "cap_triple_guarantee")!.customerFacingText).items,
+        callout: (items.length && rest.join(" ")) || "Eligibility, limits and remedies are those in the signed Orkin service agreement.",
         contractual: true,
       });
     }

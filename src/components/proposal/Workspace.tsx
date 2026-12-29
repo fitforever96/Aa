@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight, Cloud, CloudOff, MessageSquare, Sparkles } from "lucide-react";
+import { useEngine } from "@/lib/client";
+import { startRefresh, useRefresh, useUnfinishedRefresh } from "@/lib/composer/refresh";
 import { useProposal } from "@/lib/useProposal";
 import { Badge, EmptyState, Page, PageHeader, Spinner } from "@/components/ui";
 import { approvalState, STATUS_LABEL, STATUS_TONE } from "@/lib/actions";
@@ -18,8 +20,8 @@ import { StepProfitability } from "./StepProfitability";
 import { StepDocument } from "./StepDocument";
 import { StepReview } from "./StepReview";
 import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
+import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
-import { REFRESH } from "@/lib/negotiation/apply";
 import { Assistant } from "./Assistant";
 import { LiveEstimateBar, LiveEstimatePanel } from "./LiveEstimate";
 import type { StepProps } from "./types";
@@ -47,6 +49,11 @@ export function Workspace() {
     adopt(next);
     return next;
   };
+  // Claude goes over the wording after a negotiated change, also while this screen is used.
+  const engine = useEngine();
+  const refreshed = useRefresh(proposal?.id);
+  const rewriting = refreshed?.state === "running";
+  useUnfinishedRefresh(proposal?.id, engine.ready, { before: flush, onStored: adopt });
   const pos = ORDER.indexOf(step);
   const dir = useRef<"next" | "prev">("next");
   // A checkmark pops in briefly each time an edit finishes saving.
@@ -114,8 +121,8 @@ export function Workspace() {
           <span className="flex items-center gap-2">
             {["approved", "sent"].includes(proposal.status) && approvalState(proposal) === "superseded" ? <Badge tone="warn">Needs new approval</Badge> : <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>}
             <span className="flex items-center gap-1 normal-case tracking-normal">
-              {saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
-              {saveState === "saving" ? "Saving" : saveState === "error" ? "Save failed" : "Saved on device"}
+              {rewriting || saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
+              {rewriting ? "Claude is updating the wording" : saveState === "saving" ? "Saving" : saveState === "error" ? "Save failed" : "Saved on device"}
             </span>
           </span>
         }
@@ -143,6 +150,11 @@ export function Workspace() {
       <Page className={showEstimate ? "!pb-56 lg:!pb-16" : ""}>
         <div className={clsx(showEstimate && "lg:grid lg:grid-cols-[1fr_320px] lg:gap-6")}>
           <div key={step} className={clsx("min-w-0", dir.current === "prev" ? "step-prev" : "step-next")}>
+            {refreshed?.state === "failed" && !talking && (
+              <div className="card card-pad mb-4">
+                <RefreshLine r={refreshed} engine={engine} onRun={() => void startRefresh(proposal.id, { before: flush, onStored: adopt })} />
+              </div>
+            )}
             <View {...props} />
             <div className="mt-8 flex justify-between gap-3">
               <button className="btn-secondary" disabled={step === 0} onClick={() => goStep(ORDER[pos - 1])}>
@@ -180,7 +192,7 @@ export function Workspace() {
                   goStep(8);
                 }
           }
-          onRewrite={() => router.push(`/compose?id=${proposal.id}&q=${encodeURIComponent(REFRESH)}`)}
+          onBeforeStore={flush}
         />
       )}
     </>

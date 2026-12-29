@@ -2,16 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Copy, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, RotateCcw, X } from "lucide-react";
 import { Badge, Callout, Card, SectionTitle, Sheet, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { Answer, askKey, askOf } from "@/components/profit/Answer";
 import { useSheet } from "@/components/profit/useSheet";
+import { postponeRefresh, startRefresh, useRefresh, type Refresh } from "@/lib/composer/refresh";
 import type { Costs } from "@/lib/engine/profit";
 import { PATH_TITLE } from "@/lib/negotiation/options";
 import { newTalk } from "@/lib/negotiation/store";
 import type { Proposal } from "@/lib/types";
 import { CounterControls, PathCards } from "./Options";
+import { RefreshLine } from "./RefreshLine";
 import { ReplyPanel } from "./ReplyPanel";
 import { RequestForm } from "./RequestForm";
 import { ReviewChange } from "./ReviewChange";
@@ -25,15 +27,15 @@ interface Props {
   /** The proposal as it is now stored, after a change was applied or undone here. */
   onStored?: (p: Proposal) => void;
   onWorksheet?: () => void;
-  /** Hand the wording to Claude after the deal changed. */
-  onRewrite?: () => void;
+  /** Save what is still being typed on the screen behind this one. */
+  onBeforeStore?: () => Promise<void>;
 }
 
 /**
  * Negotiation Assistant. A request is read, compared three ways and answered before anything in the
  * proposal changes. The analysis stays here; only the reply is for the customer.
  */
-export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onRewrite }: Props) {
+export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onBeforeStore }: Props) {
   const toast = useToast();
   const sheet = useSheet(proposal);
   const n = useNegotiation(proposal, sheet, start, onStored);
@@ -57,6 +59,8 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
       toast("Couldn’t copy. Select the text and copy it by hand.", "warn");
     }
   };
+  // The deal is new, so Claude goes over the wording again. It goes on when this sheet is closed.
+  const refresh = () => void startRefresh(proposal.id, { before: onBeforeStore, onStored });
   const again = () => {
     n.update((x) => Object.assign(x, newTalk()));
     setEditing(false);
@@ -96,7 +100,11 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
           className="btn-primary flex-1 !px-3"
           disabled={!sure || n.saving}
           onClick={async () => {
-            if (await n.apply()) toast("Applied. The proposal is updated.", "ok");
+            if (!(await n.apply())) return;
+            toast("Applied. The proposal is updated.", "ok");
+            if (proposal.document.options.layout === "classic") return;
+            if (n.engine.ready) refresh();
+            else postponeRefresh(proposal.id);
           }}
         >
           {n.saving && <Spinner size={16} />} Apply revision
@@ -149,7 +157,7 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
       {view === "ask" && <RequestForm p={proposal} n={n} />}
       {view === "compare" && <Compare p={proposal} n={n} sheet={sheet} onEdit={() => setEditing(true)} onAgain={again} onWorksheet={onWorksheet} />}
       {view === "review" && n.preview && x && <ReviewChange v={n.preview} x={x} keep={n.comparison!.keep} sure={sure} onSure={setSure} />}
-      {view === "done" && <Done p={proposal} n={n} onAgain={again} onRewrite={onRewrite} />}
+      {view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
     </Sheet>
   );
 }
@@ -284,9 +292,14 @@ function QuestionCard({ n, text }: { n: Negotiation; text: string }) {
   );
 }
 
-function Done({ p, n, onAgain, onRewrite }: { p: Proposal; n: Negotiation; onAgain: () => void; onRewrite?: () => void }) {
+const DONE: Refresh = { state: "done", step: null, fault: null, startedAt: 0 };
+
+function Done({ p, n, onAgain, onRefresh }: { p: Proposal; n: Negotiation; onAgain: () => void; onRefresh: () => void }) {
   const toast = useToast();
   const a = n.talk!.applied!;
+  const running = useRefresh(p.id);
+  // Opened again later: Claude's turn after the change says that the wording was brought up to date.
+  const refreshed = running ?? ((p.chat ?? []).some((t) => t.mode === "ai" && t.at > a.at) ? DONE : null);
   return (
     <div className="space-y-4">
       <Card hud>
@@ -304,12 +317,12 @@ function Done({ p, n, onAgain, onRewrite }: { p: Proposal; n: Negotiation; onAga
             </p>
           </div>
         </div>
-        <div className="mt-3.5 flex flex-wrap gap-2">
-          {onRewrite && (
-            <button className="btn-secondary !py-2.5 text-[13.5px]" onClick={onRewrite}>
-              <Sparkles size={15} /> Have Claude refresh the wording
-            </button>
-          )}
+        {p.document.options.layout !== "classic" && (
+          <div className="mt-3.5 border-t hairline pt-3.5">
+            <RefreshLine r={refreshed} engine={n.engine} onRun={onRefresh} />
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
           <button
             className="btn-ghost !py-2.5 text-[13.5px]"
             onClick={async () => {

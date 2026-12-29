@@ -18,9 +18,6 @@ export function sayApplied(p: Proposal, moves: Move[]): string {
   return `${p.sold ? "Applied the amendment" : "Applied the agreed change"}. ${parts.join(". ")}.`;
 }
 
-/** What Claude is asked when the deal changed and the wording should follow. No terms in it, so none can be misread. */
-export const REFRESH = "Rewrite the wording so it fits the current scope and schedule. Keep every term and price as it is.";
-
 export interface Impact {
   title: string;
   text: string;

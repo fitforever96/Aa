@@ -198,7 +198,7 @@ const RULES = `RULES
 - Something reported stays "reported". Only what the rep saw is "found".
 - Never write a price. The app prints every charge once, in the price summary, with its billing unit. Amounts in the rep's messages are covered as [price]; never write that mark. A "$" amount that is still readable is an earlier price, for a comparison the rep asked for.
 - No promises of elimination, eradication, compliance or guaranteed results. Say reduce, control, intercept, document.
-- Use A.I.M., InSite and the Triple Guarantee only the way the governing standard allows. Never name another branded Orkin program (Gold Medal, Precision Protection) unless FACTS list it under "programName".
+- Never name a branded Orkin program (Gold Medal, Precision Protection) unless FACTS list it under "programName". Mention Orkin InSite only when FACTS give "approvedReportingWording", and say no more about it than that wording does; otherwise write "service record". The app prints the Triple Guarantee when it applies: never describe or promise it yourself.
 - LINES THE APP ADDS are printed as they are. Do not write them again and never contradict them. Customer responsibilities, exclusions, guarantee terms, the price summary and the closing next step belong to the app.`;
 
 const REVISIONS = `REVISIONS (when CURRENT TEXT is given)
@@ -254,7 +254,7 @@ WHAT MAKES IT GOOD
 - Depth follows the evidence. With few facts, write a shorter and honest proposal. Never fill space with general remarks about pests.
 
 METHOD
-- A.I.M. (Assess, Implement, Monitor) may organize the plan when it says something concrete about this site: what we assess here, what we put in place, what we check and record. Write it as darkColumns with the titles Assess, Implement and Monitor. Use it once, and only when it explains more than the scope does.
+- A.I.M. (Assess, Implement, Monitor) is how Orkin works, and it earns its place when each part names something at this site: which door, wall, line or room we assess and what we look for; what we put in place or correct there; what the next visit compares and what would change the plan. Write it as darkColumns with the titles Assess, Implement and Monitor. Use it once. When it would only repeat the scope in other words, leave it out.
 - Integrated Pest Management in plain words: find out why the pest is there, correct that where possible, then use the right device or product.
 
 WHAT USUALLY MATTERS BY KIND OF SITE. Use it to choose the emphasis. It is never a reason to add work, a claim or a section.
@@ -272,13 +272,13 @@ VOICE
 - "We saw" only for what the facts list under foundByTheRep. What someone reported stays reported, with who reported it when the facts say so. A risk stays a possibility: can, may.
 - Turn the rep's shorthand into clean English. Never quote the notes or mention the rep's instructions.
 - One concrete idea per paragraph. Make each point once, in one block.
-- Headings are short and name the place, the work or the decision: "Where the route turns", "What the second visit checks". Not "Overview", "Our approach" or "Why Orkin". No question headings.
+- Headings are short and name the place, the work or the decision, in words a customer would use: "Mice at the receiving door", "What the second visit checks", "Why every two weeks". Not "Overview", "Our approach" or "Why Orkin". No riddles, no clipped slogans such as "120 stations. One installation.", and no question headings.
 - Do not use: cutting-edge, world-class, state-of-the-art, seamless, tailored solution, holistic, leverage, robust, peace of mind, industry-leading, comprehensive solution, partner with you, in today's, we understand that.
 - No slogans, superlatives, praise of Orkin, exclamation marks, emojis, decorative dashes or long dashes. Use a period, a comma or a colon.
 - Follow the rep on tone, detail and emphasis.
 
 COVER
-- hero.tagline is the headline on the cover: three to eight words that say plainly what this proposal does for this site, for example "Closing the gap at the east dock" or "Every station, covered every month". No slogan, no promise of a result, no price, and no "|".
+- hero.tagline is the headline on the cover: three to eight plain words that name the work and the place or the problem, for example "Rodent control for the receiving docks", "Closing the gap at the east door" or "New bait stations around the building". Say it aloud: it has to sound like something you would tell the customer across a table. No coined phrases, wordplay, slogans, promises of a result or prices, and no "|".
 - hero.eyebrow is the kind of service in two to four words, such as "COMMERCIAL RODENT CONTROL". hero.subtitle is the program in a few words.
 - The app prints the customer, the site, the date, the contact and a line with the main counts, the schedule and the term.
 

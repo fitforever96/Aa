@@ -17,6 +17,17 @@ export interface PageOut {
   label: string;
   /** How far down the page the content reaches, 0 to 1. */
   fill: number;
+  /** Columns that end well above the one beside them. */
+  holes: Hole[];
+}
+export interface Hole {
+  /** What stands in the short column, and in the tall one beside it. */
+  ids: ID[];
+  beside: ID[];
+  /** Empty height, as a part of the page. */
+  gap: number;
+  /** Empty area, as a part of the page. */
+  area: number;
 }
 export interface Laid {
   pages: PageOut[];
@@ -86,6 +97,8 @@ interface Slab {
   h: number;
   max: number;
   ids: ID[];
+  /** The columns of a band, when it has more than one. */
+  cols?: { h: number; max: number; share: number; ids: ID[] }[];
   draw: (h: number) => Op[];
   /** Tables and text over the full width can go on on the next page. */
   split?: (room: number) => [Slab, Slab] | null;
@@ -129,7 +142,9 @@ function column(atoms: Atom[], w: number, tone: Tone, c: Ctx, pad: number, accen
 
 const ACCENTED = new Set(["callout", "steps", "guarantee", "next", "paragraph"]);
 
-function slabsOf(band: DesignColumn[], units: Map<ID, Unit>, W: number, tones: Record<Tone, Ctx>, gutter: number, top: boolean, cache: NonNullable<LayOptions["cache"]>): Slab[] {
+type Cache = NonNullable<LayOptions["cache"]>;
+
+function slabsOf(band: DesignColumn[], units: Map<ID, Unit>, W: number, tones: Record<Tone, Ctx>, gutter: number, top: boolean, cache: Cache): Slab[] {
   const list = band.map((b) => ({ ...b, ids: b.ids.filter((id) => units.has(id)) })).filter((b) => b.ids.length);
   if (!list.length) return [];
   const sum = list.reduce((n, b) => n + b.width, 0);
@@ -162,11 +177,14 @@ function slabsOf(band: DesignColumn[], units: Map<ID, Unit>, W: number, tones: R
   if (list.length === 1) return [single(list[0], W, top)];
   const cols = list.map((b, i) => ({ s: single(b, (room * b.width) / sum, top && i === 0), w: (room * b.width) / sum }));
   const h = Math.max(...cols.map((x) => x.s.h));
+  // Only pictures take up spare room. A shaded column would just get an empty end.
+  const grow = cols.filter((x) => x.s.max > x.s.h).map((x) => x.s.max);
   return [
     {
       h,
-      max: Math.max(h, Math.min(...cols.map((x) => (x.s.max > x.s.h ? x.s.max : Infinity)).concat(h * 1.25))),
+      max: grow.length ? Math.max(h, Math.min(...grow, h * 1.25)) : h,
       ids: cols.flatMap((x) => x.s.ids),
+      cols: cols.map((x) => ({ h: x.s.h, max: x.s.max, share: x.w / W, ids: x.s.ids })),
       draw: (H) => {
         let x = 0;
         return cols.flatMap((k) => {
@@ -178,6 +196,57 @@ function slabsOf(band: DesignColumn[], units: Map<ID, Unit>, W: number, tones: R
       apart: () => list.map((b, i) => single(b, W, top && i === 0)),
     },
   ];
+}
+
+/** Text that is read in lines, and tables, need this part of a portrait page when something stands beside them. */
+const ROOM: Partial<Record<UnitKind, number>> = { terms: 52, scope: 50, schedules: 54, options: 50, paragraph: 36, checks: 34, steps: 34 };
+
+/**
+ * Columns side by side should end at about the same height. The plan says what stands next to what; the
+ * line between them moves by a few points, the same way for all bands of a page that share it.
+ */
+function settle(m: StoryModel, all: Unit[], plan: DesignPlan, o: LayOptions, cache: Cache): DesignPlan {
+  const F: Format = FORMAT[plan.orientation];
+  const units = new Map(all.map((x) => [x.id, x]));
+  const W = F.W - F.side * 2;
+  const gutter = 22 * F.u;
+  const room = F.H - F.top - F.foot;
+  // A landscape page is wider, so a column needs less of it.
+  const least = (c: DesignColumn) => Math.max(26, ...c.ids.map((id) => (ROOM[units.get(id)?.kind ?? "cover"] ?? 26) * (F.u > 1 ? 0.82 : 1)));
+  return {
+    ...plan,
+    pages: plan.pages.map((page) => {
+      const t = tonesOf(plan, page.inverse);
+      const make = (tone: Tone): Ctx => ({ f: o.fonts, u: F.u, pal: t[tone], face: plan.face, titleScale: plan.titleScale, m, image: o.image, tone, dense: 0 });
+      const tones = { plain: make("plain"), panel: make("panel"), inverse: make("inverse"), accent: make("accent") };
+      const live = page.bands.map((b) => b.map((c) => ({ ...c, ids: c.ids.filter((id) => units.has(id)) })).filter((c) => c.ids.length));
+      const lines = new Map<number, number[]>();
+      live.forEach((b, i) => {
+        if (b.length !== 2) return;
+        const at = Math.round((b[0].width / (b[0].width + b[1].width)) * 100);
+        const near = [...lines.keys()].find((k) => Math.abs(k - at) <= 3) ?? at;
+        lines.set(near, [...(lines.get(near) ?? []), i]);
+      });
+      const bands = page.bands.slice();
+      for (const [at, group] of lines) {
+        const lo = Math.max(...group.map((i) => least(live[i][0])));
+        const hi = 100 - Math.max(...group.map((i) => least(live[i][1])));
+        const from = lo <= hi ? Math.min(hi, Math.max(lo, at)) : (lo / (lo + 100 - hi)) * 100;
+        const moved = (i: number, x: number) => [{ ...live[i][0], width: x }, { ...live[i][1], width: 100 - x }];
+        const height = (x: number) => group.reduce((n, i) => n + slabsOf(moved(i, x), units, W, tones, gutter, i === 0, cache).reduce((s, k) => s + k.h, 0), 0) / room;
+        let best = { x: from, cost: height(from) };
+        if (lo < hi)
+          for (const d of [-4, 4, -8, 8, -12, 12]) {
+            const x = from + d;
+            if (x < lo || x > hi) continue;
+            const cost = height(x) + Math.abs(d) * 0.0016;
+            if (cost < best.cost - 0.004) best = { x, cost };
+          }
+        for (const i of group) bands[i] = moved(i, best.x);
+      }
+      return { ...page, bands };
+    }),
+  };
 }
 
 interface Draft {
@@ -295,8 +364,9 @@ const UP = [1.03, 1.06, 1.09, 1.12, 1.16, 1.2];
 /** What can be left out when a page limit is too tight, least useful first. */
 const LEAST = ["sources", "note", "devices", "stats", "bigNumber", "columns", "steps", "checks", "cycle", "paragraph", "callout", "photo"];
 
-export function layout(m: StoryModel, all: Unit[], plan: DesignPlan, opts: LayOptions): Laid {
+export function layout(m: StoryModel, all: Unit[], planned: DesignPlan, opts: LayOptions): Laid {
   const o = { ...opts, cache: opts.cache ?? new Map() };
+  const plan = settle(m, all, planned, o, o.cache);
   const gone = new Set<ID>(plan.leftOut);
   const spare = all.filter((u) => !u.must && !gone.has(u.id)).sort((a, b) => b.priority - a.priority || LEAST.indexOf(a.kind) - LEAST.indexOf(b.kind)).map((u) => u.id);
   let best: { d: Draft[]; s: number; cost: number } | null = null;
@@ -340,7 +410,7 @@ function finish(m: StoryModel, all: Unit[], plan: DesignPlan, drafts: Draft[], s
     const t = tonesOf(plan, d.inverse).plain;
     const c: Ctx = { f: o.fonts, u, pal: t, face: plan.face, titleScale: plan.titleScale, m, image: o.image, tone: "plain" };
     const ops: Op[] = [];
-    if (d.full) return { w: F.W, h: F.H, bg: t.bg, ops: coverPage({ ...c, u: u * Math.min(1.1, Math.max(1, scale)) }, F.W, F.H, F.side), ids: [COVER], label: "", fill: 1 };
+    if (d.full) return { w: F.W, h: F.H, bg: t.bg, ops: coverPage({ ...c, u: u * Math.min(1.1, Math.max(1, scale)) }, F.W, F.H, F.side), ids: [COVER], label: "", fill: 1, holes: [] };
     let y = d.start;
     if (d.cover) ops.push(...shift(d.cover.ops, F.side, 0));
     const free = Math.max(0, d.room - d.used);
@@ -360,7 +430,15 @@ function finish(m: StoryModel, all: Unit[], plan: DesignPlan, drafts: Draft[], s
     const ids = [...(d.cover ? [COVER] : []), ...new Set(d.slabs.flatMap((s) => s.slab.ids))];
     const label = d.label || pageLabel(ids, kinds);
     furniture(ops, c, F, { label: d.cover ? "" : label, header: !d.cover, page: i + 1, of: drafts.length, investment: investment != null && investment !== i, place: m.address.split(",").slice(-2).join(",").trim() });
-    return { w: F.W, h: F.H, bg: t.bg, ops, ids, label, fill: (y - (d.cover ? 0 : F.top)) / (F.H - F.foot - (d.cover ? 0 : F.top)) };
+    const page = F.H - F.foot - F.top;
+    const holes = d.slabs.flatMap(({ slab }) => {
+      const tall = slab.cols?.reduce((a, b) => (b.h > a.h ? b : a));
+      return (slab.cols ?? []).flatMap((k): Hole[] => {
+        const gap = (slab.h - Math.min(slab.h, k.max)) / page;
+        return gap > 0.02 ? [{ ids: k.ids, beside: tall!.ids, gap, area: gap * k.share }] : [];
+      });
+    });
+    return { w: F.W, h: F.H, bg: t.bg, ops, ids, label, fill: (y - (d.cover ? 0 : F.top)) / (F.H - F.foot - (d.cover ? 0 : F.top)), holes };
   });
 }
 
@@ -413,7 +491,8 @@ export function measure(m: StoryModel, units: Unit[], orientation: DesignPlan["o
 }
 
 /** How full each page of a plan would be at the normal type size. */
-export function loadsOf(m: StoryModel, all: Unit[], plan: DesignPlan, o: LayOptions): number[] {
+export function loadsOf(m: StoryModel, all: Unit[], planned: DesignPlan, o: LayOptions): number[] {
+  const plan = settle(m, all, planned, o, o.cache ?? new Map());
   const units = withoutUnits(all, new Set(plan.leftOut));
   return plan.pages.map((page) => {
     const drafts = attempt(m, units, { ...plan, pages: [page] }, 1, o, false, 0);

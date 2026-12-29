@@ -1,8 +1,9 @@
-import type { ChatTurn, ID, Proposal, ProposalSection, Story } from "../types";
+import type { ChatTurn, ID, Proposal, ProposalSection, Story, VerifiedCapability } from "../types";
 import type { z } from "zod";
 import type { Body } from "../ai/tasks/story";
 import { chargesOf } from "../quote/charges";
 import { comparableAmounts, derivedTotals } from "../quote/match";
+import { insiteAsked } from "../quote/brands";
 import { addedLines, currentText, storyFacts } from "./ai";
 
 export type StoryBody = z.infer<typeof Body>;
@@ -20,16 +21,17 @@ export function coverAmounts(p: Proposal, texts: string[]): (text: string) => st
 }
 
 /** What the writer is given for this proposal. */
-export function storyBody(p: Proposal, sections: ProposalSection[], o: { mode: StoryBody["mode"]; request: string; chat: ChatTurn[]; prev: Story | null; section?: ID | null; photos?: StoryBody["photos"]; lookup?: string | null; attachments?: StoryBody["attachments"]; /** Page of each block in the document the rep is looking at. */ pages?: Map<ID, number> }): StoryBody {
-  const said = [o.request, ...o.chat.filter((t) => t.role === "user").map((t) => t.text)];
+export function storyBody(p: Proposal, sections: ProposalSection[], o: { mode: StoryBody["mode"]; request: string; chat: ChatTurn[]; prev: Story | null; section?: ID | null; photos?: StoryBody["photos"]; lookup?: string | null; attachments?: StoryBody["attachments"]; /** Page of each block in the document the rep is looking at. */ pages?: Map<ID, number>; /** Approved wording about Orkin programs. */ library?: VerifiedCapability[] }): StoryBody {
+  const said = [...o.chat.filter((t) => t.role === "user").map((t) => t.text), o.request];
   const cover = coverAmounts(p, said);
   const current = o.prev && currentText(p, o.prev);
   const options = p.document.options;
+  const insite = insiteAsked(said.join("\n")) ? o.library?.find((c) => c.id === "cap_insite")?.customerFacingText : undefined;
   return {
     mode: o.mode,
     request: cover(o.request),
     transcript: o.chat.slice(-12).map((t) => ({ role: t.role, text: cover(t.text).slice(0, 20_000) })),
-    facts: storyFacts(p, sections),
+    facts: { ...storyFacts(p, sections), ...(insite ? { approvedReportingWording: insite } : {}) },
     added: addedLines(p, sections).slice(0, 60).map((x) => x.slice(0, 900)),
     length: options.length ?? (options.layout === "designed" ? "auto" : "two_page"),
     pages: options.pages ?? null,

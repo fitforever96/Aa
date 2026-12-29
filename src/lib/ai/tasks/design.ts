@@ -40,6 +40,8 @@ export const Body = z
     request: z.string().max(60_000),
     /** What the rep asked for about the look so far, oldest first. */
     wishes: z.array(z.string().max(600)).max(20),
+    /** How the rep's last proposals looked, newest first. Format, colors and type only. */
+    recent: z.array(z.string().max(240)).max(6),
     audience: z.record(z.string(), z.unknown()),
     /** Most pages allowed, or null for as many as the content needs. */
     most: z.number().int().min(1).max(60).nullable(),
@@ -67,21 +69,25 @@ ARRANGING
 - Every piece shows its size: the part of a page it fills at full width and at half width, for portrait and landscape pages. In a narrower column it gets taller. Add up each page before you decide: a page should be filled to between 75 and 100 percent. Spacing between bands takes about 4 percent each. The last page may end earlier. Never plan a page that holds one small piece.
 - "cover" is the first band of the first page and stands alone in it. In a document of up to about four pages it is a band across the top of page one, about 25 percent of a portrait page or 38 percent of a landscape page, with content below. In a longer document, or when the rep asks for a cover page, it has the first page to itself: then give it no other bands.
 - Vary the rhythm: some bands full width, some split 60/40, 50/50 or 35/65. Not every page the same.
-- Text that is read stays at a comfortable width: long paragraphs, tables and the scope need at least 45 percent of a landscape page or 55 percent of a portrait page. Stats, a short callout, steps, a photo or the next step can take the smaller column.
+- Text that is read stays at a comfortable width: long paragraphs, tables, the scope and the terms need at least 45 percent of a landscape page or 55 percent of a portrait page. A short callout, steps, a photo, a single price or the next step can take the smaller column.
+- A piece that works in half the width leaves half the page empty when it stands alone across it. Put it beside something that belongs to it.
+- Columns side by side end at about the same height. Add up what stands in each one, and put a second piece under the shorter one instead of leaving a hole. The app moves the line between two columns by a few points to help.
 - Keep pieces of one section together and in an order that makes sense. A heading belongs to its piece and moves with it.
 - The price summary is easy to find and never split. Terms come after it. The next step closes the document. The guarantee goes well beside the next step.
 - Leave out an optional piece only when it repeats another or the page limit asks for it.
 
-LOOK
-- Orientation: portrait for a short proposal that is read at a desk or printed. Landscape for a presentation of about five pages or more, or when wide photos, plans and tables carry the argument.
-- Backdrop: white, near black, or a very light or very dark neutral. Ink is near black on light pages and near white on dark ones.
+LOOK. Decide each of these for this job. They combine freely, and none of them follows from the industry.
+- Orientation: portrait for a proposal that is read at a desk, printed or signed. Landscape for one that is presented on a screen, that carries wide photos, plans or tables, or that runs to about five pages or more.
+- Backdrop: white, a paper tone such as #F6F4EF or #F1F3F5, or graphite between #0C0D0F and #1D1F23. White and paper suit a document that is studied, compared and signed. Graphite with white type suits a presentation, strong photos, and one large decision. White is one choice among these, not the starting point.
+- The cover band sets the character of a short document. inverse sets the name on a dark band across a light page and makes the strongest opening. plain leaves everything to the type and is the quietest. panel lies between them.
+- Ink is near black on light pages and near white on dark ones.
 - Accent is Orkin red: #C8102E on light pages, #F02E43 on dark pages. It marks a few things and never fills a page.
 - Highlight colors the small headings and labels: red on light pages; a light neutral such as #D5D8DD on dark pages. Gold (#F0C784) only when PROGRAM names Gold Medal.
 - Headlines: Lato is calm and editorial, RobotoCondensed is strong and industrial. titleScale 1.8 to 2.2 is quiet, 2.4 to 2.8 is confident, 3 and up is bold.
 - Tone of a column: plain is the page itself and the normal choice. panel is a slightly shaded ground for one thing that deserves its own place, at most one per page. inverse is a dark block on a light page or a light block on a dark page, at most one or two in the document, usually the next step. accent is a red block with white text, at most one in the document. Boxes everywhere look like a form.
 - inverse on a page swaps light and dark for that whole page: useful once in a longer document, to open or to close.
 - A photo is used only where it proves or shows something. A cover photo must be a photo from PHOTOS that suits the whole job, and not one that already stands in the text.
-- Do not repeat one recipe. Two jobs with different problems should not come out looking like the same template.
+- Do not repeat one recipe. Two jobs with different problems should not come out looking like the same template: the order, the format, the ground, the opening and the rhythm come from what this reader has to decide. When RECENT PROPOSALS are listed, make this one clearly its own.
 
 THE REP'S WISHES come first, over everything above, as long as the text stays legible and every required piece is placed. "Completely different" means a different order, hierarchy, format and rhythm, not only new colors.
 
@@ -94,6 +100,8 @@ RULES
 - reason: one plain sentence for the rep. No marketing language.`;
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
+/** What the measurements say about the width a piece needs. */
+const fits = (s: z.infer<typeof Size>) => (s.half <= s.full * 1.4 ? "; works in half the width" : s.half >= s.full * 1.95 ? "; needs the full width" : "");
 
 export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<DesignWireT> {
   const text = [
@@ -101,9 +109,10 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Desig
     `PROGRAM: ${body.program ? body.program : "no branded program"}`,
     `PAGE LIMIT: ${body.most ? `at most ${body.most} ${body.most === 1 ? "page" : "pages"}. The rep asked for this length, so fill it well.` : "none. Use as many pages as the content fills, and no more."}`,
     body.priceLater ? 'The rep wants no price on the first page: "prices" goes on a later page.' : "",
-    `PIECES, in the order they were written:\n${body.pieces.map((x) => `- ${x.id} (${x.kind}, ${x.required ? "required" : "optional"}) portrait ${pct(x.portrait.full)} full width, ${pct(x.portrait.half)} half; landscape ${pct(x.landscape.full)} full, ${pct(x.landscape.half)} half. ${x.text}`).join("\n")}`,
+    `PIECES, in the order they were written:\n${body.pieces.map((x) => `- ${x.id} (${x.kind}, ${x.required ? "required" : "optional"}) portrait ${pct(x.portrait.full)} full width, ${pct(x.portrait.half)} half; landscape ${pct(x.landscape.full)} full, ${pct(x.landscape.half)} half${x.kind === "cover" ? "" : fits(x.portrait)}. ${x.text}`).join("\n")}`,
     `PHOTOS: ${body.photos.length ? `\n${body.photos.map((x) => `- ${x.id}: ${x.about} (${x.shape}${x.inText ? ", stands in the text" : ", free for the cover"})`).join("\n")}` : "none"}`,
     body.wishes.length ? `WHAT THE REP ASKED FOR ABOUT THE LOOK, oldest first; the latest wins:\n${body.wishes.map((w) => `- ${w}`).join("\n")}` : "",
+    body.recent.length ? `RECENT PROPOSALS by this rep looked like this:\n${body.recent.map((r) => `- ${r}`).join("\n")}` : "",
     body.current ? `CURRENT DESIGN:\n${JSON.stringify(body.current)}` : "",
     `REQUEST NOW:\n${body.request || "Design the proposal."}`,
     body.problems.length ? `YOUR LAST PLAN DID NOT WORK:\n${body.problems.map((x) => `- ${x}`).join("\n")}\nReturn a corrected plan.` : "",

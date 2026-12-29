@@ -5,7 +5,7 @@ import { newProposal, allocationFromCatalog } from "@/lib/factories";
 import { priceProgram } from "@/lib/engine/pricing";
 import { cloneAssumptions } from "@/lib/engine/assumptions";
 import { withStatus } from "@/lib/actions";
-import { DEFAULT_EXCLUSIONS, EARLIER_EXCLUSIONS, specialtyLine } from "@/lib/seed";
+import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, specialtyLine } from "@/lib/seed";
 
 let d: StudioDB;
 beforeEach(async () => {
@@ -65,6 +65,18 @@ describe("Persistence", () => {
   it("the standard line about specialty work never rules out what is being sold", () => {
     expect(specialtyLine()).toBe("Bed bugs, intensive cockroach cleanouts, exclusion work, wildlife, termites and other specialty work require separate written authorization.");
     expect(specialtyLine([{ services: ["bed_bug_heat"], name: "Heat treatment" }, { services: ["custom"], name: "Door sweep and gap sealing" }])).toBe("Intensive cockroach cleanouts, wildlife, termites and other specialty work require separate written authorization.");
+  });
+  it("an earlier guarantee text becomes the concrete one, unless somebody edited or verified it", async () => {
+    const old = (over: object) => ({ ...SEED_CAPABILITIES.find((c) => c.id === "cap_triple_guarantee")!, customerFacingText: EARLIER_CAPABILITY_TEXT.cap_triple_guarantee, ...over });
+    const after = async (over: object) => {
+      await d.capabilities.put(old(over));
+      await d.meta.delete("seeded_v3");
+      await ensureSeeded(d);
+      return (await d.capabilities.get("cap_triple_guarantee"))!;
+    };
+    expect((await after({})).customerFacingText).toMatch(/^Response: .*\nReimbursement: .*\n360° satisfaction: /);
+    expect((await after({ customerFacingText: "Our own approved wording." })).customerFacingText).toBe("Our own approved wording.");
+    expect(await after({ status: "verified" })).toMatchObject({ status: "verified", customerFacingText: EARLIER_CAPABILITY_TEXT.cap_triple_guarantee });
   });
   it("price override persists across saves", async () => {
     const p = await makeProposal();

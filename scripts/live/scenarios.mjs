@@ -50,7 +50,7 @@ export const SCENARIOS = {
         },
         replies: { keep: { must: [50000], says: [/\b60\b/] }, accept: { must: [50000], says: [/\ball 120\b/i] }, counter: { must: [75000], may: [50000], says: [/\ball 120\b/i] } },
       },
-      { id: "A11", name: "Apply the counteroffer", deal: "apply", path: "counter", shows: ["$500.00 per visit", "$750.00 per visit", "$18,000", "120 h"], expect: "A", with: EXPANDED },
+      { id: "A11", name: "Apply the counteroffer, and Claude updates the wording", deal: "apply", asksClaude: true, changesText: true, path: "counter", shows: ["$500.00 per visit", "$750.00 per visit", "$18,000", "120 h"], expect: "A", with: EXPANDED },
       { id: "A12", name: "Undo it after reopening", deal: "undo", expect: "A" },
       {
         id: "A13", name: "Negotiate: 10% off the same work", deal: "negotiate", document: false, asksClaude: true, expect: "A", percent: 10, newPrice: "450",
@@ -63,8 +63,7 @@ export const SCENARIOS = {
         email: ["60 stations"], never: [/\binstall (?:the )?\d/i],
         amend: { message: ALL_STATIONS, path: "counter", changes: ["All 120 stations at every visit", "was 60 stations at each visit"], sheet: ["No groups. All 120 exterior bait stations at every visit."] },
       },
-      { id: "A15", name: "Claude refreshes the wording for the new terms", deal: "refresh", claudeOnly: true, asksClaude: true, expect: "A", with: EXPANDED, keepsFacts: true, changesText: true },
-      { id: "A16", name: "Reopen the amended deal", reopen: true, expect: "A", with: EXPANDED },
+      { id: "A15", name: "Reopen the amended deal", reopen: true, expect: "A", with: EXPANDED },
     ],
   },
   B: {
@@ -125,7 +124,7 @@ export const SCENARIOS = {
         paths: { keep: ["$325 per visit", "$310 per month", "$525 per month", "$28,335"], accept: ["$325 per visit", "$280 per month", "$22,230"] },
         replies: { accept: { must: [28000], may: [31000, 32500, 485000, 52500] } },
       },
-      { id: "C5", name: "Apply it to the two services it is about", deal: "apply", path: "accept", shows: ["$280.00 per month", "$22,230"], expect: "C", with: { programs: 2, amounts: [32500, 28000, 485000], prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 28000, unit: "month" }], gone: /\bdrain (?:treatment|service|work|program)s?\b|\b(?:treat\w*|servic\w*|clean\w*|foam\w*) (?:the |your |all |listed )*drains?\b|\bthree (?:services|programs)\b/i } },
+      { id: "C5", name: "Apply it to the two services it is about, and Claude updates the wording", deal: "apply", asksClaude: true, changesText: true, path: "accept", shows: ["$280.00 per month", "$22,230"], expect: "C", with: { programs: 2, amounts: [32500, 28000, 485000], prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 28000, unit: "month" }], gone: /\bdrain (?:treatment|service|work|program)s?\b|\b(?:treat\w*|servic\w*|clean\w*|foam\w*) (?:the |your |all |listed )*drains?\b|\bthree (?:services|programs)\b/i } },
     ],
   },
   D: {

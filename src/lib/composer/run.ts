@@ -343,7 +343,7 @@ async function claudeTurn(t: ClaudeTurn) {
     // "Page two" is the second page the rep is looking at.
     const pages = base && isDesigned(base) ? blockPages(design(base, t.saved, await designFonts())) : undefined;
     try {
-      const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages });
+      const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages, library: deps.capabilities });
       const r = await aiCall<StoryOutput>("/api/ai/story", body, settings, signal);
       if (r.meta) calls.push(r.meta);
       const known = [request, ...said.earlier, ...said.files.map((f) => f.text), work.lookup ?? "", JSON.stringify(body.facts), ...addedLines(p, sections)];
@@ -376,6 +376,27 @@ async function claudeTurn(t: ClaudeTurn) {
   return { proposal: p, reply: text.trim() || "Done.", assumptions: work.assumptions, dropped: [...new Set(dropped)], questions: work.questions, source: sourceOf(calls) };
 }
 
+/** What Claude is asked when the deal changed outside the conversation. No terms in it, so none can be misread. */
+export const REFRESH = "Rewrite the wording so it fits the current scope and schedule. Keep every term and price as it is.";
+
+/** Bring the wording up to date after the deal changed. The deal itself is settled, so no facts are read again. */
+export async function refreshWording(opts: { proposalId: ID; signal?: AbortSignal; before?: () => Promise<void>; onStep?: (s: ComposeStep) => void }): Promise<TurnResult> {
+  const { signal } = opts;
+  const settings = await getSettings();
+  const base = await db().proposals.get(opts.proposalId);
+  if (!base) throw new TurnError(fault("other", "The proposal is no longer on this device."));
+  const deps = await loadDeps(settings, base.document.options.length ?? "auto");
+  const saved = await db().assets.where("proposalId").equals(base.id).toArray();
+  const turnId = uid("turn");
+  const settled: Resume = { turnId, stamp: base.updatedAt, proposal: structuredClone(base), facts: { reply: "", wording: "some" }, assumptions: [], dropped: [], questions: [], lookup: null, calls: [] };
+  const r = await claudeTurn({ base, request: REFRESH, attachments: [], deps, settings, turnId, resume: settled, signal, step: opts.onStep ?? (() => {}), saved, photos: [] });
+  opts.onStep?.("check");
+  await opts.before?.();
+  if (signal?.aborted) throw new TurnError(fault("cancelled"));
+  const turn: ChatTurn = { id: uid("turn"), role: "assistant", text: r.reply, at: nowISO(), changes: diff(base, r.proposal), guards: r.dropped, mode: "ai", source: r.source };
+  return { proposal: await commit(base, r.proposal, [turn], "Wording updated for the new terms"), turn };
+}
+
 // ───────────────────────── One block at a time ─────────────────────────
 
 /** Rewrite one block of wording with Claude. The deal, the other blocks and their order stay as they are. */
@@ -391,7 +412,7 @@ export async function rewriteBlock(opts: { proposalId: ID; blockId: ID; title: s
   if (target.locked) throw new TurnError({ ...fault("request"), message: "That section is locked.", action: "Unlock it first, then rewrite it." });
   const history = base.chat ?? [];
   const said = [opts.instruction, ...history.filter((x) => x.role === "user").map((x) => x.text)];
-  const body = storyBody(p, sections, { mode: "section", request: opts.instruction || "Rewrite this section so it is clearer and more specific to this customer.", chat: history.slice(-6), prev, section: opts.blockId });
+  const body = storyBody(p, sections, { mode: "section", request: opts.instruction || "Rewrite this section so it is clearer and more specific to this customer.", chat: history.slice(-6), prev, section: opts.blockId, library: await db().capabilities.toArray() });
   let r: { data: StoryOutput; meta: AIMeta | null };
   try {
     r = await aiCall<StoryOutput>("/api/ai/story", body, settings, opts.signal);

@@ -14,9 +14,9 @@ import { ClaudeStatus, claudeNeedsSetup, claudeUp } from "@/components/ClaudeSta
 import { EngineMenu, engineWord } from "@/components/chat/EngineMenu";
 import { FaultCard } from "@/components/chat/FaultCard";
 import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
+import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
 import { ProfitSheet } from "@/components/profit/ProfitSheet";
-import { REFRESH } from "@/lib/negotiation/apply";
 import { movesFromFinding } from "@/lib/negotiation/moves";
 import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
 import { useKeyboardInset } from "@/components/dialog";
@@ -29,6 +29,7 @@ import { useEngine, type EngineState } from "@/lib/client";
 import { fault, providerLabel } from "@/lib/ai/meta";
 import { LENGTH_REQUEST } from "@/lib/composer/length";
 import { dropPending, findPending, keepPending, newPending, type PendingTurn } from "@/lib/composer/pending";
+import { startRefresh, stopRefresh, useRefresh, useUnfinishedRefresh } from "@/lib/composer/refresh";
 import { composeTurn, prepareAttachment, TurnError, wantsLookup, type ComposeStep, type PreparedAttachment } from "@/lib/composer/run";
 import { playBuildDone, playBuildStart, playBuildStep, prepareBuildSounds, unlockBuildSounds } from "@/lib/chime";
 import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
@@ -74,6 +75,13 @@ function stepsFor(useAI: boolean, first: boolean, lookup: boolean): Working["ste
   return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "design", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? "Claude is revising the wording" : STEP_LABEL[k] }));
 }
 
+/** What Claude goes through when a negotiated change was applied. */
+const REFRESH_STEPS: Working["steps"] = [
+  { key: "write", label: "Claude is updating the wording to match" },
+  { key: "design", label: STEP_LABEL.design },
+  { key: "check", label: STEP_LABEL.check },
+];
+
 export default function ComposePage() {
   return (
     <Suspense>
@@ -113,12 +121,21 @@ function Composer() {
   // A picked length belongs to one proposal. Every new one starts with the pages its job needs.
   const lengths: LengthSet = proposal ? proposal.document.options : { length: lengthPick ?? "auto" };
   const length = lengths.length ?? "full";
-  const busy = !!working && !working.resolved;
+  // After a negotiated change Claude goes over the wording by itself. It counts as one request like any other.
+  const refreshed = useRefresh(proposal?.id);
+  const rewriting = refreshed?.state === "running" ? refreshed : null;
+  useUnfinishedRefresh(working ? undefined : proposal?.id, engine.ready);
+  const busy = (!!working && !working.resolved) || !!rewriting;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abort = useRef<AbortController | null>(null);
   const sendRef = useRef<typeof send | null>(null);
   useEffect(() => prepareBuildSounds(), []);
   useWakeLock(busy);
+
+  const rewritingSince = rewriting?.startedAt;
+  useEffect(() => {
+    if (rewritingSince) setFreshSince(rewritingSince - 1000);
+  }, [rewritingSince]);
 
   const chat = useMemo(() => proposal?.chat ?? [], [proposal?.chat]);
   const lastAssistant = [...chat].reverse().find((t) => t.role === "assistant");
@@ -365,7 +382,7 @@ function Composer() {
             length={lengths}
             onLength={chooseLength}
             onSend={() => void send()}
-            onStop={() => abort.current?.abort()}
+            onStop={() => (rewriting && proposal ? stopRefresh(proposal.id) : abort.current?.abort())}
             isNew={!proposal}
           />
         }
@@ -390,6 +407,12 @@ function Composer() {
           )}
           {busy && working && <UserBubble text={working.request} attachments={working.attachments.map((a) => ({ name: a.name, kind: a.kind }))} previews={working.attachments.map((a) => a.preview)} />}
           {busy && working && !working.first && <WorkingCard working={working} onStop={() => abort.current?.abort()} />}
+          {rewriting && <WorkingCard working={{ steps: REFRESH_STEPS, step: rewriting.step, startedAt: rewriting.startedAt }} onStop={() => proposal && stopRefresh(proposal.id)} />}
+          {refreshed?.state === "failed" && proposal && (
+            <Card>
+              <RefreshLine r={refreshed} engine={engine} onRun={() => void startRefresh(proposal.id)} />
+            </Card>
+          )}
           {failed?.fault && (
             <>
               <UserBubble text={failed.request} attachments={failed.attachments.map((a) => ({ name: a.name, kind: a.kind }))} previews={failed.attachments.map((a) => a.preview)} />
@@ -411,10 +434,6 @@ function Composer() {
             start={panel.start}
             onClose={() => setPanel(null)}
             onWorksheet={() => setPanel({ kind: "profit" })}
-            onRewrite={() => {
-              setPanel(null);
-              void send(newPending(proposal.id, REFRESH, [], false));
-            }}
           />
         )}
       </ChatBody>
@@ -732,7 +751,7 @@ function CoreStrip({ core }: { core: NonNullable<ChatTurn["core"]> }) {
   );
 }
 
-function WorkingCard({ working, onStop }: { working: Working; onStop: () => void }) {
+function WorkingCard({ working, onStop }: { working: Pick<Working, "steps" | "step" | "startedAt">; onStop: () => void }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);

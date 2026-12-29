@@ -181,11 +181,19 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
       return (
         <View wrap={false} style={{ backgroundColor: K.redSoft, borderWidth: 0.8, borderColor: K.redLine, borderRadius: 6, padding: z(12), marginBottom: gap }}>
           <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(7.2), color: K.red, letterSpacing: 0.25, textTransform: "uppercase", marginBottom: z(6) }}>{b.title}</Text>
-          <Text style={{ fontSize: z(8.7), lineHeight: 1.48, color: K.ink2 }}>
-            {b.text}
-            {b.emphasis ? " " : ""}
-          </Text>
-          {!!b.emphasis && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(8.7), lineHeight: 1.48, color: K.red, marginTop: 2 }}>{b.emphasis}</Text>}
+          {!!b.text && (
+            <Text style={{ fontSize: z(8.7), lineHeight: 1.48, color: K.ink2 }}>
+              {b.text}
+              {b.emphasis ? " " : ""}
+            </Text>
+          )}
+          {b.items?.map((it, i) => (
+            <Text key={i} style={{ fontSize: z(8.7), lineHeight: 1.48, color: K.ink2, marginTop: i || b.text ? 3 : 0 }}>
+              <Text style={{ fontFamily: F, fontWeight: 900, color: K.ink }}>{it.title}. </Text>
+              {it.body}
+            </Text>
+          ))}
+          {!!b.emphasis && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(b.items ? 8 : 8.7), lineHeight: 1.48, color: b.items ? K.ink2 : K.red, marginTop: b.items ? 5 : 2 }}>{b.emphasis}</Text>}
         </View>
       );
     case "checks":

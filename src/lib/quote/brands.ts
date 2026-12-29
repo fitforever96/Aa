@@ -21,10 +21,19 @@ const AUDIT = /\baudit(?:s|or|ors|ed|ing)?\b/i;
 const BUSINESS = /^\s+(?!(?:QA|Quality|Program|Protection|Proposal|Pest|Rodent|Service|Standards?|Plan|Package|Commercial|Customer|Account|Level|Quote|Version|Format|For|And|With|At)\b)[A-Z]/;
 /** "Make it look like the Gold Medal one" asks for a look. */
 const LIKENESS = /\b(?:like|similar to|same \w+ as|style of|look of|based on|inspired by|modell?ed (?:on|after)|compared (?:to|with)|as good as|from (?:the|my|our|that))\b(?:(?!\b(?:and|but)\b)[^,;.])*$/i;
-const RULED_OUT = /\b(?:no|not|never|without|remove|drop|delete|lose|cut|skip|avoid|stop|nothing|instead of|rather than|take (?:out|off)|leave (?:out|off)|get rid of|cannot|\w+n['’]?t)\b(?:(?!\b(?:and|but|just)\b)[^,;.])*$/i;
+const RULED_OUT = /\b(?:no|not|never|without|remove|drop|delete|lose|cut|skip|avoid|stop|nothing|instead of|rather than|take (?:out|off)|leave (?:out|off)|get rid of|cannot|(?:do|does|did|is|are|was|were|ca|wo|could|would|should|has|have|had|must|need|ai)n['’]?t)\b(?:(?!\b(?:and|but|just)\b)[^,;.])*$/i;
 const RULED_OUT_AFTER = /^[^,;.]{0,24}?\b(?:out|off|not|no longer|never|\w+n['’]t)\b/i;
 const OPEN = /\b(?:if|unless|when|whether|might|maybe|qualif\w*|eligib\w*)\b|\?\s*$/i;
 const PLEASE = /^\W*(?:can|could|would|will) (?:you|we)\b.*\b(?:make|use|call|title|name|label|turn|change|write|build|create|put|add|include)\b/i;
+
+/** Orkin InSite is reporting that comes with some accounts, so it is named only when the rep asks for it. The last word on it counts. */
+const INSITE = /\bin-?site\b/i;
+export function insiteAsked(said: string): boolean {
+  const last = splitSentences(said).filter((s) => INSITE.test(s)).at(-1);
+  if (!last) return false;
+  const at = last.search(INSITE);
+  return !RULED_OUT.test(last.slice(0, at)) && !RULED_OUT_AFTER.test(last.slice(at).replace(INSITE, "")) && !(OPEN.test(last) && !PLEASE.test(last));
+}
 
 /** The customer's and the site's own names, which may contain anything. */
 export const ownNames = (p: Pick<Proposal, "customer" | "property">): string[] => [p.customer.name, p.property.name].filter((x) => x.trim().length > 3);
@@ -66,10 +75,11 @@ export function brandsAllowed(p: Proposal): Set<string> {
 }
 
 /** A branded program, a certification or an audit that a sentence names although nobody mentioned it. */
-export function unaskedName(sentence: string, q: { brands: Set<string>; own: string[]; asked: string }): { kind: "brand" | "standard" | "audit"; said: string } | null {
+export function unaskedName(sentence: string, q: { brands: Set<string>; own: string[]; asked: string }): { kind: "brand" | "reporting" | "standard" | "audit"; said: string } | null {
   const brand = brandsIn(sentence, q.own).find((b) => !q.brands.has(b.key));
   if (brand) return { kind: "brand", said: brand.said };
   const text = without(sentence, q.own);
+  if (INSITE.test(text) && !insiteAsked(q.asked)) return { kind: "reporting", said: "InSite" };
   const standard = STANDARD.exec(text)?.[0];
   if (standard && !new RegExp(`\\b${/^(?:certif|accredit)/i.test(standard) ? "(?:certif|accredit)" : standard.replace(/s$/i, "")}`, "i").test(q.asked)) return { kind: "standard", said: standard };
   const audit = AUDIT.exec(text)?.[0];

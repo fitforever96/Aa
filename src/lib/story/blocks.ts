@@ -80,7 +80,7 @@ function optionBlocks(p: Proposal): StoryBlock[] {
 function guaranteeBlock(sections: ProposalSection[]): StoryBlock | null {
   const g = find(sections, "triple_guarantee");
   if (!g) return null;
-  return { id: "guarantee", role: "guarantee", kind: "callout", priority: 1, title: g.eyebrow || "Orkin commercial guarantee", text: [prose(g.body).join(" "), g.items.map((i) => i.title).join(", ")].filter(Boolean).join(" "), emphasis: g.callout };
+  return { id: "guarantee", role: "guarantee", kind: "callout", priority: 1, title: g.eyebrow || "Orkin commercial guarantee", text: prose(g.body).join(" "), items: g.items, emphasis: g.callout };
 }
 
 function termsBlock(p: Proposal, sections: ProposalSection[]): StoryBlock {
