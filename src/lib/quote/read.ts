@@ -1,3 +1,4 @@
+import { ANY_DEVICE, DEVICE_WORDS, deviceIn, type DeviceKey } from "./devices";
 import type { BillUnit, Cents, DeviceStatus, FrequencySpec, ServiceCategory } from "../types";
 import { detectServices, excludesInterior, normalizeNumberWords, parseFrequency } from "../commands/parse";
 import { dollarsToCents } from "../engine/money";
@@ -8,13 +9,12 @@ import { dollarsToCents } from "../engine/money";
  * It never guesses: a sentence it can't read produces nothing.
  */
 
-export type DeviceKey = "station" | "tin_cat" | "fly_light" | "glue_board";
 export type FeeState = "zero" | "waived" | "included";
 
 type Body =
   | { kind: "devices"; device: DeviceKey; count: number; status?: DeviceStatus }
   /** Devices at each visit. `count` for equal groups, `groups` when the visits differ, `all` for every device. */
-  | { kind: "coverage"; device?: DeviceKey; count?: number; of?: number; share?: number; groupCount?: number; groups?: number[]; all?: boolean }
+  | { kind: "coverage"; device?: DeviceKey; count?: number; of?: number; share?: number; groupCount?: number; groups?: number[]; all?: boolean; overlap?: true }
   | { kind: "cover_all"; count?: number; every: { n: number; unit: "visit" | "week" | "month" | "quarter" | "year" } }
   | { kind: "cadence"; frequency: FrequencySpec }
   | { kind: "term"; months: number }
@@ -23,7 +23,22 @@ type Body =
   | { kind: "installation"; state: "included" | "only" }
   | { kind: "record"; text: string }
   | { kind: "concern"; text: string; basis: "reported" | "observed" }
-  | { kind: "price"; cents: Cents; unit: BillUnit | "hour" | "each" | "term" | null; role: PriceRole; label: string; subject: string; services: ServiceCategory[]; includes: boolean }
+  | {
+      kind: "price";
+      cents: Cents;
+      unit: BillUnit | "hour" | "each" | "term" | null;
+      role: PriceRole;
+      label: string;
+      subject: string;
+      services: ServiceCategory[];
+      includes: boolean;
+      /** What was counted right before the amount: "3 fly lights at". */
+      pieces?: { count: number; what: string; link: string };
+      /** "Two visits a month, $500": one visit or the whole month? */
+      either?: true;
+      /** "add", "plus", "another" right before it: one more item, not a new amount for what is there. */
+      adds?: true;
+    }
   /** "10% off", "$25 more per visit": the app works out the new price from the current one. */
   | { kind: "adjust"; sign: 1 | -1; percent?: number; cents?: Cents; phase: "initial" | "recurring" | null };
 
@@ -119,22 +134,12 @@ export function splitEvidence(text: string): { directions: string; evidence: str
 
 const N = "(\\d[\\d,]*)";
 const int = (s: string) => Number(s.replace(/,/g, ""));
-const ADJ = "(?:(?:existing|exterior|outdoor|outside|perimeter|new|current|installed|rodent|rat|mouse|bait|total|additional|damaged|broken|missing|worn|interior|indoor|inside|scheduled|tamper[- ]resistant|rock[- ]style|landscape[- ]style|of the|the)\\s+)*";
-const STATION = `${ADJ}(?:stations?|bait\\s*boxes|bait\\s*box)`;
-const TIN = `${ADJ}(?:tin[\\s-]*cats?(?:\\s+(?:interior\\s+)?(?:rodent\\s+)?traps?)?|multi(?:ple)?[- ]catch(?:\\s+(?:mouse\\s+)?traps?)?|(?:interior|indoor)\\s+(?:rodent\\s+|mouse\\s+)?(?:traps?|devices?))`;
-const FLY = `${ADJ}(?:insect\\s+light\\s+traps?|fly\\s+lights?|light\\s+traps?)`;
-const GLUE = `${ADJ}(?:glue\\s*boards?|insect\\s+monitors?)`;
-const ANY = `(?:${STATION}|${TIN}|${FLY}|${GLUE}|${ADJ}(?:devices?|traps?|boxes))`;
-const DEVICES: [DeviceKey, string][] = [
-  ["tin_cat", TIN],
-  ["fly_light", FLY],
-  ["glue_board", GLUE],
-  ["station", STATION],
-];
+const ANY = ANY_DEVICE;
+const DEVICES = DEVICE_WORDS;
 const VISIT = "(?:scheduled\\s+|service\\s+)?(?:visits?|services?|trips?|stops?|rounds?)";
 const EACH = "(?:per|each|every|a)";
 
-const deviceOf = (s: string): DeviceKey | undefined => DEVICES.find(([, re]) => new RegExp(`\\b${re}\\b`).test(s))?.[0];
+const deviceOf = deviceIn;
 
 /** Blank out what was already read so one number is never used twice. */
 class Reader {
@@ -157,7 +162,17 @@ const SHARE: [RegExp, number][] = [
   [/\b(?:a quarter|1 quarter|one[- ]quarter|quarter|25\s?%|1\/4)\b/, 1 / 4],
 ];
 
+/** "54 every visit with some overlap", "4 of them get checked twice": the visits add up to more than the site on purpose. */
+const OVERLAP = /\b(?:with|some|allow|allowing|small|slight|a little|an|the|will|can|to)\s+(?:\w+\s+)?overlap\w*\b|\boverlap\w*\s+(?:is|of|by|a few|some|\d)|\b(?:of (?:them|those|the stations|the devices)|some|a few|\d+(?:\s+stations?)?)\s+(?:(?:is|are|get|gets|will be|being)\s+)?(?:inspected|serviced|checked|covered|done)?\s*(?:twice|2x|2 times)\b(?!\s*(?:a|per|each|every)\b)/;
+
 function readCoverage(r: Reader): Body[] {
+  const overlap = OVERLAP.test(r.s);
+  const out = readRoute(r);
+  if (overlap) for (const f of out) if (f.kind === "coverage" && f.count) f.overlap = true;
+  return out;
+}
+
+function readRoute(r: Reader): Body[] {
   const out: Body[] = [];
   const device = deviceOf(r.s);
 
@@ -460,10 +475,31 @@ function subjectOf(near: string, after: string): string {
       .trim();
   const own = pick(near);
   if (own) return own;
+  // "a $310 sconce", "another $90 trap"
+  const named = /^(?:\w+\s+)*(?:a|an|1|the|another|new)$/.test(near.trim()) ? after.match(/^\s+((?:[a-z][a-z-]*\s+){0,3}[a-z][a-z-]*)/)?.[1] : undefined;
+  if (named && pick(named) && !/^(?:per|for|to|each|every|a|an|once|more|off|extra|total|and|or|on|at|in|of)\b/.test(named)) return pick(named);
   const m = after.match(/^\s*(?:once|1[\s-]*time|one[\s-]*time|total|flat|extra|more)?\s*(?:for|to)\s+(?:the\s+|a\s+|an\s+)?([^,.;$]{3,70})/);
   return m && pick(m[1]) ? m[1].trim() : "";
 }
 
+/** "4 visits a month", "twice a month": how often somebody comes, not what an amount is for. */
+const SCHEDULE = "\\b(?:once|twice|(\\d+)\\s*(?:x|times?|(?:(?:scheduled|service|regular|full|exterior|interior)\\s+)*(?:visits?|services|trips?|treatments?|stops?)))\\s*(?:a|per|each|every|\\/)\\s*(?:calendar\\s+)?(?:month|mo|week|quarter|year)\\b";
+const SCHEDULES = new RegExp(SCHEDULE, "g");
+const SCHEDULE_LAST = new RegExp(`(${SCHEDULE})(?:\\s+(?:service|program|schedule))?\\s*(at|@)?\\s*(?:for|is|are|=|[,:\\u2013-])?\\s*$`);
+const VISITS = /^(?:(?:scheduled|service|regular|full|weekly|monthly|exterior|interior)\s+)*(?:visits?|services|trips?|treatments?|stops?)\b/;
+const PLACES = /\b(?:locations?|sites?|buildings?|propert(?:y|ies)|stores?|branch(?:es)?|offices?|clinics?|warehouses?|restaurants?|plants?)\b/;
+const EACH_ONE = /^\s*(?:each|apiece|a\s?piece|ea)\b\.?(?!\s+(?:completed\s+|service\s+|scheduled\s+)*(?:visit|service|month|week|time|trip|treatment|stop|application|quarter|year)\b)/;
+
+/** "3 fly lights at", "1 decorative sconce": the things counted right before an amount. */
+function countedBefore(near: string): { count: number; what: string; link: string } | undefined {
+  const m = near.match(/\b(\d[\d,]*)\s+((?:[a-z][a-z-]*\s+){0,4}?[a-z][a-z-]*)(?:\s+(at|for|are|is|x)|\s*(@|=))?\s*$/);
+  return m ? { count: Number(m[1].replace(/,/g, "")), what: m[2], link: m[3] ?? m[4] ?? "" } : undefined;
+}
+
+/** The words add something to what is there instead of changing it. */
+export const ADDS = /\b(?:add(?:s|ed|ing)?|plus|another|additional|extra|also|too|as well|on top|in addition|besides|separate(?:ly)?)\b|\b(?:\d+|one|two|three|four|five|a few|some)\s+more\b/i;
+/** "installation included" says nothing about the price of the devices. */
+const LABOR_INSIDE = /\b(?:install\w*|labou?r|freight|shipping|delivery|tax(?:es)?)(?:\s+(?:and|&)\s+(?:install\w*|labou?r|freight|shipping|delivery))?\s+(?:is\s+|are\s+|will be\s+)?includ\w*|\binclud(?:es?|ing)\s+(?:all\s+|the\s+)*(?:install\w*|labou?r)\b(?!\s+(?:and|&)\s+equipment)/g;
 const UNIT_AFTER = /^\s*(?:(?:flat|total|even|exactly)\s+)?(?:\/|per|a|an|each|every|for (?:each|every)|for the|for an?)\s*(?:completed\s+|service\s+|scheduled\s+|entire\s+|whole\s+|full\s+)*(visit|service|treatment|trip|stop|application|month|mo|week|year|yr|hour|hr|station|device|trap|unit|apartment|door|job|project|installation|proposal|time)\b/i;
 
 const unitFrom = (w: string): FactOf<"price">["unit"] => {
@@ -511,13 +547,23 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
     const near = before.split(/[,;:]|\band\b|\bbut\b|\bplus\b/).filter((x) => x.trim()).at(-1) ?? before;
     const unitWord = after.match(UNIT_AFTER);
     let unit = unitWord ? unitFrom(unitWord[1]) : null;
+    const pieces = countedBefore(near);
+    const schedule = before.match(SCHEDULE_LAST);
+    const often = schedule ? (schedule[2] ? Number(schedule[2]) : /^twice/.test(schedule[1]) ? 2 : 1) : 0;
+    let either = false;
+    // "4 visits a month at $385" is for one of them. "Two visits a month, $500" could be either.
+    if (!unit && ((schedule?.[3] && often > 1) || (pieces && VISITS.test(pieces.what) && (EACH_ONE.test(after) || pieces.link === "at" || pieces.link === "@")))) unit = "visit";
+    else if (!unit && EACH_ONE.test(after) && !PLACES.test(near) && (pieces || deviceIn(near))) unit = "each";
+    // The schedule itself says nothing about the billing.
+    const lead = before.replace(SCHEDULES, (x) => " ".repeat(x.length));
     if (!unit) {
       if (/^\s*(?:(?:total|flat)\s+)?(?:(?:for|over|across)\s+(?:the\s+|a\s+)?(?:full\s+|whole\s+|entire\s+)?(?:year|term|contract|agreement|\d+\s+months?)|per\s+year|a\s+year|\/\s?(?:yr|year)|annual(?:ly)?|yearly)\b/.test(after) || /\b(?:annual|yearly|contract|agreement)\s+(?:price|total|cost|value|amount)\b[^.$]{0,20}$/.test(before)) unit = "term";
-      else if (/^\s*(?:monthly|\/\s?mo\b)/.test(after) || /\b(?:monthly (?:price|charge|fee|rate|service|billing|cost|total)|per month|a month)\b[^.$]{0,40}$/.test(before)) unit = "month";
-      else if (/\b(?:per[- ]visit|each visit|visit price|per[- ]service)\b[^.$]{0,30}$/.test(before)) unit = "visit";
+      else if (/^\s*(?:monthly|\/\s?mo\b)/.test(after) || /\b(?:monthly (?:price|charge|fee|rate|service|billing|cost|total)|per month|a month)\b[^.$]{0,40}$/.test(lead)) unit = "month";
+      else if (/\b(?:per[- ]visit|each visit|visit price|per[- ]service)\b[^.$]{0,30}$/.test(lead)) unit = "visit";
       else if (/^\s*(?:billed\s+|as\s+an?\s+)?(?:once|1[\s-]*time|one[\s-]*time)\b/.test(after) && !ONE_TIME.test(t)) unit = "once";
       else if (/\b(?:flat|entire (?:job|project)|whole (?:job|project)|for the (?:job|project)|1[\s-]*time|one[\s-]*time|total (?:price|cost|charge|project))\b/.test(before.slice(-60) + " " + after.slice(0, 60))) unit = "project";
       else if (/^\s*(?:billed\s+)?(?:once|1[\s-]*time|one[\s-]*time)\b/.test(after)) unit = "once";
+      else if (often > 1) either = true;
     }
     let role: PriceRole = "open";
     // "from $150 to $140": the new price belongs to whatever the old one did, not to the words after it.
@@ -535,11 +581,12 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
     else if (lowered) role = unit === "visit" || unit === "month" ? "recurring" : "open";
     else if (/\b(?:initial|set[ -]?up|start[ -]?up|first (?:service|visit|month))\b/.test(near) || /^\s*(?:for (?:the )?)?(?:initial|set[ -]?up|start[ -]?up)\b/.test(after)) role = "initial";
     else if (/\b(?:equipment|devices?|stations?|traps?|hardware)\s*(?:cost|charge|price|fee|total|package|purchase)?s?\s*(?:(?:is|are|of|at|:|=|now|just|only|will be|billed|charged|separately|once|priced|for|to|a|an|1[\s-]*time)\s*)*$/.test(near) || /^\s*(?:for|in|of)?\s*(?:the\s+)?(?:separately billed\s+)?(?:equipment|devices|hardware)\b/.test(after)) role = "equipment";
+    else if (unit === "each" && (deviceIn(near) || pieces || /^\s*(?:per|a|each|every|\/)\s*(?:\w+\s+)?(?:station|device|trap)\b/.test(after))) role = "equipment";
     else if (unit === "project") role = "project";
-    else if (unit === "visit" || unit === "month") role = "recurring";
+    else if (unit === "visit" || unit === "month" || either) role = "recurring";
     // What the price belongs to is usually named before it, sometimes after it.
     const context = lowered ? out[i - 1].label : `${near} ${after.split(/[.;]|,\s/)[0] ?? ""}`;
-    out.push({ kind: "price", cents: s.cents, unit, role, label: lowered ? out[i - 1].label : near.trim(), subject: lowered ? out[i - 1].subject : subjectOf(near, after), services: detectServices(context), includes: /\binclud/.test(after.slice(0, 80)), quote: "", index: 0 } as FactOf<"price">);
+    out.push({ kind: "price", cents: s.cents, unit, role, label: lowered ? out[i - 1].label : near.trim(), subject: lowered ? out[i - 1].subject : subjectOf(near, after), services: detectServices(context), includes: /\binclud/.test(after.slice(0, 80).replace(LABOR_INSIDE, " ")), ...(pieces ? { pieces } : {}), ...(either ? { either: true } : {}), ...(ADDS.test(before) || /^\s*(?:on top|in addition|as well|separately|extra)\b/.test(after) ? { adds: true } : {}), quote: "", index: 0 } as FactOf<"price">);
   });
   // "$20 off" and "take 10% off" change the current price; the app does the sum.
   for (const f of out) if (f.role === "discount" && !out.some((o) => o !== f && (o.role === "was" || o.role === "initial"))) adjust.push({ kind: "adjust", sign: -1, cents: f.cents, phase: phaseIn(`${f.label} ${t.slice(-40)}`) });

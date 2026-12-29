@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FactsT } from "@/lib/ai/tasks/compose";
+import type { DesignWireT } from "@/lib/ai/tasks/design";
 import type { StoryOutput } from "@/lib/ai/tasks/story";
 import { fault, type AIMeta } from "@/lib/ai/meta";
 import { ensureSeeded, setDB, StudioDB, db, saveProposal } from "@/lib/db";
@@ -13,11 +14,13 @@ import { visitsInTerm } from "@/lib/engine/frequency";
 import { coreCheck } from "@/lib/composer/changes";
 import { updateSheet } from "@/lib/profit/sheet";
 import type { Proposal } from "@/lib/types";
-import { A, B, B2, C, D, detail, facts, factsA, factsB, factsC, factsD, nothing, paragraph, price, program, stations, term, words, wordsA, wordsB, wordsC } from "./claude";
+import { A, B, B2, C, D, detail, facts, factsA, factsB, factsC, factsD, nothing, pagesFor, paragraph, price, program, stations, term, words, wordsA, wordsB, wordsC } from "./claude";
 
 /** Every request the app makes, and the answers waiting for it. */
 const calls: { path: string; body: Record<string, unknown> }[] = [];
-const queue: (FactsT | StoryOutput | { notes: string; sources: [] } | Error | (() => Promise<unknown>))[] = [];
+const queue: (FactsT | StoryOutput | DesignWireT | { notes: string; sources: [] } | Error | (() => Promise<unknown>))[] = [];
+/** An answer that was meant for the page design, and not for the next request. */
+const forPages = (x: (typeof queue)[number] | undefined) => !!x && (typeof x === "function" || x instanceof Error || "orientation" in x);
 
 vi.mock("@/lib/client", async (original) => {
   const real = (await original()) as typeof import("@/lib/client");
@@ -25,7 +28,8 @@ vi.mock("@/lib/client", async (original) => {
     ...real,
     aiCall: async (path: string, body: Record<string, unknown>) => {
       calls.push({ path, body });
-      const next = queue.shift();
+      // Pages are designed for whatever the text turned out to be, so there is always an answer for them.
+      const next = path === "/api/ai/design" && !forPages(queue[0]) ? pagesFor(body.pieces as Parameters<typeof pagesFor>[0], {}, body as { most: number | null; priceLater: boolean }) : queue.shift();
       if (!next) throw new Error(`Nothing prepared for ${path}`);
       const data = typeof next === "function" ? await next() : next;
       if (data instanceof Error) throw data;
@@ -62,7 +66,7 @@ const labels = (p: Proposal) => understoodStrip(understood(p)).map((x) => x.labe
 describe("the four example deals through the Claude path (prepared answers)", () => {
   it("A: rotating service keeps every count, price and exclusion", async () => {
     const p = await build(A, factsA, wordsA);
-    expect(calls.map((c) => c.path)).toEqual(["/api/ai/compose", "/api/ai/story"]);
+    expect(calls.map((c) => c.path)).toEqual(["/api/ai/compose", "/api/ai/story", "/api/ai/design"]);
     expect(p.programs).toHaveLength(1);
     expect(p.programs[0].equipment).toHaveLength(1);
     expect(p.programs[0].equipment[0]).toMatchObject({ quantity: 120, perVisit: 60, status: "existing", location: "exterior" });
@@ -75,7 +79,7 @@ describe("the four example deals through the Claude path (prepared answers)", ()
     expect(text(p)).toContain("loading docks");
     expect(matchReport(p).findings.filter((f) => f.severity === "fail")).toEqual([]);
     expect(openQuestion(p)).toBeNull();
-    expect(p.chat?.at(-1)).toMatchObject({ mode: "ai", guards: [], source: { provider: "direct", model: "test-model", requestIds: ["req_1", "req_2"] } });
+    expect(p.chat?.at(-1)).toMatchObject({ mode: "ai", guards: [], source: { provider: "direct", model: "test-model", requestIds: ["req_1", "req_2", "req_3"] } });
   });
 
   it("A: wrong facts and invented wording from Claude never reach the quote", async () => {
@@ -317,7 +321,8 @@ describe("revisions change only what was asked", () => {
     expect(q.programs).toEqual(p.programs);
     expect(turn.text).toBe("The opening is more direct.");
     expect(text(q)).toContain("report what each visit finds");
-    expect(turn.changes).toEqual(["Proposal text updated"]);
+    // Every block is new here, so the pages are arranged again as well.
+    expect(turn.changes).toEqual(["Proposal text updated", "Pages designed again"]);
     expect(q.quote).toEqual(p.quote);
   });
 
@@ -370,7 +375,7 @@ describe("failures, retries and late answers", () => {
     expect(await db().versions.where("proposalId").equals(p.id).count()).toBe(0);
     queue.push(wordsA);
     const { proposal: q } = await ask("Make it weekly", { proposalId: p.id, turnId: "turn_x", resume: e.resume });
-    expect(calls.map((c) => c.path)).toEqual(["/api/ai/compose", "/api/ai/story", "/api/ai/story"]);
+    expect(calls.map((c) => c.path)).toEqual(["/api/ai/compose", "/api/ai/story", "/api/ai/story", "/api/ai/design"]);
     expect(q.programs[0].frequency.kind).toBe("weekly");
     // The same request arriving once more changes nothing and costs nothing.
     calls.length = 0;
@@ -438,5 +443,54 @@ describe("one section at a time", () => {
     const { proposal: q } = await revise(saved, "Rewrite everything in a warmer tone", nothing("Rewrote it.", { wording: "all" }), words([paragraph("A different opening about the loading docks."), { kind: "callout", id: target.id!, priority: 1, title: "Changed", text: "Changed.", emphasis: "" }]));
     expect(q.story!.blocks.find((b) => b.id === target.id)).toEqual(target);
     await expect(rewriteBlock({ proposalId: q.id, blockId: target.id!, title: "x", instruction: "Shorter" })).rejects.toThrow(/locked/);
+  });
+});
+
+describe("devices keep the rep's words from the request to the quote", () => {
+  const E = "Two page proposal for Maple Row Foods, a food production plant in Toledo, OH. Mice were reported near receiving. Weekly service. 24 exterior bait stations and 18 interior glue boards, all already on site, all checked at every visit. $310 per visit for 12 months, no setup fee.";
+  /** The exact list real Claude gave for this request. */
+  const boards = { id: "", program: "p0", kind: "other", name: "Interior glue boards", location: "interior", status: "existing", quantity: 18, perVisit: 0, quote: "18 interior glue boards", perVisitQuote: "all checked at every visit" } as const;
+  const factsE = (over: Partial<(typeof factsA)["devices"][number]> = {}) =>
+    facts({
+      details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH")],
+      facility: "large_industrial",
+      findings: ["Mice were reported near receiving."],
+      programs: [program({ name: "Weekly Rodent Control Program", services: ["rodent", "exterior_baiting", "interior_trapping"], frequency: "weekly", quote: "Weekly service." })],
+      devices: [stations({ status: "existing", quantity: 24, quote: "24 exterior bait stations", perVisitQuote: "all checked at every visit" }), { ...boards, ...over }],
+      prices: [price("per_visit", 310, "$310 per visit"), price("first_service", 0, "no setup fee")],
+      terms: [term("agreement_months", "for 12 months", { value: 12 })],
+      length: "two_page",
+    });
+  const wordsE = words([paragraph("Mice were reported near receiving at Maple Row Foods. Every week we check the 24 exterior bait stations and the 18 interior glue boards already on site."), { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Weekly service", bullets: ["Open and check each device."] }] }]);
+  const devices = (p: Proposal) => p.programs[0].equipment.map((e) => [e.quantity, e.name, e.status]);
+
+  it("glue boards stay existing glue boards, however Claude files them", async () => {
+    for (const over of [{}, { kind: "insect_monitor" as const }, { name: "Glue board" }]) {
+      const p = await build(E, factsE(over), wordsE);
+      expect(devices(p)).toEqual([[24, "Exterior rodent bait station", "existing"], [18, "Interior glue boards", "existing"]]);
+      expect(matchReport(p).findings.filter((f) => f.severity === "fail").map((f) => f.title)).toEqual([]);
+      expect(labels(p).join(" ")).toMatch(/18 existing glue boards/);
+      expect(text(p)).not.toMatch(/insect monitor/i);
+      const story = calls.findLast((c) => c.path === "/api/ai/story")!.body as { facts: { programs: { devices: { what: string; alreadyOnSite: number }[] }[] } };
+      expect(story.facts.programs[0].devices.map((d) => [d.what, d.alreadyOnSite])).toEqual([["exterior bait stations", 24], ["interior glue boards", 18]]);
+    }
+  });
+
+  it("a later change to the boards changes that line", async () => {
+    const p = await build(E, factsE(), wordsE);
+    const { proposal: q } = await revise(p, "Make it 22 glue boards.", nothing("Changed the count.", { devices: [{ ...boards, id: "d1", quantity: 22, quote: "22 glue boards", perVisitQuote: "" }], wording: "some" }), wordsE);
+    expect(devices(q)).toEqual([[24, "Exterior rodent bait station", "existing"], [22, "Interior glue boards", "existing"]]);
+  });
+
+  it("inside monitors and outside stations, as a rep types it", async () => {
+    const p = await build("Packaging plant. Quality manager reported mice near receiving. 14 inside monitors. 18 outside stations. Equipment $840. Twice a month at $215 a visit. Make it customer facing.", facts({
+      details: [detail("property_type", "Packaging plant", "Packaging plant")],
+      findings: ["The quality manager reported mice near receiving."],
+      programs: [program({ name: "Rodent Service", frequency: "twice_monthly", quote: "Twice a month" })],
+      devices: [{ ...boards, kind: "insect_monitor", name: "Interior monitors", status: "not_stated", quantity: 14, quote: "14 inside monitors", perVisitQuote: "" }, stations({ quantity: 18, quote: "18 outside stations" })],
+      prices: [price("per_visit", 215, "Twice a month at $215 a visit"), price("equipment_once", 840, "Equipment $840", { label: "Equipment" })],
+    }), wordsA);
+    expect(p.programs[0].equipment.map((e) => [e.quantity, e.name])).toEqual([[14, "Interior monitors"], [18, "Exterior rodent bait station"]]);
+    expect(money(p)).toEqual([[21500, "visit"], [84000, "once"]]);
   });
 });

@@ -8,7 +8,7 @@ import type { FactsT } from "../../src/lib/ai/tasks/compose";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
-import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
+import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, pagesFor, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
 
 /** The part of a browser page this file uses, so the app does not depend on the test browser. */
 interface Route {
@@ -140,12 +140,20 @@ function repliesFor(text: string): RepliesT {
   };
 }
 
+/** Step three: a sensible page for every piece, inside the limits the rep asked for. */
+function designFor(text: string) {
+  const size = (full: string, half: string) => ({ full: Number(full) / 100, half: Number(half) / 100 });
+  const pieces = [...text.matchAll(/^- (\S+) \((\S+), (required|optional)\) portrait ([\d.]+)% full width, ([\d.]+)% half; landscape ([\d.]+)% full, ([\d.]+)% half/gm)].map((m) => ({ id: m[1], kind: m[2], required: m[3] === "required", portrait: size(m[4], m[5]), landscape: size(m[6], m[7]) }));
+  return pagesFor(pieces, {}, { most: Number(/PAGE LIMIT: at most (\d+)/.exec(text)?.[1]) || null, priceLater: /no price on the first page/.test(text) });
+}
+
 const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
   if (has("samePrice")) return readingFor(text);
   if (has("replies")) return repliesFor(text);
   if (has("prices")) return factsFor(text);
   if (has("blocks")) return storyFor(text);
+  if (has("orientation")) return designFor(text);
   return null;
 };
 

@@ -52,6 +52,8 @@ export interface SeparateCharge {
   basis: "once" | "visit" | "month";
   kind: NonNullable<LineItem["kind"]>;
   shared?: boolean;
+  /** The price of one, when several were bought at the same price. */
+  each?: Cents;
 }
 
 export interface ProgramPricingResult {
@@ -86,7 +88,7 @@ export function resolveRate(p: Pick<Proposal, "laborRateOverrideCents" | "custom
 export const isSeparate = (l: LineItem, override: PriceOverride | null) => l.approved && l.amountCents > 0 && (l.separate ?? override != null);
 
 export function separateCharges(pr: ServiceProgram): SeparateCharge[] {
-  const of = (l: LineItem, phase: "initial" | "recurring"): SeparateCharge => ({ id: l.id, label: l.label, description: l.description, cents: l.amountCents, phase, basis: l.basis ?? (phase === "initial" ? "once" : "visit"), kind: l.kind ?? "other", shared: l.shared });
+  const of = (l: LineItem, phase: "initial" | "recurring"): SeparateCharge => ({ id: l.id, label: l.label, description: l.description, cents: l.amountCents, phase, basis: l.basis ?? (phase === "initial" ? "once" : "visit"), kind: l.kind ?? "other", shared: l.shared, ...(l.pieces && l.pieces.count > 1 && l.pieces.count * l.pieces.each === l.amountCents ? { each: l.pieces.each } : {}) });
   return [
     ...pr.pricing.additionalInitial.filter((l) => isSeparate(l, pr.pricing.initialOverride)).map((l) => of(l, "initial")),
     ...(pr.chargeType === "recurring" ? pr.pricing.additionalRecurring.filter((l) => isSeparate(l, pr.pricing.recurringOverride)).map((l) => of(l, "recurring")) : []),

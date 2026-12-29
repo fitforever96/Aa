@@ -27,8 +27,13 @@ export interface PdfQAResult {
   ranAt: string;
   pageCount: number;
   checks: QCCheck[];
-  pages: { index: number; chars: number; images: number; minX: number; maxX: number; minY: number; maxY: number; issues: string[] }[];
+  pages: { index: number; chars: number; images: number; minX: number; maxX: number; minY: number; maxY: number; issues: string[]; text?: string; wide?: boolean }[];
+  /** Photos in the file. Floor plans and drawings are not counted. */
+  pictures?: number;
 }
+
+/** What the comparison with the instructions reads in a finished file. */
+export const fileOf = (pdf: PdfQAResult | null | undefined) => ({ pdfText: pdf?.text ?? null, pages: pdf?.pages.map((x) => x.text ?? ""), pictures: pdf?.pictures });
 
 /** Every block of text in a story, so Claude-written story copy goes through the same writing and legal checks. */
 export function storyText(story: NonNullable<Proposal["story"]>): string {
@@ -73,7 +78,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   const all = texts.map((x) => x.text).join("\n");
 
   // ───── Matches your instructions ─────
-  const match = matchReport(p, { pdfText: pdf?.text });
+  const match = matchReport(p, fileOf(pdf));
   const said = termsOf(p).length > 0;
   const words = (f: Finding[]) => f.slice(0, 4).map((x) => `${x.title}: ${x.found}`).join(" ");
   const verdict = (f: Finding[]): QCStatus => (f.some((x) => x.severity === "fail") ? "fail" : f.length ? "warn" : "pass");

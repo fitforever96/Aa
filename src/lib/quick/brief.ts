@@ -1,4 +1,4 @@
-import type { Address, AssumptionVersion, EquipmentItem, FrequencySpec, PropertyModel, Proposal, ServiceCategory, ServiceProgram, Settings, VerifiedCapability } from "../types";
+import type { Address, AssumptionVersion, DocLength, EquipmentItem, FrequencySpec, PropertyModel, Proposal, ServiceCategory, ServiceProgram, Settings, VerifiedCapability } from "../types";
 import { detectServices, normalizeNumberWords, parseIntake } from "../commands/parse";
 import { dollarsToCents, formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
@@ -256,6 +256,8 @@ export interface BuildDeps {
   version: AssumptionVersion;
   catalog: EquipmentItem[];
   capabilities: VerifiedCapability[];
+  /** The length picked for this proposal. Without one, the job decides. */
+  length?: DocLength;
 }
 
 export interface QuickBuild {

@@ -5,34 +5,41 @@ import clsx from "clsx";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { Callout, Card, SectionTitle, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { aiStory } from "@/lib/aiActions";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
-import { useEngine, useSettings } from "@/lib/client";
-import { relTime } from "@/lib/client";
+import { composeTurn, TurnError } from "@/lib/composer/run";
+import { relTime, useEngine } from "@/lib/client";
 import type { Proposal } from "@/lib/types";
+import type { Commit } from "./types";
 
 const LAYOUTS = [
-  { value: "story", label: "Portrait proposal", desc: "Dense, argument-driven pages like your own proposals. Recommended." },
+  { value: "designed", label: "Designed for this job", desc: "Claude arranges the pages for this customer. Recommended." },
+  { value: "story", label: "Portrait proposal", desc: "Dense portrait pages in one fixed style." },
   { value: "classic", label: "Classic landscape", desc: "Designed cover and one section per block." },
 ] as const;
 
-/** Layout choice and the Claude-written story for the portrait layout. */
-export function LayoutCard({ p, update, replace }: { p: Proposal; update: (fn: (d: Proposal) => void) => void; replace: (p: Proposal) => void }) {
-  const settings = useSettings();
+/** Layout choice, and one box to tell Claude what should read or look different. */
+export function LayoutCard({ p, update, commit }: { p: Proposal; update: (fn: (d: Proposal) => void) => void; commit: Commit }) {
   const engine = useEngine();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [instruction, setInstruction] = useState("");
+  const [ask, setAsk] = useState("");
   const layout = p.document.options.layout ?? "story";
+  const written = p.story?.source === "ai";
 
-  const write = async () => {
+  // The same path as a message in the chat: checked against the quote, listed in the history, and undone the same way.
+  const run = async () => {
     setBusy(true);
     try {
-      const r = await aiStory(p, settings, instruction || undefined);
-      replace(r.proposal);
-      toast(r.removed.length ? `Claude wrote the proposal. ${r.removed.length} ${r.removed.length === 1 ? "sentence" : "sentences"} that didn't match the quote ${r.removed.length === 1 ? "was" : "were"} left out.` : "Claude wrote the proposal. Prices and terms come from your quote.");
+      let said = "";
+      await commit(async () => {
+        const r = await composeTurn({ proposalId: p.id, request: ask.trim() || "Rewrite the text of the proposal for this customer. Keep the deal as it is.", attachments: [], useAI: true, length: p.document.options.length ?? "auto" });
+        said = r.turn.text;
+        return r.proposal;
+      });
+      setAsk("");
+      toast(said || "Done.", "ok");
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Claude couldn't write the proposal", "error");
+      toast(e instanceof TurnError ? `${e.fault.message} ${e.fault.action}` : e instanceof Error ? e.message : "Claude couldn't change the proposal", "error");
     } finally {
       setBusy(false);
     }
@@ -41,29 +48,29 @@ export function LayoutCard({ p, update, replace }: { p: Proposal; update: (fn: (
   return (
     <div>
       <SectionTitle>Layout</SectionTitle>
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid gap-2.5 sm:grid-cols-3">
         {LAYOUTS.map((l) => (
-          <button key={l.value} onClick={() => update((d) => void (d.document.options.layout = l.value))} className={clsx("card p-3 text-left transition", layout === l.value && "!border-red ring-2 ring-red/30")}>
+          <button key={l.value} aria-pressed={layout === l.value} onClick={() => update((d) => void (d.document.options.layout = l.value))} className={clsx("card p-3 text-left transition", layout === l.value && "!border-red ring-2 ring-red/30")}>
             <div className="text-[14px] font-semibold">{l.label}</div>
             <div className="mt-0.5 text-[12px] leading-snug text-ink3">{l.desc}</div>
           </button>
         ))}
       </div>
-      {layout === "story" && (
+      {layout !== "classic" && (
         <Card className="mt-3 space-y-2.5">
-          <div className="text-[13.5px] text-ink2">
-            {p.story?.source === "ai" ? (
-              <>Written by Claude {relTime(p.story.updatedAt)}. Prices, terms and the price summary always come from your approved figures.</>
-            ) : (
-              <>This is standard text from the proposal’s details, not written by Claude yet. Have Claude write it for this specific site:</>
-            )}
+          <div className="text-[13.5px] leading-snug text-ink2">
+            {written ? <>Written by Claude {relTime(p.story!.updatedAt)}. Prices and terms always come from your quote.</> : <>This is standard text from the proposal’s details. Claude hasn’t written it for this customer yet.</>}
+            {layout === "designed" && p.design?.source === "ai" && p.design.reason && <span className="mt-1 block text-ink3">The pages: {p.design.reason}</span>}
           </div>
           {(engine.ready || engine.required) && (
             <>
-              <input className="input" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional direction, e.g. stress the dock doors and night activity" />
-              <div className="flex flex-wrap gap-2">
-                <button className="btn-primary" disabled={busy || !engine.ready} onClick={write}>
-                  {busy ? <Spinner /> : <Sparkles size={16} />} {p.story?.source === "ai" ? "Rewrite with Claude" : "Write with Claude"}
+              <label className="block">
+                <span className="field-label">What should read or look different?</span>
+                <textarea className="input resize-y leading-relaxed" rows={2} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Stress the dock doors. White background, larger headlines, no photos." />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className="btn-primary" disabled={busy || !engine.ready} onClick={() => void run()}>
+                  {busy ? <Spinner /> : <Sparkles size={16} />} {busy ? "Claude is working" : ask.trim() ? "Ask Claude" : written ? "Rewrite with Claude" : "Write with Claude"}
                 </button>
                 {p.story && (
                   <button className="btn-ghost" disabled={busy} onClick={() => update((d) => void (d.story = null))}>
@@ -74,7 +81,7 @@ export function LayoutCard({ p, update, replace }: { p: Proposal; update: (fn: (
               </div>
             </>
           )}
-          {p.story?.source === "ai" && <Callout tone="info">Prices, scope lines and terms update on their own. If you change devices, frequency or scope, sentences that no longer match are listed under Matches your instructions.</Callout>}
+          {written && <Callout tone="info">Prices, scope lines and terms update on their own. If you change devices, frequency or scope, sentences that no longer match are listed under Matches your instructions.</Callout>}
         </Card>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { Proposal, ServiceCategory, Story } from "../types";
+import { MONITORS, TRAPS } from "../quote/devices";
 import { SERVICE_LABELS } from "../engine/assumptions";
 import { frequencyLabel } from "../engine/frequency";
 import { termsOf } from "../quote/ledger";
@@ -29,7 +30,7 @@ export function heroStats(p: Proposal): { value: string; label: string }[] {
   const routes = scopes.flatMap((s) => s.routes);
   if (p.property.apartmentCount) out.push({ value: num(p.property.apartmentCount), label: "Apartments" });
   if (isDeviceJob(p)) {
-    for (const r of routes.slice(0, 2)) out.push({ value: num(r.total), label: `${r.key === "station" ? "Exterior stations" : r.short}` });
+    for (const r of routes.slice(0, 2)) out.push({ value: num(r.total), label: r.key === "station" ? "Exterior stations" : r.short.replace(/^\w/, (c) => c.toUpperCase()) });
     const turn = routes.length === 1 ? routes[0].coverage : null;
     if (turn?.rotates) out.push({ value: num(Math.round(turn.perVisit)), label: "Inspected each visit" });
   } else {
@@ -56,7 +57,8 @@ export function heroFor(p: Proposal): Story["hero"] {
   const routes = scopes.flatMap((s) => s.routes);
   const methods: string[] = [];
   if (routes.some((r) => r.key === "station")) methods.push("Exterior bait stations");
-  if (routes.some((r) => r.key === "tin_cat")) methods.push("Interior trapping");
+  if (routes.some((r) => TRAPS.includes(r.key))) methods.push("Interior trapping");
+  else if (routes.some((r) => MONITORS.includes(r.key) || r.key === "indoor_device")) methods.push("Interior monitoring");
   if (p.programs.some((pr) => rotationCheck(p.property, pr))) methods.push("Apartment rotation");
   if (routes.some((r) => r.coverage.rotates)) methods.push("Planned rotation");
   svc.filter((s) => !RODENT_SERVICES.includes(s)).slice(0, 3).forEach((s) => methods.push(SERVICE_LABELS[s]));

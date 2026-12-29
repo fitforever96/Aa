@@ -5,7 +5,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { downloadBlob, safeFileName, shareOrDownload } from "./client";
 import { db, snapshotVersion } from "./db";
 import type { Fitted } from "./pdf/fit";
-import { exportConflicts, runQC, type PdfQAResult } from "./qc";
+import { exportConflicts, fileOf, runQC, type PdfQAResult } from "./qc";
 import { documentKey, hashOf } from "./quote/key";
 import { matchReport, type MatchReport } from "./quote/match";
 import type { Proposal } from "./types";
@@ -70,7 +70,7 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
 
   const current = !!pdf && pdf.key === key;
   const checks = useMemo(() => (proposal ? runQC(proposal, current ? pdf!.qa : null) : []), [proposal, current, pdf]);
-  const report = useMemo<MatchReport | null>(() => (proposal ? matchReport(proposal, { pdfText: current ? pdf!.qa.text : null }) : null), [proposal, current, pdf]);
+  const report = useMemo<MatchReport | null>(() => (proposal ? matchReport(proposal, fileOf(current ? pdf!.qa : null)) : null), [proposal, current, pdf]);
   const blocking = useMemo(() => exportConflicts(checks), [checks]);
   const canExport = current && !paused && !rendering && !blocking.length;
 
@@ -78,7 +78,7 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
     async (mode: "share" | "download"): Promise<ExportResult> => {
       const p = now.current.proposal;
       if (!p || !pdf || !canExport) return "blocked";
-      await snapshotVersion(p, `Exported customer PDF (${pdf.qa.pageCount} ${pdf.qa.pageCount === 1 ? "page" : "pages"})`);
+      await snapshotVersion(p, `Exported customer PDF (${pdf.qa.pageCount} ${pdf.qa.pageCount === 1 ? "page" : "pages"}${pdf.previews.length > pdf.qa.pageCount ? " and the agreement" : ""})`);
       const name = `${safeFileName(`${p.customer.name || p.property.name} ${p.title}`)}.pdf`;
       if (mode === "download") {
         downloadBlob(pdf.blob, name);

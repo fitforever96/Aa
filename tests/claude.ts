@@ -1,7 +1,9 @@
+import type { z } from "zod";
 import type { FactsT } from "@/lib/ai/tasks/compose";
+import type { Body as DesignBody, DesignWireT } from "@/lib/ai/tasks/design";
 import type { BlockOutT, StoryOutput } from "@/lib/ai/tasks/story";
 
-/** Stand-ins for Claude's two answers, in the exact shape the API is asked for. Not a live test. */
+/** Stand-ins for Claude's three answers, in the exact shape the API is asked for. Not a live test. */
 
 type Program = FactsT["programs"][number];
 type Device = FactsT["devices"][number];
@@ -91,3 +93,40 @@ export const factsD = facts({
   terms: [term("agreement_months", "for 9 months", { value: 9 }), term("no_interior", "nothing inside the building")],
   length: "one_page",
 });
+
+// ───────────────────────── Prepared pages ─────────────────────────
+
+type Piece = Pick<z.infer<typeof DesignBody>["pieces"][number], "id" | "kind" | "required" | "portrait" | "landscape">;
+/** Pieces that read well in half a page. */
+const HALF = ["callout", "checks", "steps", "stats", "photo", "next", "guarantee", "bigNumber", "note"];
+
+/** A usable page design for whatever pieces the app sends: in their order, two halves side by side where that fits. */
+export function pagesFor(pieces: Piece[], over: Partial<DesignWireT> = {}, limits: { most?: number | null; priceLater?: boolean } = {}): DesignWireT {
+  const orientation = over.orientation ?? "portrait";
+  const size = (x: Piece, w: "full" | "half") => x[orientation][w];
+  type Band = DesignWireT["pages"][number]["bands"][number];
+  const col = (width: number, ids: string[], tone: "plain" | "panel" = "plain") => ({ width, tone, ids });
+  const bands: { band: Band; size: number; price: boolean }[] = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const [a, b] = [pieces[i], pieces[i + 1]];
+    const price = a.kind === "prices" || a.kind === "options" || a.kind === "schedules";
+    if (a.kind !== "cover" && b && HALF.includes(a.kind) && HALF.includes(b.kind)) {
+      bands.push({ band: { columns: [col(50, [a.id]), col(50, [b.id])] }, size: Math.max(size(a, "half"), size(b, "half")) + 0.04, price: false });
+      i++;
+    } else bands.push({ band: { columns: [col(100, [a.id])] }, size: size(a, "full") + 0.04, price });
+  }
+  const total = bands.reduce((n, x) => n + x.size, 0);
+  const each = limits.most ? Math.max(1, total / limits.most) : 0.98;
+  const pages: DesignWireT["pages"] = [{ label: "Overview", inverse: false, bands: [] }];
+  let used = 0;
+  for (const x of bands) {
+    const full = used + x.size > each && pages.at(-1)!.bands.length > 0 && !(limits.most && pages.length >= limits.most);
+    if (full || (x.price && limits.priceLater && pages.length === 1)) {
+      pages.push({ label: x.price ? "Investment" : "Details", inverse: false, bands: [] });
+      used = 0;
+    }
+    pages.at(-1)!.bands.push(x.band);
+    used += x.size;
+  }
+  return { reason: "The concern comes first, then the plan that answers it, then the price.", orientation, backdrop: "#FFFFFF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", headlines: "Lato", titleScale: 2.2, coverPhoto: "", pages, leaveOut: [], ...over };
+}

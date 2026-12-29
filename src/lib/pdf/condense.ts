@@ -1,4 +1,4 @@
-import type { DocLength, ProposalSection, SectionType } from "../types";
+import type { DocLength, ProposalDocument, ProposalSection, SectionType } from "../types";
 
 /**
  * Length options for the customer PDF. Every length carries the same topics (site,
@@ -8,6 +8,7 @@ import type { DocLength, ProposalSection, SectionType } from "../types";
  */
 
 export const LENGTH_OPTIONS: { value: DocLength; label: string; hint: string }[] = [
+  { value: "auto", label: "Auto", hint: "As many pages as this job needs" },
   { value: "one_page", label: "1 page", hint: "Everything on a single page" },
   { value: "two_page", label: "2 pages", hint: "Summary page plus details" },
   { value: "short", label: "Short", hint: "Cover plus about 3 pages" },
@@ -15,10 +16,18 @@ export const LENGTH_OPTIONS: { value: DocLength; label: string; hint: string }[]
 ];
 
 /** Page budget (including the cover where there is one). null = no limit. */
-export const PAGE_TARGET: Record<DocLength, number | null> = { one_page: 1, two_page: 2, short: 4, full: null };
+export const PAGE_TARGET: Record<DocLength, number | null> = { auto: null, one_page: 1, two_page: 2, short: 4, full: null };
 
 /** Condense levels tried in order until the document fits its page budget. */
-export const FIT_LEVELS: Record<DocLength, number[]> = { one_page: [1, 2, 3, 4, 5], two_page: [0, 1, 2, 3, 4], short: [0, 1, 2, 3], full: [0] };
+export const FIT_LEVELS: Record<DocLength, number[]> = { auto: [0], one_page: [1, 2, 3, 4, 5], two_page: [0, 1, 2, 3, 4], short: [0, 1, 2, 3], full: [0] };
+
+type LengthChoice = Pick<ProposalDocument["options"], "length" | "pages">;
+/** Most pages the rep allows, or null when the job decides. An exact page count beats a length. */
+export const pageLimit = (o: LengthChoice): number | null => o.pages || (o.length && PAGE_TARGET[o.length]) || null;
+/** The length in words: "3 pages", "Auto". */
+export const lengthName = (o: LengthChoice): string => (o.pages ? `${o.pages} ${o.pages === 1 ? "page" : "pages"}` : (LENGTH_OPTIONS.find((x) => x.value === (o.length ?? "full"))?.label ?? ""));
+/** The closest length for the two earlier layouts, which only know these four. */
+export const plainLength = (o: LengthChoice): Exclude<DocLength, "auto"> => (o.pages ? (o.pages === 1 ? "one_page" : o.pages === 2 ? "two_page" : o.pages <= 4 ? "short" : "full") : !o.length || o.length === "auto" ? "full" : o.length);
 
 /** Contractual wording is never shortened below its first full paragraph, and items keep every title. */
 const CONTRACTUAL: SectionType[] = ["exclusions", "customer_responsibilities", "triple_guarantee", "investment", "specialty_services"];

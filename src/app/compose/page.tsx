@@ -20,18 +20,20 @@ import { REFRESH } from "@/lib/negotiation/apply";
 import { movesFromFinding } from "@/lib/negotiation/moves";
 import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
 import { useKeyboardInset } from "@/components/dialog";
+import { pickLength } from "@/components/LengthPicker";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { getRecognition, type Rec } from "@/components/VoiceInput";
-import { db, restoreVersion, saveProposal, updateSettings } from "@/lib/db";
-import { useEngine, useSettings, type EngineState } from "@/lib/client";
+import { db, restoreVersion, saveProposal } from "@/lib/db";
+import { useEngine, type EngineState } from "@/lib/client";
 import { fault, providerLabel } from "@/lib/ai/meta";
+import { LENGTH_REQUEST } from "@/lib/composer/length";
 import { dropPending, findPending, keepPending, newPending, type PendingTurn } from "@/lib/composer/pending";
 import { composeTurn, prepareAttachment, TurnError, wantsLookup, type ComposeStep, type PreparedAttachment } from "@/lib/composer/run";
 import { playBuildDone, playBuildStart, playBuildStep, prepareBuildSounds, unlockBuildSounds } from "@/lib/chime";
-import { LENGTH_OPTIONS } from "@/lib/pdf/condense";
+import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { Finding } from "@/lib/quote/match";
-import type { ChatTurn, DocLength } from "@/lib/types";
+import type { ChatTurn, DocLength, ProposalDocument } from "@/lib/types";
 
 /** Same id the on-device AI uses for the governing proposal standard. */
 const MASTER_MEMORY_ID = "doc_master_memory";
@@ -49,6 +51,7 @@ const STEP_LABEL: Record<ComposeStep, string> = {
   compose: "Claude is reading the deal terms",
   apply: "Checking every number against your words",
   write: "Claude is writing the proposal",
+  design: "Claude is designing the pages",
   check: "Checking core information",
 };
 
@@ -68,7 +71,7 @@ function stepsFor(useAI: boolean, first: boolean, lookup: boolean): Working["ste
     { key: "compose", label: first ? "Building with the offline engine" : "Applying your change" },
     { key: "check", label: STEP_LABEL.check },
   ];
-  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? "Claude is revising the wording" : STEP_LABEL[k] }));
+  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "design", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? "Claude is revising the wording" : STEP_LABEL[k] }));
 }
 
 export default function ComposePage() {
@@ -83,7 +86,6 @@ function Composer() {
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
-  const settings = useSettings();
   const engine = useEngine();
 
   const [localId, setLocalId] = useState<string | null>(null);
@@ -108,7 +110,9 @@ function Composer() {
   const [lengthPick, setLengthPick] = useState<DocLength | null>(null);
   const [comparing, setComparing] = useState<ChatTurn | null>(null);
   const [panel, setPanel] = useState<{ kind: "profit" } | { kind: "negotiate"; start?: Start } | null>(null);
-  const length: DocLength = proposal?.document.options.length ?? lengthPick ?? settings?.defaults.docLength ?? "two_page";
+  // A picked length belongs to one proposal. Every new one starts with the pages its job needs.
+  const lengths: LengthSet = proposal ? proposal.document.options : { length: lengthPick ?? "auto" };
+  const length = lengths.length ?? "full";
   const busy = !!working && !working.resolved;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abort = useRef<AbortController | null>(null);
@@ -198,6 +202,7 @@ function Composer() {
       await new Promise((res) => setTimeout(res, Math.max(0, minMs - (performance.now() - last))));
       if (first) {
         setLocalId(r.proposal.id);
+        setLengthPick(null);
         router.replace(`/compose?id=${r.proposal.id}`);
         setWorking((w) => (w ? { ...w, resolved: true } : w));
         setBuildDone(true);
@@ -260,11 +265,18 @@ function Composer() {
   }, [engine, params, router]);
   sendRef.current = send;
 
-  const chooseLength = async (v: DocLength) => {
-    setLengthPick(v);
-    void updateSettings((s) => void (s.defaults.docLength = v));
-    // On an existing proposal the length changes the document right away: same information, condensed to fit.
-    if (proposal && !busy) await saveProposal({ ...proposal, document: { ...proposal.document, options: { ...proposal.document.options, length: v } } });
+  /** The same words on more or fewer pages, right away. */
+  const refit = async (v: DocLength) => {
+    if (!proposal || busy) return;
+    const next = structuredClone(proposal);
+    pickLength(next.document.options, v);
+    await saveProposal(next);
+  };
+  const chooseLength = (v: DocLength) => {
+    if (!proposal) return setLengthPick(v);
+    // Claude writes and designs for the new length. Without a connection the pages are only fitted again.
+    if (engine.ready && proposal.document.options.layout !== "classic") void send(newPending(proposal.id, LENGTH_REQUEST[v], [], false));
+    else void refit(v);
   };
 
   const undo = async (t: ChatTurn) => {
@@ -350,7 +362,7 @@ function Composer() {
             clearAnswering={() => setAnswering(null)}
             busy={busy}
             engine={engine}
-            length={length}
+            length={lengths}
             onLength={chooseLength}
             onSend={() => void send()}
             onStop={() => abort.current?.abort()}
@@ -387,10 +399,10 @@ function Composer() {
         </div>
         {proposal && (
           <div id="understood" className="scroll-mt-24">
-            <UnderstoodCard proposal={proposal} busy={busy} onAnswer={ask} />
+            <UnderstoodCard proposal={proposal} busy={busy} onAnswer={ask} onSay={engine.ready || engine.required ? (text) => void send(newPending(proposal.id, text, [], false)) : undefined} />
           </div>
         )}
-        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} engine={engine} onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })} onLength={(l) => void chooseLength(l)} onProfit={() => setPanel({ kind: "profit" })} onNegotiate={negotiate} />}
+        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} engine={engine} onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })} onLength={(l) => void refit(l)} onProfit={() => setPanel({ kind: "profit" })} onNegotiate={negotiate} />}
         {proposal && <CompareSheet proposal={proposal} turn={comparing} onClose={() => setComparing(null)} />}
         {proposal && panel?.kind === "profit" && <ProfitSheet proposal={proposal} onClose={() => setPanel(null)} onNegotiate={() => negotiate()} onQuote={() => router.push(`/proposal?id=${proposal.id}&step=5`)} />}
         {proposal && panel?.kind === "negotiate" && (
@@ -768,7 +780,7 @@ function Dock(props: {
   clearAnswering: () => void;
   busy: boolean;
   engine: EngineState;
-  length: DocLength;
+  length: LengthSet;
   onLength: (v: DocLength) => void;
   onSend: () => void;
   onStop: () => void;
@@ -929,7 +941,8 @@ function Dock(props: {
 }
 
 /** Compact length control for the dock: a HUD menu that opens upward. */
-function LengthMenu({ value, onChange, disabled }: { value: DocLength; onChange: (v: DocLength) => void; disabled: boolean }) {
+type LengthSet = Pick<ProposalDocument["options"], "length" | "pages">;
+function LengthMenu({ value, onChange, disabled }: { value: LengthSet; onChange: (v: DocLength) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -938,12 +951,12 @@ function LengthMenu({ value, onChange, disabled }: { value: DocLength; onChange:
     window.addEventListener("pointerdown", away);
     return () => window.removeEventListener("pointerdown", away);
   }, [open]);
-  const label = LENGTH_OPTIONS.find((o) => o.value === value)?.label ?? "";
+  const on = value.pages ? null : (value.length ?? "full");
   return (
     <div ref={ref} className="relative">
       <button className="hud-mono flex min-h-[32px] items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 text-[10px] uppercase text-ink2 transition hover:border-white/20" onClick={() => setOpen(!open)} disabled={disabled} aria-haspopup="menu" aria-expanded={open}>
         <span className="text-ink3">Length</span>
-        <span className="font-semibold text-ink">{label}</span>
+        <span className="font-semibold text-ink">{lengthName(value)}</span>
         <ChevronDown size={11} className={clsx("text-ink3 transition-transform duration-300", open && "rotate-180")} />
       </button>
       {open && (
@@ -952,14 +965,14 @@ function LengthMenu({ value, onChange, disabled }: { value: DocLength; onChange:
             <button
               key={o.value}
               role="menuitemradio"
-              aria-checked={o.value === value}
+              aria-checked={o.value === on}
               onClick={() => {
                 onChange(o.value);
                 setOpen(false);
               }}
-              className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition", o.value === value ? "bg-red/[0.12]" : "hover:bg-surface2")}
+              className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition", o.value === on ? "bg-red/[0.12]" : "hover:bg-surface2")}
             >
-              <span className={clsx("h-1.5 w-1.5 shrink-0 rounded-full", o.value === value ? "bg-red shadow-[0_0_6px_rgba(228,0,43,0.9)]" : "bg-white/20")} />
+              <span className={clsx("h-1.5 w-1.5 shrink-0 rounded-full", o.value === on ? "bg-red shadow-[0_0_6px_rgba(228,0,43,0.9)]" : "bg-white/20")} />
               <span className="min-w-0">
                 <span className="block text-[13.5px] font-semibold">{o.label}</span>
                 <span className="block text-[11.5px] leading-snug text-ink3">{o.hint}</span>

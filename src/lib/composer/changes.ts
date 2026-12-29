@@ -2,8 +2,10 @@ import type { Proposal } from "../types";
 import { formatMoney } from "../engine/money";
 import { priceProposal } from "../engine/pricing";
 import { frequencyLabel } from "../engine/frequency";
-import { LENGTH_OPTIONS } from "../pdf/condense";
-import { chargesOf, UNIT_LABEL } from "../quote/charges";
+import { lengthName } from "../pdf/condense";
+import { chargesOf, includedOf, UNIT_LABEL } from "../quote/charges";
+import { displayLabel } from "../quote/display";
+import { termsOf } from "../quote/ledger";
 import { blockTexts } from "../quote/match";
 import { isAppBlock } from "../story/blocks";
 import { storyOf } from "../story/resolve";
@@ -26,6 +28,8 @@ function fields(p: Proposal): Map<string, { group: ChangeGroup; label: string; v
   const a = p.property.address;
   set("customer", "site", "Customer", p.customer.name);
   set("address", "site", "Address", [a.line1, a.city, a.state].filter(Boolean).join(", "));
+  set("kind", "site", "Kind of site", p.property.propertyType);
+  set("audience", "site", "Written for", p.reader?.audience ?? "");
   set("programs", "scope", "Services", p.programs.map((x) => x.name).join(", "));
   const several = p.programs.length > 1;
   for (const pr of p.programs) {
@@ -40,13 +44,15 @@ function fields(p: Proposal): Map<string, { group: ChangeGroup; label: string; v
   }
   for (const c of chargesOf(p)) {
     const name = p.programs.find((x) => x.id === c.programId)?.name;
-    const label = c.phase === "recurring" ? `${name} · recurring price` : c.phase === "initial" ? `${name} · ${c.unit === "project" ? "project total" : "initial service"}` : c.shared ? c.label : c.phase === "equipment" ? `${name} · equipment` : c.label;
-    set(`price:${c.lineId ?? `${c.programId}:${c.phase}`}`, "price", label, `${formatMoney(c.cents)}${c.unit === "visit" || c.unit === "month" ? ` ${UNIT_LABEL[c.unit]}` : ""}`);
+    const label = c.phase === "recurring" ? `${name} · recurring price` : c.phase === "initial" ? `${name} · ${c.unit === "project" ? "project total" : "initial service"}` : c.shared || (c.phase === "equipment" && !several) ? c.label : c.phase === "equipment" ? `${name} · ${c.label.toLowerCase()}` : c.label;
+    set(`price:${c.lineId ?? (c.phase === "equipment" ? c.id : `${c.programId}:${c.phase}`)}`, "price", label, `${formatMoney(c.cents)}${c.unit === "visit" || c.unit === "month" ? ` ${UNIT_LABEL[c.unit]}` : ""}${c.each != null ? ` (${formatMoney(c.each)} each)` : ""}`);
   }
+  for (const x of includedOf(p)) set(`price:${x.programId}:recurring`, "price", `${p.programs[x.program].name} · ${p.programs[x.program].chargeType === "one_time" ? "project total" : "recurring price"}`, "Included");
   set("fees", "terms", "Fees", feesNote(p));
   set("excluded", "terms", "Not included", saleExclusions(p).join(" "));
   set("guarantee", "terms", "Triple Guarantee", p.document.sections.some((s) => s.type === "triple_guarantee" && s.enabled) ? "Included" : "");
-  set("length", "format", "Length", LENGTH_OPTIONS.find((o) => o.value === (p.document.options.length ?? "full"))?.label ?? "");
+  set("length", "format", "Length", lengthName(p.document.options));
+  set("shown", "format", "Shown in the PDF", termsOf(p).filter((t) => t.kind === "display" && t.show !== "look").map(displayLabel).join(", "));
   return m;
 }
 
@@ -99,6 +105,7 @@ export function diff(a: Proposal, b: Proposal): string[] {
   const out = compareQuotes(a, b).map((c) => `${c.label}: ${c.before || "none"} → ${c.after || "none"}`);
   if (a.title !== b.title && !out.length) out.push(`Title: ${a.title} → ${b.title}`);
   if (compareWording(a, b).length) out.push("Proposal text updated");
+  if (b.design && JSON.stringify(a.design?.plan ?? null) !== JSON.stringify(b.design.plan)) out.push("Pages designed again");
   return out;
 }
 
@@ -116,8 +123,10 @@ export function coreCheck(p: Proposal): CoreItem[] {
   const has = (k: (typeof blocks)[number]["kind"]) => blocks.some((b) => b.kind === k);
   const shown = new Set(blocks.flatMap((b) => (b.kind === "priceStrip" ? b.items.map((i) => i.price) : b.kind === "charge" ? [b.price] : b.kind === "scope" ? b.cards.map((c) => c.price) : [])).map((r) => JSON.stringify(r)));
   // Drafts from earlier versions refer to prices by position instead of by id.
-  const old = (r: unknown) => JSON.stringify(r, (k, v) => (k === "programId" || k === "lineId" ? undefined : v));
-  const missing = chargesOf(p).filter((c) => !shown.has(JSON.stringify(c.ref)) && !shown.has(old(c.ref)));
+  const old = (r: unknown) => JSON.stringify(r, (k, v) => (k === "programId" || k === "lineId" || k === "allocationId" ? undefined : v));
+  // The rep can ask for a document without prices.
+  const hidden = !!p.document.options.show?.noPrices;
+  const missing = hidden ? [] : chargesOf(p).filter((c) => !shown.has(JSON.stringify(c.ref)) && !shown.has(old(c.ref)));
   const rodent = p.programs.some((x) => x.services.some((s) => s === "rodent" || s === "exterior_baiting" || s === "interior_trapping"));
   const devices = p.programs.reduce((n, x) => n + x.equipment.reduce((k, e) => k + e.quantity, 0), 0);
   const lists = blocks.find((b) => b.kind === "twoLists");
@@ -130,11 +139,11 @@ export function coreCheck(p: Proposal): CoreItem[] {
     { item: "Scope of service", ok: has("scope") },
     { item: "Frequency and why it fits", ok: p.programs.every((x) => x.chargeType === "one_time") || (p.programs.every((x) => x.chargeType === "one_time" || !!x.frequency.kind) && (has("callout") || has("checks"))) },
     { item: "Devices", ok: !rodent || devices > 0, note: rodent && !devices ? "Rodent service without a device count." : undefined },
-    { item: "Every price shown", ok: !missing.length, note: missing.length ? `Not shown: ${missing.map((c) => c.label).join("; ")}` : undefined },
+    { item: "Every price shown", ok: !missing.length, note: missing.length ? `Not shown: ${missing.map((c) => c.label).join("; ")}` : hidden ? "Left out, as you asked." : undefined },
     { item: "Billing basis", ok: !unpriced, note: unpriced ? "A recurring program has no recurring price." : undefined },
     { item: "Customer responsibilities", ok: lists?.kind === "twoLists" && lists.left.items.length > 0 },
     { item: "Exclusions", ok: lists?.kind === "twoLists" && lists.right.items.length > 0 },
-    { item: "Price summary", ok: has("priceStrip") },
+    { item: "Price summary", ok: hidden || has("priceStrip"), note: hidden ? "Left out, as you asked." : undefined },
     { item: "Next step", ok: blocks.some((b) => b.kind === "paragraph" && (b.role === "next" || /next step/i.test(b.text))) },
     { item: "Prepared by", ok: p.document.preparedBy.length > 0 },
   ];

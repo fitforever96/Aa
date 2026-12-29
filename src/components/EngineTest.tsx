@@ -17,7 +17,7 @@ export function EngineTest() {
     const t0 = Date.now();
     const secs = () => Math.round((Date.now() - t0) / 1000);
     try {
-      const { data, meta } = await aiCall<FactsT>("/api/ai/compose", { request: "Engine test: one-page general pest proposal for a small office in Lansing, MI. $95 a month.", transcript: [], current: null, accepted: [], lookupNotes: null, attachments: [], defaultLength: "one_page" }, settings);
+      const { data, meta } = await aiCall<FactsT>("/api/ai/compose", { request: "Engine test: one-page general pest proposal for a small office in Lansing, MI. $95 a month.", transcript: [], current: null, accepted: [], lookupNotes: null, attachments: [] }, settings);
       if (!data.prices.some((p) => p.amount === 95)) throw new Error("Claude answered, but the price in the sample request was not in the answer.");
       setState({ ok: `The proposal engine works. ${providerLabel(meta)} answered in ${secs()} s with the right price.` });
     } catch (e) {

@@ -88,7 +88,7 @@ async function open(device) {
   // Safari's engine reports a page preload that was cut off by moving to another page as an access error.
   // Those files are requested again at the end: only one that really can't be opened is an error.
   const problem = (text) => {
-    const cut = text.match(/\/(localhost:\d+\/\S+__next\.\S+\.txt\?_rsc=\S+) due to access control checks/)?.[1];
+    const cut = text.match(/\/(localhost:\d+\/Aa\/\S*) due to access control checks/)?.[1];
     if (cut) s.preloads.add(`http://${cut}`);
     else s.errors.push(clean(text).slice(0, 300));
   };

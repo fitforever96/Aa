@@ -1,6 +1,7 @@
 import type { ID, Proposal, ProposalSection, ScopeCard, Story, StoryBlock } from "../types";
 import { firstSentences } from "../pdf/condense";
-import { chargesOf, UNIT_CAPTION, type Charge } from "../quote/charges";
+import { captionOf, chargesOf, includedOf, type Charge } from "../quote/charges";
+import { shownTotals } from "../quote/totals";
 import { feesNote, nextStepFor, saleExclusions, scopeOf } from "../writer/scope";
 import { responsibilitiesFor } from "../writer/plan";
 import { distinct, saidIn, similarity } from "../writer/text";
@@ -45,25 +46,35 @@ export function chargeLabel(p: Proposal, c: Charge): string {
   const pr = p.programs.find((x) => x.id === c.programId);
   const name = p.programs.length > 1 && pr && !c.shared ? `${pr.name} · ` : "";
   if (c.phase === "initial") return `${name}${c.unit === "project" ? "Project total" : "Initial service"}`;
-  if (c.phase === "recurring" || c.phase === "equipment") return name ? `${name}${c.label.replace(/^Service, (\w)/, (_, x: string) => x.toUpperCase())}` : c.label;
+  if (c.phase === "recurring") return `${name}${serviceLabel(c.label, !!name)}`;
+  if (c.phase === "equipment") return `${name}${c.label}`;
   return c.label;
 }
+const serviceLabel = (label: string, named: boolean) => (named ? label.replace(/^Service, (\w)/, (_, x: string) => x.toUpperCase()) : label);
 
-/** Every charge once, with its billing unit, and what does not cost extra. */
+/** Every charge once, with its billing unit, the totals the rep asked for, and what does not cost extra. */
 export function priceBlock(p: Proposal): StoryBlock | null {
-  const items = chargesOf(p)
-    .filter((c) => c.phase !== "option")
-    .map((c) => ({ label: chargeLabel(p, c), price: c.ref, caption: UNIT_CAPTION[c.unit] }));
+  if (p.document.options.show?.noPrices) return null;
+  const place = (id: ID | null, shared?: boolean) => (shared ? p.programs.length : p.programs.findIndex((x) => x.id === id));
+  const items = [
+    ...chargesOf(p)
+      .filter((c) => c.phase !== "option")
+      .map((c) => ({ at: place(c.programId, c.shared), label: chargeLabel(p, c), price: c.ref, caption: captionOf(c) })),
+    ...includedOf(p).map((x) => ({ at: x.program, label: p.programs[x.program].chargeType === "one_time" ? x.label : `${p.programs[x.program].name} · ${serviceLabel(x.label, true)}`, price: { included: x.programId }, caption: "No separate charge" })),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map(({ at: _, ...item }) => item);
   if (!items.length) return null;
+  const totals = shownTotals(p).list.map((t) => ({ label: t.label, price: { total: t.kind }, caption: t.caption, total: true }));
   const note = feesNote(p);
-  return { id: "prices", role: "prices", kind: "priceStrip", priority: 1, items, ...(note ? { note } : {}) };
+  return { id: "prices", role: "prices", kind: "priceStrip", priority: 1, items: [...items, ...totals], ...(note ? { note } : {}) };
 }
 
 /** Optional services, quoted on their own. */
 function optionBlocks(p: Proposal): StoryBlock[] {
   return p.specialtyItems
     .filter((s) => s.approved && s.priceCents != null)
-    .map((s) => ({ id: `option-${s.id}`, role: "options", kind: "charge", priority: 1, title: s.name, price: { specialty: s.name }, priceLabel: s.basis ? ` / ${s.basis.replace(/^per /, "")}` : "", text: s.description }));
+    .map((s) => ({ id: `option-${s.id}`, role: "options", kind: "charge", priority: 1, title: s.name, price: { specialty: s.name }, priceLabel: s.basis && !p.document.options.show?.noPrices ? ` / ${s.basis.replace(/^per /, "")}` : "", text: s.description }));
 }
 
 function guaranteeBlock(sections: ProposalSection[]): StoryBlock | null {

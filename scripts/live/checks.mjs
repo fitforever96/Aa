@@ -137,9 +137,9 @@ export function checkPdf(text, pages, x) {
   // Things no customer document may contain.
   const secret = t.match(/\b(?:profit|margin|commission|labor rate|hourly cost|technician[- ](?:hours|minutes)|person[- ]hours|walk[- ]away|floor price|negotiat\w+|worksheet)\b/i);
   add(out, "pdf_private", "No internal costs, margins or strategy", !secret, secret?.[0] ?? "none");
-  // Step titles are printed in capitals, so "walk" is only matched the way it is written in a sentence.
+  // "Walk the site" can be the title of a step. The promise is a walk with somebody, inside one sentence.
   const extra = promised(t, /\b(?:walk-?through|(?:staff|team|employee) training|(?:review|quarterly|annual|kick-?off) meetings?|business review|(?:site|station|device|placement) map|free of charge|complimentary|at no (?:additional |extra )?(?:charge|cost))\b/i);
-  extra.push(...promised(t, /\b[Ww]alk (?:the|your)\b[^.]{0,60}\bwith (?:you|your)/));
+  extra.push(...promised(t, /\b[Ww]alk (?:the|your)\b[^.A-Z]{0,60}\bwith (?:you|your)/));
   add(out, "pdf_extras", "No extra work that nobody priced", !extra.length, extra[0] ?? "none");
   const promise = promised(t, /\b(?:within \d+ hours|24[- ]?hour|same[- ]day|guarantee[sd]? (?:to )?(?:eliminat\w+|eradicat\w+|results)|(?:eliminate|eradicate) all|100%|pest[- ]free)\b/i);
   add(out, "pdf_promises", "No response-time or elimination promises", !promise.length, promise[0] ?? "none");

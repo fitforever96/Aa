@@ -2,7 +2,9 @@ import type { Asset, CoverStyle, DocLength, Proposal, ProposalSection } from "..
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
-import { chargesOf, type Charge } from "../quote/charges";
+import { chargesOf, includedOf, type Charge } from "../quote/charges";
+import { shownTotals } from "../quote/totals";
+import { plainLength } from "./condense";
 import { feesNote, termNote } from "../writer/scope";
 
 /**
@@ -61,7 +63,7 @@ export interface PdfModel {
   floorPlans: { src: string; caption: string }[];
   orientation: "landscape" | "portrait";
   accent: string;
-  length: DocLength;
+  length: Exclude<DocLength, "auto">;
 }
 
 export function formatDateLong(iso: string) {
@@ -92,27 +94,34 @@ const PHASE_ORDER: Charge["phase"][] = ["recurring", "initial", "extra", "equipm
 
 export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
   const results = priceProposal(p);
-  const charges = chargesOf(p, results).filter((c) => c.phase !== "option");
+  const { noPrices, noTotals, noPhotos } = p.document.options.show ?? {};
+  const charges = noPrices ? [] : chargesOf(p, results).filter((c) => c.phase !== "option");
+  // The switch in the Pricing step prints the agreement's total under each service instead.
+  const totals = noPrices || p.document.options.showContractTotals ? [] : shownTotals(p).list;
   const card = (c: Charge, frequency: string): PdfCharge => {
     const base = { kind: c.phase, value: formatMoney(c.cents) };
     if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: "Per service visit", sub: frequency };
     if (c.phase === "initial") return c.unit === "project" ? { ...base, label: "Project total", sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
-    return { ...base, label: c.label, sub: EXTRA_SUB[c.unit] };
+    return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : EXTRA_SUB[c.unit] };
   };
+  const free = noPrices ? [] : includedOf(p);
   const a = p.property.address;
   const programs: PdfProgram[] = p.programs.map((pr, i) => {
     const r = results[i];
     const billing = r.billing;
-    const monthly = billing?.method === "fixed_monthly" && billing.fixedMonthlyCents != null ? formatMoney(billing.fixedMonthlyCents) : null;
+    const monthly = !noPrices && billing?.method === "fixed_monthly" && billing.fixedMonthlyCents != null ? formatMoney(billing.fixedMonthlyCents) : null;
     return {
       name: pr.name,
       frequency: frequencyLabel(pr.frequency),
       billingLabel: billing?.customerLabel ?? (pr.chargeType === "one_time" ? "one-time service" : "per completed service visit"),
       monthly,
-      charges: charges
-        .filter((c) => c.programId === pr.id && !c.shared)
-        .sort((a, b) => PHASE_ORDER.indexOf(a.phase) - PHASE_ORDER.indexOf(b.phase))
-        .map((c) => card(c, frequencyLabel(pr.frequency))),
+      charges: [
+        ...free.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: pr.chargeType === "one_time" ? "initial" : "recurring", value: "Included", label: x.label, sub: "no separate charge" })),
+        ...charges
+          .filter((c) => c.programId === pr.id && !c.shared)
+          .sort((a, b) => PHASE_ORDER.indexOf(a.phase) - PHASE_ORDER.indexOf(b.phase))
+          .map((c) => card(c, frequencyLabel(pr.frequency))),
+      ],
       equipment: pr.equipment
         .filter((e) => e.quantity + (e.reserveQuantity || 0) > 0)
         .map((e) => ({
@@ -120,15 +129,15 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
           location: e.location === "interior" ? "Interior" : "Exterior",
           quantity: e.quantity,
           reserve: e.reserveQuantity || 0,
-          unit: e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents) : null,
-          total: e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
+          unit: !noPrices && e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents) : null,
+          total: noPrices ? null : e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
         })),
-      contractTotal: r.contractTotal ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
+      contractTotal: r.contractTotal && !noTotals && !noPrices ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
       terms: pr.billing.terms,
       services: pr.services,
     };
   });
-  const enabled = p.document.sections.filter((s) => s.enabled);
+  const enabled = p.document.sections.filter((s) => s.enabled && !(noPrices && s.type === "investment"));
   const byKind = (k: Asset["kind"]) => assets.filter((x) => x.kind === k && x.proposalId === p.id).map((x) => ({ src: x.dataUrl, caption: x.caption }));
   const cover = assets.find((x) => x.id === p.document.coverImageAssetId);
   return {
@@ -143,29 +152,29 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       style: p.document.coverStyle,
       badge: p.document.coverBadge || (p.customer.name ? `Prepared for ${p.customer.name}` : "Commercial proposal"),
       tagline: p.document.coverTagline,
-      image: cover?.dataUrl ?? null,
+      image: noPhotos ? null : (cover?.dataUrl ?? null),
       stats: p.document.options.showCoverStats ? coverStats(p) : [],
     },
     preparedBy: p.document.preparedBy,
     sections: enabled,
     programs,
-    shared: charges.filter((c) => c.shared).map((c) => card(c, "")),
+    shared: [...charges.filter((c) => c.shared).map((c) => card(c, "")), ...totals.map((t): PdfCharge => ({ kind: "extra", label: t.label, value: formatMoney(t.cents), sub: t.caption.toLowerCase() }))],
     deal: [termNote(p), feesNote(p)].filter(Boolean).join(" "),
     specialty: p.specialtyItems
       .filter((s) => s.approved && s.priceCents != null)
-      .map((s) => ({ name: s.name, description: s.description, price: `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
+      .map((s) => ({ name: s.name, description: s.description, price: noPrices ? "" : `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
     schedules: p.portfolioSchedules.map((s) => ({
       code: s.code,
       title: s.title,
       subtitle: s.subtitle,
       rateLabel: s.rateLabel || "Rate / visit",
       homes: s.rows.reduce((x, r) => x + (r.units ?? 0), 0),
-      rows: s.rows.map((r) => ({ name: r.name, address: r.address, metro: r.metro, units: r.units?.toLocaleString() ?? "", rot: r.rotationPerMonth?.toString() ?? "", apv: r.aptsPerVisit?.toString() ?? "", rate: r.rateCents != null ? formatMoney(r.rateCents) : "" })),
+      rows: s.rows.map((r) => ({ name: r.name, address: r.address, metro: r.metro, units: r.units?.toLocaleString() ?? "", rot: r.rotationPerMonth?.toString() ?? "", apv: r.aptsPerVisit?.toString() ?? "", rate: r.rateCents != null && !noPrices ? formatMoney(r.rateCents) : "" })),
     })),
-    photos: byKind("photo"),
+    photos: noPhotos ? [] : byKind("photo"),
     floorPlans: byKind("floor_plan"),
     orientation: p.document.options.pageOrientation,
     accent: p.document.options.accentHex || "#E4002B",
-    length: p.document.options.length ?? "full",
+    length: plainLength(p.document.options),
   };
 }

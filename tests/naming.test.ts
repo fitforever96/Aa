@@ -93,6 +93,17 @@ describe("a branded program is named only when the rep asks for it", () => {
     "Weekly rodent service for an audited food plant.",
   ])("decides nothing: %s", (said) => expect(brandsAsked(said).filter((b) => b.on)).toEqual([]));
 
+  it("the cover shows the name once it is asked for, also when Claude keeps the earlier cover words", () => {
+    const p = claude(PLANT);
+    const out = { reply: "", hero: { eyebrow: "GOLD MEDAL QA", subtitle: "Weekly Rodent Program", tagline: "Check | Record | Compare" }, blocks: [{ kind: "paragraph" as const, id: "", priority: 1 as const, text: "We check every station and glue board each week." }] };
+    const cover = (q: typeof p) => Object.values(finalizeAIStory(out, q, [], { mode: "new", request: "", prev: null }).story.hero).filter((x) => typeof x === "string").join(" | ");
+    expect(cover(p)).not.toMatch(/gold medal/i);
+    const on = claude("Make this a Gold Medal QA proposal.", { programs: [], devices: [], prices: [], details: [], title: "Gold Medal QA Rodent Program", wording: "some" }, p, [PLANT]);
+    expect(cover(on)).toMatch(/gold medal qa/i);
+    out.hero.eyebrow = "COMMERCIAL RODENT CONTROL";
+    expect(cover(on)).toMatch(/Gold Medal QA Rodent Program/);
+  });
+
   it("a customer can be called Gold Medal Bakery", () => {
     const text = PLANT.replace("Maple Ridge Foods", "Gold Medal Bakery");
     const p = claude(text, { details: [detail("customer", "Gold Medal Bakery")], title: "Weekly Rodent Program", programs: [program({ frequency: "weekly", quote: "Weekly rodent service" })] });
@@ -102,7 +113,7 @@ describe("a branded program is named only when the rep asks for it", () => {
   });
 
   it("the offline engine follows the same rule", () => {
-    const p = localNew(PLANT, [], "two_page", deps).proposal;
+    const p = localNew(PLANT, [], { length: "two_page" }, deps).proposal;
     expect(everything(p)).not.toMatch(/gold medal|precision protection/i);
   });
 
@@ -150,7 +161,7 @@ describe("the app's own wording", () => {
 });
 
 describe("titles come from the services that are sold", () => {
-  const titled = (text: string) => localNew(text, [], "two_page", deps).proposal.title;
+  const titled = (text: string) => localNew(text, [], { length: "two_page" }, deps).proposal.title;
   it("names the services, the place and the kind of job", () => {
     expect(titled("Monthly fly service and rodent service at Birch Hall in Flint, MI. $200 per month.")).toMatch(/^(?:Rodent and Fly|Fly and Rodent) Management Program$/);
     expect(titled("Exterior rodent service for Birch Hall, 30 existing exterior bait stations, monthly, $200 per visit. No interior service.")).toBe("Exterior Rodent Management Program");

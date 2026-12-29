@@ -65,7 +65,7 @@ function CoverThumb({ style, image }: { style: CoverStyle; image?: string | null
 }
 
 export function StepDocument(props: StepProps) {
-  const { proposal: p, update, replace } = props;
+  const { proposal: p, update, replace, commit } = props;
   const settings = useSettings();
   const capabilities = useLiveQuery(() => db().capabilities.toArray(), []);
   const assets = useLiveQuery(() => db().assets.where("proposalId").equals(p.id).toArray(), [p.id]);
@@ -160,7 +160,7 @@ export function StepDocument(props: StepProps) {
 
   return (
     <div className="space-y-5">
-      <LayoutCard p={p} update={update} replace={replace} />
+      <LayoutCard p={p} update={update} commit={commit} />
       <div>
         <SectionTitle>{(p.document.options.layout ?? "story") === "classic" ? "Cover design" : "Document details"}</SectionTitle>
         {(p.document.options.layout ?? "story") === "classic" && (
@@ -333,9 +333,9 @@ export function StepDocument(props: StepProps) {
             <label className="btn-secondary btn-sm cursor-pointer"><ImagePlus size={14} /> Site photos<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => uploadAsset(e.target.files, "photo")} /></label>
             <label className="btn-secondary btn-sm cursor-pointer"><ImagePlus size={14} /> Floor plans<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => uploadAsset(e.target.files, "floor_plan")} /></label>
           </div>
-          {assets && assets.filter((a) => a.kind !== "cover").length > 0 && (
+          {assets && assets.filter((a) => a.kind === "photo" || a.kind === "floor_plan").length > 0 && (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {assets.filter((a) => a.kind !== "cover").map((a) => (
+              {assets.filter((a) => a.kind === "photo" || a.kind === "floor_plan").map((a) => (
                 <div key={a.id} className="overflow-hidden rounded-xl border hairline">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={a.dataUrl} alt={a.caption || a.name} className="aspect-[4/3] w-full object-cover" />

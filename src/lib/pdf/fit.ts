@@ -14,6 +14,8 @@ export interface Fitted {
   pages: number;
   target: number | null;
   fits: boolean;
+  /** Optional parts that didn't fit in the pages the rep allows, by name. */
+  leftOut?: string[];
 }
 
 /**

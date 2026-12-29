@@ -4,6 +4,9 @@ import { frequencyLabel, termMonthsOf } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { priceProposal, type ProgramPricingResult } from "../engine/pricing";
 import { nowISO, uid } from "../ids";
+import { deviceShort } from "./devices";
+import { displayLabel, writeDisplay } from "./display";
+import { chargesOf } from "./charges";
 import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, termsForProgram, termsOf, writeTerms } from "./ledger";
 
 /** Devices of one type at a site, added together whatever line they are on. */
@@ -20,8 +23,6 @@ export interface Route {
   lines: EquipmentAllocation[];
 }
 
-const SHORT: Record<string, string> = { station: "stations", tin_cat: "Tin Cats", fly_light: "light traps", glue_board: "monitors" };
-
 export function routesOf(pr: Pick<ServiceProgram, "equipment" | "frequency">): Route[] {
   const groups = new Map<string, EquipmentAllocation[]>();
   for (const e of pr.equipment) {
@@ -35,18 +36,18 @@ export function routesOf(pr: Pick<ServiceProgram, "equipment" | "frequency">): R
     const noun = deviceNoun(key, total);
     const sum = (s: DeviceStatus) => lines.filter((e) => deviceStatus(e) === s).reduce((n, e) => n + e.quantity, 0);
     const joined = lines.length === 1 ? lines[0] : { ...lines[0], quantity: total, groups: undefined, perVisit: Math.round(per) === total ? null : Math.round(per), servicedFraction: per / total };
-    return { key, noun, short: total === 1 ? (SHORT[key] ?? noun).replace(/s$/, "") : (SHORT[key] ?? noun), location: lines[0].location, total, existing: sum("existing"), added: sum("new"), replaced: sum("replacement"), coverage: coverageOf(pr, joined as EquipmentAllocation), lines };
+    return { key, noun, short: total === 1 ? deviceShort(key).replace(/s$/, "") : deviceShort(key), location: lines[0].location, total, existing: sum("existing"), added: sum("new"), replaced: sum("replacement"), coverage: coverageOf(pr, joined as EquipmentAllocation), lines };
   });
 }
 
 // ───────────────────────── What I understood ─────────────────────────
 
-export type EditKind = "count" | "perVisit" | "status" | "cadence" | "months" | "money" | "setup" | "none";
+export type EditKind = "count" | "perVisit" | "status" | "cadence" | "months" | "money" | "setup" | "site" | "audience" | "drop" | "none";
 
 export interface Understood {
   id: string;
   programId: ID | null;
-  kind: TermKind | "charge";
+  kind: TermKind | "charge" | "site" | "audience";
   /** Short form for the strip. */
   label: string;
   /** What it means, for the expanded list. */
@@ -61,6 +62,8 @@ export interface Understood {
   frequency?: FrequencySpec;
   status?: DeviceStatus;
   refId?: ID;
+  /** The words that can be changed by hand, for the kind of site and the reader. */
+  text?: string;
 }
 
 export interface UnderstoodGroup {
@@ -109,12 +112,14 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
       const ov = pr.pricing.recurringOverride;
       const monthly = r.billing?.fixedMonthlyCents;
       const cents = monthly ?? r.recurring?.finalCents ?? 0;
-      add({ kind: "price", label: `${money(cents)} per ${monthly != null ? "month" : "visit"}`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "Recurring service price" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: cents, unit: monthly != null ? "month" : "visit", refId: "recurring", state: ov && !ov.assumed ? (cents === 0 ? "zero" : "confirmed") : "estimated" }, t);
+      if (ov?.included) add({ kind: "price", label: "Included in the price", detail: "Another price covers this service, so it has no charge of its own.", edit: "money", value: 0, unit: "visit", refId: "recurring", state: "included" }, t);
+      else add({ kind: "price", label: `${money(cents)} per ${monthly != null ? "month" : "visit"}`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "Recurring service price" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: cents, unit: monthly != null ? "month" : "visit", refId: "recurring", state: ov && !ov.assumed ? (cents === 0 ? "zero" : "confirmed") : "estimated" }, t);
     }
     const priceTerm = get("price", (x) => x.phase === "initial");
     const setup = get("initial_fee");
     const ov = pr.pricing.initialOverride;
-    if (once) add({ kind: "price", label: `${money(r.initial.finalCents)} total`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "One price for the whole job" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: r.initial.finalCents, refId: "initial", state: ov && !ov.assumed ? "confirmed" : "estimated" }, priceTerm);
+    if (once && ov?.included) add({ kind: "price", label: "Included in the price", detail: "Another price covers this work, so it has no charge of its own.", edit: "money", value: 0, refId: "initial", state: "included" }, priceTerm);
+    else if (once) add({ kind: "price", label: `${money(r.initial.finalCents)} total`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "One price for the whole job" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: r.initial.finalCents, refId: "initial", state: ov && !ov.assumed ? "confirmed" : "estimated" }, priceTerm);
     else if (ov?.assumed && !setup && !priceTerm)
       add(ov.cents ? { kind: "initial_fee", label: `${money(ov.cents)} initial service`, detail: "Read from your attachment. Confirm it or set your own.", edit: "setup", value: ov.cents, state: "estimated" } : { kind: "initial_fee", label: "Setup fee not mentioned", detail: "Nothing is charged for it and the document doesn't mention it. Set one here, or enter 0 to print that there is none.", edit: "setup", value: 0, state: "unknown" }, undefined);
     else if (setup || ov) {
@@ -127,8 +132,8 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
       const t = terms.find((x) => x.refId === c.id);
       add({ kind: "charge", label: `${money(c.cents)} ${c.label.toLowerCase()} ${c.basis === "once" ? "once" : `per ${c.basis}`}`, detail: c.description || "Billed separately, one time.", edit: "none", value: c.cents, refId: c.id, state: "confirmed" }, t);
     }
-    const priced = r.equipment.totalCents;
-    if (priced) add({ kind: "charge", label: `${money(priced)} equipment once`, detail: "New devices, billed once.", edit: "none", value: priced, refId: "equipment", state: "confirmed" }, get("price", (x) => x.phase === "equipment"));
+    for (const c of chargesOf(p, prices).filter((x) => x.programId === pr.id && x.phase === "equipment" && !x.lineId))
+      add({ kind: "charge", label: `${money(c.cents)} for ${c.label.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`, detail: c.each != null ? `${money(c.each)} each, billed once.` : "Billed once.", edit: "none", value: c.cents, refId: c.id, state: "confirmed" }, get("price", (x) => x.phase === "equipment" && x.text === "each" && pr.equipment.some((e) => c.id.endsWith(e.id) && deviceTag(e) === x.device)) ?? get("price", (x) => x.phase === "equipment"));
     const fee = get("equipment_fee");
     if (fee) add({ kind: "equipment_fee", label: fee.state === "included" ? "Equipment included" : fee.state === "waived" ? "Equipment waived" : "No equipment charge", detail: fee.state === "included" ? "Covered by the price above." : "No charge for devices.", edit: "none" }, fee);
     if (install && install.state !== "confirmed") add({ kind: "installation", label: install.state === "included" ? "Installation included" : "No installation", detail: install.state === "included" ? "Installation labor is part of the price." : "Nothing is installed under this quote.", edit: "none" }, install);
@@ -140,6 +145,10 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
   const all = termsOf(p);
   const off = leftOut(p);
   const shared: Understood[] = [];
+  const capital = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
+  const { propertyType } = p.property;
+  if (propertyType) shared.push({ id: "site", programId: null, kind: "site", label: capital(propertyType), detail: p.reader?.siteSource === "" ? "The kind of site, worked out from your notes. It decides what the text puts first, never the scope." : "The kind of site. It decides what the text puts first, never the scope.", state: p.reader?.siteSource === "" ? "estimated" : "confirmed", source: p.reader?.siteSource ?? "", origin: p.reader?.siteSource ? "request" : null, edit: "site", text: propertyType });
+  if (p.reader?.audience) shared.push({ id: "audience", programId: null, kind: "audience", label: `Written for ${p.reader.audience}`, detail: "Who reads it and decides. Private: it guides the writing and isn’t printed.", state: "confirmed", source: p.reader.audienceSource ?? "", origin: "request", edit: "audience", text: p.reader.audience });
   const add = (t: QuoteTerm, label: string, detail: string, over: Partial<Understood> = {}) => shared.push({ id: t.id, programId: null, kind: t.kind, label, detail, state: t.state, source: t.source, origin: t.origin, edit: "none", ...over });
   const months = p.document.options.contractMonths;
   if (p.programs.some((x) => x.chargeType === "recurring" && !x.termMonths)) {
@@ -158,10 +167,15 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     else if (t.kind === "left_out" && off.some((x) => x.term === t)) add(t, `${t.text} taken off`, "The document no longer offers it.");
     else if (t.kind === "program_name") add(t, t.state === "excluded" ? `Not ${t.text}` : t.text ?? "", t.state === "excluded" ? "The name stays out of the document." : "The proposal uses this program name because you asked for it.");
     else if (t.kind === "price" && t.state === "unknown") add(t, `${money(t.cents ?? 0)} not placed`, "This amount needs a decision before it can be used.");
+    else if (t.kind === "instruction") add(t, t.topic === "access" ? "Access" : t.topic === "timing" ? "Timing" : "Promise", t.text ?? "");
+    else if (t.kind === "display") add(t, displayLabel(t), t.show === "look" ? "Claude follows this when it designs the pages." : "How the PDF is shown. It doesn’t change the deal.", { edit: "drop", state: "confirmed" });
   }
   if (shared.length) groups.push({ programId: null, name: "Whole proposal", items: shared });
   return groups;
 }
+
+/** What holds for the whole proposal and belongs in the strip: the kind of site, and how the PDF is shown. */
+export const stripFrame = (groups: UnderstoodGroup[]): Understood[] => groups.filter((g) => !g.programId).flatMap((g) => g.items.filter((i) => i.kind === "site" || i.kind === "audience" || (i.kind === "display" && !i.label.startsWith("Look"))));
 
 /** The one-line strip: only what identifies the deal, in the order a rep would say it. */
 export function understoodStrip(groups: UnderstoodGroup[]): Understood[] {
@@ -211,7 +225,7 @@ export function openQuestion(p: Proposal, prices: ProgramPricingResult[] = price
     return { id: loose.id, text: `Which service is ${formatMoney(cents)} for?`, options: p.programs.slice(0, 4).map((x) => ({ label: x.name, apply: place(x, x.chargeType === "one_time" ? "project" : "visit", x.chargeType === "one_time" ? "initial" : "recurring") })), blocking: true };
   }
   const conflict = coverageConflict(p);
-  if (conflict) return { id: "coverage", text: conflict, options: [], blocking: true };
+  if (conflict) return { id: "coverage", ...conflict, blocking: true };
 
   for (const pr of p.programs) {
     const r = prices.find((x) => x.programId === pr.id)!;
@@ -265,10 +279,26 @@ export type Correction =
   | { edit: "cadence"; frequency: FrequencySpec }
   | { edit: "months"; value: number }
   | { edit: "money"; cents: Cents; unit?: "visit" | "month" }
+  | { edit: "site" | "audience"; text: string }
+  | { edit: "drop" }
   | { edit: "setup"; cents: Cents; state?: "zero" | "waived" | "included" };
 
 /** Change one understood fact. The quote, the ledger and every view follow. */
-export function correct(p: Proposal, item: Pick<Understood, "programId" | "refId">, c: Correction, by: { origin: TermOrigin; source: string } = { origin: "editor", source: "Corrected by you." }): void {
+export function correct(p: Proposal, item: Pick<Understood, "programId" | "refId"> & { id?: string }, c: Correction, by: { origin: TermOrigin; source: string } = { origin: "editor", source: "Corrected by you." }): void {
+  if (c.edit === "site") {
+    p.property.propertyType = c.text.trim();
+    p.reader = { ...p.reader, siteSource: by.source };
+    return;
+  }
+  if (c.edit === "audience") {
+    p.reader = { ...p.reader, audience: c.text.trim(), audienceSource: by.source };
+    return;
+  }
+  if (c.edit === "drop") {
+    dropTerms(p, (t) => t.id === item.id);
+    writeDisplay(p);
+    return;
+  }
   const pr = p.programs.find((x) => x.id === item.programId) ?? p.programs[0];
   const line = pr.equipment.find((e) => e.id === item.refId);
   const device = line ? deviceTag(line) : undefined;

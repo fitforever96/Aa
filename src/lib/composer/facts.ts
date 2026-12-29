@@ -1,19 +1,22 @@
-import type { Address, BillUnit, DeviceStatus, EquipmentAllocation, EquipmentItem, FrequencySpec, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, TermOrigin, TermState } from "../types";
+import type { Address, BillUnit, DeviceStatus, DisplayTopic, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, TermOrigin, TermState } from "../types";
 import type { CurrentFacts, FactsT } from "../ai/tasks/compose";
 import type { BuildDeps } from "../quick/brief";
 import { detectServices, normalizeNumberWords } from "../commands/parse";
 import { SERVICE_LABELS } from "../engine/assumptions";
-import { devicesPerVisit, setCoverage } from "../engine/coverage";
+import { devicesPerVisit, setCoverage, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZones } from "../factories";
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
 import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
-import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, DEVICE_IDS, deviceNoun, deviceTag, dropTerms, isOneTimeJob, noteNames, removeProgram, termsOf, writeTerms } from "../quote/ledger";
+import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import { autoProgramName, autoTitle } from "../quote/naming";
-import { factsOf, readFacts, splitEvidence, splitSentences, type DeviceKey, type Fact, type FactOf } from "../quote/read";
+import { addDisplay, displayAsked, totalTopics } from "../quote/display";
+import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
+import { factsOf, readFacts, splitEvidence, splitSentences, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
+import { setLength } from "./length";
 
 /**
  * Claude lists the facts of a sale; this module decides which of them count.
@@ -45,8 +48,8 @@ export interface FactsResult {
 
 // ───────────────────────── Proposal → facts ─────────────────────────
 
-const KIND_OF: Record<DeviceKey, FactsT["devices"][number]["kind"]> = { station: "exterior_bait_station", tin_cat: "tin_cat", fly_light: "insect_light_trap", glue_board: "insect_monitor" };
-export const TAG_OF: Partial<Record<FactsT["devices"][number]["kind"], DeviceKey>> = { exterior_bait_station: "station", tin_cat: "tin_cat", insect_light_trap: "fly_light", insect_monitor: "glue_board" };
+const KIND_OF: Partial<Record<DeviceKey, FactsT["devices"][number]["kind"]>> = { station: "exterior_bait_station", tin_cat: "tin_cat", fly_light: "insect_light_trap", insect_monitor: "insect_monitor" };
+export const TAG_OF: Partial<Record<FactsT["devices"][number]["kind"], DeviceKey>> = { exterior_bait_station: "station", tin_cat: "tin_cat", insect_light_trap: "fly_light", insect_monitor: "insect_monitor" };
 
 type ScheduleFact = Pick<FactsT["programs"][number], "frequency" | "visits" | "months">;
 
@@ -82,25 +85,33 @@ interface Slot {
   cents: number;
   label: string;
   line?: LineItem;
+  /** Devices with a price for each piece. */
+  piece?: EquipmentAllocation;
 }
 
 /** Every price that somebody set, with the handle Claude knows it by. */
 function slotsOf(p: Proposal): Slot[] {
   const out: Slot[] = [];
+  const charges = chargesOf(p);
   p.programs.forEach((pr, i) => {
     const { initialOverride: first, recurringOverride: each } = pr.pricing;
     const once = pr.chargeType === "one_time";
     if (first && !first.assumed) out.push({ id: `p${i}_initial`, program: pr, kind: once ? "whole_job" : "first_service", cents: first.cents, label: "" });
-    if (each && !once && !each.assumed) out.push({ id: `p${i}_recurring`, program: pr, kind: chargesOf(p).find((c) => c.key === `p${i}_recurring`)?.unit === "month" ? "per_month" : "per_visit", cents: each.cents, label: "" });
-    const devices = chargesOf(p).find((c) => c.key === `p${i}_equipment`);
-    if (devices) out.push({ id: devices.key, program: pr, kind: "equipment_once", cents: devices.cents, label: "Equipment" });
+    if (each && !once && !each.assumed) out.push({ id: `p${i}_recurring`, program: pr, kind: charges.find((c) => c.key === `p${i}_recurring`)?.unit === "month" ? "per_month" : "per_visit", cents: each.cents, label: "" });
+    for (const c of charges.filter((x) => x.programId === pr.id && x.phase === "equipment" && !x.lineId)) {
+      const piece = "part" in c.ref ? pr.equipment.find((e) => e.id === (c.ref as { allocationId?: ID }).allocationId) : undefined;
+      out.push(piece ? { id: c.key, program: pr, kind: "equipment_each", cents: piece.unitPriceCents ?? 0, label: c.label.replace(/^[\d,]+\s+/, "").replace(/^./, (x) => x.toUpperCase()), piece } : { id: c.key, program: pr, kind: "equipment_once", cents: c.cents, label: "Equipment" });
+    }
     pr.pricing.additionalInitial.forEach((line, j) => out.push({ id: `p${i}_add_initial_${j}`, program: pr, kind: line.kind === "equipment" ? "equipment_once" : "extra_once", cents: line.amountCents, label: line.label, line }));
     if (!once) pr.pricing.additionalRecurring.forEach((line, j) => out.push({ id: `p${i}_add_recurring_${j}`, program: pr, kind: line.basis === "month" ? "extra_per_month" : "extra_per_visit", cents: line.amountCents, label: line.label, line }));
   });
   return out;
 }
 
-const TERM_KIND: Partial<Record<QuoteTerm["kind"], FactsT["terms"][number]["kind"]>> = { interior: "no_interior", recurring_service: "no_recurring_service", monthly_charge: "no_monthly_charge", new_equipment: "no_new_equipment", site_size: "no_site_size" };
+type TermFact = FactsT["terms"][number]["kind"];
+/** Directions about showing things, the way Claude lists them. */
+const SHOWS: Partial<Record<TermFact, { show: DisplayTopic; on: boolean }>> = { no_totals: { show: "total", on: false }, show_totals: { show: "total", on: true }, price_after_page_one: { show: "price_first", on: false }, no_prices: { show: "prices", on: false }, no_photos: { show: "photos", on: false }, agreement_last: { show: "agreement", on: true }, look: { show: "look", on: true } };
+const TERM_KIND: Partial<Record<QuoteTerm["kind"], TermFact>> = { interior: "no_interior", recurring_service: "no_recurring_service", monthly_charge: "no_monthly_charge", new_equipment: "no_new_equipment", site_size: "no_site_size" };
 
 export const findingsOf = (p: Proposal): string[] => {
   const told = termsOf(p).filter((t) => t.kind === "concern" && t.text).map((t) => t.text!);
@@ -124,6 +135,7 @@ export function toFacts(p: Proposal): CurrentFacts {
   add("state", a.address.state);
   add("zip", a.address.zip);
   add("property_type", a.propertyType);
+  add("audience", p.reader?.audience);
   add("square_feet", a.squareFeet);
   if (a.buildingCount > 1) add("buildings", a.buildingCount);
   if (a.floorCount > 1) add("floors", a.floorCount);
@@ -140,6 +152,11 @@ export function toFacts(p: Proposal): CurrentFacts {
     else if (t.kind === "equipment_fee" && t.state === "included") say("equipment_included");
     else if (t.kind === "record") say("reporting", 0, t.text);
     else if (t.kind === "instruction") say(t.topic ?? "promise", 0, t.text);
+    else if (t.kind === "display") {
+      const topic = t.show?.startsWith("total") ? "total" : t.show;
+      const kind = (Object.keys(SHOWS) as TermFact[]).find((k) => SHOWS[k]!.show === topic && SHOWS[k]!.on === (t.state !== "excluded"));
+      if (kind) say(kind, 0, t.show === "look" ? t.text : t.show?.startsWith("total_") ? t.show.slice(6).replace("_", "-") : "");
+    }
   }
   const prices: FactsT["prices"] = slotsOf(p).map((s) => ({ id: s.id, program: `p${p.programs.indexOf(s.program)}`, kind: s.kind, amount: s.cents / 100, label: s.label, quote: "" }));
   if (termsOf(p).some((t) => t.kind === "equipment_fee" && t.state !== "included")) prices.push({ id: "p0_equipment", program: "p0", kind: "equipment_once", amount: 0, label: "", quote: "" });
@@ -314,6 +331,7 @@ const PRICE: Record<FactsT["prices"][number]["kind"], { phase: NonNullable<Quote
   first_service: { phase: "initial", unit: "once" },
   whole_job: { phase: "initial", unit: "project" },
   equipment_once: { phase: "equipment", unit: "once" },
+  equipment_each: { phase: "equipment", unit: "once" },
   extra_once: { phase: "charge", unit: "once" },
   extra_per_visit: { phase: "charge", unit: "visit" },
   extra_per_month: { phase: "charge", unit: "month" },
@@ -332,8 +350,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   if (!base) {
     applyTemplate(p, STARTER_TEMPLATES[0], deps.catalog);
     p.templateUsed = "proposal_engine";
-    p.document.options.length = deps.settings.defaults.docLength ?? "two_page";
-    p.document.options.layout = "story";
+    p.document.options.length = deps.length ?? "auto";
+    p.document.options.layout = "designed";
     p.terms = [];
   }
   const dropped: { text: string; cents?: number }[] = [];
@@ -389,7 +407,18 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   {
     const d = f.details.find((x) => x.field === "property_type" && x.value.trim());
     const words = d ? flat(d.value).trim().split(" ").filter((w) => w.length > 3) : [];
-    if (d && (!base || src.now.some((l) => words.some((w) => flat(l.text).includes(w)))) && (words.some((w) => src.has(w)) || said.unreadable)) p.property.propertyType = d.value.trim();
+    const names = (l: Line) => words.some((w) => flat(l.text).includes(w));
+    const now = src.now.find(names);
+    // In the rep's words, or worked out from them while nothing is on file yet. It never adds work or a claim.
+    if (d && d.value.length <= 60 && (now || !p.property.propertyType)) {
+      p.property.propertyType = d.value.trim();
+      p.reader = { ...p.reader, siteSource: (now ?? src.all.find((l) => l.origin !== "lookup" && names(l)))?.text ?? "" };
+    }
+  }
+  {
+    const d = f.details.find((x) => x.field === "audience" && x.value.trim());
+    const at = d && (src.locate(d.quote) ?? src.all.find((l) => flat(l.text).includes(flat(d.value))));
+    if (d && at && d.value.length <= 80 && at.origin !== "lookup") p.reader = { ...p.reader, audience: d.value.trim(), audienceSource: at.text };
   }
   if (!termsOf(p).some((t) => t.kind === "site_size")) put("square_feet", p.property.squareFeet, (v) => (p.property.squareFeet = Number(v.replace(/\D/g, "")) || null));
   put("buildings", p.property.buildingCount > 1 ? p.property.buildingCount : null, (v) => (p.property.buildingCount = Math.max(1, Number(v) || 1)));
@@ -491,6 +520,13 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   for (const t of f.terms) {
     if (shown?.terms.some((o) => o.kind === t.kind && o.value === t.value && o.text === t.text)) continue;
     const at = src.locate(t.quote);
+    const shows = SHOWS[t.kind];
+    if (shows) {
+      // The app reads these sentences itself; Claude adds the ones it would miss.
+      const same = (x: DisplayTopic) => x === shows.show || (shows.show === "total" && x.startsWith("total_"));
+      if (at && ["now", "wording"].includes(at.origin) && !displayAsked(at.text).some((x) => same(x.show))) for (const show of shows.show === "total" ? totalTopics(t.text) : [shows.show]) addDisplay(p, { show, on: shows.on, source: at.text });
+      continue;
+    }
     const have = termsOf(p).some((o) => TERM_KIND[o.kind] === t.kind);
     if (!at || at.origin === "wording") continue;
     if (!allows(at.origin, have)) {
@@ -536,7 +572,9 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         addTerm(p, { ...whole, kind: "record", state: "confirmed", text: promise(t.text, at.text) });
         cover("record", at.lines);
         break;
-      default:
+      case "access":
+      case "timing":
+      case "promise":
         // Something about money or devices is a term of its own, not a loose promise.
         if (t.text.trim() && !/\$/.test(t.text)) addTerm(p, { ...whole, kind: "instruction", state: "confirmed", topic: t.kind, text: promise(t.text, at.text) });
         cover("record", at.lines);
@@ -551,14 +589,13 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     const old = lines.find((l) => l.id === d.id);
     const was = shown?.devices.find((o) => o.id === d.id);
     const pr = programOf(d.program) ?? old?.program ?? p.programs[0];
-    const known = d.kind !== "other" && !(d.kind === "exterior_bait_station" && d.location === "interior") ? TAG_OF[d.kind]! : null;
-    const tag = old ? deviceTag(old.e) : (known ?? (d.name.toLowerCase().trim() || "device"));
+    const tag = old ? deviceTag(old.e) : tagFor(d);
     const name = deviceNoun(tag, d.quantity);
     if (d.quantity <= 0) continue;
     if (was && was.quantity === d.quantity && was.perVisit === d.perVisit && (was.status === d.status || d.status === "not_stated")) continue;
 
-    const at = src.locate(d.quote) ?? sentenceWith(src, "devices", (x) => x.device === tag && x.count === d.quantity);
-    const own = at ? factsOf(readAll(at.lines), "devices").filter((x) => x.device === tag) : [];
+    const at = src.locate(d.quote) ?? sentenceWith(src, "devices", (x) => fits(x.device, tag) && x.count === d.quantity);
+    const own = at ? factsOf(readAll(at.lines), "devices").filter((x) => fits(x.device, tag)) : [];
     // "Replace 10 of the 120" needs both numbers at once; the app's own reading settles it below.
     if (own.length > 1 && own.some((x) => x.status === "replacement")) continue;
     const match = own.find((x) => x.count === d.quantity) ?? (own.length === 1 ? own[0] : undefined);
@@ -574,7 +611,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         const count = match?.count ?? d.quantity;
         const status = match?.status ?? (d.status === "not_stated" ? undefined : (d.status as DeviceStatus));
         const line = old?.e ?? ensureLine(p, pr, tag, d, count, deps.catalog);
-        addTerm(p, { kind: "devices", programId: (old?.program ?? pr).id, state: "confirmed", origin: from(at!.origin), source: at!.text, device: tag, count, status, ...(line && !DEVICE_IDS[tag as DeviceKey] ? { refId: line.id } : {}) });
+        addTerm(p, { kind: "devices", programId: (old?.program ?? pr).id, state: "confirmed", origin: from(at!.origin), source: at!.text, device: tag, count, status, ...(line && !isKnown(tag) ? { refId: line.id } : {}) });
         cover("devices", at!.lines);
       } else if (!was && said.unreadable && !at) {
         const line = ensureLine(p, pr, tag, d, d.quantity, deps.catalog);
@@ -594,7 +631,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     // How many at each visit is its own fact with its own words.
     if ((was?.perVisit ?? 0) !== d.perVisit) {
       const per = src.locate(d.perVisitQuote) ?? (d.perVisit ? sentenceWith(src, "coverage", (x) => x.count === d.perVisit || !!x.groups?.includes(d.perVisit)) : null);
-      const reading = per ? factsOf(readAll(per.lines), "coverage").find((x) => !x.device || x.device === tag) : undefined;
+      const reading = per ? factsOf(readAll(per.lines), "coverage").find((x) => !x.device || fits(x.device, tag)) : undefined;
       if (per && !allows(per.origin, !!was)) refused(per.origin, d.perVisit ? `${d.perVisit.toLocaleString()} at each visit` : `all ${d.quantity.toLocaleString()} ${name} at every visit`);
       else if (per && (reading || numbersIn(per.text).includes(d.perVisit))) {
         addTerm(p, { kind: "coverage", programId: (old?.program ?? pr).id, state: "confirmed", origin: from(per.origin), source: per.text, device: tag, ...(reading ? coverageOfFact(reading) : d.perVisit >= d.quantity ? { share: 1 } : { count: d.perVisit }) });
@@ -610,11 +647,17 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const equipmentInside = () => termsOf(p).some((t) => t.kind === "equipment_fee" && t.state === "included" && !before.has(`${t.id}|${t.at}`));
   const used = new Map<FactOf<"price">, { program: ServiceProgram; phase: string }>();
   const slots = base ? slotsOf(p) : [];
+  const onQuote = new Set((base?.programs ?? []).flatMap((z) => z.equipment.map(deviceTag)));
+  /** Lines this message has already given an amount, and the labels it used. */
+  const taken = new Set<string>();
+  const listed: { program: ServiceProgram; phase: string; label: string }[] = [];
+  /** Amounts for one piece: the sum is on the quote, not the amount itself. */
+  const byPiece = new Set<number>();
   for (const x of f.prices) {
     const cents = Math.round(x.amount * 100);
     const slot = slots.find((s) => s.id === x.id);
     let pr = programOf(x.program) ?? slot?.program;
-    if (slot && slot.cents === cents && slot.kind === x.kind && (!pr || slot.program === pr)) continue;
+    if (slot && slot.cents === cents && (slot.kind === x.kind || (slot.piece && x.kind === "equipment_once")) && (!pr || slot.program === pr)) continue;
     if (!slot && shown?.prices.some((o) => o.id === x.id && o.amount === x.amount && o.kind === x.kind)) continue;
     const at = src.locate(x.quote);
     const { phase, unit } = PRICE[x.kind];
@@ -634,6 +677,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       if (fee === "initial") addTerm(p, { ...say, kind: "initial_fee", state, programId: target.id });
       else if (fee === "equipment") addTerm(p, { ...say, kind: "equipment_fee", state, programId: target.id });
       else if (fee === "extra") addTerm(p, { ...say, kind: "extra_fees", state: "zero", programId: null });
+      else if ((phase === "recurring" || x.kind === "whole_job") && INCLUDED.test(at.text) && pr && p.programs.length > 1) addTerm(p, { ...say, kind: "price", state: "included", phase: isOneTimeJob(p, pr) ? "initial" : "recurring", unit, programId: pr.id });
       else if (x.kind === "per_month" && NEGATIVE.test(at.text)) addTerm(p, { ...say, kind: "monthly_charge", state: "excluded", programId: null });
       else if (/\$\s?0(?:\.00)?\b|\bfree\b|\bno charge\b|\bcomplimentary\b/i.test(at.text)) addTerm(p, { ...say, kind: "price", state: "confirmed", phase, unit, programId: target.id });
       continue;
@@ -680,7 +724,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       questions.push(question);
     };
     // "$12,000 including equipment": the included item is not a second price, also when its cost was mentioned.
-    if ((phase === "equipment" || fact.role === "equipment") && !SEPARATELY.test(line.text) && (fact.role === "equipment" ? equipmentInside() : fact.includes || termsOf(p).some((t) => t.kind === "equipment_fee" && t.state === "included"))) continue;
+    if ((phase === "equipment" || fact.role === "equipment") && !SEPARATELY.test(line.text) && !fact.adds && (fact.role === "equipment" ? equipmentInside() : fact.includes || termsOf(p).some((t) => t.kind === "equipment_fee" && t.state === "included"))) continue;
     if (fact.role === "initial" && phase === "recurring") addTerm(p, { ...say, kind: "price", state: "confirmed", phase: once ? "charge" : "initial", unit: "once", text: once ? "Initial service" : undefined, programId: pr.id });
     else if (phase === "recurring" || x.kind === "whole_job") {
       // The unit in the rep's sentence beats the one Claude chose.
@@ -688,15 +732,34 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       if (once) {
         if (said === "month" || (x.kind === "per_month" && !fact.unit)) unsure(`This is a one-time job, but ${usd(cents)} was given per month. Is it the total for the job?`, "month");
         else addTerm(p, { ...say, kind: "price", state: "confirmed", phase: "initial", unit: "project", programId: pr.id });
+      } else if (!said && phase === "recurring" && (fact.either || (!fact.unit && !pr.pricing.recurringOverride && !termsOf(p).some((t) => t.kind === "price" && t.phase === "recurring" && t.programId === pr!.id) && (visitsPerCalendarMonth(pr.frequency) ?? 1) > 1))) {
+        // Two visits a month and one amount: half or double the price, depending on what was meant.
+        addTerm(p, { ...say, kind: "price", state: "unknown", phase: "recurring", programId: pr.id });
+        questions.push(`Is ${usd(cents)}${subject} per visit, or for the full month?`);
       } else if (said || (phase === "recurring" && fact.unit !== "term" && fact.unit !== "project")) addTerm(p, { ...say, kind: "price", state: "confirmed", phase: "recurring", unit: said ?? unit, programId: pr.id });
       else unsure(`Is ${usd(cents)} the total for the whole agreement? This is a recurring service, so it needs a price per visit or per month.`, "project");
     } else if (x.kind === "first_service") addTerm(p, { ...say, kind: "price", state: "confirmed", phase: once ? (termsOf(p).some((t) => t.kind === "price" && t.phase === "initial" && t.programId === pr.id) ? "charge" : "initial") : "initial", unit: once ? "project" : "once", text: once ? "Initial service" : undefined, programId: pr.id });
     else {
       const equipment = phase === "equipment" || fact.role === "equipment";
-      const label = cleanName(x.label) || slot?.label || (equipment ? "Equipment" : fact.subject ? fact.subject.replace(/^./, (c) => c.toUpperCase()) : "Additional work");
-      if (slot?.line && slot.line.label !== label && cleanName(x.label)) slot.line.label = label;
+      if (equipment && (fact.unit === "each" || (x.kind === "equipment_each" && fact.pieces?.count !== 1 && fact.pieces?.link !== "for" && !slot?.line))) {
+        byPiece.add(cents);
+        priceEach(p, pr, { say, label: cleanName(x.label), fact, piece: slot?.piece, line: slot?.line }, questions);
+        continue;
+      }
+      const words = fact.subject ? fact.subject.replace(/^./, (c) => c.toUpperCase()) : "";
+      let label = cleanName(x.label) || (equipment ? (words && !isGeneralEquipment(words) ? words : slot?.label || "Equipment") : slot?.label || words || "Additional work");
+      // "add one fly light for $290" is a second item, even when the first one was named as its place.
+      const second = !!slot?.line && equipment && !!fact.adds && !sameItem(slot.line.label, label);
+      const own = slot?.line && !second && !taken.has(slot.line.id) ? slot.line : equipment ? equipmentLineFor(pr, label, !!fact.adds, onQuote, taken) : undefined;
+      if (own) {
+        taken.add(own.id);
+        if (isGeneralEquipment(label) && !isGeneralEquipment(own.label)) label = own.label;
+        else if (own.label !== label && cleanName(x.label)) own.label = label;
+      } else if (listed.some((l) => l.program === pr && l.phase === phase && itemKey(l.label) === itemKey(label))) label = words && itemKey(words) !== itemKey(label) ? words : `Additional ${label.replace(/^./, (c) => c.toLowerCase())}`;
+      else if (equipment && isGeneralEquipment(label) && fact.adds && pr.pricing.additionalInitial.some((l) => l.kind === "equipment")) label = "Additional equipment";
+      listed.push({ program: pr, phase, label });
       const each = equipment ? "once" : fact.unit === "visit" || fact.unit === "month" ? fact.unit : unit;
-      addTerm(p, { ...say, kind: "price", state: "confirmed", phase: equipment ? "equipment" : "charge", unit: once ? "once" : each, text: label, refId: slot?.line?.id, programId: pr.id });
+      addTerm(p, { ...say, kind: "price", state: "confirmed", phase: equipment ? "equipment" : "charge", unit: once ? "once" : each, text: label, refId: own?.id, programId: pr.id });
     }
   }
 
@@ -710,7 +773,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     const program = /^p\d+$/.test(r.id) ? programs.get(r.id) : undefined;
     if (device) {
       device.program.equipment = device.program.equipment.filter((e) => e !== device.e);
-      dropTerms(p, (t) => (t.kind === "devices" || t.kind === "coverage") && t.programId === device.program.id && t.device === deviceTag(device.e));
+      dropTerms(p, (t) => (t.kind === "devices" || t.kind === "coverage" || (t.kind === "price" && t.text === "each")) && t.programId === device.program.id && t.device === deviceTag(device.e));
     } else if (program) {
       if (p.programs.length < 2) questions.push(`${program.name} is the only service on this proposal. What should replace it?`);
       else {
@@ -721,6 +784,10 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       pricing.additionalInitial = pricing.additionalInitial.filter((l) => l !== price.line);
       pricing.additionalRecurring = pricing.additionalRecurring.filter((l) => l !== price.line);
       dropTerms(p, (t) => t.refId === price.line!.id);
+    } else if (price?.piece) {
+      const { piece, program: owner } = price;
+      dropTerms(p, (t) => t.kind === "price" && t.text === "each" && t.programId === owner.id && t.device === deviceTag(piece));
+      Object.assign(piece, { billable: false, unitPriceCents: null, priceSource: "not_set" });
     } else if (price?.kind === "first_service") addTerm(p, { kind: "initial_fee", programId: price.program.id, state: "zero", origin: "request", source: quote, cents: 0 });
   }
 
@@ -743,7 +810,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
           return change && !has("cover_all", null);
         case "price": {
           // A clearly billed amount fills a price Claude missed. Anything less clear becomes a question below.
-          if (chargesOf(p).some((c) => c.cents === x.cents) || termsOf(p).some((t) => t.kind === "price" && t.cents === x.cents) || used.has(x)) return false;
+          if (chargesOf(p).some((c) => c.cents === x.cents) || termsOf(p).some((t) => t.kind === "price" && t.cents === x.cents) || used.has(x) || byPiece.has(x.cents)) return false;
+          if (x.unit === "each") return x.role === "equipment" && !!deviceIn(x.pieces?.what ?? x.label);
           if (x.role === "initial") return !fresh("price", pr, (t) => t.phase === "initial");
           if (x.role === "equipment") return !fresh("price", pr, (t) => t.phase === "equipment") && (SEPARATELY.test(x.quote) || !equipmentInside());
           return change && !!x.unit && x.unit !== "hour" && x.unit !== "term" && (x.role === "recurring" || x.role === "project") && !!(pr ?? only) && !fresh("price", pr ?? only);
@@ -769,7 +837,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const placed = () => new Set([...chargesOf(p).map((c) => c.cents), ...termsOf(p).filter((t) => t.kind === "price").map((t) => t.cents ?? 0), ...p.programs.flatMap((pr) => [...pr.pricing.additionalInitial, ...pr.pricing.additionalRecurring].map((l) => l.amountCents))]);
   for (const l of src.now)
     for (const x of factsOf(read(l.text), "price")) {
-      if (!x.cents || WHY_NOT[x.role] || x.unit === "each" || x.unit === "hour" || placed().has(x.cents)) continue;
+      if (!x.cents || WHY_NOT[x.role] || x.unit === "hour" || byPiece.has(x.cents) || placed().has(x.cents)) continue;
       if (factsOf(read(l.text), "adjust").some((a) => a.cents === x.cents)) continue;
       if (x.role === "equipment" && !SEPARATELY.test(l.text) && equipmentInside()) {
         assumptions.push(`The ${usd(x.cents)} equipment cost is part of the price that includes equipment, as you said, so it is not billed separately.`);
@@ -791,7 +859,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const title = givenName(p, f.title, said);
   if (title && (!base || named || src.now.some((l) => /\b(?:title|name|call|re-?name)\b/i.test(l.text)))) p.title = title;
   else if (!base) p.title = p.programs.length === 1 && p.programs[0].name !== autoProgramName(p, p.programs[0]) ? p.programs[0].name : autoTitle(p);
-  if (f.length !== "keep" && (!base || /\bpages?\b|\bpager\b|\bshort\w*\b|\blong\w*\b|\bbrief\b|\bdetailed\b|\bfull\b|\bcomprehensive\b|\bcondense\w*\b|\blength\b/i.test(said.request))) p.document.options.length = f.length;
+  // The app's own reading of the length wins (see the turn). Claude's counts only when the rep spoke of it.
+  if (f.length !== "keep" && /\bpages?\b|\bpager\b|\bsheets?\b|\bsides?\b|\bshort\w*\b|\blong\w*\b|\bbrief\b|\bdetailed\b|\bfull\b|\bcomprehensive\b|\bcondense\w*\b|\blength\b/i.test(said.request)) setLength(p, { length: f.length });
 
   const approved = placed();
   const money = (t: string) => [...t.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)/g)].every((m) => approved.has(Math.round(Number(m[1].replace(/,/g, "")) * 100)));
@@ -831,15 +900,27 @@ function promise(text: string, source: string): string {
   return /[.!]$/.test(t) ? t : `${t}.`;
 }
 
+/** What to call a device that Claude lists. The rep's own word decides, then the name Claude gave it. */
+function tagFor(d: FactsT["devices"][number]): string {
+  const kind = d.kind !== "other" && !(d.kind === "exterior_bait_station" && d.location === "interior") ? TAG_OF[d.kind]! : null;
+  const said = factsOf(readFacts(d.quote), "devices").filter((x) => x.count === d.quantity);
+  const word = said.length === 1 ? said[0].device : said.find((x) => x.device === kind)?.device;
+  if (word && !(kind && word !== kind && !fits(word, kind) && kind !== "insect_monitor")) return word;
+  if (kind && kind !== "insect_monitor") return kind;
+  return deviceKeyOf({ catalogItemId: null, name: d.name, location: d.location }) ?? kind ?? plainName(d.name);
+}
+
 function ensureLine(p: Proposal, pr: ServiceProgram, tag: string, d: FactsT["devices"][number], count: number, catalog: EquipmentItem[]): EquipmentAllocation | null {
   const have = pr.equipment.find((e) => deviceTag(e) === tag);
   if (have) return have;
-  const id = DEVICE_IDS[tag as DeviceKey];
   const lower = d.name.toLowerCase();
-  const item = id ? catalog.find((c) => c.id === id) : catalog.find((c) => lower && (lower.includes(c.name.toLowerCase().split(" (")[0]) || c.name.toLowerCase().includes(lower)));
-  const line: EquipmentAllocation = item
-    ? { ...allocationFromCatalog(item, count), ...(id ? {} : { name: d.name, location: d.location }) }
-    : { id: uid("eqa"), catalogItemId: null, name: d.name || "Device", category: "Other", quantity: count, reserveQuantity: 0, location: d.location, serviceMinutesEach: 1, serviceTimeSource: "estimate", installMinutesEach: 2, installTimeSource: "estimate", servicedFraction: 1, billable: false, unitPriceCents: null, priceSource: "not_set" };
+  const item = isKnown(tag) ? undefined : catalog.find((c) => lower && (lower.includes(c.name.toLowerCase().split(" (")[0]) || c.name.toLowerCase().includes(lower)));
+  const line: EquipmentAllocation = deviceLine(tag, count, catalog) ?? {
+    ...(item ? allocationFromCatalog(item, count) : { id: uid("eqa"), category: "Other", quantity: count, reserveQuantity: 0, serviceMinutesEach: 1, serviceTimeSource: "estimate", installMinutesEach: 2, installTimeSource: "estimate", servicedFraction: 1, billable: false, unitPriceCents: null, priceSource: "not_set" }),
+    catalogItemId: null,
+    name: d.name || "Device",
+    location: d.location,
+  };
   if (line.unitPriceCents == null) line.billable = false;
   setCoverage(line, null);
   pr.equipment.push(line);

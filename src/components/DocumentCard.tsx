@@ -1,23 +1,28 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { Download, Maximize2, Share } from "lucide-react";
+import { Download, FileCheck2, FilePlus2, Maximize2, Share } from "lucide-react";
 import { Card, Spinner } from "@/components/ui";
 import { PageViewer } from "@/components/PageViewer";
 import { useToast } from "@/components/shell/Toast";
-import { LENGTH_OPTIONS } from "@/lib/pdf/condense";
+import { attachAgreement, leaveAgreementOut } from "@/lib/composer/papers";
+import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { CustomerPdf } from "@/lib/useCustomerPdf";
 import type { DocLength, Proposal } from "@/lib/types";
 
+/** The two earlier layouts go one length up. The designed one simply takes the pages it needs. */
 const NEXT_LENGTH: Partial<Record<DocLength, DocLength>> = { one_page: "two_page", two_page: "short", short: "full" };
 const nameOf = (l: DocLength) => LENGTH_OPTIONS.find((o) => o.value === l)?.label ?? "";
 const countOf = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 
+const listOf = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
 /** "2 pages, portrait, fitted" while it is ready, or that it is being made. */
 export function DocumentStatus({ proposal, doc }: { proposal: Proposal; doc: CustomerPdf }) {
-  const length = proposal.document.options.length ?? "full";
-  const count = countOf(doc.pdf?.previews.length ?? 0);
+  const length = lengthName(proposal.document.options);
+  const count = countOf(doc.pdf?.qa.pageCount ?? 0);
+  const extra = (doc.pdf?.previews.length ?? 0) - (doc.pdf?.qa.pageCount ?? 0);
   return (
     <span className="flex items-center gap-1.5 font-normal normal-case tracking-normal" aria-live="polite">
       {doc.rendering ? (
@@ -28,9 +33,10 @@ export function DocumentStatus({ proposal, doc }: { proposal: Proposal; doc: Cus
         doc.pdf && (
           <span className="hud-mono whitespace-nowrap text-[10px] uppercase">
             {count}
+            {extra > 0 && ` + ${extra} agreement`}
             <span className="max-[359px]:hidden">
               {" "}
-              · {(proposal.document.options.layout ?? "story") === "story" ? "portrait" : "landscape"} · {nameOf(length) === count ? "fitted" : nameOf(length)}
+              · {doc.pdf.qa.pages[0]?.wide ? "landscape" : "portrait"} · {length === count ? "fitted" : length}
             </span>
           </span>
         )
@@ -44,8 +50,11 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
   const toast = useToast();
   const [viewer, setViewer] = useState<number | null>(null);
   const pages = doc.pdf?.previews ?? [];
-  const length = proposal.document.options.length ?? "full";
-  const over = doc.current && doc.pdf?.fit && !doc.pdf.fit.fits ? NEXT_LENGTH[length] : undefined;
+  const { length = "full", layout } = proposal.document.options;
+  const fit = doc.current ? doc.pdf?.fit : null;
+  const over = fit && !fit.fits ? (layout === "designed" ? "auto" : NEXT_LENGTH[length]) : undefined;
+  const left = fit?.fits ? (fit.leftOut ?? []) : [];
+  const own = doc.pdf?.qa.pageCount ?? pages.length;
 
   const send = async (mode: "share" | "download") => {
     if (mayExport && !mayExport()) return;
@@ -77,13 +86,24 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
       {over && (
         <div role="status" className="flex flex-wrap items-center gap-3 border-t hairline px-4 py-3 text-[13.5px]">
           <span className="min-w-0 flex-1 text-ink2">
-            Everything you sold doesn’t fit on {nameOf(length).toLowerCase()}. It needs {countOf(pages.length)}.
+            Everything you sold doesn’t fit on {lengthName(proposal.document.options).toLowerCase()}. It needs {countOf(own)}.
           </span>
           <button className="btn-secondary !py-2 text-[13px]" onClick={() => onLength(over)}>
-            Use {nameOf(over).toLowerCase()}
+            {over === "auto" ? `Let it use ${countOf(own)}` : `Use ${nameOf(over).toLowerCase()}`}
           </button>
         </div>
       )}
+      {left.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 border-t hairline px-4 py-3 text-[13.5px]">
+          <span className="min-w-0 flex-1 text-ink2">
+            To stay on {countOf(own)}, {left.length > 3 ? `${left.length} optional parts were` : `${listOf(left)} ${left.length === 1 ? "was" : "were"}`} left out. Everything you sold is in.
+          </span>
+          <button className="btn-secondary !py-2 text-[13px]" onClick={() => onLength("auto")}>
+            Show everything
+          </button>
+        </div>
+      )}
+      {proposal.document.options.show?.agreement && <AgreementRow proposal={proposal} />}
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-t hairline p-3">
         <button className="btn-primary !py-3" disabled={!doc.canExport} onClick={() => void send("share")}>
           <Share size={17} /> Send PDF
@@ -98,5 +118,58 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
       {doc.current && doc.blocking.length > 0 && <p className="border-t hairline px-4 py-2.5 text-[12.5px] leading-snug text-warn">You can read the draft, but it can’t be sent until the points {settle} are settled.</p>}
       {viewer != null && pages.length > 0 && <PageViewer pages={pages} start={viewer} title={proposal.customer.name || proposal.title} onClose={() => setViewer(null)} />}
     </Card>
+  );
+}
+
+/** The approved agreement behind the proposal, or one tap to add the file that is missing. */
+function AgreementRow({ proposal }: { proposal: Proposal }) {
+  const toast = useToast();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const a = proposal.agreement;
+  const run = async (what: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await what();
+      toast(done, "ok");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That didn’t work. Try again.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="group" aria-label="Agreement" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t hairline px-4 py-3 text-[13.5px]">
+      {a ? <FileCheck2 size={17} className="shrink-0 text-ok" /> : <FilePlus2 size={17} className="shrink-0 text-warn" />}
+      <span className="min-w-0 flex-1 basis-[200px] text-ink2">
+        {a ? (
+          <>
+            <span className="break-words text-ink">{a.name}</span> goes last, unchanged ({countOf(a.pages)}).
+          </>
+        ) : (
+          "You asked for the agreement at the end. No file is attached yet."
+        )}
+      </span>
+      {!a && (
+        <button className="btn-secondary !py-2 text-[13px]" disabled={busy} onClick={() => input.current?.click()}>
+          {busy && <Spinner size={13} />} Attach the agreement
+        </button>
+      )}
+      <button className="btn-ghost !py-2 text-[13px]" disabled={busy} onClick={() => void run(() => leaveAgreementOut(proposal.id), "The PDF goes out without the agreement.")}>
+        Leave it out
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="hidden"
+        aria-label="Agreement file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void run(() => attachAgreement(proposal.id, f), "Added. It goes last, unchanged.");
+        }}
+      />
+    </div>
   );
 }

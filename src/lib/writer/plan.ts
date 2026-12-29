@@ -1,4 +1,5 @@
 import type { Proposal, SectionItem, ServiceCategory, ServiceProgram } from "../types";
+import { TRAPS } from "../quote/devices";
 import { countWord } from "../engine/coverage";
 import { termsOf } from "../quote/ledger";
 import { concernsOf, concernSentence, cadencePhrase, offerFor, scopeOf, type ProgramScope } from "./scope";
@@ -31,8 +32,8 @@ export function stepsFor(p: Proposal): { title: string; items: SectionItem[] } |
   const scopes = p.programs.map((pr) => scopeOf(p, pr));
   const keys = new Set(scopes.flatMap((s) => s.routes.map((r) => r.key)));
   const stations = keys.has("station");
-  const traps = keys.has("tin_cat");
-  const other = [...keys].some((k) => k !== "station" && k !== "tin_cat");
+  const traps = [...keys].some((k) => TRAPS.includes(k));
+  const other = [...keys].some((k) => k !== "station" && !TRAPS.includes(k));
   const thing = keys.size === 1 && stations ? "station" : keys.size === 1 && traps ? "trap" : "device";
   const record = records(p).join(" ");
   if (scopes.every((s) => s.install)) {

@@ -31,7 +31,7 @@ export async function createProposal(opts: { template?: string; intake?: IntakeE
 export async function duplicateProposal(id: string): Promise<Proposal> {
   const src = await db().proposals.get(id);
   if (!src) throw new Error("Proposal not found");
-  const copy: Proposal = { ...structuredClone(src), id: uid("pro"), title: `${src.title} (copy)`, status: "draft", approvedSnapshot: null, quote: undefined, sold: null, handoff: null, createdAt: nowISO(), updatedAt: nowISO() };
+  const copy: Proposal = { ...structuredClone(src), id: uid("pro"), title: `${src.title} (copy)`, status: "draft", approvedSnapshot: null, quote: undefined, sold: null, handoff: null, agreement: null, createdAt: nowISO(), updatedAt: nowISO() };
   await saveProposal(copy);
   return copy;
 }

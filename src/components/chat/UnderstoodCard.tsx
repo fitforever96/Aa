@@ -2,21 +2,21 @@
 
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronDown, PencilLine } from "lucide-react";
-import { Badge, Card, MoneyField, NumberField, Segmented, Spinner } from "@/components/ui";
+import { ChevronDown, PencilLine, X } from "lucide-react";
+import { Badge, Card, MoneyField, NumberField, Segmented, Spinner, TextField } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
 import { FrequencyEditor } from "@/components/proposal/FrequencyEditor";
 import { editQuote } from "@/lib/composer/edit";
 import { formatMoney } from "@/lib/engine/money";
-import { correct, openQuestion, STATE_LABEL, understood, understoodStrip, type Correction, type Understood } from "@/lib/quote/understood";
+import { correct, openQuestion, STATE_LABEL, stripFrame, understood, understoodStrip, type Correction, type Understood } from "@/lib/quote/understood";
 import type { DeviceStatus, Proposal, TermOrigin } from "@/lib/types";
 
 const ORIGIN: Record<TermOrigin, string> = { request: "Your words", attachment: "From your file", engine: "Worked out by the app", editor: "Set by hand", negotiation: "Agreed change", default: "Standard setting" };
 const TONE = { confirmed: "ok", zero: "ok", waived: "ok", included: "ok", excluded: "neutral", estimated: "warn", unknown: "warn" } as const;
 
 /** What the quote is built on, above the preview: one line to check at a glance, every fact with its source below. */
-export function UnderstoodCard({ proposal, busy, onAnswer }: { proposal: Proposal; busy: boolean; onAnswer: (question: string) => void }) {
+export function UnderstoodCard({ proposal, busy, onAnswer, onSay }: { proposal: Proposal; busy: boolean; onAnswer: (question: string) => void; /** Tells Claude, so the wording follows. Without it a correction only changes the facts. */ onSay?: (text: string) => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -24,6 +24,10 @@ export function UnderstoodCard({ proposal, busy, onAnswer }: { proposal: Proposa
   const groups = useMemo(() => understood(proposal), [proposal]);
   const question = useMemo(() => openQuestion(proposal), [proposal]);
   const services = groups.filter((g) => g.programId);
+  const frame = useMemo(() => stripFrame(groups), [groups]);
+  const site = frame.filter((i) => i.kind === "site");
+  const shown = frame.filter((i) => i.kind !== "site");
+  const one = services.length === 1;
 
   const run = async (say: string, change: Parameters<typeof editQuote>[1]) => {
     setSaving(true);
@@ -45,26 +49,15 @@ export function UnderstoodCard({ proposal, busy, onAnswer }: { proposal: Proposa
       <Card hud pad={false} className="overflow-hidden">
         <button className="flex w-full items-start gap-3 px-4 py-3.5 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="min-w-0 flex-1 space-y-1.5">
-            {services.map((g) => {
+            {!one && site.length > 0 && <Strip items={site} />}
+            {services.map((g) => (
               // The strip is worked out per service, so each line stands on its own.
-              const items = understoodStrip([g, ...groups.filter((x) => !x.programId && services.length === 1)]);
-              return (
-                <span key={g.programId} className="block">
-                  {services.length > 1 && <span className="hud-mono mb-0.5 block text-[10px] uppercase text-ink3">{g.name}</span>}
-                  <span className="block text-[15px] font-medium leading-relaxed" data-testid="understood-strip">
-                    {items.map((i, n) => (
-                      <span key={i.id}>
-                        {n > 0 && <span className="text-red"> · </span>}
-                        <span className={clsx("whitespace-nowrap", (i.state === "estimated" || i.state === "unknown") && "text-warn")}>
-                          {i.label}
-                          {i.state === "estimated" && <span className="sr-only"> (estimated)</span>}
-                        </span>
-                      </span>
-                    ))}
-                  </span>
-                </span>
-              );
-            })}
+              <span key={g.programId} className="block">
+                {!one && <span className="hud-mono mb-0.5 block text-[10px] uppercase text-ink3">{g.name}</span>}
+                <Strip items={[...(one ? site : []), ...understoodStrip([g, ...groups.filter((x) => !x.programId && one)]), ...(one ? shown : [])]} />
+              </span>
+            ))}
+            {!one && shown.length > 0 && <Strip items={shown} />}
           </span>
           <ChevronDown size={17} className={clsx("mt-1 shrink-0 text-ink3 transition-transform duration-300", open && "rotate-180")} />
         </button>
@@ -107,7 +100,12 @@ export function UnderstoodCard({ proposal, busy, onAnswer }: { proposal: Proposa
                             </p>
                           )}
                         </div>
-                        {i.edit !== "none" && (
+                        {i.edit === "drop" && (
+                          <button className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink3 hover:bg-surface2 hover:text-ink" disabled={busy || saving} aria-label={`Remove: ${i.label}`} onClick={() => void run(`Removed: ${i.label}.`, (p) => correct(p, i, { edit: "drop" }))}>
+                            <X size={16} />
+                          </button>
+                        )}
+                        {i.edit !== "none" && i.edit !== "drop" && (
                           <button className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink3 hover:bg-surface2 hover:text-ink" disabled={busy || saving} aria-expanded={editing === i.id} aria-label={`Correct: ${i.label}`} onClick={() => setEditing(editing === i.id ? null : i.id)}>
                             <PencilLine size={16} />
                           </button>
@@ -118,11 +116,17 @@ export function UnderstoodCard({ proposal, busy, onAnswer }: { proposal: Proposa
                           item={i}
                           saving={saving}
                           onCancel={() => setEditing(null)}
-                          onSave={(changes) =>
+                          onSave={(changes) => {
+                            const said = changes.find((c) => c.edit === "site" || c.edit === "audience");
+                            // The text was written for the kind of site and the reader, so Claude hears about it.
+                            if (said && "text" in said && onSay) {
+                              setEditing(null);
+                              return onSay(said.edit === "site" ? `Kind of site: ${said.text.trim()}. Keep the deal as it is.` : `Write it for ${said.text.trim()}. Keep the deal as it is.`);
+                            }
                             void run(`Corrected: ${i.label}.`, (p) => {
                               for (const c of changes) correct(p, i, c);
-                            })
-                          }
+                            });
+                          }}
                         />
                       )}
                     </li>
@@ -138,6 +142,23 @@ export function UnderstoodCard({ proposal, busy, onAnswer }: { proposal: Proposa
   );
 }
 
+/** Facts on one line, worked-out ones in amber. */
+function Strip({ items }: { items: Understood[] }) {
+  return (
+    <span className="block text-[15px] font-medium leading-relaxed" data-testid="understood-strip">
+      {items.map((i, n) => (
+        <span key={i.id}>
+          {n > 0 && <span className="text-red"> · </span>}
+          <span className={clsx(i.label.length < 30 && "whitespace-nowrap", (i.state === "estimated" || i.state === "unknown") && "text-warn")}>
+            {i.label}
+            {i.state === "estimated" && <span className="sr-only"> (estimated)</span>}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 const STATUS: { value: DeviceStatus; label: string }[] = [
   { value: "existing", label: "On site" },
   { value: "new", label: "New" },
@@ -150,6 +171,7 @@ function Corrector({ item, saving, onSave, onCancel }: { item: Understood; savin
   const [status, setStatus] = useState<DeviceStatus | null>(item.status ?? null);
   const [unit, setUnit] = useState(item.unit ?? "visit");
   const [frequency, setFrequency] = useState(item.frequency ?? { kind: "monthly" as const });
+  const [text, setText] = useState(item.text ?? "");
   const [zero, setZero] = useState<"zero" | "waived" | "included">(item.state === "waived" || item.state === "included" ? item.state : "zero");
   const changes: Correction[] = [];
   if (item.edit === "count") {
@@ -159,6 +181,7 @@ function Corrector({ item, saving, onSave, onCancel }: { item: Understood; savin
   else if (item.edit === "months" && n) changes.push({ edit: "months", value: n });
   else if (item.edit === "cadence") changes.push({ edit: "cadence", frequency });
   else if (item.edit === "money" && n != null) changes.push({ edit: "money", cents: n, ...(item.unit ? { unit } : {}) });
+  else if ((item.edit === "site" || item.edit === "audience") && text.trim() && text.trim() !== item.text) changes.push({ edit: item.edit, text });
   else if (item.edit === "setup" && n != null) changes.push({ edit: "setup", cents: n, ...(n === 0 ? { state: zero } : {}) });
   return (
     <div className="mt-2.5 space-y-3 rounded-xl border hairline bg-surface2/60 p-3">
@@ -173,6 +196,8 @@ function Corrector({ item, saving, onSave, onCancel }: { item: Understood; savin
       )}
       {item.edit === "perVisit" && <NumberField label="How many at each visit" value={n} allowNull onChange={setN} hint="Enter the full count when every device is inspected each time." />}
       {item.edit === "months" && <NumberField label="Length of the agreement" value={n} allowNull suffix="months" onChange={setN} />}
+      {item.edit === "site" && <TextField label="What kind of site is it?" value={text} onChange={setText} placeholder="Distribution warehouse" hint="Decides what the text puts first. Services and prices stay." />}
+      {item.edit === "audience" && <TextField label="Who reads it and decides?" value={text} onChange={setText} placeholder="ownership, the plant manager" hint="Guides the wording and isn’t printed." />}
       {item.edit === "cadence" && <FrequencyEditor value={frequency} onChange={setFrequency} />}
       {(item.edit === "money" || item.edit === "setup") && <MoneyField label={item.edit === "setup" ? "Initial charge" : "Price"} cents={n} onChange={setN} hint={item.edit === "setup" ? "0 means there is none." : undefined} />}
       {item.edit === "money" && item.unit && (

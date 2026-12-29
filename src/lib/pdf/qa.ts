@@ -5,8 +5,8 @@ import type { PdfQAResult, QCCheck } from "../qc";
  * measures every text run's position and size on every page.
  * Performed: clipping/out-of-bounds text, text-on-text overlap, blank and
  * near-empty pages (the last one too), headings left alone at a page end, missing
- * page footers, minimum font size, left-margin consistency.
- * Not performed (reported as not_run): pixel-level contrast analysis.
+ * page footers, minimum font size, left-margin consistency, and the contrast of every line in the
+ * designed layout, which knows what each line stands on. The earlier layouts report contrast as not_run.
  */
 
 interface TextItemLike {
@@ -35,7 +35,7 @@ interface Box {
   size: number;
 }
 
-export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<PdfQAResult> {
+export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike, known: { plans?: number; weak?: string[] } = {}): Promise<PdfQAResult> {
   const doc = await pdfjs.getDocument({ data: data.slice(), isEvalSupported: false, disableFontFace: true }).promise;
   const pages: PdfQAResult["pages"] = [];
   const pageText: string[] = [];
@@ -132,7 +132,7 @@ export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<Pd
         issues.push("heading at the end of the page");
       }
     }
-    pages.push({ index: n, chars, images, minX, maxX, minY, maxY, issues: [...new Set(issues)] });
+    pages.push({ index: n, chars, images, minX, maxX, minY, maxY, issues: [...new Set(issues)], text: pageText[n - 1].replace(/\s+/g, " "), wide: W > H });
   }
 
   const spread = leftEdges.length ? Math.max(...leftEdges) - Math.min(...leftEdges) : 0;
@@ -146,7 +146,10 @@ export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<Pd
     { id: "vis_footer", group: "visual", label: "Footer on every page", status: noFooter.some((n) => n > 1 || doc.numPages === 1) ? "warn" : "pass", detail: noFooter.some((n) => n > 1 || doc.numPages === 1) ? `No footer found on page(s) ${noFooter.join(", ")}.` : "Page footers are in place." },
     { id: "vis_font", group: "visual", label: "Readable type size", status: minFont < 6 ? "warn" : "pass", detail: Number.isFinite(minFont) ? `Smallest text ${minFont.toFixed(1)} pt (page ${minFontPage}).` : "No text found." },
     { id: "vis_margins", group: "visual", label: "Consistent margins", status: spread > 14 ? "warn" : "pass", detail: `Left content edge varies ${spread.toFixed(1)} pt across content pages.` },
-    { id: "vis_contrast", group: "visual", label: "Pixel-level contrast analysis", status: "not_run", detail: "Not available in this environment; the color palette is fixed to high-contrast tokens." },
+    known.weak
+      ? { id: "vis_contrast", group: "visual", label: "Readable contrast", status: known.weak.length ? "warn" : "pass", detail: known.weak.length ? `Hard to read: ${known.weak.slice(0, 5).join("; ")}` : "Every line of text stands out clearly from what is behind it." }
+      : { id: "vis_contrast", group: "visual", label: "Readable contrast", status: "not_run", detail: "Measured for the designed layout only. This layout uses a fixed set of high-contrast colors." },
   ];
-  return { ranAt: new Date().toISOString(), pageCount: doc.numPages, checks, pages, text: pageText.join(" ").replace(/\s+/g, " ") };
+  const pictures = Math.max(0, pages.reduce((n, p) => n + p.images, 0) - (known.plans ?? 0));
+  return { ranAt: new Date().toISOString(), pageCount: doc.numPages, checks, pages, pictures, text: pageText.join(" ").replace(/\s+/g, " ") };
 }

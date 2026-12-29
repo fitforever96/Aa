@@ -1,4 +1,4 @@
-import type { DocLength, Proposal } from "../types";
+import type { Proposal } from "../types";
 import { applyOps, type Op } from "../commands/ops";
 import { normalizeNumberWords, parseCommand } from "../commands/parse";
 import { factsOf, readFacts } from "../quote/read";
@@ -10,6 +10,7 @@ import { refreshDocument } from "../writer/generate";
 import { quoteFacts, sentenceConflict } from "../quote/match";
 import { compareQuotes } from "./changes";
 import { customerAsk, Sources } from "./facts";
+import { lengthAsked, setLength, type LengthAsk } from "./length";
 
 /**
  * The offline engine's turn: no connection, no key, no wording service. It reads the request with
@@ -24,29 +25,14 @@ export interface LocalTurn {
   notes: string[];
 }
 
-const PAGES: [RegExp, DocLength][] = [
-  [/\b(?:one|1|single)[\s-]*pager?\b/i, "one_page"],
-  [/\b(?:two|2)[\s-]*pages?\b/i, "two_page"],
-];
-/** The length someone asked for. In a revision it takes a verb, so "the second page" changes nothing. */
-export function lengthAsked(text: string, revision: boolean): DocLength | null {
-  const asked = !revision || /\b(?:make|turn|change|cut|keep|get|fit|shorten|condense|expand|bring|put|switch|want|need)\b/i.test(text);
-  if (!asked) return null;
-  for (const [re, v] of PAGES) if (re.test(text)) return v;
-  const doc = "(?:\\W+\\w+){0,5}?\\W+(?:proposal|quote|version|document|write-?up)\\b";
-  if (new RegExp(`\\b(?:short|brief)${doc}`, "i").test(text) || (revision && /\b(?:make|cut|keep) (?:it|this) (?:short|brief)(?:er)?\b/i.test(text))) return "short";
-  if (new RegExp(`\\b(?:full|detailed|comprehensive|long|complete)${doc}`, "i").test(text) || (revision && /\bmake (?:it|this) (?:longer|(?:more )?detailed|comprehensive)\b/i.test(text))) return "full";
-  return null;
-}
-
 /** A question about the quote, or a "what if". It never changes anything. */
 export const isWhatIf = (request: string) => /^\s*(?:what if|what would|what's|what is|show me|how much|how many|calculate|compare|would it)\b/i.test(request);
 
 const context = (deps: BuildDeps) => ({ settings: deps.settings, capabilities: deps.capabilities, includeGuarantee: deps.settings.guarantee.includeByDefault, includeReporting: false });
 
-export function localNew(request: string, files: string[], length: DocLength, deps: BuildDeps): LocalTurn {
+export function localNew(request: string, files: string[], length: LengthAsk, deps: BuildDeps): LocalTurn {
   const q = buildQuickProposal(parseBrief([request, ...files].join("\n\n")), deps);
-  q.proposal.document.options.length = lengthAsked(request, false) ?? length;
+  setLength(q.proposal, lengthAsked(request, false) ?? length, true);
   return { proposal: q.proposal, reply: "Built with the offline engine from your words. Connect Claude for research, findings and custom writing.", assumptions: [...q.plan.assumptions, ...(q.priceNote ? [q.priceNote] : [])], questions: q.questions, notes: [] };
 }
 
@@ -103,8 +89,7 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
   const read = directions.trim() ? applyDirections(p, directions, deps.catalog) : { applied: [], questions: [] };
   if (used.length) writeTerms(p, deps.catalog);
   assumeNoSetup(p);
-  const length = lengthAsked(text, true);
-  if (length) p.document.options.length = length;
+  setLength(p, lengthAsked(text, true), true);
 
   for (const pr of p.programs) {
     const was = base.programs.find((x) => x.id === pr.id);

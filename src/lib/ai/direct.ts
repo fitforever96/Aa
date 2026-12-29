@@ -20,6 +20,7 @@ const TASKS = {
   "/api/ai/extract": () => import("./tasks/extract"),
   "/api/ai/recommend": () => import("./tasks/recommend"),
   "/api/ai/story": () => import("./tasks/story"),
+  "/api/ai/design": () => import("./tasks/design"),
   "/api/ai/compose": () => import("./tasks/compose"),
   "/api/ai/lookup": () => import("./tasks/lookup"),
   "/api/ai/negotiate": () => import("./tasks/negotiate"),

@@ -6,7 +6,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { AlertTriangle, CheckCircle2, CircleDashed, ClipboardList, Eye, FileDown, History, RotateCcw, Save, Scale, TrendingUp, XCircle } from "lucide-react";
 import { ActionRow } from "@/components/ActionRow";
 import { DocumentCard, DocumentStatus } from "@/components/DocumentCard";
-import { LengthPicker } from "@/components/LengthPicker";
+import { LengthPicker, pickLength } from "@/components/LengthPicker";
 import { PageViewer } from "@/components/PageViewer";
 import { MatchCard } from "@/components/chat/MatchCard";
 import { HandoffSheet } from "@/components/ops/HandoffSheet";
@@ -53,7 +53,6 @@ export function StepReview(props: StepProps) {
   const open = useMemo(() => openQuestion(p), [p]);
   const approval = approvalState(p);
   const version = p.quote?.version ?? 1;
-  const length = p.document.options.length ?? "full";
   const needsText = p.document.options.layout === "classic" && !p.document.sections.length;
   const held = doc.blocking.length ? "Settle the points in “Matches your instructions” first. Until then a sale or a release can’t be recorded." : !doc.current ? "The finished PDF is still being checked." : null;
 
@@ -155,9 +154,9 @@ export function StepReview(props: StepProps) {
 
       <div>
         <SectionTitle action={<DocumentStatus proposal={p} doc={doc} />}>Customer proposal</SectionTitle>
-        <DocumentCard proposal={p} doc={doc} onLength={(l) => update((d) => void (d.document.options.length = l))} mayExport={() => mayGo("Send it")} settle="at the top of this step">
+        <DocumentCard proposal={p} doc={doc} onLength={(l) => update((d) => pickLength(d.document.options, l))} mayExport={() => mayGo("Send it")} settle="at the top of this step">
           <div className="border-b hairline p-3">
-            <LengthPicker value={length} onChange={(v) => update((d) => void (d.document.options.length = v))} />
+            <LengthPicker value={p.document.options} onChange={(v) => update((d) => pickLength(d.document.options, v))} />
           </div>
           {needsText && (
             <div className="border-b hairline p-3">

@@ -15,6 +15,7 @@ import { saidIn, similarity } from "../writer/text";
 import { forbiddenPromise } from "../writer/promises";
 import { appLines, closingBlocks, isAppBlock, prose, refreshStory, scopeBlock, scopeHeading, type CardText } from "./blocks";
 import { idleLabels, withoutBlocks } from "./flow";
+import { brandsIn } from "../quote/brands";
 import { heroFor, heroStats } from "./hero";
 
 // ───────────────────────── What Claude is given ─────────────────────────
@@ -35,6 +36,8 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
     site: a.name || p.customer.name || null,
     address: [a.address.line1, a.address.city, a.address.state].filter(Boolean).join(", ") || null,
     propertyType: a.propertyType || null,
+    /** Who reads it and decides, when the rep said so. */
+    reader: p.reader?.audience || null,
     squareFeet: hidden ? null : a.squareFeet,
     buildings: a.buildingCount > 1 ? a.buildingCount : null,
     floors: a.floorCount > 1 ? a.floorCount : null,
@@ -135,7 +138,7 @@ export interface Finalized {
   removed: string[];
 }
 
-const REMOVES = /\b(?:remove|delete|drop|take (?:out|off)|leave out|cut|shorten|shorter|condense|trim|tighten|start over|redo|from scratch|re-?write (?:it|this|the (?:whole|entire|proposal|document))|less (?:text|detail)|too long|simplif\w*|(?:one|1|two|2)[- ]pages?)\b/i;
+const REMOVES = /\b(?:remove|delete|drop|take (?:out|off)|leave out|cut|shorten|shorter|condense|trim|tighten|start over|redo|from scratch|re-?write (?:it|this|the (?:whole|entire|proposal|document))|less (?:text|detail)|too long|simplif\w*|(?:one|two|three|four|five|six|\d{1,2})[- ]pages?)\b/i;
 
 /** Starts by pointing at the sentence before it. */
 const REFERS_BACK = /^(?:they|it|its|their|these|those|this|that|both|each of (?:them|these)|as a result|because of (?:this|that)|for (?:this|that) reason)\b/i;
@@ -161,6 +164,8 @@ class Checker {
   }
 
   ok(s: string): boolean {
+    // The writer sees amounts covered up. A sentence built on one says nothing without it.
+    if (/\[(?:price|amount)\]/i.test(s)) return false;
     const amounts = amountsIn(s);
     if (amounts.length) {
       const known = amounts.every((a) => this.q.mentioned.has(a) || this.q.charges.some((c) => c.cents === a));
@@ -229,7 +234,11 @@ class Checker {
   hero(h: Pick<Story["hero"], "eyebrow" | "subtitle" | "tagline">, base: Story["hero"]): Story["hero"] {
     const said = h.tagline.split("|").map((x) => x.trim()).filter(Boolean);
     const kept = said.map(this.line).filter(Boolean);
-    return { ...base, eyebrow: this.line(h.eyebrow).toUpperCase() || base.eyebrow, subtitle: this.line(h.subtitle) || base.subtitle, tagline: kept.length > 1 || kept.length === said.length ? kept.join("  |  ") || base.tagline : base.tagline };
+    const out = { ...base, eyebrow: this.line(h.eyebrow).toUpperCase() || base.eyebrow, subtitle: this.line(h.subtitle) || base.subtitle, tagline: kept.length > 1 || kept.length === said.length ? kept.join("  |  ") || base.tagline : base.tagline };
+    // A program the rep named belongs on the cover, also when the words around it were written before.
+    const named = brandsIn(base.subtitle, this.q.own).filter((b) => this.q.brands.has(b.key));
+    const shown = brandsIn([out.eyebrow, out.subtitle, out.tagline].join(". "), this.q.own).map((b) => b.key);
+    return named.some((b) => !shown.includes(b.key)) ? { ...out, subtitle: base.subtitle } : out;
   }
 
   /** A point keeps its place only with its explanation. One that never had any can stand alone. */

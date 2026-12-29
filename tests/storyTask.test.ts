@@ -16,7 +16,7 @@ function sse(text: string) {
 
 const block = (over: Partial<BlockWireT>): BlockWireT => ({ kind: "paragraph", id: "", priority: "supporting", title: "", text: "", accent: "", items: [], cards: [], ...over });
 const answer = { reply: "Done.", hero: { eyebrow: "E", subtitle: "S", tagline: "a | b" }, blocks: [block({ kind: "note", text: "Hello." })] };
-const ask = (over: Partial<import("zod").infer<typeof Body>> = {}) => Body.parse({ mode: "new", request: "Write it.", transcript: [], facts: { customer: "Harbor Point Logistics" }, added: ["$500 per visit is printed by the app."], length: "two_page", current: null, section: null, photos: [], lookupNotes: null, attachments: [], ...over });
+const ask = (over: Partial<import("zod").infer<typeof Body>> = {}) => Body.parse({ mode: "new", request: "Write it.", transcript: [], facts: { customer: "Harbor Point Logistics" }, added: ["$500 per visit is printed by the app."], length: "two_page", pages: null, layout: "story", current: null, section: null, photos: [], lookupNotes: null, attachments: [], ...over });
 
 function client(sent: Record<string, unknown>[]) {
   const fetch = async (_u: unknown, init?: RequestInit) => {

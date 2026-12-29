@@ -2,7 +2,8 @@ import type { AIMeta } from "../ai/meta";
 import type { NegotiationReadT } from "../ai/tasks/negotiate";
 import type { RepliesT } from "../ai/tasks/reply";
 import { SAME_PRICE } from "../composer/facts";
-import { readFacts, splitEvidence, type DeviceKey } from "../quote/read";
+import type { DeviceKey } from "../quote/devices";
+import { readFacts, splitEvidence } from "../quote/read";
 import type { Proposal, Settings } from "../types";
 import { movesFrom, type Reading } from "./moves";
 import type { Comparison, Path, PathId } from "./options";
@@ -55,7 +56,7 @@ export async function writeReplies(call: Call, p: Proposal, c: Comparison, messa
 
 // ───────────────────────── Without Claude, when the rep chooses that ─────────────────────────
 
-const KIND: Record<DeviceKey, NegotiationReadT["changes"][number]["device"]> = { station: "exterior_bait_station", tin_cat: "tin_cat", fly_light: "insect_light_trap", glue_board: "insect_monitor" };
+const KIND: Partial<Record<DeviceKey, NegotiationReadT["changes"][number]["device"]>> = { station: "exterior_bait_station", tin_cat: "tin_cat", fly_light: "insect_light_trap", insect_monitor: "insect_monitor" };
 
 /** Reads plain requests with the app's own rules. Only used when the rep picks it for this request. */
 export function readHere(p: Proposal, message: string): Reading {
@@ -66,8 +67,8 @@ export function readHere(p: Proposal, message: string): Reading {
   for (const f of readFacts(text)) {
     const at = { ...blank, words: f.quote };
     const more = /\b(?:add(?:ing|itional)?|more|extra|another)\b/i.test(f.quote);
-    if (f.kind === "coverage") changes.push({ ...at, kind: "coverage", device: f.device ? KIND[f.device] : "none", everyDeviceEachVisit: !!f.all, devicesPerVisit: f.all ? 0 : (f.count ?? 0) });
-    else if (f.kind === "devices" && !readFacts(f.quote).some((x) => x.kind === "coverage")) changes.push({ ...at, kind: "device_count", device: KIND[f.device], deviceStatus: f.status ?? "not_stated", ...(more ? { devicesAdded: f.count } : { deviceTotal: f.count }) });
+    if (f.kind === "coverage") changes.push({ ...at, kind: "coverage", device: f.device ? (KIND[f.device] ?? "other") : "none", everyDeviceEachVisit: !!f.all, devicesPerVisit: f.all ? 0 : (f.count ?? 0) });
+    else if (f.kind === "devices" && !readFacts(f.quote).some((x) => x.kind === "coverage")) changes.push({ ...at, kind: "device_count", device: KIND[f.device] ?? "other", deviceStatus: f.status ?? "not_stated", ...(more ? { devicesAdded: f.count } : { deviceTotal: f.count }) });
     else if (f.kind === "cadence" && f.frequency.kind !== "one_time" && f.frequency.kind !== "seasonal") changes.push({ ...at, kind: "visit_frequency", schedule: f.frequency.kind === "custom" ? (f.frequency.customPerMonth ? "visits_per_month" : "visits_per_year") : f.frequency.kind, visits: f.frequency.customPerMonth ?? f.frequency.customVisitsPerYear ?? 0 });
     else if (f.kind === "term") changes.push({ ...at, kind: "term", months: f.months });
     else if (f.kind === "adjust" && f.sign < 0) changes.push({ ...at, kind: "discount", percent: f.percent ?? 0, amount: (f.cents ?? 0) / 100 });

@@ -5,6 +5,7 @@ import type { PdfQAResult } from "../qc";
 import { buildPdfModel } from "./model";
 import { buildInternalModel } from "./internalModel";
 import { withBase } from "../base";
+import { agreementGoesLast, appendAgreement, pdfBytes } from "../agreement";
 import { renderToFit, type Fitted } from "./fit";
 
 /** Client-side PDF generation (works offline). Heavy libraries load on demand. */
@@ -15,21 +16,59 @@ async function renderer() {
   return { r, doc };
 }
 
-/** Customer PDF at the proposal's chosen length; shorter lengths are condensed until they fit. */
-export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise<Blob & { fit?: Fitted }> {
+/** What is known about a file that can't be read back from its bytes. */
+export interface FileFacts {
+  fit?: Fitted;
+  /** Floor plans and maps in the file. Every other picture in it is a photo. */
+  plans?: number;
+  /** Lines of text with too little contrast. Only the designed layout measures them. */
+  weak?: string[];
+  /** The proposal without the agreement behind it. The checks read this part. */
+  own?: Blob;
+}
+
+/** The file the customer gets: the proposal, and the supplied agreement behind it when the rep asked for that. */
+export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
+  const own = await proposalPdf(p, assets.filter((a) => a.kind !== "agreement"));
+  const wanted = agreementGoesLast(p);
+  const file = wanted && assets.find((a) => a.id === wanted.assetId);
+  if (!file) return own;
+  const bytes = await appendAgreement(new Uint8Array(await own.arrayBuffer()), pdfBytes(file));
+  return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit: own.fit, plans: own.plans, weak: own.weak, own });
+}
+
+/** The proposal at its chosen length; shorter lengths are condensed until they fit. */
+async function proposalPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
   const { r, doc } = await renderer();
   const React = await import("react");
+  if (p.document.options.layout === "designed") {
+    const [{ DesignedDocument }, { design, leftOutNames, limitsOf }, { designFonts }, { weakText }] = await Promise.all([import("./DesignedDocument"), import("../design"), import("../design/fonts"), import("../design/draw")]);
+    const fonts = await designFonts();
+    const made = design(p, assets, fonts);
+    const { laid, m } = made;
+    const el = React.createElement(DesignedDocument, { pages: laid.pages, fonts, title: p.title, author: m.preparedBy.map((x) => x.name).join(", ") || "Orkin Commercial Services" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bytes = new Uint8Array(await (await r.pdf(el as any).toBlob()).arrayBuffer());
+    const fit: Fitted = { bytes, level: 0, variant: 0, pages: laid.pages.length, target: limitsOf(p).most, fits: !laid.over, leftOut: leftOutNames(made) };
+    const drawn = new Set(assets.filter((a) => a.kind === "floor_plan").map((a) => a.dataUrl));
+    const plans = laid.pages.flatMap((g) => g.ops).filter((o) => o.t === "image" && drawn.has(o.src)).length;
+    const weak = laid.pages.flatMap((g, i) => weakText(g.ops).map((o) => `p${i + 1}: “${o.t === "text" ? o.text.slice(0, 40) : ""}”`));
+    return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit, plans, weak });
+  }
   if ((p.document.options.layout ?? "story") === "story") {
     const [{ StoryDocument }, { buildStoryModel }] = await Promise.all([import("./StoryDocument"), import("../story/resolve")]);
-    const photos = new Map(assets.filter((x) => x.kind === "photo" || x.kind === "floor_plan").map((x) => [x.id, x.dataUrl]));
-    const sm = buildStoryModel(p, assets.find((x) => x.id === p.document.coverImageAssetId)?.dataUrl ?? null, photos);
+    const none = !!p.document.options.show?.noPhotos;
+    const photos = new Map(assets.filter((x) => (x.kind === "photo" && !none) || x.kind === "floor_plan").map((x) => [x.id, x.dataUrl]));
+    const sm = buildStoryModel(p, none ? null : (assets.find((x) => x.id === p.document.coverImageAssetId)?.dataUrl ?? null), photos);
+    const drawn = new Set(assets.filter((x) => x.kind === "floor_plan").map((x) => x.id));
+    const plans = (p.story?.blocks ?? []).filter((b) => b.kind === "photo" && drawn.has(b.assetId)).length;
     const { fitStory } = await import("../story/fit");
     const fit = await fitStory(sm, async (plan, squeeze) => {
       const el = React.createElement(StoryDocument, { m: sm, plan, squeeze });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return new Uint8Array(await (await r.pdf(el as any).toBlob()).arrayBuffer());
     });
-    return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit });
+    return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit, plans });
   }
   const m = buildPdfModel(p, assets);
   const fit = await renderToFit(m.length, async (level, variant) => {
@@ -37,7 +76,7 @@ export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return new Uint8Array(await (await r.pdf(el as any).toBlob()).arrayBuffer());
   });
-  return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit });
+  return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit, plans: assets.filter((a) => a.kind === "floor_plan").length });
 }
 
 export async function generateInternalPdf(p: Proposal, historical: HistoricalPrice[]): Promise<Blob> {
@@ -60,11 +99,11 @@ export function loadPdfjs() {
   return pdfjsPromise;
 }
 
-export async function inspectPdf(blob: Blob): Promise<PdfQAResult> {
+export async function inspectPdf(blob: Blob & FileFacts): Promise<PdfQAResult> {
   const pdfjs = await loadPdfjs();
   const { analyzePdf } = await import("./qa");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return analyzePdf(new Uint8Array(await blob.arrayBuffer()), pdfjs as any);
+  return analyzePdf(new Uint8Array(await (blob.own ?? blob).arrayBuffer()), pdfjs as any, { plans: blob.plans, weak: blob.weak });
 }
 
 /** Render pages to images for an in-app preview (iOS Safari can't reliably show multi-page PDFs inline). */

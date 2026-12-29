@@ -135,7 +135,7 @@ function pricesFor(p: Proposal, before: Charge[]): PathPrice[] {
   const all = chargesOf(p).filter((c) => c.phase !== "option");
   return all.map((c) => {
     const name = p.programs.length > 1 ? (p.programs.find((x) => x.id === c.programId)?.name ?? "") : "";
-    const own = c.phase === "recurring" ? name || "Service" : c.phase === "equipment" ? "Equipment" : c.phase === "extra" ? c.label : c.unit === "project" ? name || c.label : name ? `${name} setup` : "Setup";
+    const own = c.phase === "recurring" ? name || "Service" : c.phase === "equipment" || c.phase === "extra" ? c.label : c.unit === "project" ? name || c.label : name ? `${name} setup` : "Setup";
     const was = before.find((b) => b.id === c.id);
     return { id: c.id, label: all.length > 1 ? own : "", say: name && c.phase !== "equipment" && c.phase !== "extra" ? own : lower(own), text: priceText(c), cents: c.cents, unit: c.unit, changed: was?.cents !== c.cents || was?.unit !== c.unit };
   });

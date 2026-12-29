@@ -2,7 +2,9 @@ import type { DocLength, ID, PriceRef, Proposal, ProposalSection, Story, StoryBl
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { buildPdfModel, formatDateLong, type PdfModel } from "../pdf/model";
-import { firstSentences } from "../pdf/condense";
+import { firstSentences, plainLength } from "../pdf/condense";
+import { pricedByPiece } from "../quote/charges";
+import { shownTotals } from "../quote/totals";
 import { refreshStory } from "./blocks";
 import { composeStory } from "./compose";
 import { withoutBlocks } from "./flow";
@@ -18,7 +20,7 @@ export interface StoryModel {
   programTitle: string;
   dateLabel: string;
   preparedBy: { name: string; title: string; phone: string; email: string }[];
-  length: DocLength;
+  length: Exclude<DocLength, "auto">;
   coverImage: string | null;
   schedules: PdfModel["schedules"];
   /** Photos pinned to a finding, by asset id. */
@@ -41,11 +43,16 @@ export function storyOf(p: Proposal): Story {
 export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | null {
   const results = priceProposal(p);
   return (ref) => {
-    if (!ref) return null;
+    if (!ref || p.document.options.show?.noPrices) return null;
+    if ("total" in ref) {
+      const t = shownTotals(p).list.find((x) => x.kind === ref.total);
+      return t ? storyMoney(t.cents) : null;
+    }
     if ("specialty" in ref) {
       const s = p.specialtyItems.find((x) => x.name === ref.specialty && x.approved);
       return s?.priceCents != null ? `${s.qualifier ? `${s.qualifier} ` : ""}${storyMoney(s.priceCents)}${s.priceHighCents ? `–${storyMoney(s.priceHighCents)}` : ""}` : null;
     }
+    if ("included" in ref) return "Included";
     const pr = ref.programId ? p.programs.find((x) => x.id === ref.programId) : p.programs[ref.program];
     const r = pr && results.find((x) => x.programId === pr.id);
     if (!pr || !r) return null;
@@ -55,7 +62,12 @@ export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | n
       return l?.approved ? storyMoney(l.amountCents) : null;
     }
     if (ref.part === "initial") return r.initial.finalCents > 0 ? storyMoney(r.initial.finalCents) : null;
-    if (ref.part === "equipment") return r.equipment.lines.length && !r.equipment.unpriced.length ? storyMoney(r.equipment.totalCents) : null;
+    if (ref.part === "equipment") {
+      if (r.equipment.unpriced.length) return null;
+      const own = pricedByPiece(p, pr);
+      const cents = r.equipment.lines.filter((l) => (ref.allocationId ? l.allocationId === ref.allocationId : !own.has(l.allocationId))).reduce((n, l) => n + (l.totalCents ?? 0), 0);
+      return cents > 0 ? storyMoney(cents) : null;
+    }
     if (!r.recurring) return null;
     const monthly = r.billing?.method === "fixed_monthly" ? r.billing.fixedMonthlyCents : null;
     return storyMoney(monthly ?? r.recurring.finalCents);
@@ -75,7 +87,7 @@ export function buildStoryModel(p: Proposal, coverImage: string | null = null, p
     programTitle: p.title,
     dateLabel: formatDateLong(p.document.date),
     preparedBy: p.document.preparedBy,
-    length: p.document.options.length ?? "full",
+    length: plainLength(p.document.options),
     coverImage,
     schedules: buildPdfModel(p, []).schedules,
     photo: (id) => photos.get(id) ?? null,

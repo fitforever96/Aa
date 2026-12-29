@@ -17,23 +17,23 @@ import { planningStandard } from "../prompts";
 export const MODELS = ["small_office", "medium_commercial", "large_industrial", "multifamily", "restaurant", "warehouse", "healthcare", "government", "campus", "exterior_only", "specialty"] as const;
 export const SERVICES = ["general_pest", "rodent", "german_cockroach", "american_cockroach", "bed_bug", "canine_bed_bug", "bed_bug_heat", "exterior_pest", "mosquito", "fly", "drain", "ant", "bird", "wildlife", "exterior_baiting", "interior_trapping", "sewer_baiting", "burrow", "seasonal", "consulting", "stinging_insect", "flea", "custom"] as const;
 export const FREQS = ["one_time", "weekly", "biweekly", "twice_monthly", "monthly", "bimonthly", "quarterly", "semiannual", "annual", "five_day_weekly", "visits_per_month", "visits_per_year"] as const;
-export const LENGTHS = ["one_page", "two_page", "short", "full"] as const;
+export const LENGTHS = ["auto", "one_page", "two_page", "short", "full"] as const;
 export const DEVICE_KINDS = ["tin_cat", "exterior_bait_station", "insect_light_trap", "insect_monitor", "other"] as const;
-export const PRICE_KINDS = ["per_visit", "per_month", "first_service", "whole_job", "equipment_once", "extra_once", "extra_per_visit", "extra_per_month"] as const;
-export const TERM_KINDS = ["agreement_months", "no_interior", "no_recurring_service", "no_monthly_charge", "no_new_equipment", "no_installation", "no_site_size", "equipment_included", "installation_included", "reporting", "access", "timing", "promise"] as const;
-export const DETAILS = ["customer", "contact_name", "contact_title", "site_name", "street", "city", "state", "zip", "property_type", "square_feet", "buildings", "floors", "apartments", "activity_level"] as const;
+export const PRICE_KINDS = ["per_visit", "per_month", "first_service", "whole_job", "equipment_once", "equipment_each", "extra_once", "extra_per_visit", "extra_per_month"] as const;
+export const TERM_KINDS = ["agreement_months", "no_interior", "no_recurring_service", "no_monthly_charge", "no_new_equipment", "no_installation", "no_site_size", "equipment_included", "installation_included", "reporting", "access", "timing", "promise", "no_totals", "show_totals", "price_after_page_one", "no_prices", "no_photos", "agreement_last", "look"] as const;
+export const DETAILS = ["customer", "contact_name", "contact_title", "site_name", "street", "city", "state", "zip", "property_type", "square_feet", "buildings", "floors", "apartments", "activity_level", "audience"] as const;
 
 const Text = (d: string) => z.string().describe(d);
 const Count = (max: number, d: string) => z.number().int().min(0).max(max).describe(d);
 const Quote = z.string().describe('The rep\'s exact words for this value, copied character for character; "" when nobody said it');
 
 const Program = z.object({
-  id: Text('"p0", "p1" and so on. In a revision, the id from CURRENT PROPOSAL'),
-  name: Text("Short service name for the customer, for example Exterior Rodent Program"),
+  id: Text('"p0", "p1" and so on, or the id from CURRENT PROPOSAL'),
+  name: Text("Short service name for the customer"),
   services: z.array(z.enum(SERVICES)).min(1).max(10),
-  frequency: z.enum(FREQS).describe("Exactly the schedule stated. visits_per_month and visits_per_year use the number in visits"),
+  frequency: z.enum(FREQS).describe("Exactly the schedule stated"),
   visits: Count(730, "Only with visits_per_month or visits_per_year; otherwise 0"),
-  months: z.array(z.number().int().min(1).max(12)).max(12).describe("Active months, 1 to 12, only when the service stops for part of the year; otherwise empty"),
+  months: z.array(z.number().int().min(1).max(12)).max(12).describe("Active months, only when the service stops for part of the year"),
   apartmentsPerVisit: Count(5000, "Multifamily rotation only; otherwise 0"),
   technicians: Count(20, "Only when the rep said how many; otherwise 0"),
   quote: Quote,
@@ -45,8 +45,8 @@ const Device = z.object({
   name: z.string(),
   location: z.enum(["interior", "exterior"]),
   status: z.enum(["existing", "new", "replacement", "not_stated"]).describe("existing = already on site; new = bought and installed for this job; replacement = replaces one on site"),
-  quantity: Count(10_000, "All of these on the site, not the number inspected at one visit"),
-  perVisit: Count(10_000, "Different devices inspected at each visit when the route rotates; 0 when every one is inspected at every visit"),
+  quantity: Count(10_000, "All on the site, not the number inspected at one visit"),
+  perVisit: Count(10_000, "Devices inspected at each visit when the route rotates; 0 when all are inspected at every visit"),
   quote: Quote,
   perVisitQuote: Quote,
 });
@@ -68,7 +68,7 @@ export const Facts = z.object({
   programs: z.array(Program).max(12),
   devices: z.array(Device).max(40),
   prices: z.array(Price).max(40),
-  terms: z.array(z.object({ kind: z.enum(TERM_KINDS), value: Count(120, "Months, only with agreement_months; otherwise 0"), text: Text('One customer-facing sentence, only with reporting, access, timing or promise; otherwise ""'), quote: Quote })).max(30),
+  terms: z.array(z.object({ kind: z.enum(TERM_KINDS), value: Count(120, "Months, only with agreement_months; otherwise 0"), text: Text('Only with reporting, access, timing, promise (one customer-facing sentence), show_totals, no_totals and look; otherwise ""'), quote: Quote })).max(30),
   removed: z.array(z.object({ id: z.string(), quote: Quote })).max(30).describe("Ids from CURRENT PROPOSAL the rep asked to take out"),
   title: Text('New proposal: a title from the services sold. Otherwise ""'),
   length: z.enum([...LENGTHS, "keep"]),
@@ -92,7 +92,6 @@ export const Body = z
     accepted: z.array(z.string().max(700)).max(80),
     lookupNotes: z.string().max(60_000).nullable(),
     attachments: z.array(Attachment).max(12),
-    defaultLength: z.enum(LENGTHS),
   })
   .strict();
 
@@ -106,9 +105,10 @@ NEW PROPOSAL
 REVISION (when CURRENT PROPOSAL is given)
 - Return only what the request adds or changes. Everything you leave out stays exactly as it is, so an empty list means "no change".
 - To change an existing item, return that whole item with its id and the new value. To take one out, put its id in "removed".
-- A request about wording, tone, layout or length changes no facts: leave the lists empty, even when the sentence mentions counts, prices or schedules that are already there.
+- A request about wording, tone, layout or length changes no facts: leave the lists empty, even when the sentence mentions counts, prices or schedules that are already there. Only the terms on how the document is shown may be listed.
+- A corrected type of business ("actually it's a distribution warehouse") changes property_type and facility. The services, devices, schedule and prices stay as they are.
 - A question ("what would it cost if", "how many visits is that") changes nothing. Answer it in "reply" without working out new figures.
-- "wording": "none" when no text has to be rewritten for this request, for example a price change; "some" when part of the text has to change; "all" when the rep asks for a rewrite.
+- "wording": "none" when no text has to be rewritten for this request, for example a price change or a wish about colors, layout or pictures; "some" when part of the text has to change; "all" when the rep asks for a rewrite.
 
 QUOTES
 - Every value the rep gave carries its quote: their exact words, copied character for character, as short as possible while still showing the value: "60 stations on the first visit and the other 60 on the second visit".
@@ -133,19 +133,25 @@ PRICES
 - One entry for each amount the rep gave, copied exactly, and one entry with amount 0 for each charge they ruled out ("no initial charge" is first_service 0, "no equipment charge" is equipment_once 0, "no additional fees" is extra_once 0). List nothing for a charge nobody mentioned.
 - per_visit and per_month follow the rep's words. "$500 per visit" is per_visit even with two visits a month; "$310 per month" is per_month. Never convert one into the other, and never calculate, estimate or round a price.
 - When a price includes something ("$12,000 including equipment and installation"), it is the whole amount: one price, plus equipment_included and installation_included in "terms". Never list the included item as its own price.
-- equipment_once and the extra kinds are only for amounts billed on top of the main price.
+- equipment_once and the extra kinds are only for amounts billed on top of the main price. Every item with its own amount is its own entry with its own label: "equipment $900 and a sconce for $150" is two entries. "Add a fly light for $290" is one new entry; the equipment price that is there stays.
+- equipment_each is the price of one device when the rep gave a price for each of several: "three fly lights at $290" is equipment_each 290. Never multiply it; the app does.
+- A service that is included in another price and has its own schedule is its own program with a per_visit price of 0, and the quote is the words that say so ("exterior once a month included").
+- Two visits a month and one bare amount ("two visits a month, $500") can mean a visit or the month. Pick the likelier kind and ask.
 - For "10% off" or "$25 less", list no price: the app works out the new one. An old price, a budget, something the customer offered and an hourly labor rate are not prices of this proposal.
 
 TERMS
 - agreement_months: the length of the agreement, when stated.
 - The no_ kinds: everything the rep ruled out. "No interior service" and "remove the interior traps" are no_interior. "One time only" and "remove all recurring service" are no_recurring_service.
 - reporting, access, timing, promise: things the service must do beyond the devices, each as one plain sentence for the customer, for example "We will document activity and access issues after each visit."
+- How the document is shown, which never changes the deal: no_totals and show_totals (text: monthly, one-time, annual or all), price_after_page_one, no_prices (the document goes out without prices), no_photos, agreement_last (the app adds the file and tells the rep about it, so leave it out of "reply"), and look for every wish about design, colors, layout, order or pictures (text: the wish in the rep's words). Never list these as a promise.
 
 DETAILS
 - Names, address parts, size and counts only as given by the rep, an attachment or the lookup notes. Never invent a name, contact, address, size, count or activity level. activity_level is none, low, moderate, high or severe, and only when the rep described how much activity there is.
+- property_type is the kind of business in two or three plain words ("packaging plant", "senior living community"). Work it out from what was said even when nobody named it, and leave it out when the notes don't show it.
+- audience is who will read the proposal and decide ("ownership", "quality manager"), only when the rep says or shows it.
 - findings: "Rodent activity was reported near the loading docks." Say reported for what someone told the rep, found only for what the rep saw. In a revision, return the complete list when it changes.
 
-LENGTH: one_page, two_page, short (3 to 4 pages) or full, when the rep asks for a length. "Detailed" or "comprehensive" is full unless a page count is given. Otherwise keep.
+LENGTH: one_page, two_page, short (3 to 4 pages) or full, when the rep asks for a length. "Detailed" or "comprehensive" is full unless a page count is given. Any other page count is auto. Otherwise keep.
 
 QUESTIONS: only what you cannot settle. When a price, count or schedule can be read two ways, ask one focused question. At most 2.
 
@@ -164,7 +170,7 @@ export function attachmentBlocks(list: z.infer<typeof Attachment>[]): Anthropic.
 
 export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<FactsT> {
   const text = [
-    body.current ? `CURRENT PROPOSAL (before this request):\n${JSON.stringify(body.current, null, 1)}` : `CURRENT PROPOSAL: none. This is a new proposal; its default length is ${body.defaultLength}.`,
+    body.current ? `CURRENT PROPOSAL (before this request):\n${JSON.stringify(body.current, null, 1)}` : "CURRENT PROPOSAL: none. This is a new proposal.",
     body.accepted.length ? `ACCEPTED TERMS (agreed so far; they stand unless this request changes them):\n${body.accepted.map((t) => `- ${t}`).join("\n")}` : "",
     body.lookupNotes ? `LOOKUP NOTES (web research on the site and the pest):\n${body.lookupNotes}` : "",
     body.transcript.length ? `CONVERSATION SO FAR:\n${body.transcript.map((t) => `${t.role === "user" ? "REP" : "YOU"}: ${t.text}`).join("\n")}` : "",

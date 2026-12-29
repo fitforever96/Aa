@@ -214,6 +214,8 @@ export interface LineItem {
   kind?: "equipment" | "service" | "other";
   /** One charge for the whole proposal: no single service was named with it. */
   shared?: boolean;
+  /** Priced by the piece: "three fly lights at $620 each". The amount above is the sum. */
+  pieces?: { count: number; each: Cents };
 }
 
 export interface PriceOverride {
@@ -225,6 +227,8 @@ export interface PriceOverride {
   basis?: "visit" | "month";
   /** Nobody has confirmed this yet: a charge that was never mentioned (0) or an amount read from a photo. */
   assumed?: boolean;
+  /** No amount of its own: the rep said this service is part of another price. */
+  included?: boolean;
 }
 
 export interface ProgramPricing {
@@ -264,7 +268,11 @@ export type TermKind =
   | "instruction" // access, timing or another promise the branch has to keep
   | "concern" // activity someone reported, or a finding from an inspection
   | "left_out" // a service that was taken off the quote
-  | "program_name"; // a branded Orkin program the rep asked for by name, or ruled out
+  | "program_name" // a branded Orkin program the rep asked for by name, or ruled out
+  | "display"; // how something is shown: totals, prices on page one, photos, the look. Never part of the deal
+
+/** What a "display" term is about. State "excluded" = the rep doesn't want it. */
+export type DisplayTopic = "total" | "total_monthly" | "total_one_time" | "total_annual" | "price_first" | "prices" | "photos" | "agreement" | "look";
 
 export type BillUnit = "visit" | "month" | "project" | "once";
 
@@ -287,12 +295,16 @@ export interface QuoteTerm {
   groups?: number[];
   /** Coverage given as a share of the route (0.5 = half at each visit, 1 = all of them). */
   share?: number;
+  /** Coverage that doesn't divide evenly: the month's last visit takes what is left, or the same number is checked each time and some devices twice. */
+  spread?: "rest" | "overlap";
   every?: { n: number; unit: "visit" | "week" | "month" | "quarter" | "year" };
   /** A known device ("station", "tin_cat"…) or the lower-case name of any other one. */
   device?: string;
   status?: DeviceStatus;
   frequency?: FrequencySpec;
   cents?: Cents;
+  /** The price of one, when `count` of them were bought and `cents` is the sum. */
+  each?: Cents;
   unit?: BillUnit;
   phase?: "initial" | "recurring" | "equipment" | "charge";
   /** Customer-facing wording (records and concerns), or what a separate charge is for. */
@@ -301,6 +313,8 @@ export interface QuoteTerm {
   basis?: "reported" | "observed";
   /** Instructions only: what kind of promise it is. */
   topic?: "access" | "timing" | "promise";
+  /** Display terms only. */
+  show?: DisplayTopic;
   at: ISODate;
 }
 
@@ -426,9 +440,13 @@ export interface SectionItem {
 
 /** Price placeholder in a story block, resolved from the pricing engine at render time (text never carries amounts). */
 export type PriceRef =
-  | { program: number; programId?: ID; part: "initial" | "recurring" | "equipment" }
+  | { program: number; programId?: ID; part: "initial" | "recurring" | "equipment"; /** One line of equipment with a price for each piece. */ allocationId?: ID }
+  /** A service without an amount of its own, because another price covers it. */
+  | { included: ID }
   | { specialty: string }
-  | { line: string; lineId?: ID; program: number; programId?: ID; phase: "initial" | "recurring" };
+  | { line: string; lineId?: ID; program: number; programId?: ID; phase: "initial" | "recurring" }
+  /** A sum of the charges above it, shown only when the rep asked for one. */
+  | { total: TotalKind };
 
 /** Importance of a story block: 1 = essential (scope, price, terms), 2 = supporting, 3 = optional depth. Shorter lengths drop 3, then 2. */
 export type StoryPriority = 1 | 2 | 3;
@@ -471,7 +489,7 @@ export type StoryBlock = {
   | { kind: "note"; text: string }
   | { kind: "steps"; title: string; items: { title: string; body: string }[] }
   | { kind: "twoLists"; left: { title: string; items: string[] }; right: { title: string; items: string[] } }
-  | { kind: "priceStrip"; items: { label: string; price: PriceRef; caption: string }[]; note?: string }
+  | { kind: "priceStrip"; items: { label: string; price: PriceRef; caption: string; total?: boolean }[]; note?: string }
   | { kind: "photo"; assetId: ID; caption: string; finding: string }
   | { kind: "sources"; items: string[] }
   | { kind: "schedules" }
@@ -521,8 +539,72 @@ export interface ChatTurn {
   error?: boolean;
 }
 
-/** Customer PDF length: same information at every length, condensed to fit. */
-export type DocLength = "one_page" | "two_page" | "short" | "full";
+/** Customer PDF length: same information at every length. "auto" is as long as the job needs. */
+export type DocLength = "auto" | "one_page" | "two_page" | "short" | "full";
+
+// ───────────────────────── Page design ─────────────────────────
+
+/** The ground a piece stands on. */
+export type DesignTone = "plain" | "panel" | "inverse" | "accent";
+export interface DesignColumn {
+  /** Percent of the width. */
+  width: number;
+  tone: DesignTone;
+  /** Pieces of the document, in order. */
+  ids: ID[];
+}
+export interface DesignPage {
+  /** Shown in the running header. */
+  label: string;
+  /** Light and dark change places on this page. */
+  inverse: boolean;
+  bands: DesignColumn[][];
+}
+/**
+ * How a document is arranged: format, colors, type, and what stands where on each page. Claude makes
+ * one for each job. The app checks it, repairs what can be repaired, and measures everything before a
+ * page is drawn. It holds no words and no amounts.
+ */
+export interface DesignPlan {
+  orientation: "portrait" | "landscape";
+  backdrop: string;
+  ink: string;
+  accent: string;
+  /** Small headings and labels. */
+  highlight: string;
+  face: "Lato" | "RobotoCondensed";
+  /** Page titles, as a multiple of body text. */
+  titleScale: number;
+  /** A site photo for the cover, or "". */
+  coverPhoto: ID;
+  pages: DesignPage[];
+  /** Optional pieces left out on purpose. */
+  leftOut: ID[];
+}
+export interface ProposalDesign {
+  plan: DesignPlan;
+  /** Who arranged it: Claude, or the app's standard arrangement. */
+  source: "ai" | "app";
+  /** Why it was arranged this way, for the rep only. */
+  reason: string;
+  at: ISODate;
+}
+
+export type TotalKind = "monthly" | "one_time" | "annual";
+/** How figures and pictures are shown, worked out from the rep's display directions. The deal itself is not affected. */
+export interface DisplayChoices {
+  /** Totals the rep asked for. Nothing is added up for the customer otherwise. */
+  totals?: TotalKind[];
+  /** The rep ruled totals out. */
+  noTotals?: boolean;
+  /** No price on the first page. */
+  priceLater?: boolean;
+  /** The prices stay on the quote but not in the PDF. */
+  noPrices?: boolean;
+  noPhotos?: boolean;
+  /** The approved agreement goes behind the proposal. */
+  agreement?: boolean;
+}
 
 export interface ProposalSection {
   id: ID;
@@ -554,8 +636,11 @@ export interface ProposalDocument {
   options: {
     /** Page budget for the customer PDF. Absent means "full" (older proposals). */
     length?: DocLength;
-    /** "story" = portrait, argument-driven layout (default); "classic" = landscape section layout. */
-    layout?: "story" | "classic";
+    /** "designed" = pages arranged for the job (default for new proposals); "story" = the portrait layout of earlier drafts (also when absent); "classic" = landscape section layout. */
+    layout?: "designed" | "story" | "classic";
+    /** Exact number of pages the rep asked for. */
+    pages?: number | null;
+    show?: DisplayChoices;
     showContractTotals: boolean;
     contractMonths: number;
     pageOrientation: "landscape" | "portrait";
@@ -633,6 +718,15 @@ export interface HandoffRecord {
   history: { version: number; at: ISODate; changes: string[]; since?: number }[];
 }
 
+/** Guides what the text puts first. It is private, and never printed as a claim about the customer. */
+export interface ReaderInfo {
+  /** Who reads it and decides: "ownership", "quality manager". */
+  audience?: string;
+  audienceSource?: string;
+  /** The words the kind of site came from. Empty when it was worked out. The kind itself is property.propertyType. */
+  siteSource?: string;
+}
+
 export interface Proposal {
   id: ID;
   title: string;
@@ -659,6 +753,8 @@ export interface Proposal {
   rfpRequirements?: RfpRequirement[];
   /** The accepted requirements of this sale, in the words they were given. Absent on older drafts. */
   terms?: QuoteTerm[];
+  /** Who it is for and what kind of place it is, as understood from the conversation. */
+  reader?: ReaderInfo;
   /** Which version of the deal this is. The number goes up when scope, schedule, price or terms change. */
   quote?: QuoteStamp;
   /** Set when the customer accepted. Later edits are amendments; what was sold stays on record. */
@@ -667,6 +763,10 @@ export interface Proposal {
   handoff?: HandoffRecord | null;
   /** Story content written by Claude; when absent the story is composed from the proposal's sections and data. */
   story?: Story | null;
+  /** How the pages are arranged. When absent the app's standard arrangement is used. */
+  design?: ProposalDesign | null;
+  /** An agreement the rep supplied for this job. It is printed only when they ask for it. */
+  agreement?: Agreement | null;
   /** The proposal conversation (requests to and replies from the proposal engine). */
   chat?: ChatTurn[];
   templateUsed: string | null;
@@ -839,10 +939,22 @@ export interface KnowledgeDoc {
   notes: string;
 }
 
+/** The approved agreement a rep supplied. The file itself is an asset; this is what the quote is compared with. */
+export interface Agreement {
+  assetId: ID;
+  name: string;
+  pages: number;
+  /** False for a scan: its prices can't be compared. */
+  readable: boolean;
+  prices: { cents: Cents; unit: "visit" | "month" | "initial"; source: string }[];
+  /** The rep checked it against this version of the deal. */
+  checked?: string;
+}
+
 export interface Asset {
   id: ID;
   proposalId: ID | null;
-  kind: "photo" | "floor_plan" | "cover";
+  kind: "photo" | "floor_plan" | "cover" | "agreement";
   name: string;
   mime: string;
   dataUrl: string; // stored locally in IndexedDB
@@ -879,7 +991,6 @@ export interface Settings {
     billingMethod: BillingMethod;
     technicians: number;
     pageOrientation: "landscape" | "portrait";
-    docLength?: DocLength;
   };
   activeAssumptionsVersionId: ID;
   defaultExclusions: string[];

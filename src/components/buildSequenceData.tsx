@@ -20,7 +20,7 @@ export function briefChips(text: string): BuildChip[] {
   return out;
 }
 
-const LENGTH_TAG: Record<DocLength, string> = { one_page: "1 PAGE", two_page: "2 PAGES", short: "SHORT", full: "FULL" };
+const LENGTH_TAG: Record<DocLength, string> = { auto: "WHAT THE JOB NEEDS", one_page: "1 PAGE", two_page: "2 PAGES", short: "SHORT", full: "FULL" };
 
 /** Engine log for the proposal engine (chat): what is happening at each stage of a turn. */
 export function composeLog(text: string, useAI: boolean, length: DocLength, opts: { attachments: number; memoryWords: number }): Record<string, string[]> {
@@ -34,6 +34,7 @@ export function composeLog(text: string, useAI: boolean, length: DocLength, opts
       : ["OFFLINE› STANDARD WRITER", "OFFLINE› SIZING DEVICES + LABOR", "PRICE › INTEGER-CENT ENGINE"],
     apply: ["GUARD › AMOUNTS CHECKED AGAINST YOUR MESSAGES", "GUARD › CONTACTS NEVER INVENTED", "PRICE › INTEGER-CENT ENGINE · NO HIDDEN ROUNDING"],
     write: ["CLAUDE› WRITING THE ASSESSMENT", "CLAUDE› JUSTIFYING SERVICE FREQUENCY", `CLAUDE› FITTING TO ${LENGTH_TAG[length]}`, "GUARD › EVERY SENTENCE CHECKED AGAINST THE QUOTE", "TERMS › APPROVED WORDING · VERBATIM"],
-    check: ["CORE  › 13-POINT INFORMATION CHECK", `PDF   › PORTRAIT · ${LENGTH_TAG[length]}`],
+    design: ["DESIGN› PLANNING THE PAGES FOR THIS CUSTOMER", "DESIGN› ORDER, EMPHASIS, TYPE AND COLOR", "GUARD › CONTRAST, MARGINS AND FIT MEASURED"],
+    check: ["CORE  › 13-POINT INFORMATION CHECK", `PDF   › ${LENGTH_TAG[length]}`],
   };
 }

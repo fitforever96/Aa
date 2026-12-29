@@ -8,11 +8,13 @@ import { Card, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
 import { approveName, dropSentence, editQuote } from "@/lib/composer/edit";
+import { confirmAgreement, leaveAgreementOut } from "@/lib/composer/papers";
 import { FIX_LABEL, type Finding, type FixKind, type MatchReport } from "@/lib/quote/match";
 import type { Proposal } from "@/lib/types";
 
 /** The step where a problem can be settled by hand. */
-const STEP: Record<Finding["where"], number> = { job: 3, estimate: 5, document: 6 };
+const STEP: Record<Finding["where"], number> = { job: 3, estimate: 5, document: 6, agreement: 6 };
+const PLACE: Record<Finding["where"], string> = { job: "The job: ", estimate: "The estimate: ", document: "The document: ", agreement: "" };
 
 /**
  * Matches your instructions: what was asked, compared with the job, the estimate and the words of
@@ -39,9 +41,9 @@ export function MatchCard({ proposal, report, checking, busy, commit, onAnswer, 
   const fix = async (f: Finding, kind: FixKind) => {
     setFixing(f.id);
     try {
-      const run = async () => (kind === "wording" && f.sentence ? await dropSentence(proposal.id, f.sentence) : kind === "approve" && f.sentence ? await approveName(proposal.id, f.sentence) : await editQuote(proposal.id, () => {}, { say: "Brought the document up to date with the quote.", stamp: commit ? undefined : proposal.updatedAt })).proposal;
+      const run = async () => (kind === "wording" && f.sentence ? await dropSentence(proposal.id, f.sentence) : kind === "approve" && f.sentence ? await approveName(proposal.id, f.sentence) : kind === "checked" ? await confirmAgreement(proposal.id) : kind === "drop_agreement" ? await leaveAgreementOut(proposal.id) : await editQuote(proposal.id, () => {}, { say: "Brought the document up to date with the quote.", stamp: commit ? undefined : proposal.updatedAt })).proposal;
       await (commit ? commit(run) : run());
-      toast(kind === "wording" ? "Wording corrected. The PDF is being checked again." : kind === "approve" ? "Noted. The program name can be used in this proposal." : "The document is being checked again.", "ok");
+      toast(kind === "wording" ? "Wording corrected. The PDF is being checked again." : kind === "approve" ? "Noted. The program name can be used in this proposal." : kind === "checked" ? "Noted. The agreement goes out as it is." : kind === "drop_agreement" ? "The PDF goes out without the agreement." : "The document is being checked again.", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "That couldn't be corrected here.", "error");
     } finally {
@@ -88,12 +90,12 @@ export function MatchCard({ proposal, report, checking, busy, commit, onAnswer, 
               <dl className="mt-2 space-y-1 text-[13px] leading-snug">
                 {f.source && (
                   <div>
-                    <dt className="inline text-ink3">Your words: </dt>
+                    <dt className="inline text-ink3">{f.where === "agreement" ? "In the agreement: " : "Your words: "}</dt>
                     <dd className="inline text-ink">“{f.source}”</dd>
                   </div>
                 )}
                 <div>
-                  <dt className="inline text-ink3">{f.where === "document" ? "The document: " : f.where === "job" ? "The job: " : "The estimate: "}</dt>
+                  <dt className="inline text-ink3">{PLACE[f.where]}</dt>
                   <dd className="inline text-ink">{f.found}</dd>
                 </div>
                 <div>

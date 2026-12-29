@@ -22,14 +22,19 @@ export function deviceStatus(e: Pick<EquipmentAllocation, "status" | "installMin
 /** Devices bought for this job. Existing devices are never purchased. */
 export const purchasedQuantity = (e: EquipmentAllocation) => (deviceStatus(e) === "existing" ? 0 : e.quantity + (e.reserveQuantity || 0));
 
-/** Set how many devices each visit covers; keeps the older fraction field in step. */
-export function setCoverage(e: EquipmentAllocation, perVisit: number | null, groups?: number[]): void {
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/**
+ * Set how many devices each visit covers; keeps the older fraction field in step. Groups add up to
+ * the devices on site. Only when the rep wants some of them checked twice may they add up to more.
+ */
+export function setCoverage(e: EquipmentAllocation, perVisit: number | null, groups?: number[], overlap = false): void {
   delete e.groups;
-  if (groups && groups.length > 1 && groups.every((g) => g > 0) && groups.reduce((a, b) => a + b, 0) === e.quantity) {
-    const equal = groups.every((g) => g === groups[0]);
+  if (groups && groups.length > 1 && groups.every((g) => g > 0 && g < e.quantity) && (overlap ? sum(groups) > e.quantity : sum(groups) === e.quantity)) {
+    const equal = !overlap && groups.every((g) => g === groups[0]);
     if (!equal) e.groups = [...groups];
     e.perVisit = equal ? groups[0] : null;
-    e.servicedFraction = 1 / groups.length;
+    e.servicedFraction = overlap ? sum(groups) / groups.length / e.quantity : 1 / groups.length;
     return;
   }
   if (perVisit == null || perVisit >= e.quantity || perVisit <= 0) {
@@ -54,9 +59,12 @@ export function setPerVisit(e: EquipmentAllocation, each: number, perMonth: numb
 
 /** Change how many devices are on site and keep a stated per-visit count (never silently more than the total). */
 export function setQuantity(e: EquipmentAllocation, quantity: number): void {
+  const groups = e.groups;
   e.quantity = quantity;
-  if (e.groups) setCoverage(e, null, e.groups);
-  else if (e.perVisit != null) setCoverage(e, e.perVisit);
+  if (groups) {
+    setCoverage(e, null, groups, sum(groups) > quantity);
+    if (!e.groups) setCoverage(e, groups[0]);
+  } else if (e.perVisit != null) setCoverage(e, e.perVisit);
 }
 
 /** Visits in each calendar month, when the schedule is set by the month. Null for weekly, biweekly and other date-based schedules. */
@@ -81,6 +89,8 @@ export interface Coverage {
   /** "at every visit", "once per month", "every 3 months", "over 3 weekly visits". */
   cycle: string;
   rotates: boolean;
+  /** Devices that are checked a second time before the round starts again. */
+  twice: number;
 }
 
 const CADENCE_WORD: Partial<Record<FrequencySpec["kind"], string>> = { weekly: "weekly ", biweekly: "every-two-week ", quarterly: "quarterly ", bimonthly: "every-other-month ", semiannual: "semiannual ", annual: "annual " };
@@ -89,7 +99,7 @@ export function coverageOf(pr: Pick<ServiceProgram, "frequency">, e: EquipmentAl
   const total = e.quantity;
   const perVisit = devicesPerVisit(e);
   const rotates = total > 0 && perVisit > 0 && perVisit < total;
-  if (!rotates) return { total, perVisit: total, groups: total ? [total] : [], visitsToCover: 1, cycle: "at every visit", rotates: false };
+  if (!rotates) return { total, perVisit: total, groups: total ? [total] : [], visitsToCover: 1, cycle: "at every visit", rotates: false, twice: 0 };
   const groups = e.groups?.length ? e.groups : [];
   if (!groups.length) {
     const size = Math.max(1, Math.round(perVisit));
@@ -103,7 +113,7 @@ export function coverageOf(pr: Pick<ServiceProgram, "frequency">, e: EquipmentAl
     else if (n % perMonth === 0) cycle = `every ${n / perMonth} months`;
     else if (perMonth % n === 0) cycle = perMonth / n === 2 ? "twice per month" : `${perMonth / n} times per month`;
   }
-  return { total, perVisit, groups, visitsToCover: n, cycle, rotates: true };
+  return { total, perVisit, groups, visitsToCover: n, cycle, rotates: true, twice: Math.max(0, sum(groups) - total) };
 }
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
@@ -118,6 +128,7 @@ export function rotationText(pr: Pick<ServiceProgram, "frequency">, e: Equipment
   const c = coverageOf(pr, e);
   const perMonth = visitsPerCalendarMonth(pr.frequency);
   if (!c.rotates) return pr.frequency.kind === "one_time" ? `We will service all ${c.total.toLocaleString()} ${noun} during this visit.` : `We will inspect all ${c.total.toLocaleString()} ${noun} at every visit.`;
+  if (c.twice) return `We will inspect ${c.groups[0].toLocaleString()} ${noun} at each of the ${countWord(c.groups.length)} visits every month. All ${c.total.toLocaleString()} are reached once a month, and ${c.twice.toLocaleString()} of them twice.`;
   const g = c.groups.map((n) => n.toLocaleString());
   if (perMonth === 2 && g.length === 2) return `We will inspect ${g[0]} ${noun} at the first visit each month and the remaining ${g[1]} at the second visit.`;
   if (perMonth && perMonth === g.length && g.length <= ORDINAL.length) {

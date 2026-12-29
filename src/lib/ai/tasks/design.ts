@@ -1,0 +1,114 @@
+import { z } from "zod";
+import { callJSON, type AICtx } from "../engine";
+
+/**
+ * Step three of a proposal: the finished pieces → what stands where, and how it looks.
+ *
+ * Claude arranges; the app measures. It gets the pieces by id with a short summary and their size on
+ * a page. It never sees an amount, a cost or an internal note, and it writes no text except a short
+ * label for each page.
+ */
+
+export const TONES = ["plain", "panel", "inverse", "accent"] as const;
+export const DesignWire = z.object({
+  reason: z.string().describe("One sentence for the rep: why this arrangement suits this job"),
+  orientation: z.enum(["portrait", "landscape"]),
+  backdrop: z.string().describe("Page color as #RRGGBB"),
+  ink: z.string().describe("Main text color as #RRGGBB"),
+  accent: z.string().describe("Orkin red as #RRGGBB"),
+  highlight: z.string().describe("Color of small headings and labels as #RRGGBB"),
+  headlines: z.enum(["Lato", "RobotoCondensed"]),
+  titleScale: z.number().describe("Page titles compared with body text, 1.7 to 3.6"),
+  coverPhoto: z.string().describe('Id of a photo for the cover, or ""'),
+  pages: z
+    .array(
+      z.object({
+        label: z.string().describe("One to three words for the running header"),
+        inverse: z.boolean().describe("Light and dark change places on this page"),
+        bands: z.array(z.object({ columns: z.array(z.object({ width: z.number().describe("Percent of the page width"), tone: z.enum(TONES), ids: z.array(z.string()) })) })),
+      }),
+    )
+    .max(30),
+  leaveOut: z.array(z.string()).describe("Optional pieces that add nothing here"),
+});
+export type DesignWireT = z.infer<typeof DesignWire>;
+
+const Size = z.object({ full: z.number(), half: z.number() });
+export const Body = z
+  .object({
+    mode: z.enum(["new", "revise"]),
+    request: z.string().max(60_000),
+    /** What the rep asked for about the look so far, oldest first. */
+    wishes: z.array(z.string().max(600)).max(20),
+    audience: z.record(z.string(), z.unknown()),
+    /** Most pages allowed, or null for as many as the content needs. */
+    most: z.number().int().min(1).max(60).nullable(),
+    priceLater: z.boolean(),
+    program: z.string().max(200).nullable(),
+    pieces: z
+      .array(z.object({ id: z.string().max(80), kind: z.string().max(40), required: z.boolean(), text: z.string().max(700), portrait: Size, landscape: Size }))
+      .max(90),
+    photos: z.array(z.object({ id: z.string().max(80), about: z.string().max(400), shape: z.string().max(40), inText: z.boolean() })).max(24),
+    current: z.record(z.string(), z.unknown()).nullable(),
+    /** What was wrong with the last plan, for the one retry. */
+    problems: z.array(z.string().max(500)).max(20),
+  })
+  .strict();
+
+const SYSTEM = `You are the art director for an Orkin commercial account manager (the rep). The words of the proposal are finished and checked. You decide how the document looks and where each piece stands: format, colors, type, what goes on which page, and what stands next to what. The app measures every line, sets the type and draws the pages, so you give structure, never coordinates. Aim for the quality of a proposal from a leading design studio: confident, calm, and made for this one job.
+
+THINK FIRST ABOUT THE READER
+- What does this decision maker have to see first? The strongest confirmed fact or request, then the answer. Lead with that, not with a list of services.
+- Which pieces explain each other? Put them side by side: an observation beside its photo, the steps beside the reason for the schedule, the scope beside the equipment, the price beside the next step.
+- Which piece carries each page? One dominant element per page (a title, a photo, a diagram, the price), everything else clearly smaller.
+
+ARRANGING
+- A document is a list of pages. A page is a list of bands from top to bottom. A band is one to three columns side by side. A column holds one or more pieces, top to bottom.
+- Every piece shows its size: the part of a page it fills at full width and at half width, for portrait and landscape pages. In a narrower column it gets taller. Add up each page before you decide: a page should be filled to between 75 and 100 percent. Spacing between bands takes about 4 percent each. The last page may end earlier. Never plan a page that holds one small piece.
+- "cover" is the first band of the first page and stands alone in it. In a document of up to about four pages it is a band across the top of page one, about 25 percent of a portrait page or 38 percent of a landscape page, with content below. In a longer document, or when the rep asks for a cover page, it has the first page to itself: then give it no other bands.
+- Vary the rhythm: some bands full width, some split 60/40, 50/50 or 35/65. Not every page the same.
+- Text that is read stays at a comfortable width: long paragraphs, tables and the scope need at least 45 percent of a landscape page or 55 percent of a portrait page. Stats, a short callout, steps, a photo or the next step can take the smaller column.
+- Keep pieces of one section together and in an order that makes sense. A heading belongs to its piece and moves with it.
+- The price summary is easy to find and never split. Terms come after it. The next step closes the document. The guarantee goes well beside the next step.
+- Leave out an optional piece only when it repeats another or the page limit asks for it.
+
+LOOK
+- Orientation: portrait for a short proposal that is read at a desk or printed. Landscape for a presentation of about five pages or more, or when wide photos, plans and tables carry the argument.
+- Backdrop: white, near black, or a very light or very dark neutral. Ink is near black on light pages and near white on dark ones.
+- Accent is Orkin red: #C8102E on light pages, #F02E43 on dark pages. It marks a few things and never fills a page.
+- Highlight colors the small headings and labels: red on light pages; a light neutral such as #D5D8DD on dark pages. Gold (#F0C784) only when PROGRAM names Gold Medal.
+- Headlines: Lato is calm and editorial, RobotoCondensed is strong and industrial. titleScale 1.8 to 2.2 is quiet, 2.4 to 2.8 is confident, 3 and up is bold.
+- Tone of a column: plain is the page itself and the normal choice. panel is a slightly shaded ground for one thing that deserves its own place, at most one per page. inverse is a dark block on a light page or a light block on a dark page, at most one or two in the document, usually the next step. accent is a red block with white text, at most one in the document. Boxes everywhere look like a form.
+- inverse on a page swaps light and dark for that whole page: useful once in a longer document, to open or to close.
+- A photo is used only where it proves or shows something. A cover photo must be a photo from PHOTOS that suits the whole job, and not one that already stands in the text.
+- Do not repeat one recipe. Two jobs with different problems should not come out looking like the same template.
+
+THE REP'S WISHES come first, over everything above, as long as the text stays legible and every required piece is placed. "Completely different" means a different order, hierarchy, format and rhythm, not only new colors.
+
+REVISIONS (when CURRENT DESIGN is given): change what the request asks for and keep the rest as it is. "Page two" is the second page in CURRENT DESIGN. "Move the investment up" moves that piece and rebalances the pages it touches.
+
+RULES
+- Place every required id exactly once. Place an optional id at most once. Use only ids from PIECES.
+- Never plan more pages than the page limit.
+- Page labels are one to three plain words in the language of the document, such as "Investment", "First visit" or "Equipment". No amounts, numbers, program brands or promises.
+- reason: one plain sentence for the rep. No marketing language.`;
+
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<DesignWireT> {
+  const text = [
+    `AUDIENCE AND JOB:\n${JSON.stringify(body.audience, null, 1)}`,
+    `PROGRAM: ${body.program ? body.program : "no branded program"}`,
+    `PAGE LIMIT: ${body.most ? `at most ${body.most} ${body.most === 1 ? "page" : "pages"}. The rep asked for this length, so fill it well.` : "none. Use as many pages as the content fills, and no more."}`,
+    body.priceLater ? 'The rep wants no price on the first page: "prices" goes on a later page.' : "",
+    `PIECES, in the order they were written:\n${body.pieces.map((x) => `- ${x.id} (${x.kind}, ${x.required ? "required" : "optional"}) portrait ${pct(x.portrait.full)} full width, ${pct(x.portrait.half)} half; landscape ${pct(x.landscape.full)} full, ${pct(x.landscape.half)} half. ${x.text}`).join("\n")}`,
+    `PHOTOS: ${body.photos.length ? `\n${body.photos.map((x) => `- ${x.id}: ${x.about} (${x.shape}${x.inText ? ", stands in the text" : ", free for the cover"})`).join("\n")}` : "none"}`,
+    body.wishes.length ? `WHAT THE REP ASKED FOR ABOUT THE LOOK, oldest first; the latest wins:\n${body.wishes.map((w) => `- ${w}`).join("\n")}` : "",
+    body.current ? `CURRENT DESIGN:\n${JSON.stringify(body.current)}` : "",
+    `REQUEST NOW:\n${body.request || "Design the proposal."}`,
+    body.problems.length ? `YOUR LAST PLAN DID NOT WORK:\n${body.problems.map((x) => `- ${x}`).join("\n")}\nReturn a corrected plan.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return callJSON(ctx, { system: SYSTEM, content: text, schema: DesignWire, effort: "medium", maxTokens: 12000 });
+}

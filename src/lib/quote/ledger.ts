@@ -1,61 +1,45 @@
 import type { EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, TermOrigin, TermState } from "../types";
-import { CONFIRMED_DEVICE_IDS } from "../engine/catalogIds";
-import { devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
+import { countWord, devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { formatMoney, roundCents } from "../engine/money";
-import { allocationFromCatalog } from "../factories";
 import { nowISO, uid } from "../ids";
 import { detectServices } from "../commands/parse";
 import { brandOf, brandsAsked, brandsIn, ownNames } from "./brands";
-import { factsOf, readFacts, splitEvidence, type DeviceKey, type Fact, type FactOf } from "./read";
+import { noteDisplay, writeDisplay } from "./display";
+import { deviceIn, deviceKeyOf, deviceLine, deviceNoun, deviceTag, fits as mayMean, INTERIOR_DEVICES, type DeviceKey } from "./devices";
+import { ADDS, factsOf, readFacts, splitEvidence, splitSentences, type Fact, type FactOf } from "./read";
 
 /**
  * The accepted requirements of a sale. What the rep says becomes a term, with the exact words it
  * came from; the terms then set the structured quote. Every view reads that one quote.
  */
 
-// ───────────────────────── Devices ─────────────────────────
-
-export const DEVICE_IDS: Record<DeviceKey, string> = {
-  station: CONFIRMED_DEVICE_IDS.baitStation,
-  tin_cat: CONFIRMED_DEVICE_IDS.tinCat,
-  fly_light: "eq_fly_light",
-  glue_board: "eq_glue_board",
-};
-export const DEVICE_NOUN: Record<DeviceKey, [string, string]> = {
-  station: ["exterior bait station", "exterior bait stations"],
-  tin_cat: ["interior Tin Cat trap", "interior Tin Cat traps"],
-  fly_light: ["insect light trap", "insect light traps"],
-  glue_board: ["insect monitor", "insect monitors"],
-};
-
-export function deviceKeyOf(e: Pick<EquipmentAllocation, "catalogItemId" | "name" | "location">): DeviceKey | null {
-  const byId = (Object.keys(DEVICE_IDS) as DeviceKey[]).find((k) => DEVICE_IDS[k] === e.catalogItemId);
-  if (byId) return byId;
-  if (/tin\s*cat|multiple-catch/i.test(e.name)) return "tin_cat";
-  if (/light trap|fly light/i.test(e.name)) return "fly_light";
-  if (/glue|monitor/i.test(e.name)) return "glue_board";
-  if (/station|bait box/i.test(e.name) && e.location === "exterior") return "station";
-  return null;
-}
-
-/** What a term calls a device: a known kind, or the plain name of anything else. */
-export const deviceTag = (e: Pick<EquipmentAllocation, "catalogItemId" | "name" | "location">): string => deviceKeyOf(e) ?? e.name.toLowerCase().trim();
-/** "exterior bait stations", "snap traps": how a device is named to the customer. */
-export function deviceNoun(tag: string, n = 2): string {
-  const known = DEVICE_NOUN[tag as DeviceKey];
-  if (known) return known[n === 1 ? 0 : 1];
-  return n === 1 || /s$/.test(tag) ? tag : `${tag}s`;
-}
+export { deviceKeyOf, deviceNoun, deviceTag };
 
 // ───────────────────────── Ledger ─────────────────────────
 
 export const termsOf = (p: Pick<Proposal, "terms">): QuoteTerm[] => p.terms ?? [];
 
+/** "Equipment", "New devices", "Equipment package": the words name no single item. */
+const GENERAL_EQUIPMENT = /^(?:(?:the|all|new|other|this|that)\s+)*(?:equipment|devices?|hardware)(?:\s+(?:and|&)\s+install\w*)?(?:\s+(?:costs?|charges?|package|purchase|price|fee|total|once))*$/i;
+export const isGeneralEquipment = (label?: string): boolean => !label?.trim() || GENERAL_EQUIPMENT.test(label.trim());
+export const itemKey = (label?: string) => (label ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\b(?:new|the|a|an|one|1|once|charge|cost|price|fee)\b/g, " ").replace(/([a-z]{3,})s\b/g, "$1").replace(/\s+/g, " ").trim();
+/** "Fly light" and "New fly lights" are the same item; two general equipment prices are one charge. */
+export const sameItem = (a?: string, b?: string) => (isGeneralEquipment(a) && isGeneralEquipment(b)) || (!!itemKey(a) && itemKey(a) === itemKey(b));
+
+/** Two amounts for one charge: the later one replaces the earlier one. Two items that were bought are two charges. */
+const samePriceOf = (a: QuoteTerm, b: QuoteTerm) => {
+  if (a.phase !== b.phase) return false;
+  if (a.phase !== "equipment" && a.phase !== "charge") return true;
+  if (a.text === "each" || b.text === "each") return a.text === b.text && a.device === b.device;
+  if (a.refId && b.refId) return a.refId === b.refId;
+  return a.phase === "equipment" ? sameItem(a.text, b.text) : same(a.text, b.text);
+};
+
 const sameSubject = (a: QuoteTerm, b: QuoteTerm) =>
   a.kind === b.kind &&
   a.programId === b.programId &&
-  (a.kind === "devices" ? a.device === b.device && (a.status ?? "") === (b.status ?? "") : a.kind === "coverage" || a.kind === "cover_all" ? !a.device || !b.device || a.device === b.device : a.kind === "price" ? a.phase === b.phase && (a.phase !== "charge" || same(a.text, b.text)) : a.kind === "record" || a.kind === "concern" || a.kind === "instruction" || a.kind === "left_out" ? same(a.text, b.text) : a.kind === "program_name" ? brandOf(a.text) === brandOf(b.text) : true);
+  (a.kind === "devices" ? a.device === b.device && (a.status ?? "") === (b.status ?? "") : a.kind === "coverage" || a.kind === "cover_all" ? !a.device || !b.device || a.device === b.device : a.kind === "price" ? samePriceOf(a, b) : a.kind === "record" || a.kind === "concern" || a.kind === "instruction" || a.kind === "left_out" ? same(a.text, b.text) : a.kind === "program_name" ? brandOf(a.text) === brandOf(b.text) : true);
 const same = (a?: string, b?: string) => (a ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === (b ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Later directions replace the earlier ones they contradict. */
@@ -64,9 +48,9 @@ const REPLACES: ((n: QuoteTerm, o: QuoteTerm) => boolean)[] = [
   (n, o) => (n.kind === "recurring_service" || (n.kind === "cadence" && n.frequency?.kind === "one_time")) && ((o.kind === "cadence" && o.frequency?.kind !== "one_time") || (o.kind === "price" && o.phase === "recurring") || o.kind === "coverage" || o.kind === "cover_all"),
   (n, o) => n.kind === "price" && n.phase === "initial" && o.kind === "initial_fee",
   (n, o) => n.kind === "initial_fee" && o.kind === "price" && o.phase === "initial" && o.unit !== "project",
-  (n, o) => n.kind === "price" && n.phase === "equipment" && o.kind === "equipment_fee",
+  (n, o) => n.kind === "price" && n.phase === "equipment" && (n.text === "each" ? false : isGeneralEquipment(n.text)) && o.kind === "equipment_fee",
   (n, o) => n.kind === "equipment_fee" && o.kind === "price" && o.phase === "equipment",
-  (n, o) => n.kind === "devices" && n.device !== "station" && (n.count ?? 0) > 0 && o.kind === "interior",
+  (n, o) => n.kind === "devices" && INTERIOR_DEVICES.includes(n.device ?? "") && (n.count ?? 0) > 0 && o.kind === "interior",
   (n, o) => n.kind === "interior" && o.kind === "devices" && o.device !== "station",
   (n, o) => n.kind === "devices" && n.status !== "existing" && !!n.status && o.kind === "new_equipment",
   (n, o) => n.kind === "new_equipment" && o.kind === "devices" && !!o.status && o.status !== "existing",
@@ -90,6 +74,63 @@ export function addTerm(p: Proposal, t: Omit<QuoteTerm, "id" | "at"> & { at?: st
   }
   p.terms = [...list.filter((o) => o.id !== term.id && !sameSubject(term, o) && !(overlaps(term, o) && REPLACES.some((r) => r(term, o)))), term];
   return term;
+}
+
+/**
+ * The equipment charge a stated amount changes, or undefined when it is one more charge.
+ * "Equipment is $950 now" changes the one that is there. "Add a fly light for $290" adds one.
+ */
+export function equipmentLineFor(pr: ServiceProgram, label: string, adds: boolean, known: ReadonlySet<string>, taken: ReadonlySet<ID>): LineItem | undefined {
+  const lines = pr.pricing.additionalInitial.filter((l) => (l.kind === "equipment" || isGeneralEquipment(l.label)) && !taken.has(l.id));
+  const same = lines.find((l) => !isGeneralEquipment(l.label) && sameItem(l.label, label));
+  if (same) return same;
+  if (adds) return undefined;
+  const general = lines.find((l) => isGeneralEquipment(l.label)) ?? (lines.length === 1 ? lines[0] : undefined);
+  if (isGeneralEquipment(label)) return general;
+  // "The monitors and stations are $950" names what the one equipment charge already covers.
+  const named = [...label.toLowerCase().split(/\s+(?:and|&)\s+|,\s*/)].map((x) => deviceIn(x));
+  const covered = named.length > 0 && named.every((d) => d && [...known].some((tag) => mayMean(d, tag)));
+  return lines.length === 1 && covered ? general : undefined;
+}
+
+/**
+ * "Three fly lights at $620 each": the price of one goes with the devices, and the app does the
+ * sum. When fewer are priced than there are on the quote, or the item isn't a device on it, the
+ * sum becomes its own charge.
+ */
+export function priceEach(p: Proposal, pr: ServiceProgram, x: { say: Pick<QuoteTerm, "origin" | "source"> & { cents: number }; label: string; fact: FactOf<"price">; piece?: EquipmentAllocation; line?: LineItem }, questions: string[]) {
+  const { say, fact } = x;
+  const what = fact.pieces?.what ?? fact.subject;
+  const word = deviceIn(what) ?? deviceIn(x.label.toLowerCase()) ?? deviceIn(fact.label);
+  const count = fact.pieces?.count;
+  const each = { ...say, kind: "price" as const, state: "confirmed" as const, phase: "equipment" as const, unit: "once" as const };
+
+  // A new price for pieces that already have their own line: "make the fly lights $600 each".
+  const named = (l: LineItem) => {
+    const d = deviceIn(l.label.toLowerCase());
+    return !!l.pieces && (l === x.line || (word && d ? d === word || mayMean(word, d) : [x.label, what].some((n) => itemKey(n) && itemKey(l.label).includes(itemKey(n)))));
+  };
+  const owner = fact.adds ? undefined : p.programs.flatMap((program) => program.pricing.additionalInitial.filter(named).map((line) => ({ program, line })))[0];
+  if (owner) {
+    const { program, line } = owner;
+    const n = count ?? line.pieces!.count;
+    addTerm(p, { ...each, cents: say.cents * n, each: say.cents, count: n, text: line.label.replace(/^\d[\d,]*(?=\s)/, n.toLocaleString("en-US")), refId: line.id, programId: program.id });
+    return;
+  }
+
+  const bought = p.programs.flatMap((program) => program.equipment.filter((e) => e.status !== "existing").map((e) => ({ program, e, tag: deviceTag(e) })));
+  const hit = bought.find((b) => (x.piece ? b.e === x.piece : word && (b.tag === word || mayMean(word, b.tag)))) ?? bought.find((b) => [x.label, what].some((n) => itemKey(n) && [itemKey(b.e.name), itemKey(b.tag)].includes(itemKey(n))));
+  if (hit && (!count || count === hit.e.quantity)) {
+    addTerm(p, { ...each, text: "each", device: hit.tag, programId: hit.program.id });
+    return;
+  }
+  if (!count) {
+    addTerm(p, { ...say, kind: "price", state: "unknown", phase: "charge", text: x.label || fact.subject || "Equipment", programId: pr.id });
+    questions.push(`How many are sold at ${formatMoney(say.cents).replace(/\.00$/, "")} each? I found it in “${say.source}”.`);
+    return;
+  }
+  const name = hit ? `${fact.adds ? "additional " : ""}${deviceNoun(hit.tag, count)}` : (what || x.label).toLowerCase().replace(/^(?:more|additional|new)\s+/, fact.adds ? "additional " : "");
+  addTerm(p, { ...each, cents: say.cents * count, each: say.cents, count, text: `${count.toLocaleString("en-US")} ${name}`, programId: (hit?.program ?? pr).id });
 }
 
 /** Keep what the rep said about branded programs: named on request, or ruled out. */
@@ -180,8 +221,6 @@ export interface Reconciled {
   questions: string[];
 }
 
-const INTERIOR: DeviceKey[] = ["tin_cat", "glue_board", "fly_light"];
-
 export interface DirectionOptions {
   origin?: TermOrigin;
   /** Use only the facts this accepts (for example, only what Claude left out). */
@@ -197,10 +236,12 @@ export function applyDirections(p: Proposal, text: string, catalog: EquipmentIte
   const out: Reconciled = { applied: [], questions: [] };
   const { directions } = splitEvidence(text);
   noteNames(p, text, origin);
+  noteDisplay(p, text, origin);
   const read = directions ? readFacts(directions) : [];
   const programOf = binder(p, read);
   const facts = opts.accept ? read.filter((f) => opts.accept!(f, programOf(f))) : read;
   if (!facts.length) {
+    noteIncluded(p, directions, origin);
     writeTerms(p, catalog);
     return out;
   }
@@ -234,24 +275,31 @@ export function applyDirections(p: Proposal, text: string, catalog: EquipmentIte
   for (const f of factsOf(facts, "installation")) add(f, { kind: "installation", state: f.state === "included" ? "included" : "confirmed" });
   for (const f of factsOf(facts, "term")) add(f, { kind: "term", state: "confirmed", count: f.months, programId: p.programs.length > 1 ? (mentioned(p, f)?.id ?? null) : null });
 
-  // Devices on site, bought or replaced.
-  const devicePrograms = (d: DeviceKey) => {
-    const holders = p.programs.filter((pr) => pr.equipment.some((e) => deviceKeyOf(e) === d));
+  // Devices on site, bought or replaced. "The interior traps" are the ones already on the quote, whatever kind they are.
+  const meant = (d: DeviceKey): string => {
+    const have = [...new Set(p.programs.flatMap((pr) => pr.equipment.filter((e) => e.quantity > 0).map(deviceTag)))];
+    if (have.includes(d)) return d;
+    const could = have.filter((tag) => mayMean(d, tag));
+    return could.length === 1 ? could[0] : d;
+  };
+  const devicePrograms = (d: string) => {
+    const holders = p.programs.filter((pr) => pr.equipment.some((e) => deviceTag(e) === d));
     if (holders.length === 1) return holders[0];
     const rodent = p.programs.filter((pr) => pr.services.some((s) => (d === "fly_light" ? s === "fly" : s === "rodent" || s === "exterior_baiting" || s === "interior_trapping")));
     return holders[0] ?? rodent[0] ?? p.programs[0];
   };
   for (const f of factsOf(facts, "devices")) {
-    if (INTERIOR.includes(f.device) && termsOf(p).some((t) => t.kind === "interior") && facts.some((x) => x.kind === "exclude" && x.what === "interior" && x.index === f.index)) continue;
+    if (INTERIOR_DEVICES.includes(f.device) && termsOf(p).some((t) => t.kind === "interior") && facts.some((x) => x.kind === "exclude" && x.what === "interior" && x.index === f.index)) continue;
     // "Replace 10 of the 120": the ten come out of the total that was already on site.
     const replaced = f.status !== "replacement" ? factsOf(facts, "devices").find((x) => x.device === f.device && x.status === "replacement" && x.index === f.index) : undefined;
     const count = replaced && f.count > replaced.count ? f.count - replaced.count : f.count;
-    add(f, { kind: "devices", state: "confirmed", device: f.device, count, status: replaced ? "existing" : f.status, programId: (programOf(f) && p.programs.length > 1 ? (devicePrograms(f.device) ?? programOf(f))! : devicePrograms(f.device)).id });
+    const device = meant(f.device);
+    add(f, { kind: "devices", state: "confirmed", device, count, status: replaced ? "existing" : f.status, programId: (programOf(f) && p.programs.length > 1 ? (devicePrograms(device) ?? programOf(f))! : devicePrograms(device)).id });
   }
 
   // How many are inspected each time.
   for (const f of factsOf(facts, "coverage")) {
-    const d = f.device ?? mainDevice(p);
+    const d = f.device ? meant(f.device) : mainDevice(p);
     const pr = d ? devicePrograms(d) : programOf(f);
     if (!pr) continue;
     const total = f.of ?? (f.all ? f.count : undefined);
@@ -266,29 +314,46 @@ export function applyDirections(p: Proposal, text: string, catalog: EquipmentIte
     add(f, { kind: "cover_all", state: "confirmed", device: d ?? undefined, every: f.every, programId: pr.id });
   }
 
-  readMoney(p, facts, programOf, add, out);
+  readMoney(p, facts, programOf, add, origin, out);
 
   for (const f of factsOf(facts, "record")) add(f, { kind: "record", state: "confirmed", text: f.text, programId: p.programs.length > 1 ? (mentioned(p, f)?.id ?? null) : null });
   for (const f of factsOf(facts, "concern")) add(f, { kind: "concern", state: "confirmed", text: f.text, basis: f.basis, programId: null });
 
+  noteIncluded(p, directions, origin);
   writeTerms(p, catalog);
   return out;
 }
 
+export const INCLUDED = /\b(?:included|no (?:extra|additional|separate|added) (?:charge|cost|fee)|part of the (?:same |service |weekly |monthly )?price)\b/i;
+const NOT_A_SERVICE = /\b(?:equipment|install\w*|labou?r|devices?|set-?up|start-?up|initial|reports?|reporting|documentation|photos?|guarantee|tax(?:es)?)\b/i;
+
+/** "Exterior once a month included": another price covers this service, so it never gets one that is worked out. */
+function noteIncluded(p: Proposal, text: string, origin: TermOrigin): void {
+  if (p.programs.length < 2 || !INCLUDED.test(text)) return;
+  const priced = (pr: ServiceProgram) => termsOf(p).some((t) => t.kind === "price" && t.programId === pr.id && (t.phase === "recurring" || t.phase === "initial"));
+  if (!p.programs.some(priced)) return;
+  for (const sentence of splitSentences(text))
+    for (const clause of sentence.split(/[,;]|\s(?:and|but|plus|with)\s/)) {
+      if (!INCLUDED.test(clause) || NOT_A_SERVICE.test(clause)) continue;
+      const pr = programNamed(p, clause);
+      if (pr && !priced(pr)) addTerm(p, { kind: "price", state: "included", origin, source: sentence, cents: 0, phase: isOnce(p, pr) ? "initial" : "recurring", unit: isOnce(p, pr) ? "project" : "visit", programId: pr.id });
+    }
+}
+
 /** Coverage as a term keeps it: a count, uneven groups, or a share of the route. */
-export const coverageOfFact = (f: FactOf<"coverage">): Pick<QuoteTerm, "share" | "groups" | "count"> => (f.all ? { share: 1 } : f.groups ? { groups: f.groups } : f.share ? { share: f.share } : f.count ? { count: f.count } : { share: 1 / (f.groupCount ?? 1) });
+export const coverageOfFact = (f: FactOf<"coverage">): Pick<QuoteTerm, "share" | "groups" | "count" | "spread"> => (f.all ? { share: 1 } : f.groups ? { groups: f.groups } : f.share ? { share: f.share } : f.count ? { count: f.count, ...(f.overlap ? { spread: "overlap" as const } : (f.groupCount ?? 0) > 1 ? { spread: "rest" as const } : {}) } : { share: 1 / (f.groupCount ?? 1) });
 
 const mentioned = (p: Proposal, f: Fact) => {
   const s = p.programs.map((pr) => ({ pr, n: mentions(f.quote, pr) })).sort((a, b) => b.n - a.n);
   return s[0]?.n && s[0].n > (s[1]?.n ?? 0) ? s[0].pr : null;
 };
 
-const mainDevice = (p: Proposal): DeviceKey | null => {
+const mainDevice = (p: Proposal): string | null => {
   const stated = termsOf(p).filter((t) => t.kind === "devices" && (t.count ?? 0) > 0);
-  if (stated.length === 1) return stated[0].device as DeviceKey;
+  if (stated.length === 1) return stated[0].device ?? null;
   if (stated.some((t) => t.device === "station")) return "station";
   const all = p.programs.flatMap((pr) => pr.equipment);
-  const keys = [...new Set(all.map(deviceKeyOf))];
+  const keys = [...new Set(all.map(deviceTag))];
   return keys.length === 1 ? keys[0] : keys.includes("station") ? "station" : null;
 };
 
@@ -312,7 +377,7 @@ function slots(p: Proposal) {
   ]);
 }
 
-function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServiceProgram | null, add: Adder, out: Reconciled) {
+function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServiceProgram | null, add: Adder, origin: TermOrigin, out: Reconciled) {
   const fees = factsOf(facts, "fee");
   for (const f of fees) {
     const programId = p.programs.length > 1 ? (mentioned(p, f)?.id ?? null) : p.programs[0].id;
@@ -323,13 +388,17 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
   const equipmentIncluded = fees.some((f) => f.fee === "equipment" && f.state !== "zero");
   const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor"].includes(f.role));
 
+  const known = new Set(p.programs.flatMap((pr) => pr.equipment.map(deviceTag)));
+  const taken = new Set<ID>();
   for (const f of accepted) {
     if (f.cents === 0) continue; // "$0 setup" is read as a stated zero fee above
+    if (f.unit === "each" && f.role !== "equipment") {
+      out.questions.push(`How should ${formatMoney(f.cents)} for each one be billed? I found it in “${f.quote}”.`);
+      add(f, { kind: "price", state: "unknown", cents: f.cents, phase: "charge", text: f.subject || "Price", programId: programOf(f)?.id ?? null });
+      continue;
+    }
     if (f.unit === "each") {
-      const t = f.quote.toLowerCase();
-      const d: DeviceKey = /tin|trap/.test(t) ? "tin_cat" : "station";
-      const pr = p.programs.find((x) => x.equipment.some((e) => deviceKeyOf(e) === d)) ?? programOf(f) ?? p.programs[0];
-      add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "once", phase: "equipment", device: d, text: "each", programId: pr.id });
+      priceEach(p, programOf(f) ?? p.programs[0], { say: { origin, source: f.quote, cents: f.cents }, label: "", fact: f }, out.questions);
       continue;
     }
     let pr = programOf(f);
@@ -359,12 +428,23 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
     const once = isOnce(p, pr);
     const own = !f.subject || nameWords(f.subject).every((w) => pr!.name.toLowerCase().includes(w.replace(/s$/, ""))) || detectServices(f.subject).some((s) => pr!.services.includes(s)) || /^(?:rodents?|pests?|stations?|bait stations?|exterior(?: bait)? stations?|install\w*|equipment|job|warehouse)(?:\s+(?:install\w*|stations?|equipment|labor))*$/.test(f.subject);
     const slot = fits.find((s) => s.pr === pr);
+    // "Equipment $900 and one fly light $290": the second amount is equipment as well.
+    const bought = f.role === "equipment" || (f.role === "open" && !f.unit && !!f.pieces && !!deviceIn(f.pieces.what) && (f.adds || accepted.some((x) => x !== f && x.index === f.index && x.role === "equipment")));
     if (f.role === "initial") add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "once", phase: once ? "charge" : "initial", text: once ? "Initial service" : undefined, programId: pr.id });
-    else if (f.role === "equipment") {
+    else if (bought) {
       // "Equipment is $300" and "the first service is $800 and includes equipment": one price, not two.
       if (equipmentIncluded || f.includes) continue;
-      if (slot?.line) slot.line.kind = "equipment";
-      add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "once", phase: "equipment", text: slot?.line?.label ?? "Equipment", refId: slot?.line?.id, programId: pr.id });
+      const own = f.subject.replace(/^(?:of|for|the|new|more|another|additional|replace)\s+/, "");
+      const said = own && !isGeneralEquipment(own) && !/^(?:install\w*|labor)$/.test(own) ? own.replace(/^./, (c) => c.toUpperCase()) : "Equipment";
+      const line = slot?.line ?? equipmentLineFor(pr, said, !!f.adds, known, taken);
+      if (line) {
+        line.kind = "equipment";
+        taken.add(line.id);
+      }
+      add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "once", phase: "equipment", text: line?.label ?? said, refId: line?.id, programId: pr.id });
+    } else if (f.either && !once) {
+      out.questions.push(`Is ${formatMoney(f.cents)} per visit, or for the full month?`);
+      add(f, { kind: "price", state: "unknown", cents: f.cents, phase: "recurring", programId: pr.id });
     } else if (once) {
       if (f.role === "recurring" && f.unit !== "visit") {
         out.questions.push(`This is a one-time job, but ${formatMoney(f.cents)} was given per month. Is it the total for the job?`);
@@ -416,11 +496,12 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
 const forProgram = (p: Proposal, pr: ServiceProgram) => termsOf(p).filter((t) => t.programId === pr.id || (t.programId == null && (p.programs.length === 1 || ["recurring_service", "interior", "initial_fee", "equipment_fee", "extra_fees", "new_equipment", "term"].includes(t.kind))));
 
 const price = (t: QuoteTerm) => ({ cents: t.cents ?? 0, locked: true, lockedAt: t.at, note: t.source ? `“${t.source}”` : "Set by you." });
-const samePrice = (a: { cents: number; basis?: string; assumed?: boolean } | null, cents: number, basis?: string) => !!a && !a.assumed && a.cents === cents && (a.basis ?? "visit") === (basis ?? "visit");
+const samePrice = (a: { cents: number; basis?: string; assumed?: boolean; included?: boolean } | null, cents: number, basis?: string) => !!a && !a.assumed && !a.included && a.cents === cents && (a.basis ?? "visit") === (basis ?? "visit");
 
 /** Make the structured quote agree with every accepted term. Safe to run again: nothing changes twice. */
 export function writeTerms(p: Proposal, catalog: EquipmentItem[]): void {
   const all = termsOf(p);
+  if (p.document.options.show || all.some((t) => t.kind === "display")) writeDisplay(p);
   if (!all.length) return;
   // Nothing recurring anywhere: drop an unpriced recurring program a draft added on its own.
   if (p.programs.length > 1 && all.some((t) => t.kind === "recurring_service" && t.programId == null)) {
@@ -472,9 +553,9 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
       if (!t.count) continue;
       let e = pool.find((x) => x.id === t.refId) ?? pool.find((x) => t.status && x.status === t.status) ?? pool.find((x) => !x.status || !t.status) ?? pool[0];
       if (!e) {
-        const item = catalog.find((c) => c.id === DEVICE_IDS[d as DeviceKey]);
-        if (!item) continue;
-        e = allocationFromCatalog(item, t.count);
+        const fresh = deviceLine(d, t.count, catalog);
+        if (!fresh) continue;
+        e = fresh;
         if (e.unitPriceCents == null) e.billable = false;
       } else pool = pool.filter((x) => x !== e);
       if (e.quantity !== t.count) {
@@ -498,34 +579,37 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
   const fee = get("equipment_fee");
   if (fee) {
     for (const e of pr.equipment) e.billable = false;
-    pr.pricing.additionalInitial = pr.pricing.additionalInitial.filter((l) => l.kind !== "equipment" && !/^\s*(?:equipment|devices?|stations?)\b[\w\s]*(?:charge|cost|fee|package)?\s*$/i.test(l.label));
+    const sold = new Set(terms.filter((t) => t.kind === "price" && t.phase === "equipment").map((t) => t.refId));
+    pr.pricing.additionalInitial = pr.pricing.additionalInitial.filter((l) => sold.has(l.id) || (l.kind !== "equipment" && !/^\s*(?:equipment|devices?|stations?)\b[\w\s]*(?:charge|cost|fee|package)?\s*$/i.test(l.label)));
   } else if (get("price") && !terms.some((t) => t.kind === "price" && t.phase === "equipment")) for (const e of pr.equipment) if (e.unitPriceCents == null) e.billable = false;
 
-  // Rotation.
+  // Rotation. A rule for every device first, then those for one kind.
   if (!once) {
-    const cover = get("coverage");
-    const period = get("cover_all");
-    const target = cover?.device ?? period?.device;
-    const lines = pr.equipment.filter((e) => (target ? deviceTag(e) === target : true));
-    const total = lines.reduce((n, e) => n + e.quantity, 0);
-    if (cover && total) {
-      const share = cover.share ?? (cover.groups ? cover.groups.reduce((a, b) => a + b, 0) / cover.groups.length / total : (cover.count ?? total) / total);
-      for (const e of lines) {
-        if (share >= 1) setCoverage(e, null);
-        else if (lines.length === 1 && cover.groups) setCoverage(e, null, cover.groups);
-        else {
-          const each = lines.length === 1 && cover.count ? cover.count : e.quantity * share;
-          if (Number.isInteger(each)) setPerVisit(e, each, visitsPerCalendarMonth(pr.frequency));
+    const rules = terms.filter((t) => t.kind === "coverage" || t.kind === "cover_all").sort((a, b) => Number(!!a.device) - Number(!!b.device));
+    for (const rule of rules) {
+      const lines = pr.equipment.filter((e) => (rule.device ? deviceTag(e) === rule.device : true));
+      const total = lines.reduce((n, e) => n + e.quantity, 0);
+      if (!total) continue;
+      if (rule.kind === "coverage") {
+        const share = rule.share ?? (rule.groups ? rule.groups.reduce((a, b) => a + b, 0) / rule.groups.length / total : (rule.count ?? total) / total);
+        for (const e of lines) {
+          if (share >= 1) setCoverage(e, null);
+          else if (lines.length === 1 && rule.groups) setCoverage(e, null, rule.groups);
+          else if (lines.length === 1 && rule.count && rule.spread && groupsFor(rule.count, total, visitsPerCalendarMonth(pr.frequency), rule.spread)) setCoverage(e, null, groupsFor(rule.count, total, visitsPerCalendarMonth(pr.frequency), rule.spread)!, rule.spread === "overlap");
           else {
-            setCoverage(e, null);
-            e.servicedFraction = share;
+            const each = lines.length === 1 && rule.count ? rule.count : e.quantity * share;
+            if (Number.isInteger(each)) setPerVisit(e, each, visitsPerCalendarMonth(pr.frequency));
+            else {
+              setCoverage(e, null);
+              e.servicedFraction = share;
+            }
           }
         }
+      } else if (rule.every) {
+        // "All 120 once per month" with two visits a month means 60 at each visit.
+        const visits = visitsIn(pr.frequency, rule.every);
+        if (visits && visits > 1 && Number.isInteger(visits)) for (const e of lines) setPerVisit(e, Math.ceil(e.quantity / visits), visitsPerCalendarMonth(pr.frequency));
       }
-    } else if (period?.every && total) {
-      // "All 120 once per month" with two visits a month means 60 at each visit.
-      const visits = visitsIn(pr.frequency, period.every);
-      if (visits && visits > 1 && Number.isInteger(visits)) for (const e of lines) setPerVisit(e, Math.ceil(e.quantity / visits), visitsPerCalendarMonth(pr.frequency));
     }
   }
 
@@ -535,25 +619,35 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
     pr.pricing.additionalInitial = pr.pricing.additionalInitial.filter((l) => !/\b(?:initial|set[ -]?up|start[ -]?up|onboarding)\b/i.test(l.label));
     if (!once && !samePrice(pr.pricing.initialOverride, 0)) pr.pricing.initialOverride = price({ ...setup, cents: 0 });
   }
-  for (const t of terms.filter((x) => x.kind === "price" && x.state === "confirmed")) {
-    if (t.phase === "recurring" && !once) {
+  const pieces = new Set(terms.filter((t) => t.kind === "price" && t.phase === "equipment" && t.text === "each").map((t) => t.device));
+  for (const t of terms.filter((x) => x.kind === "price" && (x.state === "confirmed" || x.state === "included"))) {
+    if (t.state === "included") {
+      const part = once ? "initialOverride" : "recurringOverride";
+      if (!pr.pricing[part]?.included) pr.pricing[part] = { ...price(t), cents: 0, included: true };
+      if (!once) pr.billing = { ...pr.billing, method: "per_visit", fixedMonthlyApproved: false };
+    } else if (t.phase === "recurring" && !once) {
       const basis = t.unit === "month" ? "month" : undefined;
       if (!samePrice(pr.pricing.recurringOverride, t.cents ?? 0, basis)) pr.pricing.recurringOverride = { ...price(t), ...(basis ? { basis } : {}) };
       pr.billing = { ...pr.billing, method: basis ? "fixed_monthly" : "per_visit", fixedMonthlyApproved: !!basis };
     } else if (t.phase === "initial") {
       if (!samePrice(pr.pricing.initialOverride, t.cents ?? 0)) pr.pricing.initialOverride = price(t);
     } else if (t.phase === "equipment" && t.text === "each") {
-      for (const e of pr.equipment.filter((x) => deviceKeyOf(x) === t.device && x.status !== "existing")) Object.assign(e, { billable: true, unitPriceCents: t.cents ?? 0, priceSource: "user" as const });
+      for (const e of pr.equipment.filter((x) => deviceTag(x) === t.device && x.status !== "existing")) Object.assign(e, { billable: true, unitPriceCents: t.cents ?? 0, priceSource: "user" as const });
     } else if (t.phase === "equipment" || t.phase === "charge") {
       const repeats = !once && (t.unit === "visit" || t.unit === "month");
       const lines = repeats ? pr.pricing.additionalRecurring : pr.pricing.additionalInitial;
-      let line = lines.find((l) => l.id === t.refId) ?? lines.find((l) => (t.phase === "equipment" ? l.kind === "equipment" || /^equipment/i.test(l.label) : same(l.label, t.text)));
+      // Each term has its own line. A second item never takes over the line of the first.
+      const free = (l: LineItem) => !terms.some((x) => x !== t && x.refId === l.id);
+      let line = lines.find((l) => l.id === t.refId) ?? lines.find((l) => free(l) && (t.phase === "equipment" ? sameItem(l.label, t.text) && (l.kind === "equipment" || isGeneralEquipment(l.label)) : same(l.label, t.text)));
       if (!line) lines.push((line = { id: uid("line"), label: t.text ?? "Additional work", description: "", amountCents: 0, approved: true }));
       Object.assign(line, { amountCents: t.cents ?? 0, approved: true, separate: true, basis: repeats ? t.unit : "once", kind: t.phase === "equipment" ? "equipment" : (line.kind ?? "other") });
+      if (t.each != null && t.count) line.pieces = { count: t.count, each: t.each };
+      else delete line.pieces;
       // One fee for the whole proposal is not pinned to a service nobody named with it.
       if (p.programs.length > 1 && t.source) line.shared = !programNamed(p, t.source);
       t.refId = line.id;
-      if (t.phase === "equipment") for (const e of pr.equipment) e.billable = false; // billed on its own line, once
+      // The devices are billed on this line, once. Those with a price for each piece have their own.
+      if (t.phase === "equipment") for (const e of pr.equipment) if (!pieces.has(deviceTag(e))) e.billable = false;
     }
   }
 }
@@ -579,8 +673,14 @@ export function assumeNoSetup(p: Proposal): void {
   });
 }
 
-/** Rotation facts that can't all be true (60 a visit, one visit a month, all 120 every month). */
-export function coverageConflict(p: Proposal): string | null {
+export interface CoverageQuestion {
+  text: string;
+  options: { label: string; apply: (p: Proposal, catalog: EquipmentItem[]) => void }[];
+}
+const num = (n: number) => n.toLocaleString("en-US");
+
+/** Rotation facts that can't all be true (60 a visit, one visit a month, all 120 every month), or that can be read two ways. */
+export function coverageConflict(p: Proposal): CoverageQuestion | null {
   for (const pr of p.programs) {
     if (pr.chargeType !== "recurring") continue;
     const terms = forProgram(p, pr);
@@ -589,13 +689,45 @@ export function coverageConflict(p: Proposal): string | null {
     const lines = pr.equipment.filter((e) => !cover?.device || deviceTag(e) === cover.device);
     const total = lines.reduce((n, e) => n + e.quantity, 0);
     const per = lines.reduce((n, e) => n + devicesPerVisit(e), 0);
-    if (cover?.count && cover.count > total && total) return `You asked for ${cover.count} at each visit but there are only ${total} on site. Which number is right?`;
-    if (cover?.groups && cover.groups.reduce((a, b) => a + b, 0) !== total && total) return `The visits add up to ${cover.groups.reduce((a, b) => a + b, 0)}, but there are ${total} on site. Which number is right?`;
+    if (cover?.count && cover.count > total && total) return { text: `You asked for ${cover.count} at each visit but there are only ${total} on site. Which number is right?`, options: [] };
+    if (cover?.groups && cover.groups.reduce((a, b) => a + b, 0) !== total && total) return { text: `The visits add up to ${cover.groups.reduce((a, b) => a + b, 0)}, but there are ${total} on site. Which number is right?`, options: [] };
+    // 54 at each of two visits, with 104 on site: four are checked twice, or the second visit is shorter. Only the rep knows.
+    const monthly = visitsPerCalendarMonth(pr.frequency) ?? 1;
+    if (cover?.count && !cover.spread && lines.length === 1 && monthly > 1 && cover.count < total && Math.ceil(total / cover.count) === monthly && cover.count * monthly > total) {
+      const n = cover.count;
+      const noun = deviceNoun(deviceTag(lines[0]), total);
+      const rest = total - n * (monthly - 1);
+      const over = n * monthly - total;
+      const answer = (label: string, patch: Partial<QuoteTerm>) => ({
+        label,
+        apply: (x: Proposal, catalog: EquipmentItem[]) => {
+          const t = termsOf(x).find((y) => y.id === cover.id);
+          if (t) Object.assign(t, { groups: undefined, share: undefined, ...patch, at: nowISO() });
+          writeTerms(x, catalog);
+        },
+      });
+      return {
+        text: `${num(n)} at each of ${countWord(monthly)} visits is ${num(n * monthly)} checks a month, but there are ${num(total)} ${noun}. How should the visits be split?`,
+        options: [
+          answer(`${Array<string>(monthly - 1).fill(num(n)).join(", ")}, then the last ${num(rest)}`, { spread: "rest" }),
+          answer(`${num(n)} every visit, ${num(over)} checked twice`, { spread: "overlap" }),
+          ...(total % monthly === 0 ? [answer(`${num(total / monthly)} at each visit`, { count: total / monthly })] : []),
+        ],
+      };
+    }
     if (!period?.every || !cover || !total) continue;
     const visits = visitsIn(pr.frequency, period.every);
-    if (visits != null && per * visits < total - 0.01) return `${Math.round(per)} at each visit, ${frequencyLabel(pr.frequency).toLowerCase()}, does not reach all ${total} ${period.every.n === 1 ? `once per ${period.every.unit}` : `every ${period.every.n} ${period.every.unit}s`}. Should each visit cover more, or should there be more visits?`;
+    if (visits != null && per * visits < total - 0.01) return { text: `${Math.round(per)} at each visit, ${frequencyLabel(pr.frequency).toLowerCase()}, does not reach all ${total} ${period.every.n === 1 ? `once per ${period.every.unit}` : `every ${period.every.n} ${period.every.unit}s`}. Should each visit cover more, or should there be more visits?`, options: [] };
   }
   return null;
+}
+
+/** Group sizes over the month's visits: the last one takes the rest, or every visit takes the same number. */
+function groupsFor(each: number, total: number, monthly: number | null, spread: "rest" | "overlap"): number[] | null {
+  if (!monthly || monthly < 2 || each >= total) return null;
+  if (spread === "overlap") return each * monthly > total ? Array<number>(monthly).fill(each) : null;
+  const rest = total - each * (monthly - 1);
+  return rest > 0 && rest < total ? [...Array<number>(monthly - 1).fill(each), rest] : null;
 }
 
 // ───────────────────────── Corrections made in the app ─────────────────────────

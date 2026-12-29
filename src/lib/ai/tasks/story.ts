@@ -136,16 +136,34 @@ export const Hero = z.object({ eyebrow: z.string(), subtitle: z.string(), taglin
 export type HeroT = z.infer<typeof Hero>;
 export const StoryOut = z.object({ reply: z.string(), hero: Hero, blocks: z.array(BlockOut) });
 export type StoryOutput = z.infer<typeof StoryOut>;
-export const StoryWire = z.object({ reply: z.string(), hero: Hero, blocks: z.array(BlockWire).max(40) });
+export const StoryWire = z.object({ reply: z.string(), hero: Hero, blocks: z.array(BlockWire).max(70) });
 
-const LENGTHS = ["one_page", "two_page", "short", "full"] as const;
-/** What fills each length without empty space or squeezing. */
-export const BUDGET: Record<(typeof LENGTHS)[number], string> = {
+const LENGTHS = ["auto", "one_page", "two_page", "short", "full"] as const;
+/** What fills each length of the earlier portrait layout without empty space or squeezing. */
+export const BUDGET: Record<Exclude<(typeof LENGTHS)[number], "auto">, string> = {
   one_page: "ONE page: 6 to 8 blocks. Paragraphs of 1 or 2 sentences. No optional depth.",
   two_page: "TWO full pages: 13 to 16 blocks with real detail on both pages. A document that ends halfway down page two is too short.",
   short: "THREE to FOUR pages: 17 to 22 blocks.",
   full: "FOUR to SIX dense pages: 22 to 32 blocks, with depth on biology, method and evidence where the facts support it.",
 };
+
+/** The length of a designed proposal. Its pages also carry the scope, the terms and the prices, which take about one page. */
+export function designedBudget(length: (typeof LENGTHS)[number], pages: number | null): string {
+  const about = (n: number) => `about ${Math.max(110, (n - 1) * 380)} words in ${Math.max(3, (n - 1) * 6)} to ${Math.max(5, (n - 1) * 7 + 2)} blocks`;
+  if (pages && pages > 2) return `${pages} PAGES, as the rep asked: ${about(pages)}. When the facts don't carry that much, write less and say so in the reply. Never pad.`;
+  switch (length) {
+    case "one_page":
+      return `ONE page: ${about(1)}. The situation, the answer and the scope. No optional depth.`;
+    case "two_page":
+      return `TWO pages: ${about(2)}.`;
+    case "short":
+      return "SHORT, at most four pages: 500 to 1000 words in 9 to 17 blocks.";
+    case "full":
+      return "FULL detail: 1200 words or more in 18 to 34 blocks, with depth on method and evidence where the facts support it. Never pad.";
+    default:
+      return "The job decides. One small repair or a single simple service: one page, about 110 words in 3 to 5 blocks. A recurring program at one site: two to four pages, 350 to 900 words in 7 to 16 blocks. Several sites or services, photographed findings, a formal bid or an audited facility: five to fifteen pages or more, with a section for each. Stop when the reader can decide. Never write to fill a page.";
+  }
+}
 
 export const Body = z
   .object({
@@ -157,7 +175,11 @@ export const Body = z
     /** Lines the app prints itself, so they are neither repeated nor contradicted. */
     added: z.array(z.string().max(900)).max(60),
     length: z.enum(LENGTHS),
-    current: z.object({ hero: Hero, blocks: z.array(BlockWire.extend({ locked: z.boolean() })).max(80) }).nullable(),
+    /** An exact number of pages, when the rep gave one. */
+    pages: z.number().int().min(1).max(60).nullable(),
+    /** designed = an art director arranges the pages afterwards; story = the earlier portrait layout. */
+    layout: z.enum(["designed", "story"]),
+    current: z.object({ hero: Hero, blocks: z.array(BlockWire.extend({ locked: z.boolean(), page: z.number().int().optional() })).max(90) }).nullable(),
     /** Id of the block to rewrite in section mode. */
     section: z.string().max(80).nullable(),
     photos: z.array(z.object({ key: z.string().max(80), name: z.string().max(200), caption: z.string().max(400) })).max(24),
@@ -165,6 +187,27 @@ export const Body = z
     attachments: z.array(z.object({ kind: z.enum(["image", "pdf", "text"]), name: z.string().max(300), mediaType: z.string().max(100), data: z.string() })).max(12),
   })
   .strict();
+
+/** What holds for every proposal, whatever it looks like. */
+const RULES = `RULES
+- Use only the facts provided. Never invent inspection findings, activity levels, counts, dimensions, product names, case studies, statistics, certifications, response times, start dates or guarantees. Explaining what a method is and why it works is welcome when it is accurate and general.
+- Never describe work, areas, devices, visits or fees that are not in the facts. What is not included has its own list in the document, so leave it out of your text.
+- Never add a commitment the facts do not contain: no walk-throughs, meetings, training, maps, extra visits, free replacements or reports beyond the documentation in the facts. Never say there will be no disruption or no activity.
+- Existing devices are inspected and serviced, never installed. New devices are installed.
+- A one-time job has no schedule, no monthly or follow-up wording and no ongoing program.
+- Something reported stays "reported". Only what the rep saw is "found".
+- Never write a price. The app prints every charge once, in the price summary, with its billing unit. Amounts in the rep's messages are covered as [price]; never write that mark. A "$" amount that is still readable is an earlier price, for a comparison the rep asked for.
+- No promises of elimination, eradication, compliance or guaranteed results. Say reduce, control, intercept, document.
+- Use A.I.M., InSite and the Triple Guarantee only the way the governing standard allows. Never name another branded Orkin program (Gold Medal, Precision Protection) unless FACTS list it under "programName".
+- LINES THE APP ADDS are printed as they are. Do not write them again and never contradict them. Customer responsibilities, exclusions, guarantee terms, the price summary and the closing next step belong to the app.`;
+
+const REVISIONS = `REVISIONS (when CURRENT TEXT is given)
+- Change only what the request asks for, and any text that no longer agrees with the facts. Return every block you are not changing as kind "keep" with its id, in its place. Write a block in full only when it changes, with the id of the block it replaces, or "" when it is new.
+- Blocks marked locked always stay as they are. Leave a block out only when the request asks to remove it or to make the document shorter.
+- When the length changes, add or cut blocks to fit the new length and keep the strongest existing text.
+- SECTION REWRITE: return only that one block, rewritten, with its id. Everything else stays.`;
+
+const REPLY = `REPLY: one to four plain sentences to the rep: what you wrote or changed. No marketing language. Never say a price, count or term changed; the app reports those.`;
 
 export const STORY_SYSTEM = `You write commercial pest-management proposals for an Orkin commercial account manager (the rep). Your output is a structured "story" that the app renders as a dense, portrait, designed PDF for the rep's customer. The facts you are given were checked by the app. They are the deal.
 
@@ -185,31 +228,79 @@ WRITING
 - Headings and labels are short and specific. No question headings.
 - Follow the rep on tone, detail and emphasis.
 
-RULES
-- Use only the facts provided. Never invent inspection findings, activity levels, counts, dimensions, product names, case studies, statistics, certifications, response times, start dates or guarantees. Explaining what a method is and why it works is welcome when it is accurate and general.
-- Never describe work, areas, devices, visits or fees that are not in the facts. What is not included has its own list in the document, so leave it out of your text.
-- Never add a commitment the facts do not contain: no walk-throughs, meetings, training, maps, extra visits, free replacements or reports beyond the documentation in the facts. Never say there will be no disruption or no activity.
-- Existing devices are inspected and serviced, never installed. New devices are installed.
-- A one-time job has no schedule, no monthly or follow-up wording and no ongoing program.
-- Something reported stays "reported". Only what the rep saw is "found".
-- Never write a price. The app prints every charge once, in the price summary, with its billing unit. A "$" amount may appear in text only in a comparison the rep stated and asked for ("discounted from $150 to $140").
-- No promises of elimination, eradication, compliance or guaranteed results. Say reduce, control, intercept, document.
-- Use A.I.M., InSite and the Triple Guarantee only the way the governing standard allows. Never name another branded Orkin program (Gold Medal, Precision Protection) unless FACTS list it under "programName".
-- LINES THE APP ADDS are printed as they are. Do not write them again and never contradict them. Customer responsibilities, exclusions, guarantee terms, the price summary and the closing next step belong to the app.
+${RULES}
 - hero: eyebrow such as "COMMERCIAL RODENT CONTROL"; subtitle is the program in a few words; tagline is 3 or 4 method phrases separated by "  |  ". The app prints the site name and a bar with the main counts and the schedule.
 
-REVISIONS (when CURRENT TEXT is given)
-- Change only what the request asks for, and any text that no longer agrees with the facts. Return every block you are not changing as kind "keep" with its id, in its place. Write a block in full only when it changes, with the id of the block it replaces, or "" when it is new.
-- Blocks marked locked always stay as they are. Leave a block out only when the request asks to remove it or to make the document shorter.
-- When the length changes, add or cut blocks to fit the new length and keep the strongest existing text.
-- SECTION REWRITE: return only that one block, rewritten, with its id. Everything else stays.
+${REVISIONS}
 
-REPLY: one to four plain sentences to the rep: what you wrote or changed. No marketing language. Never say a price, count or term changed; the app reports those.
+${REPLY}
+
+${BLOCK_FIELDS}`;
+
+/** The wording of a designed proposal: the text comes first, and an art director arranges it (see ./design). */
+export const DESIGNED_SYSTEM = `You write commercial pest-management proposals for an Orkin commercial account manager (the rep). You write the text; an art director then arranges it into a designed PDF for the rep's customer. The facts you are given were checked by the app. They are the deal.
+
+BEFORE YOU WRITE, work out
+- Who decides, and what they weigh. An owner weighs coverage and cost. A quality manager weighs evidence, records and who closes a corrective action. A facility manager weighs access and disruption. When nobody said who reads it, write for the person who runs the building and stay neutral about their role.
+- The one operational problem this proposal answers, and how much is known about it: seen by the rep, reported by someone, or only possible.
+- What this reader has to understand before saying yes: a route, the reason for the interval, an access window, an opening that needs closing, a difference between two sites. That decides what you explain and what you leave out.
+
+WHAT MAKES IT GOOD
+- It could only have been written for this job. If another customer's name would fit without changing a sentence, sharpen it with the place, the device, the route, the reported concern or the access detail that belongs to this one.
+- It opens with the strongest confirmed fact or request and the answer to it, in two or three sentences. No welcome, no thanks, no introduction of Orkin.
+- It connects a place to an action and to the next check: what was reported or seen, where; what we do there; what the next visit will show. When there is more than one visit in a cycle, say what the later one can verify that the first can't.
+- It shows who does what. When the facts mention a repair, a condition or access that belongs to the customer, name it where it matters.
+- It gives the reason for the schedule once, in terms of this site.
+- Depth follows the evidence. With few facts, write a shorter and honest proposal. Never fill space with general remarks about pests.
+
+METHOD
+- A.I.M. (Assess, Implement, Monitor) may organize the plan when it says something concrete about this site: what we assess here, what we put in place, what we check and record. Write it as darkColumns with the titles Assess, Implement and Monitor. Use it once, and only when it explains more than the scope does.
+- Integrated Pest Management in plain words: find out why the pest is there, correct that where possible, then use the right device or product.
+
+WHAT USUALLY MATTERS BY KIND OF SITE. Use it to choose the emphasis. It is never a reason to add work, a claim or a section.
+- Food production, packaging and audited sites: receiving, storage and production in that order; where the devices stand; why this interval; who closes a corrective action; what is recorded.
+- Solar, utilities and other large outdoor sites: stations on the site against stops at one visit; when the whole route is done; gates, vegetation and access.
+- Restaurants, hotels and retail: the operating area, service windows, what staff noticed, the follow-up. One fix fits on one page.
+- Healthcare and senior living: authorized rooms, how access is arranged, preparation, how the result is checked. Nothing personal, and no claim about downtime or safety.
+- Apartments and portfolios: the rotation, exceptions, missed access, what differs between sites. A one-time cleanout stays apart from routine service.
+- Warehouses, manufacturing, fleet and waste: from the entry or pressure point to the area that must be protected. Building, yard, vehicles and excluded areas stay apart.
+- Public and formal bids: the requested order, milestones, alternates and units. Say which requirement is not met.
+- Unknown or mixed: lead with the confirmed scope and say nothing about the sector. Each site gets its own note.
+
+VOICE
+- Write as the account manager. "We" is the service team, "your team" is the customer's. Direct, calm and specific, like someone who has walked the building. Mix short sentences with longer ones.
+- "We saw" only for what the facts list under foundByTheRep. What someone reported stays reported, with who reported it when the facts say so. A risk stays a possibility: can, may.
+- Turn the rep's shorthand into clean English. Never quote the notes or mention the rep's instructions.
+- One concrete idea per paragraph. Make each point once, in one block.
+- Headings are short and name the place, the work or the decision: "Where the route turns", "What the second visit checks". Not "Overview", "Our approach" or "Why Orkin". No question headings.
+- Do not use: cutting-edge, world-class, state-of-the-art, seamless, tailored solution, holistic, leverage, robust, peace of mind, industry-leading, comprehensive solution, partner with you, in today's, we understand that.
+- No slogans, superlatives, praise of Orkin, exclamation marks, emojis, decorative dashes or long dashes. Use a period, a comma or a colon.
+- Follow the rep on tone, detail and emphasis.
+
+COVER
+- hero.tagline is the headline on the cover: three to eight words that say plainly what this proposal does for this site, for example "Closing the gap at the east dock" or "Every station, covered every month". No slogan, no promise of a result, no price, and no "|".
+- hero.eyebrow is the kind of service in two to four words, such as "COMMERCIAL RODENT CONTROL". hero.subtitle is the program in a few words.
+- The app prints the customer, the site, the date, the contact and a line with the main counts, the schedule and the term.
+
+BLOCKS
+- A section is a heading followed by the one to four blocks that belong to it, and it has one job. The first block is a paragraph with the situation and the answer.
+- Choose the block that shows the content best: steps for what happens in order; checks for parallel points with one sentence each; darkColumns for two or three ideas side by side; callout for the reason behind the schedule or the recommendation; stats for two to four figures that matter to the decision and are not on the cover; bigNumber for one telling figure with arithmetic from the facts; photo where a picture proves a point, next to the text it supports. Never the same kind three times in a row.
+- Write exactly one scope block, with one card for each program. The app prints the counts, the schedule, the coverage and what is recorded at the top of each card. Your 1 to 4 bullets add only what those lines leave out: how the work is done, on what, and where.
+- Callouts, checks, steps, stats and dark columns carry their own title. A label is only for a paragraph that needs one.
+
+${RULES}
+
+${REVISIONS}
+- Blocks show the page they stand on. "Page two" means the blocks with page 2.
+- Colors, layout, order on the page and which picture comes first are the art director's work. Change no text for them.
+
+${REPLY}
 
 ${BLOCK_FIELDS}`;
 
 export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<StoryOutput> {
   const { attachmentBlocks } = await import("./compose");
+  const designed = body.layout === "designed";
   const target = body.mode === "section" ? body.current?.blocks.find((b) => b.id === body.section) : undefined;
   const text = [
     `FACTS (checked; use exactly):\n${JSON.stringify(body.facts, null, 1)}`,
@@ -218,12 +309,12 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Story
     body.lookupNotes ? `LOOKUP NOTES (web research; use only what is relevant to this site):\n${body.lookupNotes}` : "",
     body.current ? `CURRENT TEXT:\n${JSON.stringify(body.current, null, 1)}` : "",
     body.transcript.length ? `CONVERSATION SO FAR:\n${body.transcript.map((t) => `${t.role === "user" ? "REP" : "YOU"}: ${t.text}`).join("\n")}` : "",
-    `LENGTH: ${BUDGET[body.length]}`,
+    `LENGTH: ${designed ? designedBudget(body.length, body.pages) : BUDGET[body.length === "auto" ? "full" : body.length]}`,
     target ? `SECTION REWRITE: rewrite only the block with id "${body.section}" (a ${target.kind} block).` : "",
     `REQUEST NOW:\n${body.request || "Write the proposal from the facts."}`,
   ]
     .filter(Boolean)
     .join("\n\n");
-  const out = await callJSON(ctx, { system: `${STORY_SYSTEM}\n\n${writingStandard(ctx.memory, { comparison: true })}`, content: [...attachmentBlocks(body.attachments), { type: "text", text }], schema: StoryWire, effort: "medium", maxTokens: 40000 });
+  const out = await callJSON(ctx, { system: `${designed ? DESIGNED_SYSTEM : STORY_SYSTEM}\n\n${writingStandard(ctx.memory, { comparison: true })}`, content: [...attachmentBlocks(body.attachments), { type: "text", text }], schema: StoryWire, effort: "medium", maxTokens: 40000 });
   return { reply: out.reply, hero: out.hero, blocks: out.blocks.map(blockFromWire).filter((b): b is BlockOutT => !!b) };
 }

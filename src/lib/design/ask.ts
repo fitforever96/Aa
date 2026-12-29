@@ -1,0 +1,117 @@
+import type { Asset, DesignPlan, ID, Proposal, ProposalDesign, Settings } from "../types";
+import type { DesignWireT } from "../ai/tasks/design";
+import type { AIMeta } from "../ai/meta";
+import { aiCall } from "../client";
+import { nowISO } from "../ids";
+import { unaskedName } from "../quote/brands";
+import { quoteFacts } from "../quote/match";
+import { storyFacts } from "../story/ai";
+import { design, materialOf, planAsLaid, type Material } from ".";
+import { designFonts } from "./fonts";
+import { layout, loadsOf, measure, type Laid } from "./layout";
+import { adoptPlan, planProblems } from "./plan";
+import type { Fonts } from "./type";
+import { summaryOf } from "./units";
+
+/** Asks Claude for a page plan, checks it, lays it out, and gives it one chance to put it right. */
+
+/** The shape Claude writes → the plan the app keeps. Page labels are read by the customer, so they are checked. */
+export function planFromWire(w: DesignWireT, p: Proposal): DesignPlan {
+  const q = quoteFacts(p);
+  const label = (t: string) => {
+    const s = t.replace(/\s+/g, " ").trim();
+    return s.length > 34 || /[\d$%!]/.test(s) || unaskedName(s, q) ? "" : s;
+  };
+  return {
+    orientation: w.orientation,
+    backdrop: w.backdrop.trim(),
+    ink: w.ink.trim(),
+    accent: w.accent.trim(),
+    highlight: w.highlight.trim(),
+    face: w.headlines,
+    titleScale: w.titleScale,
+    coverPhoto: w.coverPhoto.trim(),
+    pages: w.pages.map((g) => ({ label: label(g.label), inverse: g.inverse, bands: g.bands.map((b) => b.columns.map((c) => ({ width: c.width, tone: c.tone, ids: c.ids.map((i) => i.trim()).filter(Boolean) })).filter((c) => c.ids.length)).filter((b) => b.length) })),
+    leftOut: w.leaveOut.map((i) => i.trim()).filter(Boolean),
+  };
+}
+export const planToWire = (d: DesignPlan): Omit<DesignWireT, "reason"> => ({ orientation: d.orientation, backdrop: d.backdrop, ink: d.ink, accent: d.accent, highlight: d.highlight, headlines: d.face, titleScale: d.titleScale, coverPhoto: d.coverPhoto, pages: d.pages.map((g) => ({ label: g.label, inverse: g.inverse, bands: g.bands.map((b) => ({ columns: b.map((c) => ({ width: Math.round(c.width), tone: c.tone, ids: c.ids })) })) })), leaveOut: d.leftOut });
+
+/** Who reads it and what it is about. No amounts, costs or internal notes. */
+function audienceOf(p: Proposal) {
+  const f = storyFacts(p, p.document.sections.filter((s) => s.enabled));
+  return { customer: f.customer, site: f.site, propertyType: f.propertyType, reader: f.reader, reported: f.reported, foundByTheRep: f.foundByTheRep, services: f.programs.map((x) => ({ name: x.name, kind: x.kind, schedule: x.schedule })), locations: p.portfolioSchedules.reduce((n, s) => n + s.rows.length, 0) || 1 };
+}
+
+/** Amounts never reach the art director. */
+export const hideAmounts = (t: string) => t.replace(/\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d\d)?\s?(?:dollars|bucks)\b/gi, "[amount]");
+
+const shape = (ratio: number) => (ratio > 1.15 ? "wide" : ratio < 0.87 ? "tall" : "square");
+
+/** What is wrong with a laid out plan, in words Claude can act on. */
+function pageProblems(plan: DesignPlan, laid: Laid, x: Material, fonts: Fonts): string[] {
+  const out: string[] = [];
+  const loads = loadsOf(x.m, x.units, plan, { fonts, ...x.limits, image: (id) => x.pictures.get(id) ?? null });
+  loads.forEach((n, i) => {
+    const page = `Page ${i + 1}`;
+    if (n > 1.06) out.push(`${page} needs ${Math.round(n * 100)}% of a page. Move pieces to another page or give long pieces more width.`);
+    else if (n < (i === loads.length - 1 ? 0.35 : 0.6)) out.push(`${page} is only ${Math.round(n * 100)}% full. Move a piece there or merge it with the page beside it.`);
+  });
+  if (laid.over) out.push(`It comes to ${laid.pages.length} pages. The limit is ${x.limits.most}.`);
+  return out;
+}
+
+/** Lower is better: how far the finished pages are from full, legible and within the limit. */
+const strain = (laid: Laid, x: Material) => laid.pages.reduce((n, g, i) => n + Math.max(0, (i === laid.pages.length - 1 ? 0.5 : 0.8) - g.fill), 0) + Math.abs(laid.scale - 1) * 2 + (laid.over ? 10 : 0) + (x.limits.most && laid.pages.length > x.limits.most ? 10 : 0);
+
+export async function askDesign(o: { p: Proposal; assets: Asset[]; request: string; wishes: string[]; settings: Settings; signal?: AbortSignal; fonts?: Fonts }): Promise<{ design: ProposalDesign; calls: AIMeta[] }> {
+  const { p, assets, settings, signal } = o;
+  const fonts = o.fonts ?? (await designFonts());
+  const now = p.design ? design(p, assets, fonts) : null;
+  const x = materialOf(p, assets, p.design?.plan);
+  const image = (id: ID) => x.pictures.get(id) ?? null;
+  const sizes = { portrait: measure(x.m, x.units, "portrait", fonts, image), landscape: measure(x.m, x.units, "landscape", fonts, image) };
+  const inText = new Set(x.units.flatMap((u) => u.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : []))));
+  const free = [...x.pictures.values()].filter((i) => i.asset.kind === "photo").slice(-24);
+  const calls: AIMeta[] = [];
+  const ask = async (problems: string[], current: DesignPlan | null) => {
+    const r = await aiCall<DesignWireT>(
+      "/api/ai/design",
+      {
+        mode: p.design ? "revise" : "new",
+        request: hideAmounts(o.request).slice(0, 60_000),
+        wishes: o.wishes.slice(-20).map((w) => hideAmounts(w).slice(0, 600)),
+        audience: audienceOf(p),
+        most: x.limits.most,
+        priceLater: x.limits.priceLater,
+        program: storyFacts(p, []).programName,
+        pieces: x.units.slice(0, 90).map((u) => ({ id: u.id, kind: u.kind, required: u.must, text: summaryOf(u, 420), portrait: sizes.portrait.get(u.id)!, landscape: sizes.landscape.get(u.id)! })),
+        photos: free.map((i) => ({ id: i.asset.id, about: [i.asset.caption, i.asset.name].filter(Boolean).join(" · ").slice(0, 400) || "Site photo", shape: shape(i.ratio), inText: inText.has(i.asset.id) })),
+        current: current ? planToWire(current) : null,
+        problems,
+      },
+      settings,
+      signal,
+    );
+    if (r.meta) calls.push(r.meta);
+    const raw = planFromWire(r.data, p);
+    if (raw.coverPhoto && (!x.pictures.has(raw.coverPhoto) || inText.has(raw.coverPhoto))) raw.coverPhoto = "";
+    const withCover = raw.coverPhoto ? materialOf(p, assets, raw) : x;
+    const plan = adoptPlan(raw, x.units, x.limits);
+    const laid = layout(withCover.m, withCover.units, plan, { fonts, ...x.limits, image });
+    const problemsNow = [...planProblems(raw, x.units, x.limits), ...pageProblems(plan, laid, withCover, fonts)].map((t) => t.slice(0, 500)).slice(0, 20);
+    return { raw, plan, laid, reason: r.data.reason.trim().slice(0, 400), problems: problemsNow, strain: strain(laid, withCover) + planProblems(raw, x.units, x.limits).length * 0.4 };
+  };
+  // The design as it is now, with the pages the rep sees.
+  let best = await ask([], now && planAsLaid(now));
+  if (best.problems.length && best.strain > 0.25) {
+    try {
+      const again = await ask(best.problems, best.raw);
+      if (again.strain < best.strain) best = again;
+    } catch (e) {
+      // The first plan was repaired by the app and can be used; only a stop ends the turn.
+      if (signal?.aborted) throw e;
+    }
+  }
+  return { design: { plan: best.plan, source: "ai", reason: best.reason, at: nowISO() }, calls };
+}

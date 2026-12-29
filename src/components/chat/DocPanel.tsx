@@ -17,7 +17,7 @@ import type { DocLength, Proposal } from "@/lib/types";
 export function DocPanel({ proposal, paused, fresh, engine, onAnswer, onLength, onProfit, onNegotiate }: { proposal: Proposal; paused: boolean; fresh: boolean; engine: EngineState; onAnswer: () => void; onLength: (l: DocLength) => void; onProfit: () => void; onNegotiate: (f?: Finding) => void }) {
   const doc = useCustomerPdf(proposal, { paused });
   const [sections, setSections] = useState(false);
-  const portrait = (proposal.document.options.layout ?? "story") === "story";
+  const written = proposal.document.options.layout !== "classic";
   const open = useMemo(() => openQuestion(proposal), [proposal]);
 
   return (
@@ -39,7 +39,7 @@ export function DocPanel({ proposal, paused, fresh, engine, onAnswer, onLength, 
       <nav className="card divide-hair mt-3 overflow-hidden" aria-label="Next">
         <ActionRow icon={TrendingUp} label="Check profitability" onClick={onProfit} />
         {!open?.blocking && <ActionRow icon={Scale} label="Negotiate" onClick={() => onNegotiate()} />}
-        {portrait && <ActionRow icon={Layers} label="Rewrite or lock a section" onClick={() => setSections(true)} />}
+        {written && <ActionRow icon={Layers} label="Rewrite or lock a section" onClick={() => setSections(true)} />}
       </nav>
       <p className="mt-2.5 text-center text-[12.5px] text-ink3">
         <Link href={`/proposal?id=${proposal.id}&step=0`} className="inline-block py-1.5 font-medium text-red">
