@@ -1,63 +1,79 @@
 /* Orkin Proposal Studio service worker — offline app shell. API routes are never cached. */
-const VERSION = "ops-v2";
+// scripts/stamp-sw.cjs fills in the release and its files after the static build.
+const BUILD = "dev";
+const FILES = [];
+const VERSION = `ops-${BUILD}`;
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
-const SHELL = ["/", "/new", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
+const SHELL = ["/", "/new", "/compose", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
 
 self.addEventListener("install", (e) => {
+  const fresh = [...SHELL, ...FONTS].map((u) => new Request(u, { cache: "reload" }));
   e.waitUntil(
-    caches.open(VERSION).then((c) => Promise.all([...SHELL, ...FONTS].map((u) => c.add(new Request(u, { cache: "reload" })).catch(() => null)))).then(() => self.skipWaiting()),
+    caches
+      .open(VERSION)
+      .then((c) => Promise.all([...fresh, ...FILES.map((f) => BASE + f)].map((u) => c.add(u).catch(() => null))))
+      .then(() => self.skipWaiting()),
   );
 });
 
+// The files of the release before this one stay: a window that is still open from it needs them until the rep taps Update.
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(
+    caches
+      .keys()
+      .then((keys) => keys.filter((k) => k.startsWith("ops-") && k !== VERSION))
+      .then((old) => Promise.all(old.slice(0, -1).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
 });
+
+/** What this release stored comes first, then what the last one left. */
+const find = (req) => caches.open(VERSION).then((c) => c.match(req)).then((hit) => hit || caches.match(req));
+/** The copy is made before the page reads the answer. Afterwards it can't be copied any more. */
+const store = (key, res) => {
+  if (!res.ok) return res;
+  const copy = res.clone();
+  void caches.open(VERSION).then((c) => c.put(key, copy)).catch(() => null);
+  return res;
+};
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith(BASE + "/api/")) return;
-
-  // Immutable build assets, fonts, icons, sounds: cache-first.
   const rel = url.pathname.slice(BASE.length);
-  if (rel.startsWith("/_next/static/") || rel.startsWith("/fonts/") || rel.startsWith("/icons/") || rel.startsWith("/sounds/") || rel === "/pdf.worker.min.mjs") {
+
+  // These carry their version in the name, so a stored one is always right, also one from the last release.
+  if (rel.startsWith("/_next/static/") || rel.startsWith("/pdf.worker.")) {
+    e.respondWith(find(req).then((hit) => (hit ? hit : fetch(req).then((res) => store(req, res)))));
+    return;
+  }
+
+  // Fonts, icons, sounds: what this release stored, then the network.
+  if (rel.startsWith("/fonts/") || rel.startsWith("/icons/") || rel.startsWith("/sounds/")) {
     e.respondWith(
-      caches.match(req).then(
-        (hit) =>
-          hit ||
-          fetch(req).then((res) => {
-            if (res.ok) caches.open(VERSION).then((c) => c.put(req, res.clone()));
-            return res;
-          }),
-      ),
+      caches
+        .open(VERSION)
+        .then((c) => c.match(req))
+        .then((hit) => hit || fetch(req).then((res) => store(req, res)).catch(() => caches.match(req).then((old) => old || Response.error()))),
     );
     return;
   }
 
   // Pages: network-first, fall back to cached page (query strings ignored so /proposal?id=… works offline).
   if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(VERSION).then((c) => c.put(url.pathname, res.clone()));
-          return res;
-        })
-        .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match("/"))),
-    );
+    e.respondWith(fetch(req).then((res) => store(url.pathname, res)).catch(() => find(url.pathname).then((hit) => hit || find(BASE + "/"))));
     return;
   }
 
   // Other same-origin GETs (RSC payloads etc.): network, then cache.
   e.respondWith(
     fetch(req)
-      .then((res) => {
-        if (res.ok && rel.startsWith("/_next/")) caches.open(VERSION).then((c) => c.put(req, res.clone()));
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: false }).then((hit) => hit || Response.error())),
+      .then((res) => (rel.startsWith("/_next/") ? store(req, res) : res))
+      .catch(() => find(req).then((hit) => hit || Response.error())),
   );
 });
 

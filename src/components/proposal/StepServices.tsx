@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Trash2, Plus, History } from "lucide-react";
 import { useState } from "react";
-import { Badge, Callout, Card, MoneyField, NumberField, SectionTitle, Segmented, Sheet, TextField, Toggle } from "@/components/ui";
+import { Badge, Callout, Card, MoneyField, More, NumberField, SectionTitle, Segmented, Sheet, TextField, Toggle } from "@/components/ui";
 import { SERVICE_LABELS } from "@/lib/engine/assumptions";
 import { db } from "@/lib/db";
 import { uid } from "@/lib/ids";
@@ -15,7 +15,9 @@ import { ProgramTabs } from "./ProgramTabs";
 import { RfpMatrix } from "./RfpMatrix";
 import { prog, type StepProps } from "./types";
 
-const CATS = Object.keys(SERVICE_LABELS) as ServiceCategory[];
+/** The everyday services come first; the others are one tap further. */
+const USUAL: ServiceCategory[] = ["general_pest", "rodent", "german_cockroach", "bed_bug", "exterior_pest", "fly", "ant", "mosquito", "stinging_insect"];
+const CATS = [...USUAL, ...(Object.keys(SERVICE_LABELS) as ServiceCategory[]).filter((c) => !USUAL.includes(c))];
 
 export function StepServices(props: StepProps) {
   const { proposal: p, update, programIdx, setProgramIdx } = props;
@@ -23,6 +25,7 @@ export function StepServices(props: StepProps) {
   const i = p.programs.indexOf(pr);
   const set = (fn: (x: typeof pr) => void) => update((d) => fn(d.programs[i]));
   const [histOpen, setHistOpen] = useState(false);
+  const [all, setAll] = useState(false);
   const historical = useLiveQuery(() => db().historical.where("category").equals("Specialty").toArray(), []);
 
   const addSpecialty = (s?: Partial<SpecialtyItem>) =>
@@ -32,11 +35,11 @@ export function StepServices(props: StepProps) {
     <div className="space-y-5">
       <ProgramTabs {...props} />
       <div>
-        <SectionTitle>Service categories</SectionTitle>
+        <SectionTitle>What you treat</SectionTitle>
         <Card>
           <TextField label="Program name" value={pr.name} onChange={(v) => set((x) => void (x.name = v))} className="mb-3" />
           <div className="flex flex-wrap gap-2">
-            {CATS.map((c) => {
+            {CATS.filter((c, i) => all || i < USUAL.length || pr.services.includes(c)).map((c) => {
               const on = pr.services.includes(c);
               return (
                 <button key={c} type="button" className={clsx("chip", on && "chip-on")} onClick={() => set((x) => void (x.services = on ? x.services.filter((s) => s !== c) : [...x.services, c]))}>
@@ -44,40 +47,50 @@ export function StepServices(props: StepProps) {
                 </button>
               );
             })}
+            {!all && (
+              <button type="button" className="chip border-dashed" onClick={() => setAll(true)}>
+                More services
+              </button>
+            )}
           </div>
         </Card>
       </div>
 
       <div>
-        <SectionTitle>Charge type & frequency</SectionTitle>
+        <SectionTitle>How often</SectionTitle>
         <Card className="space-y-4">
           <Segmented
             value={pr.chargeType}
             onChange={(v) => set((x) => { x.chargeType = v; if (v === "one_time") { x.frequency = { kind: "one_time" }; x.billing.method = "one_time"; } else if (x.frequency.kind === "one_time") { x.frequency = { kind: "monthly" }; x.billing.method = "per_visit"; } })}
-            options={[{ value: "recurring", label: "Recurring program" }, { value: "one_time", label: "One-time / specialty" }]}
+            options={[{ value: "recurring", label: "Recurring program" }, { value: "one_time", label: "One-time job" }]}
           />
           <FrequencyEditor value={pr.frequency} onChange={(f) => set((x) => { x.frequency = f; x.chargeType = f.kind === "one_time" ? "one_time" : "recurring"; })} />
-          <NumberField label="Technicians assigned" value={pr.technicians} min={1} max={20} stepper onChange={(v) => set((x) => void (x.technicians = v ?? 1))} hint="Labor is priced on total technician-hours; elapsed time is shown separately." />
         </Card>
       </div>
 
       {pr.chargeType === "recurring" && (
         <div>
-          <SectionTitle>Billing terms</SectionTitle>
+          <SectionTitle>How it is billed</SectionTitle>
           <Card className="space-y-3">
-            <Segmented value={pr.billing.method === "fixed_monthly" ? "fixed_monthly" : "per_visit"} onChange={(v) => set((x) => void (x.billing.method = v))} options={[{ value: "per_visit", label: "Per completed visit" }, { value: "fixed_monthly", label: "Fixed monthly" }]} />
+            <Segmented value={pr.billing.method === "fixed_monthly" ? "fixed_monthly" : "per_visit"} onChange={(v) => set((x) => void (x.billing.method = v))} options={[{ value: "per_visit", label: "Per visit" }, { value: "fixed_monthly", label: "Per month" }]} />
             {pr.billing.method === "fixed_monthly" && (
-              <Toggle checked={pr.billing.fixedMonthlyApproved} onChange={(v) => set((x) => void (x.billing.fixedMonthlyApproved = v))} label="Fixed-monthly billing approved" description="Monthly rate = per-visit price × actual visits per year ÷ 12. Until approved, the customer proposal shows per-visit pricing." />
+              <Toggle checked={pr.billing.fixedMonthlyApproved} onChange={(v) => set((x) => void (x.billing.fixedMonthlyApproved = v))} label="Show one monthly price" description="The price per visit, times the visits in a year, divided by 12. Until you turn this on, the proposal shows the price per visit." />
             )}
-            <TextField label="Billing terms note (customer-facing, optional)" value={pr.billing.terms} onChange={(v) => set((x) => void (x.billing.terms = v))} placeholder="e.g. Billed per completed scheduled visit." />
           </Card>
         </div>
       )}
 
+      <More label="Technicians and billing note" note={[`${pr.technicians} ${pr.technicians === 1 ? "technician" : "technicians"}`, pr.billing.terms].filter(Boolean).join(" · ")}>
+        <div className="space-y-3">
+          <NumberField label="Technicians on each visit" value={pr.technicians} min={1} max={20} stepper onChange={(v) => set((x) => void (x.technicians = v ?? 1))} hint="The estimate counts the hours of all technicians together." />
+          {pr.chargeType === "recurring" && <TextField label="Billing note for the customer (optional)" value={pr.billing.terms} onChange={(v) => set((x) => void (x.billing.terms = v))} placeholder="e.g. Billed per completed scheduled visit." />}
+        </div>
+      </More>
+
       <div>
-        <SectionTitle action={<div className="flex gap-1.5"><button className="btn-ghost btn-sm" onClick={() => setHistOpen(true)}><History size={14} /> Historical</button><button className="btn-secondary btn-sm" onClick={() => addSpecialty()}><Plus size={14} /> Add</button></div>}>Specialty & separately authorized services</SectionTitle>
+        <SectionTitle action={<div className="flex gap-1.5"><button className="btn-ghost btn-sm" onClick={() => setHistOpen(true)}><History size={14} /> Past prices</button><button className="btn-secondary btn-sm" onClick={() => addSpecialty()}><Plus size={14} /> Add</button></div>}>Optional services</SectionTitle>
         {p.specialtyItems.length === 0 ? (
-          <Card className="text-[13px] text-ink3">No specialty pricing. Add items such as cleanouts, bed bug treatment or nest removal. Prices are never invented — enter approved prices or start from a labeled historical reference.</Card>
+          <Card className="text-[13px] text-ink3">None. Add a service the customer can order separately at its own price, such as a cleanout or nest removal.</Card>
         ) : (
           <div className="space-y-2.5">
             {p.specialtyItems.map((s, k) => (
@@ -105,8 +118,8 @@ export function StepServices(props: StepProps) {
         )}
       </div>
       {(p.kind === "government" || p.kind === "rfp") && <RfpMatrix {...props} />}
-      <Sheet open={histOpen} onClose={() => setHistOpen(false)} title="Historical specialty references">
-        <Callout tone="warn" className="mb-3">These are customer-specific historical prices for comparison. Adding one creates an unapproved line you must review and approve.</Callout>
+      <Sheet open={histOpen} onClose={() => setHistOpen(false)} title="Past prices">
+        <Callout tone="warn" className="mb-3">These were prices for other customers. Adding one makes a line that you review and approve first.</Callout>
         <div className="divide-hair">
           {(historical ?? []).map((h) => (
             <button key={h.id} className="flex w-full items-start justify-between gap-3 py-3 text-left" onClick={() => { addSpecialty({ name: h.program.replace(/^Specialty — /, ""), description: h.description, priceCents: h.priceCents, priceHighCents: h.priceHighCents, basis: h.basis.replace(/^avg\. /, ""), qualifier: /avg/.test(h.basis) ? "avg." : "", source: "historical_reference" }); setHistOpen(false); }}>

@@ -1,0 +1,243 @@
+/**
+ * Prepared replies for checking the test runner itself without spending anything.
+ * A run that uses this file is always labeled SIMULATED and can never count as a live test.
+ *
+ *   npx tsx scripts/live/run.mjs --engine=simulated
+ */
+import type { FactsT } from "../../src/lib/ai/tasks/compose";
+import type { LookWireT } from "../../src/lib/ai/tasks/look";
+import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
+import type { RepliesT } from "../../src/lib/ai/tasks/reply";
+import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
+import { PAST_READ, PAST_STYLE, industry } from "../../tests/industries";
+import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, pagesFor, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
+
+/** The part of a browser page this file uses, so the app does not depend on the test browser. */
+interface Route {
+  request(): { method(): string; headers(): Record<string, string>; postData(): string | null };
+  fulfill(r: { status: number; headers: Record<string, string>; body?: string }): Promise<void>;
+}
+interface Page {
+  route(url: string, handler: (route: Route) => Promise<void>): Promise<unknown>;
+}
+
+const GOOD = ["sk", "ant", "api03", "simulated"].join("-");
+let n = 0;
+
+const after = (text: string, head: string) => text.split(head).pop() ?? "";
+const customer = (text: string) => ["Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
+
+const factsE = facts({
+  details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
+  facility: "large_industrial",
+  findings: ["Mice were reported near receiving."],
+  programs: [program({ name: "Gold Medal QA Rodent Program", frequency: "weekly", quote: "Weekly service" })],
+  devices: [
+    stations({ status: "existing", quantity: 24, quote: "24 exterior bait stations", perVisit: 24, perVisitQuote: "all checked at every visit" }),
+    stations({ kind: "insect_monitor", name: "Interior glue board", location: "interior", status: "existing", quantity: 18, quote: "18 interior glue boards", perVisit: 18, perVisitQuote: "all checked at every visit" }),
+  ],
+  prices: [price("per_visit", 310, "$310 per visit"), price("first_service", 0, "no setup fee")],
+  terms: [term("agreement_months", "for 12 months", { value: 12 })],
+  title: "Gold Medal QA Program for Food Production",
+  length: "two_page",
+});
+
+const factsF = facts({
+  details: [detail("customer", "Birch Hollow Distribution"), detail("city", "Flint"), detail("state", "MI"), detail("property_type", "Bakery distribution center", "a bakery distribution center")],
+  facility: "warehouse",
+  findings: ["Drivers reported mice at dock door 2."],
+  programs: [program({ name: "Rodent Service", frequency: "twice_monthly", quote: "Twice a month" })],
+  devices: [
+    stations({ status: "existing", quantity: 36, quote: "36 exterior bait stations", perVisit: 36, perVisitQuote: "all checked at every visit" }),
+    stations({ kind: "tin_cat", name: "Interior trap", location: "interior", status: "existing", quantity: 8, quote: "8 interior traps", perVisit: 8, perVisitQuote: "all checked at every visit" }),
+  ],
+  prices: [price("per_visit", 285, "$285 per visit"), price("first_service", 0, "no setup fee")],
+  terms: [term("agreement_months", "for 12 months", { value: 12 })],
+  title: "Rodent Service",
+});
+
+/** What the four attached test pictures show, in the order they are attached. */
+function lookFor(text: string): LookWireT {
+  const keys = [...text.matchAll(/^Picture (\S+):$/gm)].map((m) => m[1]);
+  const find = !/^FIND: nothing in particular\.$/m.test(text);
+  const shows = [["problem", "An open door at the loading dock with a mesh gate behind it."], ["food", "Loaves of bread on wooden racks."], ["site", "Dock doors along the outside wall of the warehouse."], ["plan", "A floor plan with four dock doors and eight numbered points."]] as const;
+  return { pictures: keys.map((key, i) => ({ key, subject: (shows[i] ?? shows[0])[0], sure: true, about: (shows[i] ?? shows[0])[1], focusX: 40, focusY: 55, spot: find, spotX: find ? 36 : 0, spotY: find ? 74 : 0, spotSize: find ? 20 : 0 })) };
+}
+
+/** Step one: the facts of a request. */
+function factsFor(text: string): FactsT {
+  const now = after(text, "REQUEST NOW:\n");
+  const who = customer(text);
+  const job = who ? null : industry(text);
+  if (job) return /CURRENT PROPOSAL: none/.test(text) ? job.facts : (job.edits.find((e) => e.say.test(now))?.facts(text) ?? nothing("Rewrote the wording.", { wording: "some" }));
+  if (/CURRENT PROPOSAL: none/.test(text)) {
+    if (who === "Lakeside") return factsB;
+    if (who === "Cedar Falls") return { ...factsC, programs: factsC.programs.map((p) => ({ ...p, quote: p.id === "p2" ? "Drain treatment monthly" : p.quote })), prices: [price("per_visit", 325, "at $325 per visit"), price("per_month", 310, "at $310 per month", { program: "p1" }), price("per_month", 525, "at $525 per month", { program: "p2" }), price("equipment_once", 4850, "Equipment is $4,850, billed once and separately", { label: "Equipment" }), price("extra_once", 0, "No other initial charge")], terms: [term("agreement_months", "11 month agreement", { value: 11 })] };
+    if (who === "Northfield") return { ...factsD, devices: [stations({ status: "existing", quantity: 84, perVisit: 28, quote: "84 outside bait stations that are already there", perVisitQuote: "28 each visit" })] };
+    // Claude naming a branded program on its own is exactly what the app must catch.
+    if (who === "Maple Row") return factsE;
+    if (who === "Birch Hollow") return factsF;
+    return factsA;
+  }
+  if (/make this a gold medal qa/i.test(now)) return nothing("It is now a Gold Medal QA proposal.", { title: "Gold Medal QA Rodent Program", wording: "some" });
+  if (/take gold medal off/i.test(now)) return nothing("It is the standard program again.", { title: "Rodent Management Program", wording: "some" });
+  if (/put the floor plan in/i.test(now)) return nothing("The floor plan is in, the third picture is on the cover and the gap is circled.", { terms: [term("picture_use", "Put the floor plan in as well", { value: 4 }), term("picture_cover", "use the third picture on the cover", { value: 3 }), term("picture_mark", "circle the gap under the mesh gate in picture 1", { value: 1, text: "the gap under the mesh gate" })] });
+  if (/leave picture 1 out/i.test(now)) return nothing("Picture 1 is out and the pages have a new look.", { terms: [term("picture_out", "Leave picture 1 out", { value: 1 }), term("look", "make it completely different: white background, editorial, more white space", { text: "completely different: white background, editorial, more white space" })] });
+  if (/^no photos/i.test(now.trim())) return nothing("No photos. The floor plan stays, because you asked for it.", { terms: [term("no_photos", "No photos")] });
+  const idOf = (kind: string) => new RegExp(`"id": "([^"]+)",\\s*"program": "p0",\\s*"kind": "${kind}"`).exec(text)?.[1] ?? "";
+  const amount = /change the price to \$([\d,.]+) per visit/i.exec(now);
+  if (amount) return nothing("Changed the price.", { prices: [price("per_visit", Number(amount[1].replace(/,/g, "")), `$${amount[1]} per visit`, { id: idOf("per_visit") })] });
+  if (/two pages/i.test(now)) return nothing("Made it two pages.", { length: "two_page", wording: "all" });
+  if (/customer (?:just )?(?:wrote|replied|asked)/i.test(now)) return nothing("They want every station checked at every visit for the same price. Nothing was changed.");
+  if (/^correction/i.test(now.trim())) return nothing("Nothing had to change: it was already one job at $12,000.");
+  return nothing("Rewrote the wording.", { wording: "some" });
+}
+
+const wordsE = words(
+  [
+    paragraph("Mice were reported near receiving at Maple Row Foods. Every week we will check the 24 exterior bait stations and the 18 interior glue boards already on site, so a change near receiving is seen within days."),
+    { kind: "callout", id: "", priority: 1, title: "Why receiving comes first", text: "Pallets arrive at receiving from other buildings, and the doors there open many times a day. It is the likeliest place for a mouse to come in and the first place each visit looks.", emphasis: "The records are in order well before the audit in the spring." },
+    { kind: "checks", id: "", priority: 2, title: "What this program is built to do", items: [{ title: "Watch receiving", body: "Findings near receiving are recorded on their own, so your team can see whether they rise or fall." }, { title: "Keep devices working", body: "Damaged, blocked or missing devices are noted at the visit they are found." }, { title: "Show the history", body: "Each visit adds to the record of what was checked and what was found." }] },
+    { kind: "darkColumns", id: "", priority: 2, title: "How mice use a production building", columns: [{ title: "Edges", body: "Mice travel along walls and behind stored pallets rather than across open floor." }, { title: "Small gaps", body: "A gap the width of a pencil under a dock door is enough for a mouse to enter." }] },
+    { kind: "heading", id: "", priority: 1, title: "Scope of service", accent: "", lead: "" },
+    { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Weekly rodent service", bullets: ["Open each exterior station, check bait take and replace bait where needed.", "Read and replace the interior glue boards and note where anything was caught."] }] },
+    { kind: "steps", id: "", priority: 2, title: "What happens at each visit", items: [{ title: "Start at receiving", body: "The technician begins where activity was reported." }, { title: "Check every device", body: "Exterior stations and interior boards are opened, read and serviced." }, { title: "Write it down", body: "Findings and access issues are recorded before the technician leaves." }] },
+    paragraph("Weekly visits keep the time between a mouse coming in and someone noticing it short. If the records near receiving stay quiet, the program can stay as it is. If they do not, the next step is agreed with your QA manager from what the devices show."),
+  ],
+  { hero: { eyebrow: "GOLD MEDAL QA", subtitle: "Weekly Rodent Program", tagline: "Check | Record | Compare" } },
+);
+
+const wordsF = (text: string) => {
+  const photo = (key: string | undefined, caption: string, finding: string) => (key ? [{ kind: "photo" as const, id: "", priority: 1 as const, photo: key, caption, finding }] : []);
+  const [door, wall] = [...text.matchAll(/^- (\S+): Picture \d+/gm)].map((m) => m[1]);
+  return words(
+    [
+      paragraph("Drivers reported mice at dock door 2. Twice a month we check the 36 exterior bait stations and the 8 interior traps, and dock door 2 is the first stop at each visit."),
+      ...photo(door, "The door at the loading dock stands open beside a mesh gate.", "Dock door 2 comes first"),
+      { kind: "callout", id: "", priority: 1, title: "Why twice a month", text: "Trailers back up to the doors every day, so what was quiet two weeks ago can change. Two visits a month show whether the reports at door 2 are rising or falling.", emphasis: "The same devices are read the same way each time." },
+      { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Rodent service", bullets: ["Open each exterior station, record activity and replace bait where needed.", "Check and reset the interior traps."] }] },
+      ...photo(wall, "Dock doors along the outside wall.", ""),
+      { kind: "steps", id: "", priority: 2, title: "What happens at each visit", items: [{ title: "Dock door 2", body: "We check the opening and the devices on both sides of it." }, { title: "The route", body: "Every station and trap is opened and read." }, { title: "The record", body: "Findings are written down before we leave the site." }] },
+    ],
+    { hero: { eyebrow: "BAKERY DISTRIBUTION", subtitle: "Rodent Service", tagline: "Inspect | Service | Record" } },
+  );
+};
+
+/** Step two: the wording, or a revision of the text it was given. */
+function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blocks: BlockWireT[] } {
+  const now = after(text, "REQUEST NOW:\n");
+  const wire = (s: StoryOutput) => ({ reply: s.reply, hero: s.hero, blocks: s.blocks.map(blockToWire) });
+  const given = /CURRENT TEXT:\n([\s\S]*?)\n\n(?:CONVERSATION SO FAR|LENGTH):/.exec(text)?.[1];
+  const job = customer(text) ? null : industry(text);
+  if (job) {
+    if (!given) return wire(job.words);
+    const old = JSON.parse(given) as { hero: StoryOutput["hero"]; blocks: (BlockWireT & { locked: boolean })[] };
+    const edit = job.edits.find((e) => e.say.test(now))?.words;
+    if (edit) return { reply: "Changed the wording.", hero: edit([old.hero] as never)[0] as never, blocks: edit(old.blocks.map(({ locked: _, ...b }) => b)) };
+  }
+  if (!given) {
+    const who = customer(text);
+    if (who === "Lakeside") return wire(wordsB);
+    if (who === "Cedar Falls") return wire(wordsC);
+    if (who === "Maple Row") return wire(wordsE);
+    if (who === "Birch Hollow") return wire(wordsF(text));
+    if (who === "Northfield") return wire(words([paragraph("Mice were seen along the east wall. Orkin will keep the 84 existing exterior stations in service and inspect 28 of them at each visit."), { kind: "scope", id: id(), priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Check bait take and record activity.", "Replace bait as the label allows."] }] }]));
+    return wire(wordsA);
+  }
+  const current = JSON.parse(given) as { hero: StoryOutput["hero"]; blocks: (BlockWireT & { locked: boolean })[] };
+  const section = /SECTION REWRITE: rewrite only the block with id "([^"]+)"/.exec(text)?.[1];
+  const target = current.blocks.find((b) => (section ? b.id === section : /fly light/i.test(now) ? b.kind === "scope" : /closing/i.test(now) ? b.kind === "steps" || b.kind === "checks" : b.kind === "paragraph") && !b.locked);
+  const again = (b: BlockWireT): BlockWireT => {
+    const { locked: _, ...rest } = b as BlockWireT & { locked?: boolean };
+    if (b.kind === "scope") return { ...rest, cards: b.cards.map((c) => (/fly/i.test(c.title) ? { ...c, bullets: ["We clean each fly light and tell you what it caught."] } : c)) };
+    if (b.items.length) return { ...rest, items: b.items.map((i, k) => (k ? i : { ...i, body: `${i.body.replace(/\.$/, "")}, in order.` })) };
+    // The opening keeps its sentence about the rotation, as real Claude does, so a locked one can go out of date.
+    return { ...rest, text: `${b.text.trim()} ${section ? "The plan below covers it." : "This plan answers it directly."}` };
+  };
+  const extra = /two pages/i.test(now) ? [{ kind: "checks" as const, id: "", priority: "supporting" as const, title: "What you receive", text: "", accent: "", cards: [], items: [{ title: "A numbered line", body: "Every station is labeled so later findings point to one place." }, { title: "A location record", body: "The record lists each station and where it stands." }] }] : [];
+  if (section) return { reply: "Rewrote that section.", hero: current.hero, blocks: target ? [again(target)] : [] };
+  return { reply: "Rewrote the wording you asked about.", hero: current.hero, blocks: [...current.blocks.map((b) => (b === target ? again(b) : { ...blockToWire({ kind: "keep", id: b.id }) })), ...extra] };
+}
+
+/** A customer's request, read the way the app expects it. */
+function readingFor(text: string): NegotiationReadT {
+  const said = /(?:MESSAGE FROM THE CUSTOMER|THE REP DESCRIBES THE REQUEST):\n"""\n([\s\S]*?)\n"""/.exec(text)?.[1] ?? "";
+  const blank = { program: "p0", currentTerm: "", device: "none", deviceStatus: "not_stated", everyDeviceEachVisit: false, devicesPerVisit: 0, deviceTotal: 0, devicesAdded: 0, devicesRemoved: 0, schedule: "none", visits: 0, months: 0, amount: 0, amountPer: "not_stated", percent: 0, waived: "none", work: "" } as const;
+  const changes: NegotiationReadT["changes"] = [];
+  const all = /[^.?!]*\ball (?:the |our )?(\d+)?[^.?!]*\b(?:every|each) (?:visit|time)[^.?!]*/i.exec(said);
+  if (all) changes.push({ ...blank, kind: "coverage", words: all[0].trim(), device: "exterior_bait_station", everyDeviceEachVisit: true });
+  const off = /[^.?!]*?(\d+)\s?% (?:off|less|discount)[^.?!]*/i.exec(said);
+  if (off) changes.push({ ...blank, program: "", kind: "discount", words: off[0].trim(), percent: Number(off[1]) });
+  const add = /[^.?!]*\badd (\d+)[^.?!]*stations[^.?!]*/i.exec(said);
+  if (add) changes.push({ ...blank, kind: "device_count", words: add[0].trim(), device: "exterior_bait_station", devicesAdded: Number(add[1]) });
+  const often = /[^.?!]*\btwice a month\b[^.?!]*/i.exec(said);
+  if (often) changes.push({ ...blank, kind: "visit_frequency", words: often[0].trim(), schedule: "twice_monthly" });
+  const vague = !changes.length && /budget is \$(\d+)/i.exec(said);
+  if (vague) changes.push({ ...blank, kind: "price", words: vague[0], amount: Number(vague[1]) });
+  if (/leave out the drain treatment/i.test(said)) changes.push({ ...blank, program: "p2", kind: "remove_work", words: "We'd like to leave out the drain treatment" }, { ...blank, program: "p1", kind: "price", words: "could you do the fly lights for $280 a month", amount: 280, amountPer: "month" });
+  const whole = /could you do (?:the whole job|this) for \$([\d,]+)( a month)?/i.exec(said);
+  if (whole) changes.push({ ...blank, kind: "price", words: whole[0], amount: Number(whole[1].replace(/,/g, "")), amountPer: whole[2] ? "month" : "total" });
+  return { ask: said.slice(0, 200), changes, samePrice: /same price|no extra/i.test(said), question: changes.length ? "" : "How much of a discount is the customer asking for?" };
+}
+/** A reply for each option, using only the terms it was given. */
+function repliesFor(text: string): RepliesT {
+  const shorter = /THE REP WANTS THE WORDING CHANGED: .*short/i.test(text);
+  const options = [...text.matchAll(/OPTION (keep|accept|counter):\n((?:- .*\n?)+)/g)].map((m) => ({ path: m[1] as RepliesT["replies"][number]["path"], terms: m[2].split("\n").map((t) => t.replace(/^- /, "")) }));
+  const now = /CURRENT TERMS:\n((?:- .*\n?)+)/.exec(text)?.[1] ?? "";
+  const price = /\$[\d,.]+ (?:per (?:visit|month)|(?:in total )?for the (?:project|whole job|job))/.exec(now)?.[0] ?? /\$[\d,.]*\d/.exec(now)?.[0] ?? "the current price";
+  const work = (t: string[]) => (t.find((x) => /\b(?:inspect|install)/i.test(x) && /\.$/.test(x) && !/\$/.test(x)) ?? "The service stays as described.").replace(/^[^.:]*: /, "");
+  return {
+    replies: options.map((o) => {
+      const mine = o.terms.some((t) => t.includes("[PRICE]")) ? "[PRICE]" : price;
+      if (o.path === "keep") return { path: o.path, text: `Your current price is ${price}. ${work(o.terms)}${shorter ? "" : " We can continue on these terms if that works for your team."}` };
+      if (o.path === "accept") return { path: o.path, text: `Yes, we can do that for ${mine}. ${work(o.terms)}${shorter ? "" : " Everything else in the proposal stays the same."}` };
+      return { path: o.path, text: `We can do that for ${mine}. ${work(o.terms)} If you prefer the current arrangement, we can continue as we do today for ${price}. Which works better for your team?` };
+    }),
+  };
+}
+
+/** Step three: a sensible page for every piece, inside the limits the rep asked for. */
+function designFor(text: string) {
+  const size = (full: string, half: string) => ({ full: Number(full) / 100, half: Number(half) / 100 });
+  const pieces = [...text.matchAll(/^- (\S+) \((\S+), (required|optional)\) portrait ([\d.]+)% full width, ([\d.]+)% half; landscape ([\d.]+)% full, ([\d.]+)% half/gm)].map((m) => ({ id: m[1], kind: m[2], required: m[3] === "required", portrait: size(m[4], m[5]), landscape: size(m[6], m[7]) }));
+  return pagesFor(pieces, {}, { most: Number(/PAGE LIMIT: at most (\d+)/.exec(text)?.[1]) || null, priceLater: /no price on the first page/.test(text) });
+}
+
+export const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
+  const has = (k: string) => !!format && k in (format.properties as object);
+  if (has("pictures")) return lookFor(text);
+  if (has("sentences")) return PAST_STYLE;
+  if (has("serviceScope")) return PAST_READ;
+  if (has("samePrice")) return readingFor(text);
+  if (has("replies")) return repliesFor(text);
+  if (has("prices")) return factsFor(text);
+  if (has("blocks")) return storyFor(text);
+  if (has("orientation")) return designFor(text);
+  return null;
+};
+
+export async function simulate(page: Page, api: string) {
+  await page.route(`${api}**`, async (route) => {
+    const req = route.request();
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*", "request-id": `req_simulated_${++n}` };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const sent = req.headers();
+    if ((sent["x-api-key"] ?? sent.authorization?.replace(/^Bearer /, "")) !== GOOD) return route.fulfill({ status: 401, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
+    if (req.method() === "GET") return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "model", id: "simulated", display_name: "Simulated", created_at: "2026-01-01T00:00:00Z" }) });
+    const body = JSON.parse(req.postData() ?? "{}");
+    const last = body.messages?.at(-1)?.content ?? "";
+    const said: string = typeof last === "string" ? last : last.filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("\n");
+    const schema = body.output_config?.format?.schema;
+    const answer = answerFor(schema, said);
+    const text = schema ? JSON.stringify(answer ?? {}) : body.tools ? "No lookup in a simulated run." : "ready";
+    const message = { id: `msg_simulated_${n}`, type: "message", role: "assistant", model: `${body.model} (simulated)`, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1 } };
+    if (!body.stream) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ ...message, content: [{ type: "text", text }], stop_reason: "end_turn" }) });
+    const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    await new Promise((r) => setTimeout(r, 400));
+    return route.fulfill({
+      status: 200,
+      headers: { ...cors, "content-type": "text/event-stream" },
+      body: ev("message_start", { message }) + ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text } }) + ev("content_block_stop", { index: 0 }) + ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 500 } }) + ev("message_stop", {}),
+    });
+  });
+}

@@ -28,7 +28,7 @@ export const Out = z.object({
   notes: z.array(z.string()),
 });
 
-const SYSTEM = `Extract structured facts from a previously completed Orkin commercial pest-management proposal for Anthony Acosta's review.
+const SYSTEM = `Extract structured facts from a previously completed Orkin commercial pest-management proposal for the account manager's review.
 - Copy amounts exactly as written (e.g. "$150.00 per visit"); never compute or infer prices.
 - Every value needs short verbatim evidence. If a value is absent, use null with confidence "low".
 - Mark OCR-derived or ambiguous values as medium/low confidence.

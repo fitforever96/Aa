@@ -12,12 +12,12 @@ import { DocumentsTab } from "@/components/knowledge/DocumentsTab";
 import { CalibrationTab } from "@/components/knowledge/CalibrationTab";
 
 const TABS = [
-  ["equipment", "Equipment & prices", EquipmentTab],
-  ["assumptions", "Time standards", AssumptionsTab],
-  ["historical", "Historical pricing", HistoricalTab],
-  ["capabilities", "Orkin terminology", CapabilitiesTab],
-  ["documents", "Proposal library", DocumentsTab],
-  ["calibration", "Calibration", CalibrationTab],
+  ["equipment", "Equipment prices", EquipmentTab],
+  ["assumptions", "Labor and time", AssumptionsTab],
+  ["historical", "Past prices", HistoricalTab],
+  ["capabilities", "Orkin programs", CapabilitiesTab],
+  ["documents", "Past proposals", DocumentsTab],
+  ["calibration", "Estimate check", CalibrationTab],
 ] as const;
 
 function Inner() {
@@ -28,7 +28,7 @@ function Inner() {
   const View = T[2];
   return (
     <>
-      <PageHeader title="Knowledge & Pricing" eyebrow="Standards, references & learning">
+      <PageHeader title="Knowledge & Pricing" eyebrow="Your prices, times and past work">
         <div className="scrollbar-none px-safe mx-auto flex max-w-6xl gap-1.5 overflow-x-auto pb-2.5">
           {TABS.map(([k, l]) => (
             <button key={k} onClick={() => router.replace(`/knowledge?tab=${k}`, { scroll: false })} className={clsx("chip shrink-0", T[0] === k && "chip-on")}>

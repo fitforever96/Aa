@@ -11,29 +11,29 @@ const A = DEFAULT_ASSUMPTIONS;
 const RATE = A.laborRateCentsPerHour;
 
 describe("Confirmed equipment labor (equipment only)", () => {
-  it("default rate is $210/hr = $3.50/min", () => {
-    expect(RATE).toBe(21000);
-    expect(laborCents(1, RATE)).toBe(350);
+  it("starts new installs with a labeled sample rate", () => {
+    expect(A.sampleRate).toBe(true);
+    expect(laborCents(1, RATE)).toBe(300);
   });
-  it("Test A: 10 Tin Cats = 10 min = $35", () => {
+  it("Test A: 10 Tin Cats = 10 min = $30", () => {
     const m = deviceOnlyMinutes(deviceProgram(10, 0).equipment, A);
     expect(m).toBe(10);
-    expect(laborCents(m, RATE)).toBe(3500);
+    expect(laborCents(m, RATE)).toBe(3000);
   });
-  it("Test B: 20 exterior bait stations = 40 min = $140", () => {
+  it("Test B: 20 exterior bait stations = 40 min = $120", () => {
     const m = deviceOnlyMinutes(deviceProgram(0, 20).equipment, A);
     expect(m).toBe(40);
-    expect(laborCents(m, RATE)).toBe(14000);
+    expect(laborCents(m, RATE)).toBe(12000);
   });
-  it("Test C: 40 Tin Cats + 30 stations = 100 min = $350", () => {
+  it("Test C: 40 Tin Cats + 30 stations = 100 min = $300", () => {
     const m = deviceOnlyMinutes(deviceProgram(40, 30).equipment, A);
     expect(m).toBe(100);
-    expect(laborCents(m, RATE)).toBe(35000);
+    expect(laborCents(m, RATE)).toBe(30000);
   });
-  it("Test D: 104 Tin Cats + 72 stations = 248 min = $868", () => {
+  it("Test D: 104 Tin Cats + 72 stations = 248 min = $744", () => {
     const m = deviceOnlyMinutes(deviceProgram(104, 72).equipment, A);
     expect(m).toBe(248);
-    expect(laborCents(m, RATE)).toBe(86800);
+    expect(laborCents(m, RATE)).toBe(74400);
   });
   it("estimator device-servicing component equals the confirmed device minutes", () => {
     const p = proposalWith(deviceProgram(50, 40));
@@ -110,13 +110,13 @@ describe("Pricing engine", () => {
     const p = proposalWith(deviceProgram(40, 30));
     let r = priceProgram(p, p.programs[0]);
     expect(r.equipment.unpriced.length).toBe(2);
-    p.programs[0].equipment[0].unitPriceCents = 2000;
-    p.programs[0].equipment[1].unitPriceCents = 2800;
+    p.programs[0].equipment[0].unitPriceCents = 2400;
+    p.programs[0].equipment[1].unitPriceCents = 3100;
     r = priceProgram(p, p.programs[0]);
-    expect(r.equipment.totalCents).toBe(40 * 2000 + 30 * 2800);
+    expect(r.equipment.totalCents).toBe(40 * 2400 + 30 * 3100);
     expect(r.recurring!.components.every((c) => c.kind !== "line")).toBe(true);
-    p.programs[0].equipment[0].unitPriceCents = 2200;
-    expect(priceProgram(p, p.programs[0]).equipment.totalCents).toBe(40 * 2200 + 30 * 2800);
+    p.programs[0].equipment[0].unitPriceCents = 2600;
+    expect(priceProgram(p, p.programs[0]).equipment.totalCents).toBe(40 * 2600 + 30 * 3100);
   });
   it("initial and recurring are calculated separately", () => {
     const p = proposalWith(deviceProgram(40, 30));
@@ -149,19 +149,19 @@ describe("Pricing engine", () => {
     const r2 = priceProgram(p, p.programs[0]);
     expect(r2.recurring!.finalCents).toBe(75000);
     expect(r2.recurring!.calculatedCents).toBeGreaterThan(r.recurring!.calculatedCents);
-    expect(r2.advisories.some((a) => /below your \$210\.00\/hr target/.test(a))).toBe(true);
+    expect(r2.advisories.some((a) => /an hour\. Your rate is \$180/.test(a))).toBe(true);
   });
   it("rate snapshot: changing defaults does not reprice an existing proposal", () => {
     const p = proposalWith(deviceProgram(40, 30));
     const before = priceProgram(p, p.programs[0]).recurring!.calculatedCents;
     version.assumptions.laborRateCentsPerHour = 25000; // global default changes
     const after = priceProgram(p, p.programs[0]).recurring!.calculatedCents;
-    version.assumptions.laborRateCentsPerHour = 21000;
+    version.assumptions.laborRateCentsPerHour = RATE;
     expect(after).toBe(before);
   });
   it("customer and proposal rate overrides", () => {
     const p = proposalWith(deviceProgram(60, 0));
-    p.customer.laborRateOverrideCents = 18000;
+    p.customer.laborRateOverrideCents = 17000;
     expect(priceProgram(p, p.programs[0]).rateSource).toBe("customer_override");
     p.laborRateOverrideCents = 24000;
     const r = priceProgram(p, p.programs[0]);
@@ -180,9 +180,9 @@ describe("Pricing engine", () => {
 
 describe("Currency precision", () => {
   it("integer-cent rounding without float drift", () => {
-    expect(laborCents(0.1 * 3, RATE)).toBe(105);
+    expect(laborCents(0.1 * 3, RATE)).toBe(90);
     expect(roundCents(34999.9999999)).toBe(35000);
-    expect(dollarsToCents("$1,683.00")).toBe(168300);
+    expect(dollarsToCents("$1,745.00")).toBe(174500);
     expect(dollarsToCents("0.1")).toBe(10);
     expect(dollarsToCents("19.995")).toBe(2000);
     expect(formatMoney(86800)).toBe("$868.00");
@@ -231,12 +231,12 @@ describe("Frequency & billing", () => {
 });
 
 describe("Multifamily rotation", () => {
-  it("reproduces prior portfolio schedule structure", () => {
-    expect(planRotation(340, 12, { kind: "weekly" })).toMatchObject({ rotationPerMonth: 29, aptsPerVisit: 8 });
-    expect(planRotation(299, 12, { kind: "twice_monthly" })).toMatchObject({ rotationPerMonth: 25, aptsPerVisit: 13 });
-    expect(planRotation(202, 3, { kind: "weekly" })).toMatchObject({ rotationPerMonth: 68, aptsPerVisit: 17 });
-    expect(rotationRate(17, 1600)).toBe(27200);
-    expect(rotationRate(8, 1600, 2000)).toBe(14800);
+  it("plans visits from unit count and cycle", () => {
+    expect(planRotation(312, 12, { kind: "weekly" })).toMatchObject({ rotationPerMonth: 26, aptsPerVisit: 7 });
+    expect(planRotation(264, 12, { kind: "twice_monthly" })).toMatchObject({ rotationPerMonth: 22, aptsPerVisit: 11 });
+    expect(planRotation(180, 3, { kind: "weekly" })).toMatchObject({ rotationPerMonth: 60, aptsPerVisit: 15 });
+    expect(rotationRate(17, 1500)).toBe(25500);
+    expect(rotationRate(8, 1500, 2500)).toBe(14500);
   });
 });
 

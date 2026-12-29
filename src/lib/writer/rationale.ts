@@ -1,6 +1,8 @@
 import type { PropertyInfo, ServiceProgram } from "../types";
 import { frequencyLabel } from "../engine/frequency";
+import { cadencePhrase } from "./scope";
 import { plannedVisitsPerMonth } from "../engine/rotation";
+import { deviceTag } from "../quote/ledger";
 
 /**
  * Site-specific frequency rationale and validated rotation arithmetic
@@ -53,10 +55,14 @@ export function frequencyRationale(property: PropertyInfo, program: ServiceProgr
     return `${active ? `${label} service reflects the reported rodent activity. It keeps ${dev} under frequent inspection` : `${label} service keeps ${dev} under regular inspection`} so captures are removed, activity is tracked device by device and placements are adjusted as results are evaluated. Frequency is reviewed against findings rather than reduced after the first improvement.`;
   }
   if (s.has("german_cockroach") && (f === "biweekly" || f === "weekly")) return `Follow-up ${f === "weekly" ? "each week" : "approximately every two weeks"} allows baits to be inspected and replenished, monitoring to confirm progress and untreated harborage to be addressed before activity rebounds.`;
-  if ((s.has("fly") || s.has("drain")) && (f === "custom" || f === "biweekly")) return `A ${label.toLowerCase()} cadence aligns follow-up with small-fly breeding cycles so drains and source conditions are re-evaluated before a new generation develops.`;
   if (f === "seasonal") return "Service is concentrated in the months when the target pests are active, so visits align with seasonal pest pressure rather than a fixed calendar.";
   if (f === "quarterly") return "Quarterly visits provide a structured, documented review of the property at regular intervals, appropriate where pest pressure is low and steady.";
-  if (f === "monthly") return "Monthly service maintains preventive coverage, monitoring and documentation at a cadence suited to routine pest pressure.";
-  if (f === "weekly") return "Weekly service provides consistent monitoring and timely response to activity identified between visits.";
-  return `${label} service is matched to the activity, risk areas and equipment on site.`;
+  const phrase = cadencePhrase(program);
+  const many = /visits/i.test(phrase);
+  const lights = program.equipment.some((e) => e.quantity > 0 && deviceTag(e) === "fly_light");
+  if (s.has("drain") && (f === "custom" || f === "biweekly" || f === "weekly")) return `${phrase} ${many ? "bring" : "brings"} us back to the drains before a new generation of small flies has developed.`;
+  if (s.has("drain")) return `${phrase} ${many ? "keep" : "keeps"} organic film from building up in the drains, which is where small flies breed.`;
+  if (s.has("fly") && lights) return `${phrase} ${many ? "keep" : "keeps"} ${rodent ? "the traps and fly lights" : "the fly lights"} clean and working, and the catch from one visit can be compared with the next.`;
+  if (rodent) return `${phrase} ${many ? "show" : "shows"} a change in rodent activity early, while it is still in one place.`;
+  return `${phrase} ${many ? "keep" : "keeps"} the program on a steady rhythm, so what is found at one visit can be compared with the next.`;
 }

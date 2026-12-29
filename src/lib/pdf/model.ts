@@ -2,6 +2,11 @@ import type { Asset, CoverStyle, DocLength, Proposal, ProposalSection } from "..
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
+import { chargesOf, includedOf, type Charge } from "../quote/charges";
+import { shownTotals } from "../quote/totals";
+import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
+import { plainLength } from "./condense";
+import { feesNote, termNote } from "../writer/scope";
 
 /**
  * Customer-facing PDF view model. This is the ONLY data the customer document
@@ -16,16 +21,22 @@ export interface PdfPriceLine {
   emphasis?: boolean;
 }
 
+/** One amount as the classic layouts print it. */
+export interface PdfCharge {
+  kind: Charge["phase"];
+  label: string;
+  value: string;
+  sub: string;
+}
+
 export interface PdfProgram {
   name: string;
   frequency: string;
   billingLabel: string;
-  initial: string | null;
-  recurring: string | null;
-  recurringBasis: string;
   monthly: string | null;
+  /** Every charge of this service once, the recurring price first. */
+  charges: PdfCharge[];
   equipment: { name: string; location: string; quantity: number; reserve: number; unit: string | null; total: string | null }[];
-  equipmentTotal: string | null;
   contractTotal: string | null;
   terms: string;
   services: string[];
@@ -43,13 +54,17 @@ export interface PdfModel {
   preparedBy: { name: string; title: string; phone: string; email: string }[];
   sections: ProposalSection[];
   programs: PdfProgram[];
+  /** Charges that cover all services together. */
+  shared: PdfCharge[];
+  /** Length of service and what does not cost extra, printed with the prices at every length. */
+  deal: string;
   specialty: { name: string; description: string; price: string }[];
   schedules: { code: string; title: string; subtitle: string; rateLabel: string; rows: { name: string; address: string; metro: string; units: string; rot: string; apv: string; rate: string }[]; homes: number }[];
   photos: { src: string; caption: string }[];
   floorPlans: { src: string; caption: string }[];
   orientation: "landscape" | "portrait";
   accent: string;
-  length: DocLength;
+  length: Exclude<DocLength, "auto">;
 }
 
 export function formatDateLong(iso: string) {
@@ -75,21 +90,39 @@ function coverStats(p: Proposal): { value: string; label: string }[] {
   return out.slice(0, 3);
 }
 
+const EXTRA_SUB: Record<Charge["unit"], string> = { visit: "per completed service visit", month: "billed monthly", project: "one-time charge", once: "one-time" };
+const PHASE_ORDER: Charge["phase"][] = ["recurring", "initial", "extra", "equipment", "option"];
+
 export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
   const results = priceProposal(p);
+  const { noPrices, noTotals } = p.document.options.show ?? {};
+  const charges = noPrices ? [] : chargesOf(p, results).filter((c) => c.phase !== "option");
+  // The switch in the Pricing step prints the agreement's total under each service instead.
+  const totals = noPrices || p.document.options.showContractTotals ? [] : shownTotals(p).list;
+  const card = (c: Charge, frequency: string): PdfCharge => {
+    const base = { kind: c.phase, value: formatMoney(c.cents) };
+    if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: "Per service visit", sub: frequency };
+    if (c.phase === "initial") return c.unit === "project" ? { ...base, label: "Project total", sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
+    return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : EXTRA_SUB[c.unit] };
+  };
+  const free = noPrices ? [] : includedOf(p);
   const a = p.property.address;
   const programs: PdfProgram[] = p.programs.map((pr, i) => {
     const r = results[i];
     const billing = r.billing;
-    const monthly = billing?.method === "fixed_monthly" && billing.fixedMonthlyCents != null ? formatMoney(billing.fixedMonthlyCents) : null;
+    const monthly = !noPrices && billing?.method === "fixed_monthly" && billing.fixedMonthlyCents != null ? formatMoney(billing.fixedMonthlyCents) : null;
     return {
       name: pr.name,
       frequency: frequencyLabel(pr.frequency),
       billingLabel: billing?.customerLabel ?? (pr.chargeType === "one_time" ? "one-time service" : "per completed service visit"),
-      initial: r.initial.finalCents > 0 ? formatMoney(r.initial.finalCents) : null,
-      recurring: r.recurring ? formatMoney(r.recurring.finalCents) : null,
-      recurringBasis: billing?.method === "fixed_monthly" && monthly ? "per month" : "per completed service visit",
       monthly,
+      charges: [
+        ...free.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: pr.chargeType === "one_time" ? "initial" : "recurring", value: "Included", label: x.label, sub: "no separate charge" })),
+        ...charges
+          .filter((c) => c.programId === pr.id && !c.shared)
+          .sort((a, b) => PHASE_ORDER.indexOf(a.phase) - PHASE_ORDER.indexOf(b.phase))
+          .map((c) => card(c, frequencyLabel(pr.frequency))),
+      ],
       equipment: pr.equipment
         .filter((e) => e.quantity + (e.reserveQuantity || 0) > 0)
         .map((e) => ({
@@ -97,18 +130,18 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
           location: e.location === "interior" ? "Interior" : "Exterior",
           quantity: e.quantity,
           reserve: e.reserveQuantity || 0,
-          unit: e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents) : null,
-          total: e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
+          unit: !noPrices && e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents) : null,
+          total: noPrices ? null : e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
         })),
-      equipmentTotal: r.equipment.lines.length && !r.equipment.unpriced.length ? formatMoney(r.equipment.totalCents) : null,
-      contractTotal: r.contractTotal ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
+      contractTotal: r.contractTotal && !noTotals && !noPrices ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
       terms: pr.billing.terms,
       services: pr.services,
     };
   });
-  const enabled = p.document.sections.filter((s) => s.enabled);
-  const byKind = (k: Asset["kind"]) => assets.filter((x) => x.kind === k && x.proposalId === p.id).map((x) => ({ src: x.dataUrl, caption: x.caption }));
-  const cover = assets.find((x) => x.id === p.document.coverImageAssetId);
+  const enabled = p.document.sections.filter((s) => s.enabled && !(noPrices && s.type === "investment"));
+  const printed = picturesIn(assets).filter((x) => mayPrint(p, x));
+  const byPlan = (plan: boolean) => printed.filter((x) => isPlan(x) === plan && x.kind !== "cover" && x.proposalId === p.id).map((x) => ({ src: x.dataUrl, caption: [captionOf(x), plan ? planNote(p) : ""].filter(Boolean).join(" ") }));
+  const cover = [p.document.options.show?.pictures?.cover, p.document.coverImageAssetId].map((id) => printed.find((x) => x.id === id)).find(Boolean);
   return {
     title: p.title || "Commercial Pest Management Proposal",
     subtitle: p.subtitle,
@@ -124,24 +157,26 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       image: cover?.dataUrl ?? null,
       stats: p.document.options.showCoverStats ? coverStats(p) : [],
     },
-    preparedBy: p.document.preparedBy,
+    preparedBy: p.document.preparedBy.filter((x) => x.name.trim()),
     sections: enabled,
     programs,
+    shared: [...charges.filter((c) => c.shared).map((c) => card(c, "")), ...totals.map((t): PdfCharge => ({ kind: "extra", label: t.label, value: formatMoney(t.cents), sub: t.caption.toLowerCase() }))],
+    deal: [termNote(p), feesNote(p)].filter(Boolean).join(" "),
     specialty: p.specialtyItems
-      .filter((s) => s.approved && s.priceCents != null)
-      .map((s) => ({ name: s.name, description: s.description, price: `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
+      .filter((s) => s.approved && s.name.trim())
+      .map((s) => ({ name: s.name, description: s.description, price: noPrices ? "" : s.priceCents == null ? "On request" : `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
     schedules: p.portfolioSchedules.map((s) => ({
       code: s.code,
       title: s.title,
       subtitle: s.subtitle,
       rateLabel: s.rateLabel || "Rate / visit",
       homes: s.rows.reduce((x, r) => x + (r.units ?? 0), 0),
-      rows: s.rows.map((r) => ({ name: r.name, address: r.address, metro: r.metro, units: r.units?.toLocaleString() ?? "", rot: r.rotationPerMonth?.toString() ?? "", apv: r.aptsPerVisit?.toString() ?? "", rate: r.rateCents != null ? formatMoney(r.rateCents) : "" })),
+      rows: s.rows.map((r) => ({ name: r.name, address: r.address, metro: r.metro, units: r.units?.toLocaleString() ?? "", rot: r.rotationPerMonth?.toString() ?? "", apv: r.aptsPerVisit?.toString() ?? "", rate: r.rateCents != null && !noPrices ? formatMoney(r.rateCents) : "" })),
     })),
-    photos: byKind("photo"),
-    floorPlans: byKind("floor_plan"),
+    photos: byPlan(false),
+    floorPlans: byPlan(true),
     orientation: p.document.options.pageOrientation,
     accent: p.document.options.accentHex || "#E4002B",
-    length: p.document.options.length ?? "full",
+    length: plainLength(p.document.options),
   };
 }

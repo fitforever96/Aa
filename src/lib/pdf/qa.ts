@@ -4,8 +4,9 @@ import type { PdfQAResult, QCCheck } from "../qc";
  * Rendered-PDF inspection. Parses the generated file (not the source data) and
  * measures every text run's position and size on every page.
  * Performed: clipping/out-of-bounds text, text-on-text overlap, blank and
- * near-empty pages, minimum font size, left-margin consistency.
- * Not performed (reported as not_run): pixel-level contrast analysis.
+ * near-empty pages (the last one too), headings left alone at a page end, missing
+ * page footers, minimum font size, left-margin consistency, and the contrast of every line in the
+ * designed layout, which knows what each line stands on. The earlier layouts report contrast as not_run.
  */
 
 interface TextItemLike {
@@ -16,8 +17,12 @@ interface TextItemLike {
 }
 // Minimal structural typing for pdfjs so the analyzer runs with the browser or Node build.
 export interface PdfjsLike {
-  getDocument: (src: { data: Uint8Array; isEvalSupported?: boolean; useSystemFonts?: boolean; disableFontFace?: boolean }) => { promise: Promise<{ numPages: number; getPage: (n: number) => Promise<PageLike> }> };
+  getDocument: (src: { data: Uint8Array; isEvalSupported?: boolean; useSystemFonts?: boolean; disableFontFace?: boolean }) => { promise: Promise<DocLike>; destroy(): Promise<void> };
   OPS: Record<string, number>;
+}
+interface DocLike {
+  numPages: number;
+  getPage: (n: number) => Promise<PageLike>;
 }
 interface PageLike {
   view: number[];
@@ -34,13 +39,26 @@ interface Box {
   size: number;
 }
 
-export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<PdfQAResult> {
-  const doc = await pdfjs.getDocument({ data: data.slice(), isEvalSupported: false, disableFontFace: true }).promise;
+type Known = { plans?: number; weak?: string[] };
+export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike, known: Known = {}): Promise<PdfQAResult> {
+  const task = pdfjs.getDocument({ data: data.slice(), isEvalSupported: false, disableFontFace: true });
+  try {
+    return await inspect(await task.promise, pdfjs, known);
+  } finally {
+    // Every open file keeps its own worker.
+    await task.destroy().catch(() => undefined);
+  }
+}
+
+async function inspect(doc: DocLike, pdfjs: PdfjsLike, known: Known): Promise<PdfQAResult> {
   const pages: PdfQAResult["pages"] = [];
+  const pageText: string[] = [];
   const clipped: string[] = [];
   const overlaps: string[] = [];
   const blank: number[] = [];
   const sparse: number[] = [];
+  const stranded: string[] = [];
+  const noFooter: number[] = [];
   let minFont = Infinity;
   let minFontPage = 0;
   const leftEdges: number[] = [];
@@ -58,6 +76,7 @@ export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<Pd
         const size = Math.hypot(i.transform[2], i.transform[3]) || i.height;
         return { x: i.transform[4], y: i.transform[5], w: i.width, h: size, s: i.str, size };
       });
+    pageText.push(boxes.map(b => b.s).join(" "));
     const chars = boxes.reduce((a, b) => a + b.s.length, 0);
     const issues: string[] = [];
     let minX = Infinity,
@@ -99,18 +118,35 @@ export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<Pd
     if (n > 1) {
       const body = boxes.filter((b) => b.y > 60 && b.y < H - 80);
       if (!body.length && images === 0) blank.push(n);
-      else if (n < doc.numPages) {
+      else if (body.length) {
         const top = Math.max(...body.map((b) => b.y + b.h));
         const bottom = Math.min(...body.map((b) => b.y));
         const fill = (top - bottom) / (H - 140);
-        if (fill < 0.22 && images === 0) {
+        // The last page may end early, but a few lines alone on a page look like a mistake.
+        if (fill < (n < doc.numPages ? 0.22 : 0.16) && images === 0) {
           sparse.push(n);
           issues.push(`content fills ${Math.round(fill * 100)}% of page`);
         }
       }
       if (body.length) leftEdges.push(Math.min(...body.map((b) => b.x)));
     }
-    pages.push({ index: n, chars, images, minX, maxX, minY, maxY, issues: [...new Set(issues)] });
+    if (!boxes.some((b) => b.y < 50)) noFooter.push(n);
+    // A heading that is the last thing above the footer has lost the text it introduces.
+    const above = boxes.filter((b) => b.y >= 50 && b.y < H - 50);
+    if (n < doc.numPages && above.length) {
+      const low = Math.min(...above.map((b) => b.y));
+      const line = above.filter((b) => Math.abs(b.y - low) < 2);
+      const text = line.map((b) => b.s).join(" ").trim();
+      const left = Math.min(...above.map((b) => b.x));
+      const sizes = above.map((b) => b.size).sort((a, b) => a - b);
+      const usual = sizes[Math.floor(sizes.length / 2)];
+      const shout = text === text.toUpperCase() && /[A-Z]{3}/.test(text);
+      if (text.length <= 70 && line[0].x - left < 32 && line.length <= 2 && (line[0].size >= usual * 1.4 || (shout && line.length === 1 && line[0].x - left > 15))) {
+        stranded.push(`p${n}: “${text.slice(0, 40)}”`);
+        issues.push("heading at the end of the page");
+      }
+    }
+    pages.push({ index: n, chars, images, minX, maxX, minY, maxY, issues: [...new Set(issues)], text: pageText[n - 1].replace(/\s+/g, " "), wide: W > H });
   }
 
   const spread = leftEdges.length ? Math.max(...leftEdges) - Math.min(...leftEdges) : 0;
@@ -120,9 +156,14 @@ export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike): Promise<Pd
     { id: "vis_overlap", group: "visual", label: "No overlapping text", status: overlaps.length ? "fail" : "pass", detail: overlaps.length ? overlaps.slice(0, 5).join("; ") : "No text runs overlap." },
     { id: "vis_blank", group: "visual", label: "No blank pages", status: blank.length ? "fail" : "pass", detail: blank.length ? `Blank pages: ${blank.join(", ")}` : "Every page has content." },
     { id: "vis_sparse", group: "visual", label: "No nearly-empty pages", status: sparse.length ? "warn" : "pass", detail: sparse.length ? `Low content on page(s) ${sparse.join(", ")} — consider removing a short section or adding photos.` : "Page fill is balanced." },
+    { id: "vis_heading", group: "visual", label: "No headings left alone", status: stranded.length ? "warn" : "pass", detail: stranded.length ? stranded.slice(0, 5).join("; ") : "Every heading has its text on the same page." },
+    { id: "vis_footer", group: "visual", label: "Footer on every page", status: noFooter.some((n) => n > 1 || doc.numPages === 1) ? "warn" : "pass", detail: noFooter.some((n) => n > 1 || doc.numPages === 1) ? `No footer found on page(s) ${noFooter.join(", ")}.` : "Page footers are in place." },
     { id: "vis_font", group: "visual", label: "Readable type size", status: minFont < 6 ? "warn" : "pass", detail: Number.isFinite(minFont) ? `Smallest text ${minFont.toFixed(1)} pt (page ${minFontPage}).` : "No text found." },
     { id: "vis_margins", group: "visual", label: "Consistent margins", status: spread > 14 ? "warn" : "pass", detail: `Left content edge varies ${spread.toFixed(1)} pt across content pages.` },
-    { id: "vis_contrast", group: "visual", label: "Pixel-level contrast analysis", status: "not_run", detail: "Not available in this environment; the color palette is fixed to high-contrast tokens." },
+    known.weak
+      ? { id: "vis_contrast", group: "visual", label: "Readable contrast", status: known.weak.length ? "warn" : "pass", detail: known.weak.length ? `Hard to read: ${known.weak.slice(0, 5).join("; ")}` : "Every line of text stands out clearly from what is behind it." }
+      : { id: "vis_contrast", group: "visual", label: "Readable contrast", status: "not_run", detail: "Measured for the designed layout only. This layout uses a fixed set of high-contrast colors." },
   ];
-  return { ranAt: new Date().toISOString(), pageCount: doc.numPages, checks, pages };
+  const pictures = Math.max(0, pages.reduce((n, p) => n + p.images, 0) - (known.plans ?? 0));
+  return { ranAt: new Date().toISOString(), pageCount: doc.numPages, checks, pages, pictures, text: pageText.join(" ").replace(/\s+/g, " ") };
 }

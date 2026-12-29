@@ -104,7 +104,7 @@ export function recommendProgram(property: PropertyInfo, program: ServiceProgram
     recommended.push("Do not represent capture, relocation or lethal control as available until legality and capability are verified.");
   }
   if (sv.has("bird")) {
-    recommended.push("Prefer nonlethal deterrence (e.g. Flock Free or Goose Scram where appropriate); goose roundup and relocation are not offered; nest or egg management alone is not a long-term strategy.");
+    recommended.push("Prefer nonlethal deterrents that suit the site. Goose roundup and relocation are not offered. Treat nest and egg work as one part of a longer plan.");
     recommended.push("Price bird deterrence subject to inspection.");
     verify.push("Confirm species and legal protections before recommending deterrents or nest-related work.");
   }

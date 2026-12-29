@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, publishAssumptions } from "@/lib/db";
-import { Callout, Card, SectionTitle, Segmented } from "@/components/ui";
+import { Card, SectionTitle, Segmented } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { collectRows, groupStats, sizeBand, type CalibrationRow } from "@/lib/engine/calibration";
 import { cloneAssumptions, DEFAULT_MODEL_PROFILES } from "@/lib/engine/assumptions";
@@ -37,12 +37,12 @@ export function CalibrationTab() {
     const a = cloneAssumptions(v.assumptions);
     a.calibration[model] = { factor, approvedAt: new Date().toISOString(), basis: `median of ${n} recorded visits` };
     await publishAssumptions(a, `Calibration ${DEFAULT_MODEL_PROFILES[model].label} ×${factor.toFixed(3)}`, new Date().toISOString().slice(0, 10));
-    toast("Calibration published as a new assumptions version");
+    toast("Saved. New proposals use the adjusted time.", "ok");
   };
 
   return (
     <div className="space-y-3">
-      <Callout>Record actual service labor on each proposal’s Labor step. This view compares estimated vs. actual with plain statistics (median ratio, mean absolute % error) — no hidden learning. Adjustments apply only with your approval and never change confirmed device standards.</Callout>
+      <p className="text-[13.5px] leading-snug text-ink2">After a job, enter how long it really took on the proposal’s Labor step. This page then compares it with the app’s estimate. Nothing changes until you approve it, and your own minutes per device stay as they are.</p>
       <Segmented size="sm" value={by} onChange={setBy} options={Object.entries(BY).map(([k, v]) => ({ value: k, label: v.label }))} className="overflow-x-auto" />
       {rows.length === 0 ? (
         <Card className="text-[13px] text-ink3">No actual service times recorded yet.</Card>
@@ -64,7 +64,7 @@ export function CalibrationTab() {
       )}
       {rows.length > 0 && (
         <>
-          <SectionTitle>Observations</SectionTitle>
+          <SectionTitle>Recorded visits</SectionTitle>
           <Card pad={false} className="divide-hair overflow-hidden">
             {rows.map((r, i) => (
               <div key={i} className="flex justify-between gap-3 px-4 py-2 text-[13px]">

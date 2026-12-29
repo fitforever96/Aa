@@ -1,9 +1,10 @@
 /* eslint-disable jsx-a11y/alt-text */
 import React from "react";
-import { Document, Page, Path, Svg, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Page, Path, Svg, Text, View } from "@react-pdf/renderer";
 import type { StoryBlock } from "../types";
 import type { StoryModel } from "../story/resolve";
-import { applyPlan, STORY_SCALE, STORY_SQUEEZE, type StoryPlan } from "../story/resolve";
+import { printGroups } from "../story/flow";
+import { applyPlan, STORY_GROW, STORY_SCALE, STORY_SQUEEZE, type StoryPlan } from "../story/resolve";
 
 /**
  * Portrait, argument-driven proposal (the layout of Anthony's own proposals):
@@ -31,8 +32,8 @@ const H = 792;
 const PAD_L = 46;
 const PAD_R = 40;
 
-function useScale(level: number, squeeze: number) {
-  const k = STORY_SCALE[Math.min(STORY_SCALE.length - 1, level)] * STORY_SQUEEZE[Math.min(STORY_SQUEEZE.length - 1, squeeze)];
+function useScale(level: number, squeeze: number, grow = 0) {
+  const k = STORY_SCALE[Math.min(STORY_SCALE.length - 1, level)] * STORY_SQUEEZE[Math.min(STORY_SQUEEZE.length - 1, squeeze)] * STORY_GROW[Math.min(STORY_GROW.length - 1, grow)];
   // Type never goes below 6.2 pt.
   return (n: number) => Math.max(n < 7 ? 6.2 : 0, Math.round(n * k * 10) / 10);
 }
@@ -73,7 +74,7 @@ function Hero({ m, z, compact }: { m: StoryModel; z: (n: number) => number; comp
   const h = m.hero;
   return (
     <View wrap={false} style={{ marginBottom: z(compact ? 9 : 14) }}>
-      <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(29), color: K.ink, textTransform: "uppercase", lineHeight: 1.08 }}>{h.title}</Text>
+      <Text style={{ fontFamily: F, fontWeight: 900, fontSize: h.title.length > 34 ? Math.min(24, z(24)) : Math.min(31, z(29)), color: K.ink, textTransform: "uppercase", lineHeight: 1.08 }}>{h.title}</Text>
       {!!h.subtitle && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(14.5), color: K.red, textTransform: "uppercase", marginTop: 4 }}>{h.subtitle}</Text>}
       {!!h.tagline && <Text style={{ fontSize: z(8.8), color: K.ink3, marginTop: 6 }}>{h.tagline}</Text>}
       {!!m.address && <Text style={{ fontSize: z(7.8), color: K.ink3, marginTop: 2 }}>{m.address}</Text>}
@@ -91,13 +92,83 @@ function Hero({ m, z, compact }: { m: StoryModel; z: (n: number) => number; comp
   );
 }
 
+type ScopeBlock = Extract<StoryBlock, { kind: "scope" }>;
+
+/** Service cards two to a row; a single one, or the last of an odd number, takes the full width. */
+const cardRows = (b: ScopeBlock) => Array.from({ length: Math.ceil(b.cards.length / 2) }, (_, r) => b.cards.slice(r * 2, r * 2 + 2));
+
+function CardRow({ row, m, z, last }: { row: ScopeBlock["cards"]; m: StoryModel; z: (n: number) => number; last?: boolean }) {
+  return (
+    <View wrap={false} style={{ flexDirection: "row", gap: 14, marginBottom: last ? 0 : z(12) }}>
+      {row.map((c, i) => {
+        const pr = m.price(c.price);
+        return (
+          <View key={i} style={{ flex: 1 }}>
+            <View style={{ backgroundColor: K.red, borderTopLeftRadius: 6, borderTopRightRadius: 6, paddingVertical: z(7), paddingHorizontal: 11 }}>
+              <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(5.8), color: "#FFD3DA", letterSpacing: 0.25, textTransform: "uppercase" }}>{c.eyebrow}</Text>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 1 }}>
+                <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white, textTransform: "uppercase", flex: 1 }}>{c.title}</Text>
+                {pr && (
+                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white }}>
+                    {pr}
+                    {c.priceSuffix}
+                  </Text>
+                )}
+              </View>
+            </View>
+            <View style={{ borderWidth: 0.8, borderTopWidth: 0, borderColor: K.line, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, padding: z(10), paddingBottom: z(6), flexGrow: 1 }}>
+              <Bullets items={c.bullets} z={z} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A block together with the titles above it, so no title is left alone at the bottom of a page. */
+function Group({ blocks, ...r }: { blocks: StoryBlock[]; m: StoryModel; z: (n: number) => number; compact: boolean }) {
+  const main = blocks[blocks.length - 1];
+  const titles = blocks.slice(0, -1).map((b, i) => <Block key={`t${i}`} b={b} {...r} />);
+  if (main.kind === "scope") {
+    const rows = cardRows(main);
+    return (
+      <>
+        {rows.map((row, i) => {
+          const last = i === rows.length - 1;
+          return (
+            <View key={i} wrap={false} style={{ marginBottom: last ? r.z(r.compact ? 10 : 13) : 0 }}>
+              {i === 0 && titles}
+              <CardRow row={row} m={r.m} z={r.z} last={last} />
+            </View>
+          );
+        })}
+      </>
+    );
+  }
+  // Rate schedules can run over several pages, so only their title rows stay together.
+  if (!titles.length || main.kind === "schedules")
+    return (
+      <>
+        {titles}
+        <Block b={main} {...r} />
+      </>
+    );
+  return (
+    <View wrap={false}>
+      {titles}
+      <Block b={main} {...r} />
+    </View>
+  );
+}
+
 function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: number) => number; compact: boolean }) {
   const gap = z(compact ? 10 : 13);
   switch (b.kind) {
     case "heading":
       return (
         <View minPresenceAhead={120} style={{ marginTop: z(6), marginBottom: z(10) }}>
-          <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(compact ? 15 : 23), color: K.ink, textTransform: b.accent ? "none" : "uppercase", lineHeight: 1.1 }}>{b.title}</Text>
+          <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(compact ? 15 : 23), color: K.ink, textTransform: m.blocks.some((x) => x.kind === "heading" && x.accent) ? "none" : "uppercase", lineHeight: 1.1 }}>{b.title}</Text>
           {!!b.accent && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(23), color: K.red, lineHeight: 1.1 }}>{b.accent}</Text>}
           {!!b.lead && <Text style={{ fontSize: z(8.8), color: K.ink3, marginTop: 5, lineHeight: 1.45 }}>{b.lead}</Text>}
         </View>
@@ -110,11 +181,19 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
       return (
         <View wrap={false} style={{ backgroundColor: K.redSoft, borderWidth: 0.8, borderColor: K.redLine, borderRadius: 6, padding: z(12), marginBottom: gap }}>
           <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(7.2), color: K.red, letterSpacing: 0.25, textTransform: "uppercase", marginBottom: z(6) }}>{b.title}</Text>
-          <Text style={{ fontSize: z(8.7), lineHeight: 1.48, color: K.ink2 }}>
-            {b.text}
-            {b.emphasis ? " " : ""}
-          </Text>
-          {!!b.emphasis && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(8.7), lineHeight: 1.48, color: K.red, marginTop: 2 }}>{b.emphasis}</Text>}
+          {!!b.text && (
+            <Text style={{ fontSize: z(8.7), lineHeight: 1.48, color: K.ink2 }}>
+              {b.text}
+              {b.emphasis ? " " : ""}
+            </Text>
+          )}
+          {b.items?.map((it, i) => (
+            <Text key={i} style={{ fontSize: z(8.7), lineHeight: 1.48, color: K.ink2, marginTop: i || b.text ? 3 : 0 }}>
+              <Text style={{ fontFamily: F, fontWeight: 900, color: K.ink }}>{it.title}. </Text>
+              {it.body}
+            </Text>
+          ))}
+          {!!b.emphasis && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(b.items ? 8 : 8.7), lineHeight: 1.48, color: b.items ? K.ink2 : K.red, marginTop: b.items ? 5 : 2 }}>{b.emphasis}</Text>}
         </View>
       );
     case "checks":
@@ -163,32 +242,7 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
         </View>
       );
     case "scope":
-      return (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, marginBottom: gap }}>
-          {b.cards.map((c, i) => {
-            const pr = m.price(c.price);
-            return (
-              <View key={i} wrap={false} style={{ width: b.cards.length === 1 ? "100%" : "48.4%" }}>
-                <View style={{ backgroundColor: K.red, borderTopLeftRadius: 6, borderTopRightRadius: 6, paddingVertical: z(7), paddingHorizontal: 11 }}>
-                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(5.8), color: "#FFD3DA", letterSpacing: 0.25, textTransform: "uppercase" }}>{c.eyebrow}</Text>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 1 }}>
-                    <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white, textTransform: "uppercase", flex: 1 }}>{c.title}</Text>
-                    {pr && (
-                      <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(10.5), color: K.white }}>
-                        {pr}
-                        {c.priceSuffix}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-                <View style={{ borderWidth: 0.8, borderTopWidth: 0, borderColor: K.line, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, padding: z(10), paddingBottom: z(6), flexGrow: 1 }}>
-                  <Bullets items={c.bullets} z={z} />
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      );
+      return <Group blocks={[b]} m={m} z={z} compact={compact} />;
     case "bigNumber":
       return (
         <View wrap={false} style={{ backgroundColor: K.dark, borderRadius: 6, padding: z(13), marginBottom: gap }}>
@@ -263,12 +317,30 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
               {row.map((it, i) => (
                 <View key={i} style={{ flex: 1, alignItems: "center", borderLeftWidth: i ? 0.6 : 0, borderLeftColor: "#E36C80", paddingHorizontal: 6 }}>
                   <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(6.2), color: K.white, letterSpacing: 0.25, textTransform: "uppercase", textAlign: "center" }}>{it.label}</Text>
-                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(19), color: K.white, marginTop: 3 }}>{m.price(it.price) ?? "—"}</Text>
+                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(19), color: K.white, marginTop: 3 }}>{m.price(it.price) ?? "To be confirmed"}</Text>
                   <Text style={{ fontSize: z(6.5), color: "#FFD3DA", marginTop: 2, textAlign: "center" }}>{it.caption}</Text>
                 </View>
               ))}
             </View>
           ))}
+          {!!b.note && (
+            <View style={{ borderTopWidth: 0.6, borderTopColor: "#E36C80", marginTop: z(9), paddingTop: z(7), paddingHorizontal: 14 }}>
+              <Text style={{ fontSize: z(7.8), color: K.white, textAlign: "center", lineHeight: 1.4 }}>{b.note}</Text>
+            </View>
+          )}
+        </View>
+      );
+    }
+    case "photo": {
+      const src = m.photo(b.assetId);
+      if (!src) return null;
+      return (
+        <View wrap={false} style={{ flexDirection: "row", borderWidth: 0.8, borderColor: K.line, borderRadius: 6, overflow: "hidden", marginBottom: gap }}>
+          <Image src={src} style={{ width: m.whole(b.assetId) ? 250 : 190, height: m.whole(b.assetId) ? 176 : 132, objectFit: m.whole(b.assetId) ? "contain" : "cover", backgroundColor: "#FFFFFF" }} />
+          <View style={{ flex: 1, padding: z(11), justifyContent: "center" }}>
+            {!!b.finding && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(9), color: K.ink, marginBottom: 4 }}>{b.finding}</Text>}
+            <Text style={{ fontSize: z(8.4), lineHeight: 1.45, color: K.ink2 }}>{[b.caption, m.whole(b.assetId) ? m.planNote : ""].filter(Boolean).join(" ")}</Text>
+          </View>
         </View>
       );
     }
@@ -319,11 +391,11 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
 
 export function StoryDocument({ m, plan = { level: 0, drop: [] }, squeeze = 0 }: { m: StoryModel; plan?: StoryPlan; squeeze?: number }) {
   const level = plan.level;
-  const z = useScale(level, squeeze);
+  const z = useScale(level, squeeze, plan.grow);
   const blocks = applyPlan(m.blocks, plan);
   const site = m.site.toUpperCase();
   return (
-    <Document title={`${m.programTitle}${m.customer ? ` — ${m.customer}` : ""}`} author={m.preparedBy.map((p) => p.name).join(", ")} subject="Orkin Commercial proposal" creator="Orkin Proposal Studio" producer="Orkin Proposal Studio" language="en-US">
+    <Document title={`${m.programTitle}${m.customer ? ` for ${m.customer}` : ""}`} author={m.preparedBy.map((p) => p.name).join(", ")} subject="Orkin Commercial proposal" creator="Orkin Proposal Studio" producer="Orkin Proposal Studio" language="en-US">
       <Page size={[W, H]} style={{ fontFamily: F, paddingTop: 64, paddingBottom: 54, paddingLeft: PAD_L, paddingRight: PAD_R, backgroundColor: K.white }} wrap>
         <View fixed style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 12, backgroundColor: K.red }} />
         <View fixed style={{ position: "absolute", top: 26, left: PAD_L, right: PAD_R, flexDirection: "row", justifyContent: "space-between", borderBottomWidth: 0.6, borderBottomColor: K.line, paddingBottom: 7 }}>
@@ -337,25 +409,13 @@ export function StoryDocument({ m, plan = { level: 0, drop: [] }, squeeze = 0 }:
           <Text style={{ fontSize: 6.8, color: K.ink3, letterSpacing: 0.25 }} render={({ pageNumber, totalPages }) => `SERVICE PROPOSAL  |  ${pageNumber} OF ${totalPages}`} />
         </View>
         <Hero m={m} z={z} compact={level >= 3} />
-        {blocks.map((b, i) => {
-          // A heading or label always travels with the block after it, so none is stranded at a page bottom.
-          if (i > 0 && (blocks[i - 1].kind === "heading" || blocks[i - 1].kind === "label")) return null;
-          const lead = b.kind === "heading" || b.kind === "label";
-          const next = lead ? blocks[i + 1] : undefined;
-          return next && next.kind !== "twoLists" && next.kind !== "schedules" ? (
-            <View key={i} wrap={false}>
-              <Block b={b} m={m} z={z} compact={level >= 3} />
-              <Block b={next} m={m} z={z} compact={level >= 3} />
-            </View>
-          ) : (
-            <Block key={i} b={b} m={m} z={z} compact={level >= 3} />
-          );
-        })}
+        {printGroups(blocks).map((g, i) => (
+          <Group key={i} blocks={g} m={m} z={z} compact={level >= 3} />
+        ))}
         <View wrap={false} style={{ borderTopWidth: 0.6, borderTopColor: K.line, paddingTop: 7, marginTop: 4 }}>
           <Text style={{ fontSize: z(7.6), color: K.ink3, lineHeight: 1.45 }}>
-            Prepared by{" "}
-            {m.preparedBy.map((p) => [p.name, p.title, p.phone, p.email].filter(Boolean).join(", ")).join("; ")}
-            {"  |  Orkin Commercial Services. Terms, guarantees, exclusions and eligibility are governed by the executed Orkin service agreement."}
+            {m.preparedBy.length ? `Prepared by ${m.preparedBy.map((p) => [p.name, p.title, p.phone, p.email].filter(Boolean).join(", ")).join("; ")}  |  ` : ""}
+            {"Orkin Commercial Services. Terms, guarantees, exclusions and eligibility are governed by the executed Orkin service agreement."}
           </Text>
         </View>
       </Page>

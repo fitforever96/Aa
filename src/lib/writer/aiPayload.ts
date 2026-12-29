@@ -14,13 +14,14 @@ export function writerContext(p: Proposal) {
     property: p.property.name,
     location: [p.property.address.city, p.property.address.state].filter(Boolean).join(", "),
     propertyType: p.property.propertyType || DEFAULT_MODEL_PROFILES[p.property.model].label,
-    squareFeet: p.property.squareFeet,
+    squareFeet: p.terms?.some((t) => t.kind === "site_size") ? null : p.property.squareFeet,
     buildings: p.property.buildingCount,
     floors: p.property.floorCount,
     apartments: p.property.apartmentCount,
     operatingEnvironment: p.property.operatingEnvironment,
     facilityNotes: p.property.facilityNotes,
-    reportedActivityLevel: p.property.activityLevel,
+    // Only when someone reported it; the default level is an estimating assumption.
+    reportedActivityLevel: (p.property.activityStated ?? p.property.activityLevel !== "low") ? p.property.activityLevel : null,
     confirmedConditions: Object.fromEntries(Object.entries(p.property.conditions).filter(([, v]) => v !== "" && v != null)),
     programs: p.programs.map((pr) => ({
       name: pr.name,

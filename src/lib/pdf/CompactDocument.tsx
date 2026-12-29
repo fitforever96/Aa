@@ -19,18 +19,12 @@ function Bullet({ size = 4 }: { size?: number }) {
   return <View style={{ width: size, height: size, backgroundColor: C.red, transform: "rotate(45deg)", marginTop: 3.2, marginRight: 6 }} />;
 }
 
-function priceCards(p: PdfProgram) {
-  return [
-    p.recurring ? { label: p.monthly ? "Monthly service" : "Per service visit", value: p.monthly ?? p.recurring, sub: p.monthly ? `${p.frequency.toLowerCase()} service, billed monthly` : p.frequency } : null,
-    p.initial ? { label: "Initial service", value: p.initial, sub: "one-time" } : null,
-    p.equipmentTotal ? { label: "Equipment", value: p.equipmentTotal, sub: "one-time" } : null,
-  ].filter(Boolean) as { label: string; value: string; sub: string }[];
-}
+const priceCards = (p: PdfProgram) => p.charges;
 
 // ───────────────────────── Compact multi-page ─────────────────────────
 
 /** Every price as a card, labeled with its program when there are several. */
-const allCards = (m: PdfModel) => m.programs.flatMap((p) => priceCards(p).map((c) => ({ ...c, prog: m.programs.length > 1 ? p.name : "" })));
+const allCards = (m: PdfModel) => [...m.programs.flatMap((p) => priceCards(p).map((c) => ({ ...c, prog: m.programs.length > 1 ? p.name : "" }))), ...m.shared.map((c) => ({ ...c, prog: "" }))];
 /** The summary band holds up to four prices; anything beyond that is listed in the pricing section. */
 const bandShowsAll = (m: PdfModel) => allCards(m).length <= 4;
 
@@ -42,10 +36,11 @@ function SummaryBand({ m }: { m: PdfModel }) {
         <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 19, color: C.white, textTransform: "uppercase", marginTop: 4, lineHeight: 1.05 }}>{m.title}</Text>
         <Text style={{ fontSize: 8.5, color: "#BDBDC4", marginTop: 6 }}>{[m.property !== m.customer ? m.property : "", m.address, m.dateLabel].filter(Boolean).join("   ·   ")}</Text>
         <Text style={{ fontSize: 8, color: "#BDBDC4", marginTop: 8 }}>
-          Prepared by {m.preparedBy.map((p) => [p.name, p.title, p.phone].filter(Boolean).join(", ")).join("; ")}
+          {m.preparedBy.length ? `Prepared by ${m.preparedBy.map((p) => [p.name, p.title, p.phone].filter(Boolean).join(", ")).join("; ")}` : ""}
         </Text>
       </View>
-      <View style={{ flex: allCards(m).length > 3 ? 1.35 : 1, flexDirection: "row", gap: 7, alignItems: "stretch" }}>
+      <View style={{ flex: allCards(m).length > 3 ? 1.35 : 1, justifyContent: "center" }}>
+        <View style={{ flexDirection: "row", gap: 7, alignItems: "stretch" }}>
         {(bandShowsAll(m) ? allCards(m) : m.programs.map((p) => ({ ...priceCards(p)[0], prog: m.programs.length > 1 ? p.name : "" })).filter((c) => c.value).slice(0, 4)).map((c, i, arr) => (
           <View key={i} style={{ flex: 1, backgroundColor: C.white, borderRadius: 3, padding: 9, borderTopWidth: 3, borderTopColor: i === 0 ? C.red : C.ink3 }}>
             <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 6.3, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c.prog || c.label}</Text>
@@ -53,6 +48,8 @@ function SummaryBand({ m }: { m: PdfModel }) {
             <Text style={{ fontSize: 6.8, color: C.ink3, marginTop: 2 }}>{c.prog ? `${c.label.toLowerCase()} · ${c.sub}` : c.sub}</Text>
           </View>
         ))}
+        </View>
+        {!!m.deal && <Text style={{ fontSize: 7.6, color: "#D6D6DB", marginTop: 7, lineHeight: 1.35 }}>{m.deal}</Text>}
       </View>
     </View>
   );
@@ -126,13 +123,14 @@ function PriceRow({ m, size }: { m: PdfModel; size: number }) {
           {(p.terms || p.contractTotal) && <Text style={{ fontSize: size - 1, color: C.ink3, marginTop: 3 }}>{[p.terms, p.contractTotal ? `Contract-period total (recurring): ${p.contractTotal}.` : ""].filter(Boolean).join(" ")}</Text>}
         </View>
       ))}
+      {m.shared.length > 0 && <PriceStrip m={{ ...m, programs: [] }} size={size} />}
     </View>
   );
 }
 
-/** Prices the summary band leaves out (initial and equipment charges per program), in one row. */
+/** Prices the summary band leaves out, in rows of four. The band has room for the first price of four services. */
 function PriceStrip({ m, size }: { m: PdfModel; size: number }) {
-  const cards = m.programs.flatMap((p) => priceCards(p).slice(1).map((c) => ({ ...c, prog: p.name })));
+  const cards = [...m.programs.flatMap((p, i) => priceCards(p).slice(i < 4 ? 1 : 0).map((c) => ({ ...c, prog: p.name }))), ...m.shared.map((c) => ({ ...c, prog: "All services" }))];
   return (
     <View>
       {cards.length > 0 && (
@@ -205,8 +203,9 @@ function CompactBody({ s, m, size, band, narrow }: { s: ProposalSection; m: PdfM
         <View>
           {text(s.body)}
           {!band && <PriceRow m={m} size={size} />}
+          {!band && !!m.deal && <Text style={{ fontSize: size - 0.6, color: C.ink2, marginTop: 4, lineHeight: 1.38 }}>{m.deal}</Text>}
           {band && !bandShowsAll(m) && <PriceStrip m={m} size={size} />}
-          {band && bandShowsAll(m) && m.programs.some((p) => p.terms || p.contractTotal) && <PriceRow m={{ ...m, programs: m.programs.map((p) => ({ ...p, recurring: null, initial: null, equipmentTotal: null, monthly: null })) }} size={size} />}
+          {band && bandShowsAll(m) && m.programs.some((p) => p.terms || p.contractTotal) && <PriceRow m={{ ...m, shared: [], programs: m.programs.map((p) => ({ ...p, charges: [], monthly: null })) }} size={size} />}
           {m.programs.some((p) => p.equipment.some((e) => e.unit)) && !m.sections.some((x) => x.type === "equipment_allocation") && <MiniTable cols={DEVICE_COLS} rows={deviceRows(m).filter((r) => r[3] !== "—" && r[3] !== "Included")} size={size} />}
           {callout}
         </View>
@@ -473,7 +472,7 @@ function onePageHeight(s: ProposalSection, m: PdfModel, colW: number, size: numb
   const list = (items: { title: string; body: string }[], titles = false) => items.reduce((a, it) => a + lines(titles ? it.title : `${it.title}: ${it.body}`, cpl - 6) * size * 1.34 + 1.5, 0);
   switch (s.type) {
     case "investment":
-      return 30 + m.programs.reduce((a, p) => a + (m.programs.length > 1 ? 14 : 0) + priceCards(p).length * 17 + (p.terms ? lines(p.terms) * 9 : 0) + (p.contractTotal ? 10 : 0), 0) + size;
+      return 30 + m.programs.reduce((a, p) => a + (m.programs.length > 1 ? 14 : 0) + priceCards(p).length * 17 + (p.terms ? lines(p.terms) * 9 : 0) + (p.contractTotal ? 10 : 0), 0) + m.shared.length * 17 + lines(m.deal) * size * 1.25 + size;
     case "equipment_allocation":
       return label + para(firstSentences(s.body, 1)) + 18 + m.programs.reduce((a, p) => a + p.equipment.length, 0) * 12.5;
     case "service_frequency":
@@ -535,7 +534,7 @@ export function OnePage({ m, level, W, H, variant = 0 }: { m: PdfModel; level: n
                 {m.programs.length > 1 && <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: size + 1, color: C.white, textTransform: "uppercase" }}>{p.name}</Text>}
                 {priceCards(p).map((c, j) => (
                   <View key={j} style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginTop: j ? 2 : 0 }}>
-                    <Text style={{ fontSize: size - 0.6, color: "#C9C9CF" }}>
+                    <Text style={{ flex: 1, paddingRight: 8, fontSize: size - 0.6, color: "#C9C9CF" }}>
                       {c.label} <Text style={{ color: "#8E8E96" }}>· {c.sub}</Text>
                     </Text>
                     <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: j === 0 ? 20 : 12, color: C.white }}>{c.value}</Text>
@@ -545,6 +544,15 @@ export function OnePage({ m, level, W, H, variant = 0 }: { m: PdfModel; level: n
                 {!!p.contractTotal && <Text style={{ fontSize: size - 1.2, color: "#A9A9B0", marginTop: 2 }}>Contract-period total (recurring): {p.contractTotal}.</Text>}
               </View>
             ))}
+            {m.shared.map((c, j) => (
+              <View key={j} style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginTop: 5 }}>
+                <Text style={{ flex: 1, paddingRight: 8, fontSize: size - 0.6, color: "#C9C9CF" }}>
+                  {c.label} <Text style={{ color: "#8E8E96" }}>· {c.sub}</Text>
+                </Text>
+                <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 12, color: C.white }}>{c.value}</Text>
+              </View>
+            ))}
+            {!!m.deal && <Text style={{ fontSize: size - 1, color: "#D6D6DB", marginTop: 5, lineHeight: 1.35 }}>{m.deal}</Text>}
           </View>
         );
       case "equipment_allocation":
@@ -628,7 +636,7 @@ export function OnePage({ m, level, W, H, variant = 0 }: { m: PdfModel; level: n
           {!!m.customer && <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 9, color: C.white, textTransform: "uppercase", textAlign: "right" }}>Prepared for {m.customer}</Text>}
           {!!m.address && <Text style={{ fontSize: 7.5, color: "#BDBDC4", marginTop: 2, textAlign: "right" }}>{m.address}</Text>}
           <Text style={{ fontSize: 7.5, color: "#BDBDC4", marginTop: 2, textAlign: "right" }}>
-            {m.dateLabel}   ·   Prepared by {m.preparedBy.map((p) => [p.name, p.phone].filter(Boolean).join(", ")).join("; ")}
+            {[m.dateLabel, m.preparedBy.length ? `Prepared by ${m.preparedBy.map((p) => [p.name, p.phone].filter(Boolean).join(", ")).join("; ")}` : ""].filter(Boolean).join("   ·   ")}
           </Text>
         </View>
       </View>

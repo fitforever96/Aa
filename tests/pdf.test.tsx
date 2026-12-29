@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import React from "react";
+import fs from "node:fs";
 import path from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -38,7 +39,7 @@ describe("PDF export", () => {
       const text = await textOf(buf);
       expect(text).toContain("ORKIN");
       // Customer PDF must not expose internal estimating details or annualized totals by default.
-      expect(text).not.toMatch(/\$210\.00\/hr|technician-min|per technician|yield|Tin Cat .*1 min/i);
+      expect(text).not.toMatch(/\$180\.00\/hr|technician-min|per technician|yield|Tin Cat .*1 min/i);
       expect(text).not.toMatch(/annual(ized)? total|contract-period total/i);
     }, 60000);
   }
@@ -49,7 +50,7 @@ describe("PDF export", () => {
     const text = await textOf(buf);
     expect(text).toContain("$325.00");
     expect(text).toContain("$950.00");
-    expect(text).toContain("$2,092.00");
+    expect(text).toContain("$2,409.00");
   }, 60000);
 
   it("contract-period totals appear only when enabled", async () => {
@@ -63,7 +64,7 @@ describe("PDF export", () => {
     const buf = new Uint8Array(await renderToBuffer(<InternalEstimateDocument m={buildInternalModel(warehouse(), [])} />));
     const text = await textOf(buf);
     expect(text).toMatch(/INTERNAL ESTIMATE/);
-    expect(text).toMatch(/\$210\.00\/hr/);
+    expect(text).toMatch(/\$180\.00\/hr/);
   }, 60000);
 });
 
@@ -91,11 +92,11 @@ describe("PDF length options", () => {
       expect(fit.pages).toBeLessThanOrEqual(pages);
       expect(countPdfPages(fit.bytes)).toBe(fit.pages);
       const text = norm(await textOf(fit.bytes));
-      for (const price of ["$325.00", "$950.00", "$2,092.00", "$375.00"]) expect(text).toContain(price);
+      for (const price of ["$325.00", "$950.00", "$2,409.00", "$360.00"]) expect(text).toContain(price);
       // Exclusions are contractual: every one survives condensing, in full.
       for (const e of p.document.sections.find((s) => s.type === "exclusions")!.body.split("\n")) expect(text).toContain(e.replace(/^- /, "").slice(0, 60));
       expect(text).toMatch(/governed by the executed Orkin service agreement/i);
-      expect(text).not.toMatch(/\$210\.00\/hr|technician-min|yield/i);
+      expect(text).not.toMatch(/\$180\.00\/hr|technician-min|yield/i);
       const qa = await analyzePdf(fit.bytes, pdfjs as unknown as PdfjsLike);
       const byId = Object.fromEntries(qa.checks.map((c) => [c.id, c]));
       expect(byId.vis_clip.status, byId.vis_clip.detail).toBe("pass");
@@ -118,6 +119,30 @@ describe("PDF length options", () => {
     expect(fit.fits).toBe(false);
     expect(fit.pages).toBeGreaterThan(2);
   }, 120000);
+});
+
+describe("memory", () => {
+  it("every file that is opened for the checks is closed again, also when reading it fails", async () => {
+    let open = 0;
+    const counting = {
+      OPS: pdfjs.OPS,
+      getDocument: (src: Parameters<typeof pdfjs.getDocument>[0]) => {
+        const task = pdfjs.getDocument(src);
+        open++;
+        return { promise: task.promise, destroy: () => (open--, task.destroy()) };
+      },
+    } as unknown as PdfjsLike;
+    await analyzePdf(new Uint8Array(await renderToBuffer(<ProposalDocument m={buildPdfModel(warehouse(), [])} />)), counting);
+    expect(open).toBe(0);
+    await expect(analyzePdf(new TextEncoder().encode("not a PDF"), counting)).rejects.toThrow();
+    expect(open).toBe(0);
+  }, 60000);
+
+  it("the app opens PDFs only in the two places that close them", () => {
+    const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(path.join(dir, f.name)) : [path.join(dir, f.name)]));
+    const opening = files(path.resolve("src")).filter((f) => /\.tsx?$/.test(f) && /getDocument\(/.test(fs.readFileSync(f, "utf8")));
+    expect(opening.map((f) => path.basename(f)).sort()).toEqual(["qa.ts", "reader.ts"]);
+  });
 });
 
 describe("condensing", () => {

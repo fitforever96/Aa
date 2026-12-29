@@ -17,7 +17,7 @@ const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty:
 
 /** Convert spelled-out numbers ("thirty-five", "two hundred fifty thousand") to digits. */
 export function normalizeNumberWords(text: string): string {
-  const words = Object.keys(UNITS).concat(Object.keys(TENS), ["hundred", "thousand", "a"]);
+  const words = Object.keys(UNITS).concat(Object.keys(TENS), ["hundred", "thousand", "a(?=\\s+(?:hundred|thousand)\\b)"]);
   const re = new RegExp(`\\b((?:${words.join("|")})(?:[\\s-]+(?:and[\\s-]+)?(?:${words.join("|")}))*)\\b`, "gi");
   return text.replace(re, (m) => {
     const parts = m.toLowerCase().split(/[\s-]+/).filter((w) => w !== "and");
@@ -46,7 +46,10 @@ export function normalizeNumberWords(text: string): string {
 const num = (s: string | undefined) => (s ? Number(s.replace(/,/g, "")) : NaN);
 
 export function parseFrequency(text: string): FrequencySpec | null {
-  const t = text.toLowerCase();
+  // A negative billing instruction is never an affirmative service schedule.
+  const t = normalizeNumberWords(text).toLowerCase()
+    .replace(/\b(?:no|without|remove|drop|not|cancel|exclude)\s+(?:(?:the|any|all)\s+)?(?:(?:1|one)[\s-]*time|monthly|weekly|biweekly|quarterly|annual)\b/g, "");
+  if (/\b(?:2|two)\s+(?:visits?|services?|times?)\s*(?:a|per|each|\/)\s*month\b/.test(t)) return { kind: "twice_monthly" };
   if (/five\s*days?\s*(a|per)\s*week|5\s*days?\s*(a|per)\s*week|monday\s*(through|to|-)\s*friday/.test(t)) return { kind: "five_day_weekly" };
   if (/twice[\s-]*(a|per)?[\s-]*month|twice[\s-]*monthly|semi[\s-]*monthly|2x\s*(a|per)?\s*month|two times (a|per) month/.test(t)) return { kind: "twice_monthly" };
   if (/bi[\s-]*weekly|every\s*(two|2|other)\s*weeks?|fortnight/.test(t)) return { kind: "biweekly" };
@@ -56,7 +59,7 @@ export function parseFrequency(text: string): FrequencySpec | null {
   if (/semi[\s-]*annual|twice\s*(a|per)\s*year/.test(t)) return { kind: "semiannual" };
   if (/\bmonthly\b|every\s*month|once\s*(a|per)\s*month/.test(t)) return { kind: "monthly" };
   if (/\bannual(ly)?\b|once\s*(a|per)\s*year/.test(t)) return { kind: "annual" };
-  if (/one[\s-]*time|single\s*service/.test(t)) return { kind: "one_time" };
+  if (/\b(?:1|one)[\s-]*time\b|single\s*(?:service|visit|job)|\b(?:no|without|remove(?:\s+all)?)\s+(?:recurring|ongoing)\s+(?:service|visits?|charges?)\b|\binstallation only\b/.test(t)) return { kind: "one_time" };
   const m = t.match(/every\s*(\d+)\s*days/);
   if (m) return { kind: "custom", customIntervalDays: Number(m[1]) };
   const season = t.match(/(april|may|march)\s*(through|to|-|–)\s*(september|october|november)/);
@@ -130,6 +133,10 @@ export interface IntakeExtraction {
   raw: string;
 }
 
+export function excludesInterior(text: string): boolean {
+  return /\b(?:(?:no|without|exclude|omit|remove|drop|zero|0|do not include)\s+(?:(?:the|all|any|new)\s+)*(?:interior|indoor|inside|tin[\s-]*cats?)\b|(?:exterior|outside|outdoor|perimeter)[\s-]+only\b)/i.test(text);
+}
+
 export function parseIntake(input: string): IntakeExtraction {
   const text = normalizeNumberWords(input);
   const t = text.toLowerCase();
@@ -140,7 +147,7 @@ export function parseIntake(input: string): IntakeExtraction {
     if (sq[2]) sqft *= 1000;
   }
   const tc = t.match(/(\d[\d,]*)\s*tin[\s-]*cats?/);
-  const st = t.match(/(\d[\d,]*)\s*(?:exterior\s*)?(?:rodent\s*)?(?:bait\s*stations?|exterior\s*(?:rodent\s*)?(?:devices?|stations?)|stations?)/);
+  const st = t.match(/(\d[\d,]*)\s*(?:(?:existing|new|total|exterior|outdoor|installed)\s+)*(?:rodent\s*)?(?:bait\s*stations?|exterior\s*(?:rodent\s*)?(?:devices?|stations?)|stations?)/);
   const bld = t.match(/(\d+)\s*(?:separate\s*)?buildings?/);
   const fl = t.match(/(\d+)[\s-]*(?:story|stories|floors?)/);
   const apt = t.match(/(\d[\d,]*)[\s-]*(?:apartments?|units|apartment homes|doors)(?!\s*(?:per|a|each)\s*(?:visit|week|service))/);
@@ -162,7 +169,7 @@ export function parseIntake(input: string): IntakeExtraction {
     floors: fl ? num(fl[1]) : null,
     apartments: apt && model === "multifamily" ? num(apt[1]) : apt && /infest|cockroach|bed bug/.test(t) ? num(apt[1]) : null,
     apartmentsPerVisit: apv ? num(apv[1]) : null,
-    tinCats: tc ? num(tc[1]) : null,
+    tinCats: excludesInterior(t) ? 0 : tc ? num(tc[1]) : null,
     exteriorStations: st ? num(st[1]) : null,
     technicians: tech ? num(tech[1]) : null,
     frequency: parseFrequency(t),

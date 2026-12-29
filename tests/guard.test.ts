@@ -91,8 +91,8 @@ describe("Natural-language intake", () => {
     expect(c.intake?.exteriorStations).toBe(40);
   });
   it("show price at a rate is analysis only", () => {
-    const c = parseCommand("Show me what the price would be at $210 an hour");
-    expect(c.ops).toEqual([{ op: "show_price_at_rate", cents: 21000 }]);
+    const c = parseCommand("Show me what the price would be at $180 an hour");
+    expect(c.ops).toEqual([{ op: "show_price_at_rate", cents: 18000 }]);
     expect(requiresApproval(c.ops[0])).toBe(false);
   });
 });
@@ -101,7 +101,8 @@ describe("QC", () => {
   it("flags internal labor details and stray prices in customer text", () => {
     const p = lockedProposal();
     const exec = p.document.sections.find((s) => s.type === "executive_overview")!;
-    exec.body = "Each Tin Cat takes 1 minute per device at $210 per hour. Service is only $99.";
+    exec.body = "Each Tin Cat takes 1 minute per device at $180 per hour. Service is only $99.";
+    exec.source = "manual"; // typed in the Document step
     const qc = runQC(p);
     expect(qc.find((c) => c.id === "doc_internal_leak")!.status).toBe("fail");
     expect(qc.find((c) => c.id === "fin_text_prices")!.status).toBe("fail");

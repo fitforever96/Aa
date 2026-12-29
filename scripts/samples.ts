@@ -30,9 +30,9 @@ export function warehouse(): Proposal {
   pr.services = ["rodent"];
   pr.frequency = { kind: "weekly" };
   const tc = allocationFromCatalog(eq("eq_tin_cat"), 50);
-  tc.unitPriceCents = 2000; tc.priceSource = "customer_override";
+  tc.unitPriceCents = 2400; tc.priceSource = "customer_override";
   const st = allocationFromCatalog(eq("eq_exterior_bait_station"), 35);
-  st.unitPriceCents = 2800; st.priceSource = "customer_override"; st.reserveQuantity = 4;
+  st.unitPriceCents = 3100; st.priceSource = "customer_override"; st.reserveQuantity = 4;
   pr.equipment.push(tc, st);
   pr.zones.push(zoneFromPreset(zonePreset("general_area"), 75000), zoneFromPreset(zonePreset("loading_dock"), 24));
   pr.pricing.recurringOverride = { cents: 32500, locked: true, lockedAt: "2026-10-28", note: "" };
@@ -40,7 +40,7 @@ export function warehouse(): Proposal {
   const q = newProgram(["consulting"], { kind: "quarterly" }, 1);
   q.name = "Quarterly facility inspection";
   q.zones.push(zoneFromPreset(zonePreset("general_area"), 250000));
-  q.pricing.recurringOverride = { cents: 37500, locked: true, lockedAt: "2026-10-28", note: "" };
+  q.pricing.recurringOverride = { cents: 36000, locked: true, lockedAt: "2026-10-28", note: "" };
   q.pricing.initialOverride = { cents: 0, locked: true, lockedAt: null, note: "" };
   p.programs.push(q);
   p.document.coverTagline = "Layered rodent protection built around docks, doors and the routes rodents actually travel.";
@@ -60,16 +60,16 @@ export function portfolio(): Proposal {
   p.programs[0].services = ["general_pest", "german_cockroach", "ant", "rodent"];
   p.programs[0].frequency = { kind: "weekly" };
   p.programs[0].apartmentsPerVisit = 8;
-  p.programs[0].pricing.recurringOverride = { cents: 14800, locked: true, lockedAt: null, note: "" };
+  p.programs[0].pricing.recurringOverride = { cents: 14500, locked: true, lockedAt: null, note: "" };
   p.programs[0].pricing.initialOverride = { cents: 0, locked: true, lockedAt: null, note: "" };
   const names = ["Azure Commons", "Brookstone Flats", "Cedar Park Lofts", "Delmar Terrace", "Elm Station", "Fairview Heights", "Granite Ridge", "Harbor Point", "Ivy Green", "Juniper Court", "Kingston Place", "Laurel Row", "Maple Yard", "North Gate", "Oakview", "Pine Hollow", "Quarry Lane", "Riverside Walk", "Stonebridge", "Timber Creek", "Union Square Lofts", "Vista Grande"];
   p.portfolioSchedules = [
-    { id: "s1", code: "A1", title: "Market | Weekly", subtitle: "Annual apartment rotation · common-area service included", frequency: { kind: "weekly" }, rateLabel: "Rate / visit", rows: names.map((n, i) => { const units = 300 + ((i * 37) % 100); const pl = planRotation(units, 12, { kind: "weekly" }); return { id: `r${i}`, name: n, address: `${100 + i * 11} Sample Street, Austin, TX 787${10 + i}`, metro: i % 3 ? "Austin" : "Dallas", units, rotationPerMonth: pl.rotationPerMonth, aptsPerVisit: pl.aptsPerVisit, rateCents: rotationRate(pl.aptsPerVisit, 1600, 2000), notes: "" }; }) },
+    { id: "s1", code: "A1", title: "Market | Weekly", subtitle: "Annual apartment rotation · common-area service included", frequency: { kind: "weekly" }, rateLabel: "Rate / visit", rows: names.map((n, i) => { const units = 300 + ((i * 37) % 100); const pl = planRotation(units, 12, { kind: "weekly" }); return { id: `r${i}`, name: n, address: `${100 + i * 11} Sample Street, Austin, TX 787${10 + i}`, metro: i % 3 ? "Austin" : "Dallas", units, rotationPerMonth: pl.rotationPerMonth, aptsPerVisit: pl.aptsPerVisit, rateCents: rotationRate(pl.aptsPerVisit, 1500, 2500), notes: "" }; }) },
   ];
   p.specialtyItems = [
-    { id: "x1", name: "Cockroach cleanout", description: "Intensive crack-and-crevice treatment in an affected apartment; separate from routine cockroach control.", priceCents: 35000, priceHighCents: null, basis: "per unit", qualifier: "", source: "historical_reference", approved: true },
-    { id: "x2", name: "Bed bug chemical · 1 bedroom", description: "Chemical treatment of one active apartment; preparation and access coordinated with management.", priceCents: 40000, priceHighCents: null, basis: "per unit", qualifier: "", source: "historical_reference", approved: true },
-    { id: "x3", name: "Stinging insect nest", description: "Treatment/removal of an accessible nest on a structure, up to 5 ft.", priceCents: 10000, priceHighCents: 20000, basis: "per nest", qualifier: "", source: "historical_reference", approved: true },
+    { id: "x1", name: "Cockroach cleanout", description: "Concentrated treatment of one apartment with a heavy cockroach problem, outside the routine program.", priceCents: 31000, priceHighCents: null, basis: "per unit", qualifier: "", source: "historical_reference", approved: true },
+    { id: "x2", name: "Bed bug chemical · 1 bedroom", description: "Treatment of one apartment, with preparation and entry arranged through the office.", priceCents: 43000, priceHighCents: null, basis: "per unit", qualifier: "", source: "historical_reference", approved: true },
+    { id: "x3", name: "Stinging insect nest", description: "Removal of one reachable nest from a building exterior.", priceCents: 12000, priceHighCents: 18500, basis: "per nest", qualifier: "", source: "historical_reference", approved: true },
   ];
   p.document.coverStyle = "corporate_white";
   p.document.coverTagline = "A stronger standard of pest management for every community.";

@@ -59,7 +59,7 @@ describe("Claude on-device request", () => {
     expect(sys[0].text).toContain("MASTER MEMORY TEST TEXT");
     expect(sys[0].cache_control).toEqual({ type: "ephemeral" });
     expect((req.body.output_config as { format: { type: string } }).format.type).toBe("json_schema");
-    expect(JSON.stringify(req.body.messages)).not.toMatch(/\$210|technicianMinutes|laborRate/);
+    expect(JSON.stringify(req.body.messages)).not.toMatch(/\$180|technicianMinutes|laborRate/);
     // The response goes through the revision guard: wording changes, prices never do.
     const merged = applyWritingRevisions(p, out.revisions);
     expect(customerPriceMap(merged.proposal)).toEqual(customerPriceMap(p));

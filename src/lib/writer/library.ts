@@ -30,16 +30,16 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
   },
   rodent: {
     coverageTitle: "Rodents",
-    card: "Exterior monitoring, interior trapping and entry-point identification to intercept rodents before they establish.",
+    card: "Device monitoring, trapping and entry-point identification to intercept rodents before they establish.",
     methodology:
-      "Rodent management is structured in layers. Exterior devices along the perimeter intercept rodents before they reach the structure; interior devices at entry points, wall lines and risk areas monitor and capture activity that reaches the building. Each serviced device is inspected, cleaned or replenished as required, and activity is recorded so trends can direct device placement and follow-up.",
-    objective: "Intercept rodent pressure at the perimeter, detect interior activity early and reduce the conditions that allow entry.",
+      "Rodent management is structured in layers. Devices along the perimeter intercept rodents before they reach the structure, and devices inside the building, where they are part of the scope, show activity that gets past it. Each serviced device is inspected, cleaned or replenished as required, and activity is recorded so trends can direct device placement and follow-up.",
+    objective: "Intercept rodent pressure at the perimeter, find activity early and reduce the conditions that allow entry.",
     responsibilities: [
       "Keep doors closed when not in use and maintain door sweeps and seals.",
       "Repair entry points and structural deficiencies identified in Orkin recommendations.",
       "Maintain clear access to installed devices; do not move or remove devices.",
     ],
-    exclusions: ["Exclusion and structural repair work is quoted separately unless expressly included."],
+    exclusions: [],
     verification: ["Field-verify entry points, dock seals and door sweeps.", "Confirm device placement map and counts on site.", "Identify rodent species (mouse vs. rat) before finalizing device mix."],
   },
   german_cockroach: {
@@ -53,7 +53,7 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
       "Address sanitation, clutter and moisture conditions identified in service reports.",
       "Identify units or areas with reported activity before each visit.",
     ],
-    exclusions: ["Intensive cleanouts are quoted separately unless expressly included."],
+    exclusions: ["Intensive cleanouts are quoted separately unless this proposal includes them."],
     verification: ["Confirm number of affected units/areas and severity.", "Confirm access and preparation requirements."],
   },
   american_cockroach: {
@@ -70,7 +70,7 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
     coverageTitle: "Bed Bugs",
     card: "Inspection-driven treatment of confirmed activity with preparation and follow-up coordinated with management.",
     methodology:
-      "Bed bug service begins with confirmation of activity. Treatment of affected units follows a documented plan with preparation guidance, targeted applications according to product labels and follow-up inspection to evaluate results. Adjacent units are inspected where the treatment plan calls for it. Scheduled service visits, post-treatment follow-ups, included callbacks and additional billable treatments are defined separately in the agreement.",
+      "Bed bug service begins with confirmation of activity. Treatment of affected units follows a documented plan with preparation guidance, targeted applications according to product labels and follow-up inspection to evaluate results. Adjacent units are inspected where the treatment plan calls for it. The agreement states which follow-up visits are part of the price and which further treatments are quoted on their own.",
     objective: "Confirm activity, treat affected units according to a documented plan and limit spread to adjoining areas, with follow-up inspection to evaluate results.",
     responsibilities: ["Complete unit preparation according to the provided checklist.", "Provide access for treatment and follow-up visits."],
     exclusions: ["Replacement of furniture, mattresses or personal belongings is not included."],
@@ -209,7 +209,7 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
   },
   consulting: {
     coverageTitle: "Inspection & Consulting",
-    card: "Scheduled inspections and written findings to support audits and facility decisions.",
+    card: "Scheduled inspections and written findings to support facility decisions.",
     methodology: "Scheduled inspections evaluate pest risk, sanitation, structural conditions and program performance, with written findings and prioritized recommendations.",
     objective: "Provide documented, independent review of pest risk and program performance.",
     responsibilities: ["Provide access and a point of contact for inspection days."],
@@ -267,7 +267,7 @@ export const MODEL_CONTEXT: Record<PropertyModel, { risks: { title: string; body
     risks: [
       { title: "Production continuity", body: "Pest activity in production and support areas can interrupt operations and inspections." },
       { title: "Docks + perimeter", body: "Loading docks and long perimeter walls are the most common rodent entry routes." },
-      { title: "Audit readiness", body: "Device maps, service records and trend data support internal and third-party audits." },
+      { title: "Utility lines + equipment", body: "Pipe runs, conduit and equipment bases give pests sheltered routes between areas." },
       { title: "Scale", body: "Large footprints require a disciplined device layout and route so nothing is missed." },
     ],
   },
@@ -299,7 +299,7 @@ export const MODEL_CONTEXT: Record<PropertyModel, { risks: { title: string; body
     environment: "healthcare environment",
     risks: [
       { title: "Patient + resident safety", body: "Sensitive populations require careful product selection and coordinated service." },
-      { title: "Regulatory oversight", body: "Accurate documentation supports survey and accreditation readiness." },
+      { title: "Occupied rooms", body: "Service has to fit around care schedules, occupied rooms and restricted areas." },
       { title: "Food service + laundry", body: "Support areas present the highest pest pressure in most facilities." },
     ],
   },
@@ -307,7 +307,7 @@ export const MODEL_CONTEXT: Record<PropertyModel, { risks: { title: string; body
     environment: "government facility",
     risks: [
       { title: "Public trust", body: "Facilities serving the public must remain clean and pest-free." },
-      { title: "Compliance + records", body: "Service documentation must stand up to procurement and oversight review." },
+      { title: "Service records", body: "Written findings from each visit give facility staff a clear history of the building." },
       { title: "Controlled access", body: "Service is planned around security procedures and restricted areas." },
     ],
   },

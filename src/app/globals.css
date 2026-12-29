@@ -19,8 +19,9 @@
   --line: 255 255 255;
   --ink: 245 245 247;
   --ink-2: 168 168 176;
-  --ink-3: 110 110 118;
+  --ink-3: 134 134 142; /* 4.5:1 on every surface */
   --red: 228 0 43;
+  --red-text: 255 51 85; /* red words and icons; the brand red is too dark to read small on charcoal */
   --red-press: 196 0 37;
   --red-soft: 228 0 43;
   --ok: 48 209 88;

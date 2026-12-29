@@ -8,27 +8,55 @@ import { Badge, Callout, Sheet, Spinner } from "@/components/ui";
 import { VoiceInput } from "@/components/VoiceInput";
 import { IntakePreview } from "@/components/IntakePreview";
 import { useToast } from "@/components/shell/Toast";
-import { parseCommand, parseIntake, type IntakeExtraction } from "@/lib/commands/parse";
+import { parseCommand, type IntakeExtraction } from "@/lib/commands/parse";
 import { applyOps, categorize, describeOp, requiresApproval, type Op } from "@/lib/commands/ops";
-import { aiFetch, useAIStatus, useSettings } from "@/lib/client";
-import { aiRewrite, templateRegenerate } from "@/lib/aiActions";
+import { useEngine, useSettings } from "@/lib/client";
+import { templateRegenerate } from "@/lib/aiActions";
 import { generateSection, type WriterContext } from "@/lib/writer/generate";
 import { applyIntake } from "@/lib/templates";
 import { db, snapshotVersion } from "@/lib/db";
 import { formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
 import { priceProposal } from "@/lib/engine/pricing";
 import { runQC } from "@/lib/qc";
-import type { ServiceCategory } from "@/lib/types";
+import { AskClaude } from "./AskClaude";
 import type { StepProps } from "./types";
 
 const CAT_TONE = { writing: "info", design: "info", analysis: "neutral", financial: "red", scope: "warn", contractual: "warn" } as const;
 
+/** Say what should change, from any step. The app reads it by itself only when Require Claude was switched off and Claude is not there. */
 export function Assistant({ open, onClose, ...props }: StepProps & { open: boolean; onClose: () => void }) {
+  const engine = useEngine();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (!engine.ready && !engine.required) return <WithoutClaude open={open} onClose={onClose} {...props} />;
+  return (
+    <Sheet
+      open={open}
+      onClose={() => (busy ? toast("Claude is still working on it. Tap Stop to cancel.", "info") : onClose())}
+      title={
+        <span className="flex items-center gap-2">
+          <Sparkles size={17} className="text-red" /> Ask Claude
+        </span>
+      }
+      wide
+    >
+      <AskClaude
+        {...props}
+        onBusy={setBusy}
+        negotiate={(start) => {
+          onClose();
+          props.negotiate(start);
+        }}
+      />
+    </Sheet>
+  );
+}
+
+function WithoutClaude({ open, onClose, ...props }: StepProps & { open: boolean; onClose: () => void }) {
   const { proposal: p, replace } = props;
   const toast = useToast();
   const settings = useSettings();
   const capabilities = useLiveQuery(() => db().capabilities.toArray(), []);
-  const ai = useAIStatus();
   const [text, setText] = useState("");
   const [ops, setOps] = useState<Op[]>([]);
   const [intake, setIntake] = useState<IntakeExtraction | null>(null);
@@ -45,32 +73,14 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
     setExplanation("");
   };
 
-  const interpret = async (useAI: boolean) => {
+  const interpret = () => {
     reset();
     setResults([]);
     if (!text.trim()) return;
-    if (useAI) {
-      setBusy("ai");
-      try {
-        const summary = { title: p.title, kind: p.kind, programs: p.programs.map((x, i) => ({ index: i, name: x.name, frequency: x.frequency.kind, equipment: x.equipment.map((e) => `${e.quantity} ${e.name}`) })), sections: p.document.sections.map((s) => s.type) };
-        const r = await aiFetch<{ ops: Op[]; intake: (Partial<IntakeExtraction> & { services: string[] }) | null; explanation: string }>("/api/ai/command", { command: text, summary }, settings);
-        setOps(r.ops);
-        setExplanation(r.explanation);
-        if (r.intake) {
-          const local = parseIntake(text);
-          setIntake({ ...local, ...Object.fromEntries(Object.entries(r.intake).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length))), services: (r.intake.services.length ? r.intake.services : local.services) as ServiceCategory[], frequency: local.frequency, raw: text } as IntakeExtraction);
-        }
-      } catch (e) {
-        toast(e instanceof Error ? e.message : "AI interpretation failed", "error");
-      } finally {
-        setBusy(null);
-      }
-      return;
-    }
     const r = parseCommand(text);
     if (r.intake) setIntake(r.intake);
     setOps(r.ops);
-    if (!r.understood) setExplanation(ai?.configured ? "I couldn’t map that to a structured change offline. Try “Interpret with AI”." : "I couldn’t map that to a structured change. Try phrasing like “Change service to twice monthly” or “Add an IPM page”.");
+    if (!r.understood) setExplanation("I couldn’t map that to a structured change. Try phrasing like “Change service to twice monthly” or “Add an IPM page”.");
   };
 
   const apply = async () => {
@@ -114,15 +124,10 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
             next.document.sections.splice(insertAt, 0, generateSection(op.sectionType, next, ctx));
             out.push(`Added section: ${op.sectionType.replace(/_/g, " ")}.`);
           } else if (op.op === "rewrite" || op.op === "condense") {
-            const instruction = op.op === "condense" ? `Condense the proposal to about ${op.maxPages} pages. Tighten wording and shorten cards. Do not omit essential scope, exclusions, responsibilities or pricing.` : op.instruction;
-            if (ai?.configured && settings?.ai.consent) {
-              const w = await aiRewrite(next, settings, { instruction, target: op.op === "rewrite" ? op.target : "all", allowContractual: false });
-              next = w.proposal;
-              out.push(`AI revised ${w.changed.length} section(s); pricing and scope unchanged.${w.skipped.length ? ` Protected sections skipped: ${w.skipped.length}.` : ""}`, ...w.notes);
-            } else if (op.op === "rewrite") {
+            if (op.op === "rewrite") {
               const w = templateRegenerate(next, ctx, op.target);
               next = w.proposal;
-              out.push(`Regenerated ${w.changed.length} section(s) with the offline writer (AI not available).`);
+              out.push(`Rewrote ${w.changed.length} section(s) with the offline writer. Claude was not used.`);
             } else {
               next = structuredClone(next);
               const optional = ["reporting_capability", "documentation", "program_objectives", "review_milestones", "property_assessment", "service_methodology", "photos", "floor_plans"];
@@ -151,10 +156,11 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
   return (
     <Sheet open={open} onClose={onClose} title={<span className="flex items-center gap-2"><Sparkles size={17} className="text-red" /> Assistant</span>} wide>
       <div className="space-y-3">
-        <VoiceInput value={text} onChange={setText} rows={3} placeholder="e.g. Change service to twice monthly · Add an IPM page · Show me the price at $210 an hour · Keep pricing exactly the same but give me a stronger executive overview" />
+        <VoiceInput value={text} onChange={setText} rows={3} placeholder="e.g. Change service to twice monthly · Add an IPM page · Show me the price at $180 an hour · Keep pricing exactly the same but give me a stronger executive overview" />
         <div className="flex flex-wrap gap-2">
-          <button className="btn-secondary" disabled={!text.trim() || !!busy} onClick={() => interpret(false)}><Wand2 size={16} /> Interpret</button>
-          {ai?.configured && <button className="btn-ghost" disabled={!text.trim() || !!busy} onClick={() => interpret(true)}>{busy === "ai" ? <Spinner /> : <Sparkles size={16} />} Interpret with AI</button>}
+          <button className="btn-secondary" disabled={!text.trim() || !!busy} onClick={interpret}>
+            <Wand2 size={16} /> Read it
+          </button>
         </div>
         {explanation && <Callout>{explanation}</Callout>}
         {intake && (
@@ -200,7 +206,7 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
             ))}
           </div>
         )}
-        <p className="text-[11.5px] text-ink3">Writing and design changes apply directly. Changes to pricing, equipment, frequency, guarantees, exclusions or contractual content always wait for your approval.{ai?.configured ? " “Interpret with AI” sends this instruction plus a short summary (program names, frequencies, equipment counts, section list) to the configured provider." : ""}</p>
+        <p className="text-[11.5px] text-ink3">Writing and design changes apply directly. Changes to pricing, equipment, frequency, guarantees, exclusions or contractual content always wait for your approval.</p>
       </div>
     </Sheet>
   );

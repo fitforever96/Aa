@@ -7,6 +7,7 @@ import type {
   ServiceProgram,
 } from "../types";
 import { CONFIRMED_DEVICE_IDS } from "./catalogIds";
+import { deviceStatus, devicesPerVisit } from "./coverage";
 
 /**
  * Multi-component physical service-time estimator.
@@ -142,9 +143,9 @@ export function estimateProgram(
   for (const a of program.equipment) {
     if (a.quantity <= 0) continue;
     const each = deviceServiceMinutes(a, assumptions);
-    const serviced = a.quantity * (a.servicedFraction ?? 1);
+    const serviced = devicesPerVisit(a);
     const minutes = serviced * each;
-    const fracText = a.servicedFraction !== 1 ? ` × ${fmt(a.servicedFraction * 100)}% serviced/visit` : "";
+    const fracText = serviced !== a.quantity ? ` × ${fmt((serviced / a.quantity) * 100)}% serviced/visit` : "";
     deviceLines.push({
       key: `dev_${a.id}`,
       component: "devices",
@@ -358,7 +359,7 @@ export function estimateProgram(
   const initial = emptyPhase();
   for (const a of program.equipment) {
     if (a.quantity <= 0) continue;
-    if (a.installMinutesEach > 0) {
+    if (deviceStatus(a) !== "existing" && a.installMinutesEach > 0) {
       const m = a.quantity * a.installMinutesEach;
       initial.lines.push({ key: `inst_${a.id}`, component: "install", label: `Install ${a.name}`, minutes: m, elapsedMinutes: elapsedFor(m, pf.devices), formula: `${a.quantity} devices × ${fmt(a.installMinutesEach)} min install = ${fmt(m)} min`, provenance: a.installTimeSource });
     } else {
@@ -417,5 +418,5 @@ export function estimateProgram(
 
 /** Equipment-only labor: Σ quantity × confirmed/entered minutes (no other fieldwork). */
 export function deviceOnlyMinutes(equipment: EquipmentAllocation[], assumptions: EstimatingAssumptions): number {
-  return equipment.reduce((s, a) => s + a.quantity * (a.servicedFraction ?? 1) * deviceServiceMinutes(a, assumptions), 0);
+  return equipment.reduce((s, a) => s + devicesPerVisit(a) * deviceServiceMinutes(a, assumptions), 0);
 }

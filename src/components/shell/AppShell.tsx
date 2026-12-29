@@ -8,7 +8,7 @@ import { haptic } from "@/lib/motion";
 import { playUi, prepareUiSounds, type UiSound } from "@/lib/chime";
 import { BookOpen, Calculator, FolderOpen, Home, Plus, Settings as Cog, WifiOff } from "lucide-react";
 import { ToastProvider } from "./Toast";
-import { useOnline, useSeeded, useSettings } from "@/lib/client";
+import { useKeepConnected, useOnline, useSeeded, useSettings } from "@/lib/client";
 import { Wordmark } from "../ui";
 import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
@@ -40,6 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { ready, error } = useSeeded();
   const settings = useSettings();
   const online = useOnline();
+  useKeepConnected();
   const [entered, setEntered] = useState(false);
   const prevPath = useRef(path);
   const poppedBack = useRef(false);
@@ -136,8 +137,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
         {!online && (
           <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
-            <div className="mt-1 flex items-center gap-1.5 rounded-full bg-warn/20 px-3 py-1 text-[12px] font-medium text-warn backdrop-blur">
-              <WifiOff size={13} /> Offline — drafts save locally
+            <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
+              <WifiOff size={13} /> No internet. Claude reconnects on its own.
             </div>
           </div>
         )}

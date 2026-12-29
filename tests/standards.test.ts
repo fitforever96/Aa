@@ -98,9 +98,6 @@ describe("Master memory: precedents & RFP", () => {
     p.rfpRequirements[0].status = "addressed";
     expect(qc(p, "op_rfp_matrix")!.status).toBe("pass");
   });
-  it("profile carries the Detroit Commercial branch", () => {
-    expect(settings.profile.branch).toMatch(/693/);
-  });
 });
 
 describe("Review milestones selection", () => {

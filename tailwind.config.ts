@@ -21,6 +21,7 @@ export default {
         warn: v("warn"),
         info: v("info"),
       },
+      textColor: { red: v("red-text") },
       fontFamily: {
         sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
         display: ["Roboto Condensed", "Inter", "sans-serif"],
@@ -30,9 +31,10 @@ export default {
       keyframes: {
         rise: { "0%": { opacity: "0", transform: "translateY(6px)" }, "100%": { opacity: "1", transform: "none" } },
         sheet: { "0%": { transform: "translateY(100%)" }, "100%": { transform: "none" } },
+        side: { "0%": { transform: "translateX(100%)" }, "100%": { transform: "none" } },
         fade: { "0%": { opacity: "0" }, "100%": { opacity: "1" } },
       },
-      animation: { rise: "rise .28s cubic-bezier(.2,.8,.2,1) both", sheet: "sheet .46s cubic-bezier(.32,1.08,.5,1) both", fade: "fade .25s ease both" },
+      animation: { rise: "rise .28s cubic-bezier(.2,.8,.2,1) both", sheet: "sheet .46s cubic-bezier(.32,1.08,.5,1) both", side: "side .4s cubic-bezier(.2,.8,.2,1) both", fade: "fade .25s ease both" },
     },
   },
   plugins: [],

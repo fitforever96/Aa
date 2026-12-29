@@ -1,16 +1,16 @@
 import type { EstimatingAssumptions, ModelProfile, PropertyModel, ServiceCategory } from "../types";
 
 /**
- * Default estimating assumptions.
+ * Starting values for a new install.
  *
- * CONFIRMED by Anthony Acosta (fixed starting assumptions; never auto-adjusted):
- *   - Billable estimating rate: $210 per technician-hour ($3.50 per technician-minute)
- *   - Tin Cat interior rodent trap: 1 minute per device per scheduled service
- *   - Exterior rodent bait station: 2 minutes per station per scheduled service
+ * The hourly rate is a SAMPLE. Each user sets their own in Knowledge & Pricing; it is stored on
+ * the device, never in this code. A device that already has a rate keeps it.
+ * The two device times were set by the app's owner and never change on their own:
+ *   - Interior rodent trap: 1 minute per device per scheduled service
+ *   - Exterior bait station: 2 minutes per station per scheduled service
  *
- * EVERYTHING ELSE below is a preliminary planning assumption created by the
- * application. These are NOT proven Orkin production standards. They are visible
- * and editable in Knowledge & Pricing › Assumptions and in each estimate.
+ * Everything else is a planning estimate made for this app. It is visible and editable in
+ * Knowledge & Pricing, under Labor and time, and in each estimate.
  */
 
 const profile = (p: ModelProfile) => p;
@@ -173,7 +173,8 @@ export const DEFAULT_MODEL_PROFILES: Record<PropertyModel, ModelProfile> = {
 };
 
 export const DEFAULT_ASSUMPTIONS: EstimatingAssumptions = {
-  laborRateCentsPerHour: 21000,
+  laborRateCentsPerHour: 18000,
+  sampleRate: true,
   tinCatServiceMinutes: 1,
   baitStationServiceMinutes: 2,
   perFloorTransitionMinutes: 2,

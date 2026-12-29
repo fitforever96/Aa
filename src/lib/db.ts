@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie";
+import { commercialKey } from "./quote/key";
 import type {
   Asset,
   AssumptionVersion,
@@ -12,8 +13,9 @@ import type {
   VerifiedCapability,
 } from "./types";
 import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
-import { SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
+import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
+import { PRIVATE_PREFIXES } from "./private";
 
 /**
  * Local persistence (IndexedDB via Dexie). Data stays on this device. It is not
@@ -64,7 +66,7 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
   const seeded = await d.meta.get("seeded_v1");
   if (seeded) return migrate(d);
   await d.transaction("rw", [d.equipment, d.historical, d.capabilities, d.assumptionVersions, d.settings, d.meta], async () => {
-    const version: AssumptionVersion = { id: uid("asv"), effectiveDate: nowISO().slice(0, 10), createdAt: nowISO(), note: "Initial defaults — $210/hr, Tin Cat 1 min, bait station 2 min confirmed; all other values are app planning estimates.", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
+    const version: AssumptionVersion = { id: uid("asv"), effectiveDate: nowISO().slice(0, 10), createdAt: nowISO(), note: "Starting values. The hourly rate is a sample: set your own before you rely on a calculated price.", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
     await d.assumptionVersions.add(version);
     if (!(await d.settings.get("settings"))) await d.settings.put(defaultSettings(version.id));
     await d.equipment.bulkPut(SEED_EQUIPMENT);
@@ -72,19 +74,35 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
     await d.capabilities.bulkPut(SEED_CAPABILITIES);
     await d.meta.put({ key: "seeded_v1", value: nowISO() });
     await d.meta.put({ key: "seeded_v2", value: nowISO() });
+    await d.meta.put({ key: "seeded_v3", value: nowISO() });
   });
 }
 
 /** v2: master-memory alignment for installs seeded before it existed. Adds missing records; never overwrites user edits except the rejected guarantee notes. */
 async function migrate(d: StudioDB) {
-  if (await d.meta.get("seeded_v2")) return;
-  await d.transaction("rw", [d.historical, d.capabilities, d.settings, d.meta], async () => {
+  if (!(await d.meta.get("seeded_v2"))) await alignSeeds(d);
+  // v3: the standard exclusions say the same in fewer words, and the guarantee names its parts. What somebody edited stays as it is.
+  if (!(await d.meta.get("seeded_v3")))
+    await d.transaction("rw", [d.settings, d.capabilities, d.meta], async () => {
+      for (const [id, text] of Object.entries(EARLIER_CAPABILITY_TEXT)) {
+        const mine = await d.capabilities.get(id);
+        if (mine && mine.status !== "verified" && mine.customerFacingText === text) await d.capabilities.put(SEED_CAPABILITIES.find((c) => c.id === id)!);
+      }
+      const s = await d.settings.get("settings");
+      if (s && EARLIER_EXCLUSIONS.some((l) => s.defaultExclusions.includes(l))) {
+        const [specialty, repairs, access] = DEFAULT_EXCLUSIONS;
+        const now: Record<string, string> = { [EARLIER_EXCLUSIONS[0]]: specialty, [EARLIER_EXCLUSIONS[1]]: repairs, [EARLIER_EXCLUSIONS[2]]: specialty, [EARLIER_EXCLUSIONS[3]]: access };
+        await d.settings.put({ ...s, defaultExclusions: [...new Set(s.defaultExclusions.map((l) => now[l] ?? l))] });
+      }
+      await d.meta.put({ key: "seeded_v3", value: nowISO() });
+    });
+}
+async function alignSeeds(d: StudioDB) {
+  await d.transaction("rw", [d.historical, d.capabilities, d.meta], async () => {
     for (const h of SEED_HISTORICAL) if (!(await d.historical.get(h.id))) await d.historical.add(h);
     const tg = await d.capabilities.get("cap_triple_guarantee");
     const seedTg = SEED_CAPABILITIES.find((c) => c.id === "cap_triple_guarantee")!;
     if (tg && /2 × 24|within 24 hours/.test(tg.internalNotes)) await d.capabilities.put({ ...tg, internalNotes: seedTg.internalNotes });
-    const s = await d.settings.get("settings");
-    if (s && !s.profile.branch) await d.settings.put({ ...s, profile: { ...s.profile, branch: "Detroit Commercial · Branch 693" } });
     await d.meta.put({ key: "seeded_v2", value: nowISO() });
   });
 }
@@ -92,6 +110,17 @@ async function migrate(d: StudioDB) {
 export async function getSettings(d: StudioDB = db()): Promise<Settings> {
   await ensureSeeded(d);
   return (await d.settings.get("settings"))!;
+}
+
+/** Change settings starting from what is saved now, so two quick changes never undo each other. */
+export async function updateSettings(change: (s: Settings) => void, d: StudioDB = db()): Promise<void> {
+  await d.transaction("rw", d.settings, async () => {
+    const s = await d.settings.get("settings");
+    if (!s) return;
+    change(s);
+    s.updatedAt = nowISO();
+    await d.settings.put(s);
+  });
 }
 
 export async function activeAssumptionVersion(d: StudioDB = db()): Promise<AssumptionVersion> {
@@ -103,13 +132,20 @@ export async function activeAssumptionVersion(d: StudioDB = db()): Promise<Assum
 export async function publishAssumptions(next: AssumptionVersion["assumptions"], note: string, effectiveDate: string, d: StudioDB = db()) {
   const v: AssumptionVersion = { id: uid("asv"), effectiveDate, createdAt: nowISO(), note, assumptions: cloneAssumptions(next) };
   await d.assumptionVersions.add(v);
-  const s = await getSettings(d);
-  await d.settings.put({ ...s, activeAssumptionsVersionId: v.id, updatedAt: nowISO() });
+  await getSettings(d);
+  await updateSettings((s) => void (s.activeAssumptionsVersionId = v.id), d);
   return v;
 }
 
+/** Give the deal a new version number when scope, schedule, price or terms changed. */
+export function stampQuote(p: Proposal): Proposal {
+  const key = commercialKey(p);
+  if (p.quote?.key === key) return p;
+  return { ...p, quote: { version: (p.quote?.version ?? 0) + 1, key, at: nowISO() } };
+}
+
 export async function saveProposal(p: Proposal, d: StudioDB = db()) {
-  const next = { ...p, updatedAt: nowISO() };
+  const next = { ...stampQuote(p), updatedAt: nowISO() };
   await d.proposals.put(next);
   return next;
 }
@@ -127,7 +163,14 @@ export async function restoreVersion(versionId: string, d: StudioDB = db()) {
   if (!v) throw new Error("Version not found");
   const current = await d.proposals.get(v.proposalId);
   if (current) await snapshotVersion(current, `Auto-saved before restoring ${v.label}`, "", d);
-  const restored = { ...structuredClone(v.snapshot), updatedAt: nowISO() };
+  const restored = stampQuote({
+    ...structuredClone(v.snapshot),
+    // Going back is a new version of the deal, so one number never means two different quotes.
+    ...(current ? { quote: current.quote, handoff: current.handoff } : {}),
+    // A sale stays on record whatever happens to the draft afterwards.
+    ...(current?.sold ? { sold: current.sold, status: current.status, approvedSnapshot: current.approvedSnapshot } : {}),
+    updatedAt: nowISO(),
+  });
   await d.proposals.put(restored);
   return restored;
 }
@@ -173,7 +216,8 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
     for (const r of (rows ?? []) as { id?: unknown }[]) if (!r || typeof r !== "object" || typeof r.id !== "string") throw new Error(`Invalid backup: ${t} row without id`);
   }
   const currentSettings = await d.settings.get("settings");
-  await d.transaction("rw", tables.map((t) => d[t]), async () => {
+  await d.transaction("rw", [...tables.map((t) => d[t]), d.meta], async () => {
+    if (mode === "replace") await d.meta.where("key").startsWithAnyOf([...PRIVATE_PREFIXES]).delete();
     for (const t of tables) {
       const rows = (data[t] ?? []) as never[];
       if (mode === "replace") await d[t].clear();
@@ -186,5 +230,7 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
     }
   });
   await d.meta.put({ key: "seeded_v1", value: nowISO() });
+  // A backup from an earlier version brings its earlier standard wording along.
+  await d.meta.delete("seeded_v3");
   return { counts };
 }

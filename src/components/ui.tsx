@@ -1,15 +1,18 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronLeft, Minus, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, Minus, Plus, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Provenance } from "@/lib/types";
 import { dollarsToCents } from "@/lib/engine/money";
+import { useDialog, useKeyboardInset } from "@/components/dialog";
+import { Collapse } from "@/components/motion";
 
 export function Wordmark({ className, size = 22 }: { className?: string; size?: number }) {
   return (
-    <span className={clsx("font-display font-extrabold leading-none tracking-[0.01em] text-red", className)} style={{ fontSize: size }} aria-label="Orkin">
+    <span className={clsx("font-display font-extrabold leading-none tracking-[0.01em]", className)} style={{ fontSize: size, color: "rgb(var(--red))" }} aria-label="Orkin">
       ORKIN
     </span>
   );
@@ -53,26 +56,60 @@ export function SectionTitle({ children, action, className }: { children: ReactN
   );
 }
 
-export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+/** The hint under a field describes it to a screen reader; only the label is its name. */
+const Hint = createContext<string | undefined>(undefined);
+
+export function Field({ label, hint, children, className, htmlFor }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string; htmlFor?: string }) {
+  const id = useId();
   return (
-    <label className={clsx("block", className)}>
-      <span className="field-label">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-[12px] text-ink3">{hint}</span>}
-    </label>
+    <div className={className}>
+      <label className="block" htmlFor={htmlFor}>
+        <span className="field-label">{label}</span>
+        <Hint.Provider value={hint ? id : undefined}>{children}</Hint.Provider>
+      </label>
+      {hint && (
+        <span id={id} className="mt-1 block text-[12px] text-ink3">
+          {hint}
+        </span>
+      )}
+    </div>
   );
+}
+
+/** Shows what is typed until the saved value catches up, so a slow phone never drops a letter. */
+function useTyped(value: string, onChange: (v: string) => void) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const sent = useRef<string[]>([]);
+  useEffect(() => {
+    const last = sent.current.at(-1);
+    if (last === undefined || (value !== last && sent.current.includes(value))) return; // an earlier letter arriving late
+    sent.current = [];
+    setTyped(null);
+  }, [value]);
+  return {
+    value: typed ?? value,
+    onChange: (e: { target: { value: string } }) => {
+      sent.current.push(e.target.value);
+      setTyped(e.target.value);
+      onChange(e.target.value);
+    },
+  };
+}
+
+export function TypedInput({ value, onChange, className = "input", ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: string; onChange: (v: string) => void }) {
+  return <input aria-describedby={useContext(Hint)} {...rest} className={className} {...useTyped(value, onChange)} />;
 }
 
 export function TextField({ label, value, onChange, placeholder, hint, type = "text", autoComplete, className, inputMode }: { label: ReactNode; value: string; onChange: (v: string) => void; placeholder?: string; hint?: ReactNode; type?: string; autoComplete?: string; className?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   return (
     <Field label={label} hint={hint} className={className}>
-      <input className="input" type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
+      <TypedInput type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} onChange={onChange} />
     </Field>
   );
 }
 
 export function TextArea({ label, value, onChange, rows = 4, placeholder, hint, className }: { label?: ReactNode; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; hint?: ReactNode; className?: string }) {
-  const el = <textarea className="input resize-y leading-relaxed" rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  const el = <textarea className="input resize-y leading-relaxed" rows={rows} placeholder={placeholder} {...useTyped(value, onChange)} />;
   return label ? (
     <Field label={label} hint={hint} className={className}>
       {el}
@@ -86,6 +123,10 @@ export function TextArea({ label, value, onChange, rows = 4, placeholder, hint, 
 export function NumberField({ label, value, onChange, min = 0, max, step = 1, suffix, hint, allowNull, stepper, className, decimal }: { label?: ReactNode; value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; suffix?: string; hint?: ReactNode; allowNull?: boolean; stepper?: boolean; className?: string; decimal?: boolean }) {
   const [raw, setRaw] = useState(value == null ? "" : String(value));
   const focused = useRef(false);
+  const unit = useId();
+  // The label belongs to the number, not to the first button next to it.
+  const own = useId();
+  const of = typeof label === "string" ? ` ${label}` : "";
   useEffect(() => {
     if (!focused.current) setRaw(value == null ? "" : String(value));
   }, [value]);
@@ -105,12 +146,14 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
   const input = (
     <div className="relative flex items-stretch">
       {stepper && (
-        <button type="button" className="btn-secondary !rounded-r-none !px-3" onClick={() => bump(-step)} aria-label="Decrease">
+        <button type="button" className="btn-secondary !rounded-r-none !px-3" onClick={() => bump(-step)} aria-label={`Decrease${of}`}>
           <Minus size={16} />
         </button>
       )}
       <input
+        id={own}
         className={clsx("input num", stepper && "!rounded-none text-center", suffix && "pr-14")}
+        aria-describedby={suffix && !stepper ? unit : undefined}
         inputMode={decimal || step < 1 ? "decimal" : "numeric"}
         value={raw}
         onFocus={() => (focused.current = true)}
@@ -120,16 +163,20 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
         }}
         onChange={(e) => commit(e.target.value)}
       />
-      {suffix && !stepper && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-ink3">{suffix}</span>}
+      {suffix && !stepper && (
+        <span id={unit} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-ink3">
+          {suffix}
+        </span>
+      )}
       {stepper && (
-        <button type="button" className="btn-secondary !rounded-l-none !px-3" onClick={() => bump(step)} aria-label="Increase">
+        <button type="button" className="btn-secondary !rounded-l-none !px-3" onClick={() => bump(step)} aria-label={`Increase${of}`}>
           <Plus size={16} />
         </button>
       )}
     </div>
   );
   return label ? (
-    <Field label={label} hint={hint} className={className}>
+    <Field label={label} hint={hint} className={className} htmlFor={own}>
       {input}
     </Field>
   ) : (
@@ -145,7 +192,9 @@ export function MoneyField({ label, cents, onChange, hint, placeholder, classNam
   }, [cents]);
   const el = (
     <div className="relative">
-      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3">$</span>
+      <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3">
+        $
+      </span>
       <input
         className="input num pl-7"
         inputMode="decimal"
@@ -214,7 +263,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
       {/* The highlight slides to the selected option. */}
       <span aria-hidden className="seg-thumb absolute bottom-1 left-1 top-1 rounded-lg bg-surface3 shadow-sm" style={{ width: `calc((100% - 8px) / ${options.length})`, transform: `translateX(${Math.max(0, options.findIndex((o) => o.value === value)) * 100}%)` }} />
       {options.map((o) => (
-        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)} className={clsx("relative flex-1 whitespace-nowrap rounded-lg font-semibold transition-colors", size === "sm" ? "px-2 py-1 text-[12px]" : "px-3 py-1.5 text-[13px]", value === o.value ? "text-ink" : "text-ink3 hover:text-ink2")}>
+        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)} className={clsx("relative flex-1 whitespace-nowrap rounded-lg font-semibold transition-colors", size === "sm" ? "px-1.5 py-1 text-[12px]" : "px-1.5 py-1.5 text-[13px]", value === o.value ? "text-ink" : "text-ink3 hover:text-ink2")}>
           {o.label}
         </button>
       ))}
@@ -222,33 +271,48 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   );
 }
 
-export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
-      <button className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-sm" aria-label="Close" onClick={onClose} />
-      <div className={clsx("relative flex max-h-[92dvh] w-full animate-sheet flex-col rounded-t-3xl border hairline bg-surface sm:animate-rise sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg")}>
-        <div className="flex items-center justify-between gap-3 border-b hairline px-5 py-3.5">
-          <div className="text-[16px] font-semibold">{title}</div>
-          <button className="rounded-full p-1.5 text-ink3 hover:bg-surface2 hover:text-ink" onClick={onClose} aria-label="Close">
+/**
+ * A panel over the page: from the bottom on a phone, centered on a larger screen. `side` puts it at
+ * the right edge on a desktop, so the page it belongs to stays visible.
+ */
+export function Sheet({ open, onClose, title, children, footer, wide, side, tall }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean; side?: boolean; tall?: boolean }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const keyboard = useKeyboardInset();
+  useDialog(open, onClose, panel);
+  if (!open || typeof document === "undefined") return null;
+  // Rendered at the end of the page: a panel inside a card would be clipped or sit under the header.
+  return createPortal(
+    <div className={clsx("fixed inset-0 z-[60] flex items-end justify-center sm:items-center", side && "lg:items-stretch lg:justify-end")}>
+      <button tabIndex={-1} className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-sm" aria-label="Close" onClick={onClose} />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        style={keyboard ? { marginBottom: keyboard, maxHeight: `calc(100dvh - ${keyboard}px - 8px)` } : undefined}
+        className={clsx("relative flex max-h-[92dvh] w-full animate-sheet flex-col rounded-t-3xl border hairline bg-surface outline-none sm:animate-rise sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg", tall && "h-[92dvh] sm:h-auto", side && `lg:h-full lg:max-h-none lg:animate-side lg:rounded-none lg:rounded-l-3xl ${wide ? "lg:max-w-[880px]" : "lg:max-w-[560px]"}`)}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b hairline px-5 py-2.5">
+          <div id={titleId} className="min-w-0 text-[16px] font-semibold">
+            {title}
+          </div>
+          <button className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink3 hover:bg-surface2 hover:text-ink" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
-        {footer && <div className="pb-safe border-t hairline px-5 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4" style={{ paddingBottom: footer ? 16 : "max(16px, env(safe-area-inset-bottom))" }}>
+          {children}
+        </div>
+        {footer && (
+          <div className="shrink-0 border-t hairline px-5 pt-3" style={{ paddingBottom: keyboard ? 12 : "max(12px, env(safe-area-inset-bottom))" }}>
+            {footer}
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -264,7 +328,7 @@ export function ProvenanceBadge({ p }: { p: Provenance }) {
 
 export function Badge({ children, tone = "neutral", className }: { children: ReactNode; tone?: "neutral" | "red" | "ok" | "warn" | "info"; className?: string }) {
   const t = { neutral: "bg-surface3 text-ink2", red: "bg-red/15 text-red", ok: "bg-ok/15 text-ok", warn: "bg-warn/15 text-warn", info: "bg-info/15 text-info" }[tone];
-  return <span className={clsx("pill", t, className)}>{children}</span>;
+  return <span className={clsx("pill shrink-0 whitespace-nowrap", t, className)}>{children}</span>;
 }
 
 export function Stat({ label, value, sub, accent, className }: { label: ReactNode; value: ReactNode; sub?: ReactNode; accent?: boolean; className?: string }) {
@@ -289,6 +353,28 @@ export function Spinner({ size = 16, className }: { size?: number; className?: s
         <circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" strokeOpacity="0.5" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="8 30" />
       </g>
     </svg>
+  );
+}
+
+/** Fields few people need: one line until somebody opens it. The note says what is set inside, so nothing is hidden without a word. */
+export function More({ label, note, children, start = false, inner = false, className }: { label: ReactNode; note?: ReactNode; children: ReactNode; start?: boolean; /** Part of a card: quieter, without a frame of its own. */ inner?: boolean; className?: string }) {
+  const [open, setOpen] = useState(start);
+  const id = useId();
+  return (
+    <div className={clsx("overflow-hidden", inner ? "rounded-xl bg-surface2/60" : "card", className)}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={clsx("row-press flex w-full items-center gap-3 text-left", inner ? "min-h-[44px] px-3.5 py-2.5" : "min-h-[52px] px-4 py-3")}>
+        <span className="min-w-0 flex-1">
+          <span className={clsx("block font-semibold leading-snug", inner ? "text-[13.5px]" : "text-[14.5px]")}>{label}</span>
+          {note && !open && <span className="mt-0.5 block truncate text-[12.5px] text-ink3">{note}</span>}
+        </span>
+        <ChevronDown size={17} className={clsx("chev shrink-0 text-ink3", open && "chev-open")} />
+      </button>
+      <div id={id}>
+        <Collapse open={open}>
+          <div className={clsx("border-t hairline", inner ? "p-3.5" : "p-4")}>{children}</div>
+        </Collapse>
+      </div>
+    </div>
   );
 }
 

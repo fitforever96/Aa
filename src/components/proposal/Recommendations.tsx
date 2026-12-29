@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Lightbulb, Sparkles } from "lucide-react";
-import { Card, SectionTitle, Spinner } from "@/components/ui";
+import { More, Spinner } from "@/components/ui";
 import { recommendProgram } from "@/lib/engine/recommend";
 import { aiFetch, useAIStatus, useSettings } from "@/lib/client";
 import { useToast } from "@/components/shell/Toast";
@@ -62,25 +62,28 @@ export function Recommendations({ proposal: p, update, programIdx }: StepProps) 
       const r = await aiFetch<Omit<ServiceRecommendation, "generatedBy" | "createdAt">>("/api/ai/recommend", { facts }, settings);
       update((d) => void (d.recommendation = { ...r, generatedBy: "ai", createdAt: new Date().toISOString() }));
     } catch (e) {
-      toast(e instanceof Error ? e.message : "AI recommendation failed", "error");
+      toast(e instanceof Error ? e.message : "Claude couldn’t answer. Try again.", "error");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div>
-      <SectionTitle action={ai?.configured ? <button className="btn-ghost btn-sm" disabled={busy} onClick={askAI}>{busy ? <Spinner size={14} /> : <Sparkles size={14} />} AI service design</button> : undefined}>
-        Service design assistant · {shown.generatedBy === "ai" ? "AI" : "rules"}
-      </SectionTitle>
-      <Card className="space-y-4">
-        <Group title="Confirmed information" items={shown.confirmed} tone="!text-ok" />
-        <Group title="Reasonable assumptions" items={shown.assumptions} tone="!text-warn" />
-        <Group title="Recommended services" items={shown.recommended} tone="!text-ink" />
-        <Group title="Requires field verification" items={shown.fieldVerification} tone="!text-info" />
+    <div className="mt-4">
+    <More label="Ideas for this site" note={shown.generatedBy === "ai" ? "From Claude, for you to judge" : "From the app’s own rules, for you to judge"}>
+      {ai?.configured && (
+        <button className="btn-secondary btn-sm mb-4" disabled={busy} onClick={askAI}>
+          {busy ? <Spinner size={14} /> : <Sparkles size={14} />} Ask Claude for ideas
+        </button>
+      )}
+      <div className="space-y-4">
+        <Group title="What is known" items={shown.confirmed} tone="!text-ok" />
+        <Group title="Assumed for now" items={shown.assumptions} tone="!text-warn" />
+        <Group title="Worth offering" items={shown.recommended} tone="!text-ink" />
+        <Group title="Check on site" items={shown.fieldVerification} tone="!text-info" />
         {(rules.suggestedDevices.length > 0 || rules.suggestedTreatments.length > 0 || rules.suggestedFrequency) && (
           <div className="rounded-xl bg-surface2 p-3">
-            <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><Lightbulb size={15} className="text-warn" /> Suggested starting quantities (planning assumptions)</div>
+            <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><Lightbulb size={15} className="text-warn" /> Numbers to start with</div>
             <ul className="space-y-1 text-[13px] text-ink2">
               {rules.suggestedDevices.map((d) => (
                 <li key={d.catalogItemId}>• {d.quantity} × {SEED_EQUIPMENT.find((e) => e.id === d.catalogItemId)?.name} — {d.rationale}</li>
@@ -98,19 +101,20 @@ export function Recommendations({ proposal: p, update, programIdx }: StepProps) 
                   for (const s of rules.suggestedDevices) if (!x.equipment.some((e) => e.catalogItemId === s.catalogItemId)) x.equipment.push(allocationFromCatalog(SEED_EQUIPMENT.find((e) => e.id === s.catalogItemId)!, s.quantity));
                   for (const t of rules.suggestedTreatments) if (!x.treatments.some((e) => e.activityType === t.activityType && e.phase === t.phase)) x.treatments.push(t);
                 });
-                toast("Suggestions added — review quantities on the Equipment step", "info");
+                toast("Added. Check the numbers on the Equipment step.", "ok");
               }}
             >
-              Add suggestions to scope
+              Add these to the proposal
             </button>
           </div>
         )}
         {p.recommendation && (
           <button className="text-[12px] text-ink3 underline" onClick={() => update((d) => void (d.recommendation = null))}>
-            Show rules-based recommendations instead
+            Show the app’s own ideas instead
           </button>
         )}
-      </Card>
+      </div>
+    </More>
     </div>
   );
 }

@@ -103,7 +103,7 @@ function Reactor({ progress, done, pulseKey }: { progress: number; done: boolean
  * and each locked step fires a shockwave and a lock sound. On completion the ring turns green,
  * the core locks, and the screen blasts away into the result.
  */
-export function BuildSequence({ mode, steps, current, done, chips, log, onFinished }: { mode: "ai" | "offline"; steps: { key: string; label: string }[]; current: string | null; done: boolean; chips: BuildChip[]; log: Record<string, string[]>; onFinished: () => void }) {
+export function BuildSequence({ mode, steps, current, done, chips, log, onFinished, onStop }: { mode: "ai" | "offline"; steps: { key: string; label: string }[]; current: string | null; done: boolean; chips: BuildChip[]; log: Record<string, string[]>; onFinished: () => void; onStop?: () => void }) {
   const [exiting, setExiting] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -173,7 +173,7 @@ export function BuildSequence({ mode, steps, current, done, chips, log, onFinish
               {mode === "ai" && <span className="build-ping absolute inset-0 rounded-full bg-current" />}
               <span className="relative h-2 w-2 rounded-full bg-current" />
             </span>
-            <span className="hud-mono text-[9.5px] font-semibold text-white/85">{mode === "ai" ? "CLAUDE LINK · CONNECTED" : "LOCAL ENGINE · ONLINE"}</span>
+            <span className="hud-mono text-[9.5px] font-semibold text-white/85">{mode === "ai" ? "CLAUDE LINK · CONNECTED" : "OFFLINE ENGINE"}</span>
           </div>
         </div>
         <div className="text-right">
@@ -234,7 +234,16 @@ export function BuildSequence({ mode, steps, current, done, chips, log, onFinish
         })}
       </ol>
 
-      {mode === "ai" && !done && <div className="pb-safe relative mb-5 mt-auto pt-4 text-center text-[11px] text-white/45">Claude is researching and writing. This takes 1 to 3 minutes.</div>}
+      {!done && (
+        <div className="pb-safe relative mb-5 mt-auto pt-3 text-center text-[11.5px] text-white/60">
+          {mode === "ai" && <div>Claude reads the deal, then writes. This can take a minute or two.</div>}
+          {onStop && (
+            <button className="mt-1 min-h-[44px] px-5 text-[13px] font-medium text-white/80 hover:text-white" onClick={onStop}>
+              Stop
+            </button>
+          )}
+        </div>
+      )}
       {exiting && <div className="hud-flash pointer-events-none absolute inset-0" />}
     </div>,
     document.body,

@@ -11,7 +11,7 @@ export const Out = z.object({
   fieldVerification: z.array(z.string()),
 });
 
-const SYSTEM = `You are a senior commercial pest-management planner advising Anthony Acosta (Orkin Commercial). Evaluate the property and scope and recommend a practical, property-specific service design.
+const SYSTEM = `You are a senior commercial pest-management planner advising an Orkin commercial account manager. Evaluate the property and scope and recommend a practical, property-specific service design.
 Separate strictly:
 - confirmed: only facts present in the input.
 - assumptions: reasonable working assumptions you are making.

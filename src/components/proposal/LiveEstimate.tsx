@@ -2,13 +2,22 @@
 
 import { useState } from "react";
 import clsx from "clsx";
-import { ChevronUp, Lock } from "lucide-react";
+import { ChevronUp, Lock, TrendingUp } from "lucide-react";
 import { formatHours, formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
 import { COMPONENT_LABELS, type Component } from "@/lib/engine/estimator";
 import { Row } from "@/components/ui";
 import { Collapse, Rolling } from "@/components/motion";
 import type { ProgramPricingResult } from "@/lib/engine/pricing";
 import type { ServiceProgram } from "@/lib/types";
+
+/** What the customer pays for this program, in the unit it was quoted in. A monthly price is never shown as a price per visit. */
+export function priceOf(r: ProgramPricingResult, program: ServiceProgram, phase: "service" | "first") {
+  const own = phase === "service" ? program.pricing.recurringOverride : program.pricing.initialOverride;
+  const point = phase === "service" ? r.recurring! : r.initial;
+  const monthly = phase === "service" && own?.basis === "month";
+  const cents = monthly ? own.cents : point.finalCents;
+  return { cents, monthly, own: !!own, locked: point.locked, words: own?.included ? "Included" : own && cents === 0 ? "No charge" : null };
+}
 
 /** Live estimate dashboard: always visible while editing scope (bottom bar on phone, side panel on desktop). */
 export function LiveEstimatePanel({ r, program }: { r: ProgramPricingResult; program: ServiceProgram }) {
@@ -17,28 +26,41 @@ export function LiveEstimatePanel({ r, program }: { r: ProgramPricingResult; pro
   const comps = (Object.keys(rec.byComponent) as Component[]).filter((c) => rec.byComponent[c] > 0);
   const tin = program.equipment.filter((x) => /tin cat/i.test(x.name)).reduce((s, x) => s + x.quantity, 0);
   const st = program.equipment.filter((x) => x.location === "exterior").reduce((s, x) => s + x.quantity, 0);
+  const service = r.recurring ? priceOf(r, program, "service") : null;
+  const first = priceOf(r, program, "first");
   return (
     <div className="space-y-1">
       <div className="eyebrow mb-1">{program.name}</div>
       {tin > 0 && <Row label="Interior rodent devices" value={`${tin} Tin Cats`} />}
       {st > 0 && <Row label="Exterior rodent stations" value={`${st} stations`} />}
-      <Row label="Device servicing labor" value={formatMinutes(e.deviceServicing.minutes)} sub="Confirmed standards" />
+      <Row label="Checking the devices" value={formatMinutes(e.deviceServicing.minutes)} sub="Confirmed standards" />
       {comps.filter((c) => c !== "devices").map((c) => (
         <Row key={c} label={COMPONENT_LABELS[c]} value={formatMinutes(rec.byComponent[c])} sub="Estimated" />
       ))}
-      <Row strong label="Total technician labor" value={formatHours(rec.technicianMinutes)} sub={`${formatMinutes(rec.elapsedMinutes)} elapsed · ${e.technicians} tech · ${e.confidence.level} confidence`} />
+      <Row strong label={r.recurring ? "Work at each visit" : "Work for this job"} value={formatHours(r.recurring ? rec.technicianMinutes : e.initial.technicianMinutes)} sub={`${formatMinutes(r.recurring ? rec.elapsedMinutes : e.initial.elapsedMinutes)} on site with ${e.technicians} ${e.technicians === 1 ? "technician" : "technicians"}`} />
       <Row label="Labor rate" value={`${formatMoney(r.rateCentsPerHour)}/hr`} />
-      {r.recurring && <Row label="Suggested recurring charge" value={formatMoney(r.recurring.calculatedCents)} sub={`= ${formatMoney(laborCents(rec.technicianMinutes, r.rateCentsPerHour))} labor`} />}
-      {r.recurring?.overrideCents != null && <Row strong label={<span className="flex items-center gap-1">{r.recurring.locked && <Lock size={12} className="text-ok" />} Your recurring price</span>} value={formatMoney(r.recurring.finalCents)} />}
-      <Row label="Initial service" value={formatMoney(r.initial.finalCents)} sub={r.initial.overrideCents != null ? "Manual" : "Calculated"} />
-      <Row label="Equipment investment" value={r.equipment.lines.length ? formatMoney(r.equipment.totalCents) : "—"} sub={r.equipment.unpriced.length ? `${r.equipment.unpriced.length} item(s) unpriced` : "Separate from labor"} />
+      {r.recurring && !service?.own && <Row strong label="Suggested, each visit" value={formatMoney(r.recurring.calculatedCents)} sub={`${formatMoney(laborCents(rec.technicianMinutes, r.rateCentsPerHour))} of it is labor`} />}
+      {service?.own && (
+        <Row
+          strong
+          label={
+            <span className="flex items-center gap-1">
+              {service.locked && <Lock size={12} className="text-ok" />} Your price, each {service.monthly ? "month" : "visit"}
+            </span>
+          }
+          value={service.words ?? formatMoney(service.cents)}
+          sub={service.words ? undefined : `Suggested: ${formatMoney(r.recurring!.calculatedCents)} a visit`}
+        />
+      )}
+      <Row label={r.recurring ? "First visit" : "This job"} value={first.words ?? formatMoney(first.cents)} sub={first.own ? "Your price" : "Suggested"} />
+      {r.equipment.lines.length > 0 && <Row label="Equipment" value={formatMoney(r.equipment.totalCents)} sub={r.equipment.unpriced.length ? `${r.equipment.unpriced.length} without a price yet` : "On its own line"} />}
     </div>
   );
 }
 
-export function LiveEstimateBar({ r, program }: { r: ProgramPricingResult; program: ServiceProgram }) {
+export function LiveEstimateBar({ r, program, onProfit }: { r: ProgramPricingResult; program: ServiceProgram; /** Opens Profitability. The bar itself shows no private figures while it is closed. */ onProfit: () => void }) {
   const [open, setOpen] = useState(false);
-  const price = r.recurring ? r.recurring.finalCents : r.initial.finalCents;
+  const price = priceOf(r, program, r.recurring ? "service" : "first");
   return (
     <div className="fixed inset-x-0 z-30 lg:hidden" style={{ bottom: "calc(env(safe-area-inset-bottom) + 58px)" }}>
       <div className="mx-auto max-w-xl px-3">
@@ -48,19 +70,21 @@ export function LiveEstimateBar({ r, program }: { r: ProgramPricingResult; progr
               <LiveEstimatePanel r={r} program={program} />
             </div>
           </Collapse>
-          <button className="flex w-full items-center gap-3 px-4 py-2.5" onClick={() => setOpen(!open)} aria-expanded={open}>
-            <div className="min-w-0 flex-1 text-left">
-              <div className="hud-eyebrow">{r.recurring ? (r.recurring.overrideCents != null ? "Your price / visit" : "Suggested / visit") : "One-time"}</div>
-              <div className="num font-display text-[22px] font-bold leading-tight">
-                <Rolling value={price} format={(c) => formatMoney(c)} />
+          <div className="flex items-center gap-2 pr-3">
+            <button className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+              <div className="min-w-0 flex-1">
+                <div className="hud-eyebrow">
+                  {price.own ? "Your price" : "Suggested"}
+                  {r.recurring ? (price.monthly ? " / month" : " / visit") : ""}
+                </div>
+                <div className="num font-display text-[22px] font-bold leading-tight">{price.words ?? <Rolling value={price.cents} format={(c) => formatMoney(c)} />}</div>
               </div>
-            </div>
-            <div className="text-right">
-              <div className="num text-[14px] font-semibold">{formatHours(r.estimate.recurring.technicianMinutes || r.estimate.initial.technicianMinutes)}</div>
-              <div className="text-[11px] text-ink3">technician time</div>
-            </div>
-            <ChevronUp size={18} className={clsx("chev text-ink3", !open && "chev-open")} />
-          </button>
+              <ChevronUp size={18} className={clsx("chev shrink-0 text-ink3", !open && "chev-open")} />
+            </button>
+            <button className="btn-secondary btn-sm shrink-0" onClick={onProfit}>
+              <TrendingUp size={15} /> Check profit
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -37,11 +37,12 @@ describe("Claude call recovers from rejected request shapes", () => {
     expect(JSON.stringify(bodies[1].output_config)).toContain("json_schema");
   });
 
-  it("falls back to plain JSON when structured output is rejected", async () => {
-    const { ctx, bodies } = client([() => reject(400, "Schema is too complex for compilation.", "req_1"), () => reject(400, "Schema is too complex for compilation.", "req_2"), () => sse('Here it is:\n```json\n{"title":"T","items":["a"]}\n```')]);
+  it("goes straight to plain JSON when the answer format is refused, without asking for the same format twice", async () => {
+    const { ctx, bodies } = client([() => reject(400, "The compiled grammar is too large.", "req_1"), () => sse('Here it is:\n```json\n{"title":"T","items":["a"]}\n```')]);
     expect(await callJSON(ctx, opts)).toEqual({ title: "T", items: ["a"] });
-    expect(JSON.stringify(bodies[2].output_config)).not.toContain("json_schema");
-    expect(JSON.stringify(bodies[2].system)).toContain("OUTPUT: reply with only one JSON object");
+    expect(bodies).toHaveLength(2);
+    expect(JSON.stringify(bodies[1].output_config)).not.toContain("json_schema");
+    expect(JSON.stringify(bodies[1].system)).toContain("OUTPUT: reply with only one JSON object");
   });
 
   it("reports every attempt's reason and request id when all fail", async () => {

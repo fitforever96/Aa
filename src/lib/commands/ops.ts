@@ -141,6 +141,10 @@ export function applyOps(proposal: Proposal, ops: Op[], approved: Set<number> = 
         if (prog) {
           prog.frequency = op.frequency;
           prog.chargeType = op.frequency.kind === "one_time" ? "one_time" : "recurring";
+          if (prog.chargeType === "one_time" || prog.billing.method === "one_time") {
+            prog.billing.method = prog.chargeType === "one_time" ? "one_time" : "per_visit";
+            prog.billing.fixedMonthlyApproved = false;
+          }
         }
         break;
       case "set_equipment_qty": {

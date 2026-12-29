@@ -13,7 +13,7 @@ export function haptic(ms = 8) {
   } catch {}
 }
 
-type VT = { finished: Promise<void> };
+type VT = { finished: Promise<void>; ready?: Promise<void> };
 type DocWithVT = Document & { startViewTransition?: (cb: () => Promise<void>) => VT };
 
 /**
@@ -45,8 +45,12 @@ export function openWithTransition(push: (href: string) => void, href: string, f
         setTimeout(check, 16);
       }),
   );
-  t.finished.finally(() => {
-    document.querySelectorAll<HTMLElement>("[data-vt-target]").forEach((el) => (el.style.viewTransitionName = ""));
-    delete document.documentElement.dataset.vt;
-  });
+  // The browser cancels a transition when the window changes size. The page is already open by then.
+  t.ready?.catch(() => {});
+  t.finished
+    .catch(() => {})
+    .finally(() => {
+      document.querySelectorAll<HTMLElement>("[data-vt-target]").forEach((el) => (el.style.viewTransitionName = ""));
+      delete document.documentElement.dataset.vt;
+    });
 }

@@ -1,15 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Lock } from "lucide-react";
-import { Spinner } from "@/components/ui";
+import { KeyRound } from "lucide-react";
+import { More, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { decryptPack, WrongPasscodeError, type EncryptedPack } from "@/lib/privatePack";
 import { importBackup } from "@/lib/db";
 import { withBase } from "@/lib/base";
 
-/** One-step loader for the encrypted private data pack (historical pricing, precedents, master memory). */
-export function UnlockPrivateData({ compact }: { compact?: boolean }) {
+/** One-step loader for the encrypted private data pack (historical pricing, precedents, master memory). Folded away unless `compact`: only somebody with a passcode needs it. */
+export function UnlockPrivateData({ compact, className }: { compact?: boolean; className?: string }) {
   const toast = useToast();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,17 +33,8 @@ export function UnlockPrivateData({ compact }: { compact?: boolean }) {
     }
   };
 
-  return (
-    <div className={compact ? "" : "card border-warn/30 p-4"}>
-      {!compact && (
-        <div className="mb-3 flex items-start gap-3">
-          <Lock size={20} className="mt-0.5 shrink-0 text-warn" />
-          <div>
-            <div className="text-[15px] font-semibold">Load your private data</div>
-            <div className="text-[12.5px] leading-snug text-ink3">Your historical pricing, precedents and master memory are encrypted. Paste your passcode once on this device to load them.</div>
-          </div>
-        </div>
-      )}
+  const form = (
+    <>
       <div className="flex gap-2">
         <input
           className="input font-mono uppercase tracking-wider"
@@ -61,7 +52,18 @@ export function UnlockPrivateData({ compact }: { compact?: boolean }) {
           {busy ? <Spinner /> : <KeyRound size={16} />} Unlock
         </button>
       </div>
-      {error && <div className="mt-2 text-[12.5px] text-red">{error}</div>}
-    </div>
+      {error && (
+        <div role="alert" className="mt-2 text-[12.5px] text-red">
+          {error}
+        </div>
+      )}
+    </>
+  );
+  if (compact) return form;
+  return (
+    <More label="Have a passcode?" note="Load your past prices and your master memory" className={className}>
+      <p className="mb-3 text-[13px] leading-snug text-ink2">Your past prices and your master memory are encrypted. Enter your passcode once on this device to load them.</p>
+      {form}
+    </More>
   );
 }

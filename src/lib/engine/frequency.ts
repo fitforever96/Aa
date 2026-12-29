@@ -1,5 +1,6 @@
-import type { BillingSpec, Cents, FrequencySpec } from "../types";
+import type { BillingSpec, Cents, FrequencySpec, ServiceProgram } from "../types";
 import { formatMoney, roundCents } from "./money";
+import { visitsPerCalendarMonth } from "./coverage";
 
 /**
  * Service-frequency logic. Operational frequency (how often the technician visits)
@@ -35,6 +36,7 @@ export function frequencyLabel(f: FrequencySpec): string {
   }
   if (f.kind === "custom") {
     if (f.customLabel) return f.customLabel;
+    if (f.customPerMonth) return `${f.customPerMonth} visits per month`;
     if (f.customVisitsPerYear) return `${f.customVisitsPerYear} visits per year`;
     if (f.customIntervalDays) return `Every ${f.customIntervalDays} days`;
   }
@@ -71,10 +73,50 @@ export function visitsPerYear(f: FrequencySpec): number {
       return months * perMonth;
     }
     case "custom":
+      if (f.customPerMonth) return f.customPerMonth * 12;
       if (f.customVisitsPerYear) return f.customVisitsPerYear;
       if (f.customIntervalDays) return 365 / f.customIntervalDays;
       return 0;
   }
+}
+
+/** Agreement length in months for one program. */
+export const termMonthsOf = (pr: Pick<ServiceProgram, "termMonths">, contractMonths: number) => pr.termMonths ?? contractMonths;
+
+export interface VisitCount {
+  /** Null when the count can't be known without a start date or a confirmed number. */
+  visits: number | null;
+  /** calendar = exact from the month; dates = counted from a start date; standard = the usual yearly count; manual = entered. */
+  basis: "calendar" | "dates" | "standard" | "manual" | "unknown";
+  first?: string;
+  last?: string;
+  note: string;
+}
+
+const STANDARD: Partial<Record<FrequencySpec["kind"], number>> = { weekly: 52, biweekly: 26, five_day_weekly: 260 };
+const EVERY_MONTHS: Partial<Record<FrequencySpec["kind"], number>> = { bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 };
+
+/**
+ * Visits in a term. Two visits per month is 24 in 12 months. Weekly, every-two-week and seasonal
+ * schedules are counted from real dates when a start date is known; a weekly schedule is never
+ * turned into four visits a month.
+ */
+export function visitsInTerm(f: FrequencySpec, months: number, opts: { start?: string | null; manual?: number | null } = {}): VisitCount {
+  if (f.kind === "one_time") return { visits: 1, basis: "calendar", note: "One visit" };
+  if (opts.manual != null) return { visits: opts.manual, basis: "manual", note: "Entered by you" };
+  if (!Number.isInteger(months) || months < 1) return { visits: null, basis: "unknown", note: "Set the length of the agreement in months." };
+  const perMonth = visitsPerCalendarMonth(f);
+  if (perMonth && f.kind !== "seasonal") return { visits: perMonth * months, basis: "calendar", note: `${perMonth} a month × ${months} months` };
+  if (opts.start) {
+    const dates = generateVisitDates(f, opts.start, months);
+    return { visits: dates.length, basis: "dates", first: dates[0], last: dates.at(-1), note: dates.length ? `Counted from ${dates[0]} to ${dates.at(-1)}` : "No visits fall inside this term." };
+  }
+  const every = EVERY_MONTHS[f.kind];
+  if (every && months % every === 0) return { visits: months / every, basis: "calendar", note: `Every ${every} months for ${months} months` };
+  if (f.kind === "seasonal" && months % 12 === 0 && perMonth && f.seasonalMonths?.length) return { visits: f.seasonalMonths.length * perMonth * (months / 12), basis: "calendar", note: `${f.seasonalMonths.length} active months × ${perMonth} a month` };
+  const standard = STANDARD[f.kind] ?? (f.kind === "custom" ? f.customVisitsPerYear : undefined);
+  if (standard && months % 12 === 0) return { visits: standard * (months / 12), basis: "standard", note: `Usual count of ${standard} a year. Add a start date to count exact dates.` };
+  return { visits: null, basis: "unknown", note: "Add a start date, or enter the number of visits." };
 }
 
 /** Count of a weekday (0=Sun) in a month. */
@@ -101,14 +143,17 @@ function toISO(d: Date): string {
  */
 export function generateVisitDates(f: FrequencySpec, startISO: string, months = 12): string[] {
   const start = parseISODate(startISO);
-  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, start.getUTCDate()));
+  // The term ends on the same day of the month, or on the last day of a shorter month.
+  const lastDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months + 1, 0)).getUTCDate();
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, Math.min(start.getUTCDate(), lastDay)));
   const out: string[] = [];
   const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400000);
   const stepDays = (n: number) => {
     for (let d = start; d < end; d = addDays(d, n)) out.push(toISO(d));
   };
   const monthly = (everyMonths: number, daysOfMonth: number[]) => {
-    for (let i = 0; i < months; i += everyMonths) {
+    // One extra month: a term that starts mid-month ends mid-month, and visits before that day still count.
+    for (let i = 0; i <= months; i += everyMonths) {
       for (const dom of daysOfMonth) {
         const y = start.getUTCFullYear();
         const m = start.getUTCMonth() + i;
@@ -162,7 +207,12 @@ export function generateVisitDates(f: FrequencySpec, startISO: string, months = 
       return generateVisitDates(base, startISO, months).filter((iso) => active.has(Number(iso.slice(5, 7))));
     }
     case "custom":
-      if (f.customIntervalDays) stepDays(f.customIntervalDays);
+      if (f.customPerMonth) {
+        // Spread evenly inside each calendar month, starting on the first service day.
+        const gap = 28 / f.customPerMonth;
+        const base = Math.min(sd, 28) - 1;
+        monthly(1, Array.from({ length: f.customPerMonth }, (_, i) => (Math.floor(base + i * gap) % 28) + 1).sort((a, b) => a - b));
+      } else if (f.customIntervalDays) stepDays(f.customIntervalDays);
       else if (f.customVisitsPerYear) stepDays(Math.max(1, Math.round(365 / f.customVisitsPerYear)));
       break;
   }
@@ -196,15 +246,16 @@ export interface BillingPresentation {
  * Converts a per-visit price into the approved billing presentation.
  * Fixed-monthly is only produced when billing method is fixed_monthly AND approved.
  */
-export function presentBilling(perVisitCents: Cents, f: FrequencySpec, billing: BillingSpec): BillingPresentation {
+export function presentBilling(perVisitCents: Cents, f: FrequencySpec, billing: BillingSpec, statedMonthlyCents: Cents | null = null): BillingPresentation {
   const warnings: string[] = [];
   if (billing.method === "one_time" || f.kind === "one_time") {
     return { method: "one_time", customerLabel: "one-time service", perVisitCents, fixedMonthlyCents: null, formula: null, warnings };
   }
   if (billing.method === "fixed_monthly") {
     const vpy = visitsPerYear(f);
-    const monthly = roundCents((perVisitCents * vpy) / 12);
-    const formula = `${formatMoney(perVisitCents)} per visit × ${Number.isInteger(vpy) ? vpy : vpy.toFixed(2)} visits/yr ÷ 12 = ${formatMoney(monthly)} per month`;
+    // A monthly price that was stated is used exactly; it is never rebuilt from a rounded per-visit amount.
+    const monthly = statedMonthlyCents ?? roundCents((perVisitCents * vpy) / 12);
+    const formula = statedMonthlyCents != null ? `${formatMoney(monthly)} per month, as stated` : `${formatMoney(perVisitCents)} per visit × ${Number.isInteger(vpy) ? vpy : vpy.toFixed(2)} visits/yr ÷ 12 = ${formatMoney(monthly)} per month`;
     if (!billing.fixedMonthlyApproved) {
       warnings.push("Fixed-monthly billing has not been approved. The customer proposal will show per-visit pricing until it is approved.");
       return { method: "per_visit", customerLabel: "per completed service visit", perVisitCents, fixedMonthlyCents: null, formula, warnings };
