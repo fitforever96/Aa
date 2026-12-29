@@ -13,7 +13,9 @@ import { formatMoney } from "@/lib/engine/money";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { EngineTest } from "@/components/EngineTest";
+import { AIPicker } from "@/components/AIPicker";
 import { ClaudeKeySetup } from "@/components/ClaudeKeySetup";
+import { maySend, setAccess } from "@/lib/ai/who";
 import { IntroSoundToggle } from "@/components/IntroSoundToggle";
 import { readBackup, RestoreSheet, type BackupFile } from "@/components/settings/RestoreSheet";
 import type { Settings } from "@/lib/types";
@@ -38,6 +40,7 @@ export default function SettingsPage() {
   const s = useSettings();
   const ai = useAIStatus();
   const engine = useEngine();
+  const AI = engine.ai;
   const last = useAILast();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -80,7 +83,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" eyebrow="You, Claude and your data" back="/" />
+      <PageHeader title="Settings" eyebrow="You, your AI and your data" back="/" />
       <Page>
         <SectionTitle>You</SectionTitle>
         <div className="space-y-2.5">
@@ -115,9 +118,10 @@ export default function SettingsPage() {
         </div>
 
         <Anchor id="ai" />
-        <SectionTitle action={<ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />}>Claude</SectionTitle>
+        <SectionTitle action={<ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />}>Your AI</SectionTitle>
         <div className="space-y-2.5">
           <Card className="space-y-3">
+            <AIPicker />
             {ai?.mode === "server" ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="text-[14px]">Connected through your company’s server</div>
@@ -137,11 +141,11 @@ export default function SettingsPage() {
                 )}
               </p>
             )}
-            <Toggle checked={s.ai.consent} onChange={(v) => save((x) => void (x.ai.consent = v))} label="Send what I type and attach to Claude" description="It goes to Anthropic, the company behind Claude, when you press send. Without this Claude can’t write anything." />
+            <Toggle checked={maySend(s, AI.id)} onChange={(v) => save((x) => setAccess(x, AI.id, { consent: v }))} label={`Send what I type and attach to ${AI.name}`} description={`It goes to ${AI.recipient}, when you press send. Without this ${AI.name} can’t write anything.`} />
             {ai?.passcodeRequired && <TextField label="Access passcode" type="password" value={s.ai.accessToken} onChange={(v) => save((x) => void (x.ai.accessToken = v))} hint="From whoever set up your company’s server. Stays on this device and is never in a backup." />}
           </Card>
-          {ai?.configured && s.ai.consent && (
-            <More label="Check that everything works" note="A made-up customer goes through the whole app with real Claude">
+          {ai?.configured && maySend(s, AI.id) && (
+            <More label="Check that everything works" note={`A made-up customer goes through the whole app with real ${AI.name}`}>
               <EngineTest />
             </More>
           )}
@@ -149,10 +153,10 @@ export default function SettingsPage() {
             <ul className="space-y-2.5 text-[13.5px] leading-snug text-ink2">
               {[
                 "Your proposals, prices, photos and settings are kept on this device only. The app doesn’t copy them to a cloud and doesn’t encrypt them itself, so save a backup now and then.",
-                "Claude gets what you type and attach, the facts of the proposal you are working on, and your master memory when it is loaded. It never gets your hourly rate, your costs, your margin or your notes.",
+                `${AI.name} gets what you type and attach, the facts of the proposal you are working on, and your master memory when it is loaded. It never gets your hourly rate, your costs, your margin or your notes. The AI you didn’t pick gets nothing.`,
                 "Looking something up on the web sends the topic and a short description of the site.",
                 "Importing a file sends its text or the pages you choose.",
-                "Your Claude key stays on this device and is never in a backup. Anyone who can unlock this device could use it, so set a monthly spending limit in the Claude Console.",
+                `Your keys stay on this device and are never in a backup. Anyone who can unlock this device could use them, so set a monthly spending limit in the ${AI.console}.`,
               ].map((x) => (
                 <li key={x} className="flex gap-2.5">
                   <Check size={14} className="mt-0.5 shrink-0 text-ink3" /> {x}
@@ -160,10 +164,10 @@ export default function SettingsPage() {
               ))}
             </ul>
           </More>
-          <More label="Web lookups and who may write" note={`Web lookups ${s.ai.researchEnabled ? "on" : "off"}, ${engine.required ? "only Claude writes" : "the offline writer may write"}`}>
+          <More label="Web lookups and who may write" note={`Web lookups ${s.ai.researchEnabled ? "on" : "off"}, ${engine.required ? `only ${AI.name} writes` : "the offline writer may write"}`}>
             <div className="space-y-3">
-              <Toggle checked={s.ai.researchEnabled} onChange={(v) => save((x) => void (x.ai.researchEnabled = v))} label="Let Claude look things up on the web" description="orkin.com first, then EPA, CDC, USDA, OSHA and university extension sites." />
-              <Toggle checked={engine.required} onChange={(v) => save((x) => void (x.ai.requireClaude = v))} label="Only Claude writes" description="If Claude can’t answer, your request is kept and nothing is written in its place. Leave this on." />
+              <Toggle checked={s.ai.researchEnabled} onChange={(v) => save((x) => void (x.ai.researchEnabled = v))} label={`Let ${AI.name} look things up on the web`} description="orkin.com first, then EPA, CDC, USDA, OSHA and university extension sites." />
+              <Toggle checked={engine.required} onChange={(v) => save((x) => void (x.ai.requireClaude = v))} label={`Only ${AI.name} writes`} description={`If ${AI.name} can’t answer, your request is kept and nothing is written in its place. Leave this on.`} />
             </div>
           </More>
         </div>
@@ -173,7 +177,7 @@ export default function SettingsPage() {
         <div className="space-y-2.5">
           <Card className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <p className="text-[14px] leading-snug">{memoryWords ? "Claude follows your master memory in everything it writes." : "Load your master memory, and Claude writes to your own standard."}</p>
+              <p className="text-[14px] leading-snug">{memoryWords ? `${AI.name} follows your master memory in everything it writes.` : `Load your master memory, and ${AI.name} writes to your own standard.`}</p>
               {memoryWords ? <Badge tone="ok">Loaded</Badge> : <Badge tone="warn">Not loaded</Badge>}
             </div>
             {!memoryWords && (
@@ -210,7 +214,7 @@ export default function SettingsPage() {
             <button className="btn-secondary" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={16} /> Restore a backup</button>
             <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" aria-label="Backup file" onChange={(e) => void choose(e.target.files?.[0])} />
           </div>
-          <p className="text-[12.5px] leading-snug text-ink3">The file isn’t encrypted and holds customers and prices, so keep it somewhere protected. Your Claude key, costs and profit worksheets are never in it.</p>
+          <p className="text-[12.5px] leading-snug text-ink3">The file isn’t encrypted and holds customers and prices, so keep it somewhere protected. Your AI keys, costs and profit worksheets are never in it.</p>
         </Card>
         <RestoreSheet file={file} onClose={() => setFile(null)} />
 
@@ -274,7 +278,7 @@ export default function SettingsPage() {
             <ol className="space-y-2 text-[13.5px] leading-relaxed text-ink2">
               <li>1. Open this page in Safari.</li>
               <li>2. Tap Share, then Add to Home Screen.</li>
-              <li>3. Open Proposal Studio from its icon. The icon keeps its own data, so connect Claude there, or save a backup in Safari and restore it in the app.</li>
+              <li>3. Open Proposal Studio from its icon. The icon keeps its own data, so connect your AI there, or save a backup in Safari and restore it in the app.</li>
             </ol>
           </More>
         </div>

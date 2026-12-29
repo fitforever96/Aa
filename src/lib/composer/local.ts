@@ -35,7 +35,7 @@ const context = (deps: BuildDeps) => ({ settings: deps.settings, capabilities: d
 export function localNew(request: string, files: string[], length: LengthAsk, deps: BuildDeps): LocalTurn {
   const q = buildQuickProposal(parseBrief([request, ...files].join("\n\n")), deps);
   setLength(q.proposal, lengthAsked(request, false) ?? length, true);
-  return { proposal: q.proposal, reply: "Built with the offline engine from your words. Connect Claude for research, findings and custom writing.", assumptions: [...q.plan.assumptions, ...(q.priceNote ? [q.priceNote] : [])], questions: q.questions, notes: [] };
+  return { proposal: q.proposal, reply: "Built with the offline engine from your words. Connect an AI for research, findings and custom writing.", assumptions: [...q.plan.assumptions, ...(q.priceNote ? [q.priceNote] : [])], questions: q.questions, notes: [] };
 }
 
 /** Commands about the document itself. Everything about the deal is read as directions instead. */
@@ -104,7 +104,7 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
   const ask = customerAsk(request);
   return {
     proposal: p,
-    reply: changed ? "Done with the offline engine." : read.questions.length ? "One answer is needed before the quote can change." : ask ? "That reads like a request from the customer, so the quote is unchanged. Open Negotiate to compare your options." : read.applied.length || readFacts(text).length ? "The quote already matches those instructions." : rewrite ? "Rewriting text needs Claude, so nothing was changed. The offline engine can change prices, schedule, devices, coverage, terms, length and cover. You can also edit a section by hand." : "The offline engine can change prices, schedule, devices, coverage, terms, length and cover. Connect Claude for anything else.",
+    reply: changed ? "Done with the offline engine." : read.questions.length ? "One answer is needed before the quote can change." : ask ? "That reads like a request from the customer, so the quote is unchanged. Open Negotiate to compare your options." : read.applied.length || readFacts(text).length ? "The quote already matches those instructions." : rewrite ? "Rewriting text needs Claude or OpenAI, so nothing was changed. The offline engine can change prices, schedule, devices, coverage, terms, length and cover. You can also edit a section by hand." : "The offline engine can change prices, schedule, devices, coverage, terms, length and cover. Connect Claude for anything else.",
     assumptions: [],
     questions: read.questions,
     notes: [...removed, ...(changed && ask ? ["Part of that reads like a request from the customer. It was not applied. Open Negotiate to compare your options."] : []), ...(normalizeNumberWords(text).match(/\$\s?[\d,.]+\s*(?:an|per|\/)\s*(?:hour|hr)\b/i) && !parsed.some((o) => o.op === "set_labor_rate") ? ["An hourly rate is a cost, not a price, so it was not put on the quote."] : [])],

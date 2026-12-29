@@ -8,7 +8,7 @@ import { ClaudeFix } from "@/components/ClaudeFix";
 import { PageViewer } from "@/components/PageViewer";
 import { Badge, Callout, Card, More, Page, PageHeader, SectionTitle, Spinner, Toggle } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { aiFetch, shareOrDownload, safeFileName, useAIStatus, useEngine, useSettings } from "@/lib/client";
+import { aiFetch, shareOrDownload, safeFileName, useAIStatus, useEngine, useSettings, useAI } from "@/lib/client";
 import { asFault, type Fault } from "@/lib/ai/meta";
 import { refuseConflicts } from "@/lib/qc";
 import { IMPORT_ACCEPT, pdfPagesToPng, readImportFile, type ReadResult } from "@/lib/import/files";
@@ -63,6 +63,7 @@ function ItemRow<T>({ it, render, onToggle }: { it: ExtractedItem<T>; render: (v
 }
 
 export default function ImportPage() {
+  const AI = useAI().name;
   const router = useRouter();
   const toast = useToast();
   const settings = useSettings();
@@ -115,7 +116,7 @@ export default function ImportPage() {
       const body = ocr ? { fileName: file.name, images: await pdfPagesToPng(read.bytes, 6) } : { fileName: file.name, text: read.text.slice(0, 280000) };
       const r = await aiFetch<{ extraction: unknown; method: "ai_text" | "ai_ocr" }>("/api/ai/extract", body, settings);
       setX(fromAI(r.extraction, r.method));
-      toast("Claude has read it. Compare what was found with the document.", "ok");
+      toast(`${AI} has read it. Compare what was found with the document.`, "ok");
     } catch (e) {
       setProblem({ fault: asFault(e), pages: ocr });
     } finally {
@@ -206,15 +207,15 @@ export default function ImportPage() {
           </label>
           {sparse && (
             <Callout tone="warn" title="This looks like a scan">
-              There is hardly any text in it to read. {engine.ready ? "Let Claude read the pages below, then compare every value." : "Connect Claude in Settings to have the pages read."}
+              There is hardly any text in it to read. {engine.ready ? `Let ${AI} read the pages below, then compare every value.` : `Connect ${AI} in Settings to have the pages read.`}
             </Callout>
           )}
           {read && ai?.configured && (
             <div className="space-y-2">
-              <p className="text-[13px] leading-snug text-ink2">{x?.method.startsWith("ai") ? "Claude has read this document." : "Claude finds more than this device can, above all in tables. The text goes to Claude when you tap."}</p>
+              <p className="text-[13px] leading-snug text-ink2">{x?.method.startsWith("ai") ? `${AI} has read this document.` : `${AI} finds more than this device can, above all in tables. The text goes to ${AI} when you tap.`}</p>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-secondary" disabled={!!busy || engine.blocked != null} onClick={() => void runAI(sparse)}>
-                  {busy === "ai" || (busy === "ocr" && sparse) ? <Spinner size={14} /> : <Sparkles size={15} />} {x?.method.startsWith("ai") ? "Read it again" : "Have Claude read it"}
+                  {busy === "ai" || (busy === "ocr" && sparse) ? <Spinner size={14} /> : <Sparkles size={15} />} {x?.method.startsWith("ai") ? "Read it again" : `Have ${AI} read it`}
                 </button>
                 {read.kind === "pdf" && !sparse && (
                   <button className="btn-ghost" disabled={!!busy || engine.blocked != null} onClick={() => void runAI(true)}>

@@ -6,7 +6,7 @@ import clsx from "clsx";
 import { Check, ExternalLink, Search, X } from "lucide-react";
 import { Badge, Callout, More, Spinner, TextArea } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { aiFetch, useAIStatus, useSettings } from "@/lib/client";
+import { aiFetch, useAIStatus, useSettings, useAI } from "@/lib/client";
 import { nowISO, uid } from "@/lib/ids";
 import type { ResearchFinding } from "@/lib/types";
 import { suggestedResearchTopics, writerContext } from "@/lib/writer/aiPayload";
@@ -14,6 +14,7 @@ import type { StepProps } from "./types";
 
 /** Facts from public sources. Nothing found here reaches the customer before the rep accepts it. */
 export function ResearchCard({ proposal: p, update }: Pick<StepProps, "proposal" | "update">) {
+  const AI = useAI().name;
   const settings = useSettings();
   const ai = useAIStatus();
   const toast = useToast();
@@ -44,7 +45,7 @@ export function ResearchCard({ proposal: p, update }: Pick<StepProps, "proposal"
     <More label="Research" note={p.research.length ? `${p.research.length} found, ${accepted} accepted` : "Facts about the pest or the site, with sources"}>
       <div className="space-y-3">
           {!ai?.research ? (
-            <Callout>Live research needs Claude. <Link href="/settings#ai" className="font-semibold text-red">Connect Claude in Settings</Link>. No research has been performed, and the app will not claim otherwise.</Callout>
+            <Callout>Live research needs {AI}. <Link href="/settings#ai" className="font-semibold text-red">Connect {AI} in Settings</Link>. No research has been performed, and the app will not claim otherwise.</Callout>
           ) : (
             <>
               <TextArea rows={3} value={topics} onChange={setTopics} placeholder={suggestedResearchTopics(p).join("\n")} hint="One topic per line. Orkin Commercial is consulted first, then EPA, CDC, USDA, OSHA and university extension sources." />

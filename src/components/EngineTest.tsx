@@ -6,15 +6,17 @@ import { Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { BUILD_ID } from "@/lib/build";
 import { TRIAL_LABEL, type TrialLine, type TrialReport, type TrialStep } from "@/lib/composer/trial";
+import { useAI } from "@/lib/client";
 
 const STEPS = Object.keys(TRIAL_LABEL) as TrialStep[];
 
 /** Everything the result says, without a word about a customer and without the key. */
 const asText = (r: TrialReport) =>
-  [`Proposal Studio check, ${new Date(r.at).toLocaleString("en-US")}`, `Build ${BUILD_ID} · ${r.model ?? "no answer from Claude"} · ${r.memory === "master" ? "your master memory" : "standard writing rules"}`, ...r.lines.map((l) => `${l.ok ? "Passed" : "Failed"}: ${TRIAL_LABEL[l.step]} (${l.secs} s). ${l.detail}`)].join("\n");
+  [`Proposal Studio check, ${new Date(r.at).toLocaleString("en-US")}`, `Build ${BUILD_ID} · ${r.model ?? "no answer"} · ${r.memory === "master" ? "your master memory" : "standard writing rules"}`, ...r.lines.map((l) => `${l.ok ? "Passed" : "Failed"}: ${TRIAL_LABEL[l.step]} (${l.secs} s). ${l.detail}`)].join("\n");
 
 /** One tap: a made-up job goes through real Claude, the PDF and the Negotiation Assistant, and is deleted again. */
 export function EngineTest() {
+  const AI = useAI().name;
   const toast = useToast();
   const [at, setAt] = useState<TrialStep | null>(null);
   const [lines, setLines] = useState<TrialLine[]>([]);
@@ -47,7 +49,7 @@ export function EngineTest() {
 
   return (
     <div className="space-y-3">
-      <p className="text-[13.5px] leading-snug text-ink2">A made-up customer goes through the whole app with real Claude and is deleted afterwards. It takes about a minute. Keep this screen open.</p>
+      <p className="text-[13.5px] leading-snug text-ink2">A made-up customer goes through the whole app with real {AI} and is deleted afterwards. It takes about a minute. Keep this screen open.</p>
       {(at || lines.length > 0) && (
         <ul className="space-y-2.5" aria-live="polite" data-testid="check-lines">
           {STEPS.map((s) => {

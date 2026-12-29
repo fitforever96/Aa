@@ -9,12 +9,13 @@ import { IntakePreview } from "@/components/IntakePreview";
 import { parseIntake, type IntakeExtraction } from "@/lib/commands/parse";
 import { createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
-import { aiFetch, useEngine, useSettings } from "@/lib/client";
+import { aiFetch, useEngine, useSettings, useAI } from "@/lib/client";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
 import { useToast } from "@/components/shell/Toast";
 import type { ServiceCategory } from "@/lib/types";
 
 function NewProposalInner() {
+  const AI = useAI().name;
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
@@ -67,7 +68,7 @@ function NewProposalInner() {
           />
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn-secondary" disabled={!text.trim() || !!busy || (claude && !engine.ready)} onClick={() => (claude ? void interpretWithAI() : setIntake(parseIntake(text)))}>
-              {busy === "ai" ? <Spinner /> : <Wand2 size={16} />} {busy === "ai" ? "Claude is reading" : "Extract details"}
+              {busy === "ai" ? <Spinner /> : <Wand2 size={16} />} {busy === "ai" ? `${AI} is reading` : "Extract details"}
             </button>
             {claude && <ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />}
           </div>

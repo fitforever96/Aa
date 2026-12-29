@@ -8,7 +8,7 @@ import { haptic } from "@/lib/motion";
 import { playUi, prepareUiSounds, type UiSound } from "@/lib/chime";
 import { BookOpen, Calculator, FolderOpen, Home, Plus, Settings as Cog, WifiOff } from "lucide-react";
 import { ToastProvider } from "./Toast";
-import { useKeepConnected, useOnline, useSeeded, useSettings } from "@/lib/client";
+import { useKeepConnected, useOnline, useSeeded, useSettings, useAI } from "@/lib/client";
 import { Wordmark } from "../ui";
 import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
@@ -36,6 +36,7 @@ function active(path: string, href: string) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const AI = useAI().name;
   const path = usePathname() || "/";
   const { ready, error } = useSeeded();
   const settings = useSettings();
@@ -138,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!online && (
           <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
             <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
-              <WifiOff size={13} /> No internet. Claude reconnects on its own.
+              <WifiOff size={13} /> No internet. {AI} reconnects on its own.
             </div>
           </div>
         )}

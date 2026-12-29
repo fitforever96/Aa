@@ -18,7 +18,7 @@ import { db, restoreVersion, snapshotVersion } from "@/lib/db";
 import { styleDocId, styleDocOf } from "@/lib/style";
 import { StyleNotesSheet } from "@/components/knowledge/StyleSheet";
 import { approvalState, changeStatus, STATUS_LABEL } from "@/lib/actions";
-import { relTime, safeFileName, shareOrDownload } from "@/lib/client";
+import { relTime, safeFileName, shareOrDownload, useAI } from "@/lib/client";
 import { movesFromFinding } from "@/lib/negotiation/moves";
 import { handoffState, type HandoffState } from "@/lib/ops/store";
 import { openQuestion } from "@/lib/quote/understood";
@@ -36,6 +36,7 @@ const PATH: ProposalStatus[] = ["draft", "approved", "sent", "active"];
 const ASIDE: ProposalStatus[] = ["in_review", "awaiting_approval", "archived"];
 
 export function StepReview(props: StepProps) {
+  const AI = useAI().name;
   const { proposal: p, update, commit, goStep, negotiate } = props;
   const toast = useToast();
   const doc = useCustomerPdf(p, { width: 820 });
@@ -183,7 +184,7 @@ export function StepReview(props: StepProps) {
         <More label="Notes for yourself" note={p.internalNotes.trim() || "Never in the customer PDF"} start={!!p.internalNotes.trim()}>
           <TextArea label="Never in the customer PDF" rows={3} value={p.internalNotes} onChange={(v) => update((d) => void (d.internalNotes = v))} />
         </More>
-        <More label="Earlier versions" note={versions?.length ? `${versions.length} saved, the last one ${relTime(versions[0].createdAt)}` : "Saved by themselves before every change by Claude, every export and every approval"}>
+        <More label="Earlier versions" note={versions?.length ? `${versions.length} saved, the last one ${relTime(versions[0].createdAt)}` : `Saved by themselves before every change by ${AI}, every export and every approval`}>
           <div className="flex items-end gap-2">
             <TextField className="min-w-0 flex-1" label="Name this version (optional)" value={label} onChange={setLabel} />
             <button
@@ -197,7 +198,7 @@ export function StepReview(props: StepProps) {
               <Save size={15} /> Save version
             </button>
           </div>
-          <p className="mt-1.5 text-[12px] leading-snug text-ink3">Versions are also saved by themselves before every change by Claude, every export and every approval.</p>
+          <p className="mt-1.5 text-[12px] leading-snug text-ink3">Versions are also saved by themselves before every change by {AI}, every export and every approval.</p>
           {!!versions?.length && (
             <ul className="divide-hair mt-3 border-t hairline">
               {(allVersions ? versions : versions.slice(0, 3)).map((v) => (

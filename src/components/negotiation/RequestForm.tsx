@@ -3,7 +3,7 @@
 import { RotateCcw } from "lucide-react";
 import { ClaudeFix, useKeyHere } from "@/components/ClaudeFix";
 import { Callout, Card, MoneyField, NumberField, Segmented, Select, Spinner, TextArea } from "@/components/ui";
-import { NEEDS_SETUP } from "@/lib/client";
+import { NEEDS_SETUP, useAI } from "@/lib/client";
 import { fault, type Fault } from "@/lib/ai/meta";
 import { pricesOf, priceText } from "@/lib/negotiation/moves";
 import type { Way } from "@/lib/negotiation/store";
@@ -42,6 +42,7 @@ export function ClaudeProblem({ f, onRetry, instead, onInstead, note }: { f: Fau
 
 /** Three ways to say what was asked: the customer's own message, a discount, or a change in the rep's words. */
 export function RequestForm({ p, n }: { p: Proposal; n: Negotiation }) {
+  const AI = useAI().name;
   const t = n.talk!;
   const all = pricesOf(p);
   const one = all.find((c) => c.id === t.off.chargeId) ?? (all.length === 1 ? all[0] : undefined);
@@ -54,8 +55,8 @@ export function RequestForm({ p, n }: { p: Proposal; n: Negotiation }) {
         {t.way === "message" && <TextArea label="What did the customer write?" rows={5} value={t.message} onChange={(v) => n.update((x) => void (x.message = v))} placeholder="Paste their message here." />}
         {t.way === "change" && (
           <div>
-            <TextArea label="What do they want to change?" rows={4} value={t.message} onChange={(v) => n.update((x) => void (x.message = v))} placeholder="For example: weekly visits, 20 more stations, or a longer agreement." hint="Leave out your costs and margin. These words go to Claude." />
-            {n.leak && <p className="mt-1.5 text-[13px] leading-snug text-warn">“{n.leak}” is internal. Take it out before this goes to Claude.</p>}
+            <TextArea label="What do they want to change?" rows={4} value={t.message} onChange={(v) => n.update((x) => void (x.message = v))} placeholder="For example: weekly visits, 20 more stations, or a longer agreement." hint={`Leave out your costs and margin. These words go to ${AI}.`} />
+            {n.leak && <p className="mt-1.5 text-[13px] leading-snug text-warn">“{n.leak}” is internal. Take it out before this goes to {AI}.</p>}
           </div>
         )}
         {t.way === "discount" && (
@@ -73,14 +74,14 @@ export function RequestForm({ p, n }: { p: Proposal; n: Negotiation }) {
       </Card>
       {n.reading && (
         <div role="status" className="flex items-center gap-3 rounded-xl border hairline px-4 py-3 text-[14px]">
-          <Spinner size={16} /> <span className="flex-1">Claude is reading the request</span>
+          <Spinner size={16} /> <span className="flex-1">{AI} is reading the request</span>
           <button className="btn-ghost btn-sm" onClick={n.stop}>
             Stop
           </button>
         </div>
       )}
       {!n.reading && (n.problem || (t.way !== "discount" && n.engine.known && n.engine.blocked)) && (
-        <ClaudeProblem f={n.problem ?? fault(n.engine.blocked!)} onRetry={() => void n.read()} instead="Read it on this device instead" onInstead={() => void n.read({ local: true })} note="Without Claude the app understands plain requests only. This applies to this request only." />
+        <ClaudeProblem f={n.problem ?? fault(n.engine.blocked!, "", null, n.engine.ai.id)} onRetry={() => void n.read()} instead="Read it on this device instead" onInstead={() => void n.read({ local: true })} note={`Without ${AI} the app understands plain requests only. This applies to this request only.`} />
       )}
     </div>
   );

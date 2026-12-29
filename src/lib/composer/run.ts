@@ -429,7 +429,7 @@ export async function rewriteBlock(opts: { proposalId: ID; blockId: ID; title: s
   }
   if (opts.signal?.aborted) throw new TurnError(fault("cancelled"));
   const f = finalizeAIStory(r.data, p, sections, { mode: "section", request: opts.instruction, prev, section: opts.blockId, photos: photosOf(prev), mentioned: comparableAmounts(p, said), numbers: new Set([...said, JSON.stringify(body.facts), ...addedLines(p, sections)].flatMap(numbersIn)) });
-  if (JSON.stringify(f.story.blocks) === JSON.stringify(prev.blocks)) throw new TurnError({ ...fault("invalid"), message: f.removed.length ? "Claude's new wording didn't fit the quote, so the section was left as it was." : "Claude kept this section as it was.", action: f.removed[0] ?? "Say what you want changed, then try again." });
+  if (JSON.stringify(f.story.blocks) === JSON.stringify(prev.blocks)) throw new TurnError({ ...fault("invalid"), message: f.removed.length ? "The new wording didn't fit the quote, so the section was left as it was." : "This section was kept as it was.", action: f.removed[0] ?? "Say what you want changed, then try again." });
   p.story = f.story;
   const calls = r.meta ? [r.meta] : [];
   // The pages stay as they are unless they no longer hold the text. The new wording is good either way.

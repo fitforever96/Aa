@@ -21,7 +21,7 @@ interface Page {
   route(url: string, handler: (route: Route) => Promise<void>): Promise<unknown>;
 }
 
-const GOOD = ["sk", "ant", "api03", "simulated"].join("-");
+const GOOD = [["sk", "ant", "api03", "simulated"].join("-"), ["sk", "proj", "simulated"].join("-")];
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
@@ -217,23 +217,28 @@ export const answerFor = (format: Record<string, unknown> | undefined, text: str
 };
 
 export async function simulate(page: Page, api: string) {
+  const openai = api.includes("openai");
   await page.route(`${api}**`, async (route) => {
     const req = route.request();
-    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*", "request-id": `req_simulated_${++n}` };
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*", [openai ? "x-request-id" : "request-id"]: `req_simulated_${++n}` };
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     const sent = req.headers();
-    if ((sent["x-api-key"] ?? sent.authorization?.replace(/^Bearer /, "")) !== GOOD) return route.fulfill({ status: 401, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
+    if ((sent["x-api-key"] ?? sent.authorization?.replace(/^Bearer /, "") ?? "") !== GOOD[openai ? 1 : 0]) return route.fulfill({ status: 401, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
     if (req.method() === "GET") return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "model", id: "simulated", display_name: "Simulated", created_at: "2026-01-01T00:00:00Z" }) });
     const body = JSON.parse(req.postData() ?? "{}");
-    const last = body.messages?.at(-1)?.content ?? "";
-    const said: string = typeof last === "string" ? last : last.filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("\n");
-    const schema = body.output_config?.format?.schema;
+    const last = body.messages?.at(-1)?.content ?? (typeof body.input === "string" ? body.input : body.input?.at(-1)?.content) ?? "";
+    const said: string = typeof last === "string" ? last : last.filter((b: { type: string }) => /^(input_)?text$/.test(b.type)).map((b: { text: string }) => b.text).join("\n");
+    const schema = (body.output_config ?? body.text)?.format?.schema;
     const answer = answerFor(schema, said);
     const text = schema ? JSON.stringify(answer ?? {}) : body.tools ? "No lookup in a simulated run." : "ready";
     const message = { id: `msg_simulated_${n}`, type: "message", role: "assistant", model: `${body.model} (simulated)`, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1 } };
     if (!body.stream) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ ...message, content: [{ type: "text", text }], stop_reason: "end_turn" }) });
     const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
     await new Promise((r) => setTimeout(r, 400));
+    if (openai) {
+      const response = { id: `resp_simulated_${n}`, object: "response", model: `${body.model} (simulated)`, status: "completed", error: null, incomplete_details: null, output: [{ type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 200, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 1200 } };
+      return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: ev("response.created", { response: { ...response, status: "in_progress", output: [] } }) + ev("response.output_text.delta", { delta: text }) + ev("response.completed", { response }) });
+    }
     return route.fulfill({
       status: 200,
       headers: { ...cors, "content-type": "text/event-stream" },

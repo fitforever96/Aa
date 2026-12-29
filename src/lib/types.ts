@@ -1054,13 +1054,17 @@ export interface Settings {
   defaultExclusions: string[];
   guarantee: { includeByDefault: boolean };
   ai: {
-    /** Explicit authorization to send proposal content to the configured AI provider. */
+    /** Which AI writes. Claude unless the rep picked the other one; the app never changes it by itself. */
+    use?: "claude" | "openai";
+    /** Explicit authorization to send proposal content to Claude. */
     consent: boolean;
     accessToken: string;
     /** Claude API key for on-device mode. Stored only on this device; excluded from backups. */
     apiKey?: string;
+    /** The same two for OpenAI: its own key, under the same rules, and its own authorization. */
+    openai?: { key: string; consent: boolean };
     researchEnabled: boolean;
-    /** Only Claude may write or revise. On unless it was switched off. */
+    /** Only the chosen AI may write or revise. On unless it was switched off. */
     requireClaude?: boolean;
   };
   recentTemplates: string[];

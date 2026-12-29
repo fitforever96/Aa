@@ -8,6 +8,7 @@ import { asFault, type Fault } from "@/lib/ai/meta";
 import { db, getSettings } from "@/lib/db";
 import { cleanStyle, isEmpty, learnStyle } from "@/lib/style";
 import type { KnowledgeDoc, StyleNotes } from "@/lib/types";
+import { useAI } from "@/lib/client";
 
 const FIELDS = [
   ["outline", "The order", "One part per line"],
@@ -20,6 +21,7 @@ const FIELDS = [
  * `text` is read once. For a proposal made in the app only the notes are kept, never its text.
  */
 export function StyleNotesSheet({ doc, text, onClose }: { doc: KnowledgeDoc; text: string; onClose: () => void }) {
+  const AI = useAI().name;
   const toast = useToast();
   const [s, setS] = useState<StyleNotes | null>(doc.style ?? null);
   const [fault, setFault] = useState<Fault | null>(null);
@@ -43,7 +45,7 @@ export function StyleNotesSheet({ doc, text, onClose }: { doc: KnowledgeDoc; tex
     const clean = cleanStyle({ ...s, outline: lines(s.outline), sentences: lines(s.sentences), look: lines(s.look) }, text);
     await db().knowledge.put({ ...((await db().knowledge.get(doc.id)) ?? doc), style: { ...clean, on, at: new Date().toISOString() } });
     const lost = s.outline.length + s.sentences.length + s.look.length > clean.outline.length + clean.sentences.length + clean.look.length;
-    toast(on ? (lost ? "Saved. Lines with a name, a number or a promise were left out." : "Saved. Claude follows it for jobs like this one.") : "Turned off. Nothing uses it.", "ok");
+    toast(on ? (lost ? "Saved. Lines with a name, a number or a promise were left out." : `Saved. ${AI} follows it for jobs like this one.`) : "Turned off. Nothing uses it.", "ok");
     onClose();
   };
   return (
@@ -76,7 +78,7 @@ export function StyleNotesSheet({ doc, text, onClose }: { doc: KnowledgeDoc; tex
           </Callout>
         ) : !s ? (
           <div className="flex items-center gap-3 py-6 text-[14px] text-ink2" role="status">
-            <Spinner /> Claude is reading how it’s written
+            <Spinner /> {AI} is reading how it’s written
           </div>
         ) : isEmpty(s) ? (
           <Callout title="Nothing to go by">There isn’t enough text in it to learn a style from.</Callout>

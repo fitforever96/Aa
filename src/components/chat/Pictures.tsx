@@ -7,7 +7,7 @@ import { ChevronDown, ImagePlus } from "lucide-react";
 import { Badge, Callout, Select, Sheet, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
-import { useEngine } from "@/lib/client";
+import { useEngine, useAI } from "@/lib/client";
 import { addPicture, choosePicture, deletePicture, describePicture, lookAtNew, markPicture, placePicture } from "@/lib/composer/pictures";
 import { findingsOf } from "@/lib/composer/facts";
 import { db } from "@/lib/db";
@@ -63,6 +63,7 @@ export function PicturesRow({ proposal, used, commit }: { proposal: Proposal; us
 
 /** Every picture with what it shows and where it is used. The rep's choice always wins, except that food and products are never printed. */
 export function PictureList({ proposal: p, used: printed, commit = alone, onAdded }: { proposal: Proposal; /** From the finished PDF, where there is one. */ used: Used | null; commit?: Commit; onAdded?: (list: Asset[]) => void }) {
+  const AI = useAI().name;
   const list = usePictures(p.id);
   const used = printed ?? usedIn(p, list);
   const engine = useEngine();
@@ -77,7 +78,7 @@ export function PictureList({ proposal: p, used: printed, commit = alone, onAdde
     try {
       await lookAtNew(p.id);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Claude couldn’t look at the pictures. Try again.", "error");
+      toast(e instanceof Error ? e.message : `${AI} couldn’t look at the pictures. Try again.`, "error");
     } finally {
       setBusy(false);
     }
@@ -99,7 +100,7 @@ export function PictureList({ proposal: p, used: printed, commit = alone, onAdde
 
   return (
     <div className="space-y-3">
-      <p className="text-[13px] leading-snug text-ink2">Claude uses the pictures that prove a point. Food, products and stock pictures are never printed.</p>
+      <p className="text-[13px] leading-snug text-ink2">{AI} uses the pictures that prove a point. Food, products and stock pictures are never printed.</p>
       {fresh > 0 && (
         <Callout tone="info">
           <span className="flex flex-wrap items-center justify-between gap-2">
@@ -136,6 +137,7 @@ export function PictureList({ proposal: p, used: printed, commit = alone, onAdde
 const SUBJECTS = Object.entries(SUBJECT_LABEL).map(([value, label]) => ({ value: value as PictureSubject, label }));
 
 function Picture({ p, asset: a, name, used, open, onToggle, commit }: { p: Proposal; asset: Asset; name: string; used: Used | null; open: boolean; onToggle: () => void; commit: Commit }) {
+  const AI = useAI().name;
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [finding, setFinding] = useState("");
@@ -217,7 +219,7 @@ function Picture({ p, asset: a, name, used, open, onToggle, commit }: { p: Propo
           ) : (
             <div className="flex flex-wrap gap-2">
               {no === "you left it out" ? (
-                <button className="btn-secondary btn-sm" disabled={busy} onClick={() => void run(() => choosePicture(p.id, a.id, name, "auto"), "Claude may use it again.")}>
+                <button className="btn-secondary btn-sm" disabled={busy} onClick={() => void run(() => choosePicture(p.id, a.id, name, "auto"), `${AI} may use it again.`)}>
                   Allow it again
                 </button>
               ) : (

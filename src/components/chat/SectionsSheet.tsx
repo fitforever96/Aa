@@ -11,6 +11,7 @@ import { rewriteBlock, TurnError } from "@/lib/composer/run";
 import { isAppBlock } from "@/lib/story/blocks";
 import type { EngineState } from "@/lib/client";
 import type { Proposal, StoryBlock } from "@/lib/types";
+import { useAI } from "@/lib/client";
 
 const APP: Record<string, string> = { options: "Optional service", schedules: "Site schedule", guarantee: "Guarantee wording", terms: "Responsibilities and exclusions", prices: "Price summary", next: "Next step", sources: "Sources" };
 
@@ -43,6 +44,7 @@ export function SectionsSheet({ proposal, open, onClose, engine, commit = alone 
 }
 
 function Section({ block, proposal, open, onToggle, engine, commit }: { block: StoryBlock; proposal: Proposal; open: boolean; onToggle: () => void; engine: EngineState; commit: Commit }) {
+  const AI = useAI().name;
   const toast = useToast();
   const [ask, setAsk] = useState("");
   const [draft, setDraft] = useState<StoryBlock | null>(null);
@@ -59,7 +61,7 @@ function Section({ block, proposal, open, onToggle, engine, commit }: { block: S
   const lock = async () => {
     try {
       await commit(() => lockBlock(proposal.id, block.id!, !block.locked));
-      toast(block.locked ? "Unlocked." : "Locked. Claude won’t change this section.", "ok");
+      toast(block.locked ? "Unlocked." : `Locked. ${AI} won’t change this section.`, "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't change the lock.", "error");
     }
@@ -130,9 +132,9 @@ function Section({ block, proposal, open, onToggle, engine, commit }: { block: S
                 </label>
                 <textarea id={`ask-${block.id}`} className="input resize-y leading-relaxed" rows={2} value={ask} placeholder="What should be different? For example: shorter, and lead with the loading docks." onChange={(e) => setAsk(e.target.value)} />
                 <button className="btn-primary mt-2 !py-2.5 text-[13.5px]" disabled={!!busy || !engine.ready} onClick={() => void rewrite()}>
-                  {busy === "rewrite" ? <Spinner size={14} /> : <Sparkles size={15} />} {busy === "rewrite" ? "Claude is writing" : "Rewrite with Claude"}
+                  {busy === "rewrite" ? <Spinner size={14} /> : <Sparkles size={15} />} {busy === "rewrite" ? `${AI} is writing` : `Rewrite with ${AI}`}
                 </button>
-                {!engine.ready && <p className="mt-1.5 text-[12px] text-ink3">Claude isn’t connected. You can still edit the words below.</p>}
+                {!engine.ready && <p className="mt-1.5 text-[12px] text-ink3">{AI} isn’t connected. You can still edit the words below.</p>}
               </div>
               <div className="space-y-2.5 border-t hairline pt-3">
                 {blockFields(shown).map((f) => (

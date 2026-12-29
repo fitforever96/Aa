@@ -43,7 +43,7 @@ export async function writeReplies(call: Call, p: Proposal, c: Comparison, messa
     meta = r.meta ?? meta;
     for (const x of list) {
       const text = (r.data.replies.find((y) => y.path === x.id)?.text ?? "").replace(/\s*—\s*/g, ", ").trim();
-      const issue = text ? replyIssues(fillPrice(text, x), x, c.keep, message)[0] : { say: "Claude left this reply out.", fix: `Write the ${x.id} reply.` };
+      const issue = text ? replyIssues(fillPrice(text, x), x, c.keep, message)[0] : { say: "This reply was left out.", fix: `Write the ${x.id} reply.` };
       if (issue) fix.push(issue.fix);
       replies[x.id] = issue ? { text: "", why: issue.say } : { text };
     }

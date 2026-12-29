@@ -21,7 +21,7 @@ import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
 import { ProfitSheet } from "@/components/profit/ProfitSheet";
 import { movesFromFinding } from "@/lib/negotiation/moves";
-import { AssistantCard, AssistantShell, REFRESH_STEPS, stepsFor, WorkingCard, type Working } from "@/components/chat/Reply";
+import { AssistantCard, AssistantShell, refreshSteps, stepsFor, WorkingCard, type Working } from "@/components/chat/Reply";
 import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
 import { useKeyboardInset } from "@/components/dialog";
 import { pickLength } from "@/components/LengthPicker";
@@ -29,7 +29,7 @@ import { Card, PageHeader, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { getRecognition, type Rec } from "@/components/VoiceInput";
 import { db, restoreVersion, saveProposal } from "@/lib/db";
-import { useEngine, type EngineState } from "@/lib/client";
+import { useEngine, type EngineState, useAI } from "@/lib/client";
 import { fault } from "@/lib/ai/meta";
 import { EXAMPLES } from "@/lib/examples";
 import { LENGTH_REQUEST } from "@/lib/composer/length";
@@ -52,6 +52,7 @@ export default function ComposePage() {
 }
 
 function Composer() {
+  const AI = useAI().name;
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
@@ -138,7 +139,7 @@ function Composer() {
       setAnswering(null);
     }
     if (!local && engine.blocked) {
-      const stopped = { ...turn, fault: fault(engine.blocked) };
+      const stopped = { ...turn, fault: fault(engine.blocked, "", null, engine.ai.id) };
       setFailed(stopped);
       return void keepPending(stopped);
     }
@@ -146,7 +147,7 @@ function Composer() {
     if (first) {
       if (!opts.soundPlayed) playBuildStart();
     } else unlockBuildSounds();
-    const steps = stepsFor(!local, first, !local && !turn.resume && wantsLookup(request, first));
+    const steps = stepsFor(local ? null : AI, first, !local && !turn.resume && wantsLookup(request, first));
     setFailed(null);
     setWorking({ request, attachments, steps, step: "read", first, startedAt: Date.now() });
     setFreshSince(Date.now() - 1000);
@@ -388,7 +389,7 @@ function Composer() {
           )}
           {busy && working && <UserBubble text={working.request} attachments={working.attachments.map((a) => ({ name: a.name, kind: a.kind }))} previews={working.attachments.map((a) => a.preview)} />}
           {busy && working && !working.first && <WorkingCard working={working} onStop={() => abort.current?.abort()} />}
-          {rewriting && <WorkingCard working={{ steps: REFRESH_STEPS, step: rewriting.step, startedAt: rewriting.startedAt }} onStop={() => proposal && stopRefresh(proposal.id)} />}
+          {rewriting && <WorkingCard working={{ steps: refreshSteps(AI), step: rewriting.step, startedAt: rewriting.startedAt }} onStop={() => proposal && stopRefresh(proposal.id)} />}
           {refreshed?.state === "failed" && proposal && (
             <Card>
               <RefreshLine r={refreshed} engine={engine} onRun={() => void startRefresh(proposal.id)} />
@@ -465,12 +466,13 @@ function ChatBody({ children, dock }: { children: React.ReactNode; dock: React.R
 // ─────────────────────────── Empty state ───────────────────────────
 
 function EmptyHero({ memoryWords, onPick }: { memoryWords: number; onPick: (t: string) => void }) {
+  const AI = useAI().name;
   return (
     <div className="pt-1 sm:pt-4">
       <div className="flex flex-col items-center text-center">
         <EngineEmblem />
         <h2 className="hud-title mt-4 font-display text-[30px] font-bold uppercase leading-none tracking-tight">What do you need?</h2>
-        <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink2">Describe the job in your own words, short or detailed. Add photos or files if you have them. You get a finished proposal, and then you tell Claude what to change.</p>
+        <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink2">Describe the job in your own words, short or detailed. Add photos or files if you have them. You get a finished proposal, and then you tell {AI} what to change.</p>
       </div>
       <GetReady className="mt-5" />
 
@@ -485,7 +487,7 @@ function EmptyHero({ memoryWords, onPick }: { memoryWords: number; onPick: (t: s
       </div>
       {memoryWords > 0 && (
         <p className="mt-4 flex items-center justify-center gap-1.5 text-[12.5px] text-ink3">
-          <Check size={14} className="text-ok" /> Your master memory is loaded. Claude uses it for every proposal.
+          <Check size={14} className="text-ok" /> Your master memory is loaded. {AI} uses it for every proposal.
         </p>
       )}
     </div>
@@ -564,6 +566,7 @@ function Dock(props: {
   onStop: () => void;
   isNew: boolean;
 }) {
+  const AI = useAI().name;
   const { inputRef, draft, setDraft, files, setFiles, answering, busy, engine } = props;
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -594,7 +597,7 @@ function Dock(props: {
       try {
         const a = await prepareAttachment(f);
         setFiles((x) => [...x, a]);
-        if (!engine.ready && !engine.required && a.kind !== "text") toast("Claude isn’t connected, so photos and PDFs are saved with the proposal but not read.", "info");
+        if (!engine.ready && !engine.required && a.kind !== "text") toast(`${AI} isn’t connected, so photos and PDFs are saved with the proposal but not read.`, "info");
       } catch (e) {
         toast(e instanceof Error ? e.message : `Couldn't read ${f.name}`, "error");
       }

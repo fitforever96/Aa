@@ -14,6 +14,7 @@ import { Answer, askFor, askKey, askOf, type Ask } from "./Answer";
 import { ReviewPanel } from "./ReviewPanel";
 import { WhatIf } from "./WhatIf";
 import { useSheet } from "./useSheet";
+import { useAI } from "@/lib/client";
 
 const VIEW: Record<View, string> = { combined: "Combined", initial: "One-time", recurring: "Recurring" };
 const GROUP: Record<Group, string> = { labor: "Labor", equipment: "Equipment", supplies: "Supplies", commission: "Commissions", other: "Other costs" };
@@ -48,6 +49,7 @@ function Section({ title, value, open, onToggle, children }: { title: string; va
  * the Profitability step, over the chat, and for a quick estimate.
  */
 export function Worksheet({ proposal, onQuote, onNegotiate, onUse }: { proposal: Proposal; onQuote?: () => void; onNegotiate?: () => void; onUse?: () => void }) {
+  const AI = useAI().name;
   const s = useSheet(proposal);
   const toast = useToast();
   const [view, setView] = useState<View>("combined");
@@ -210,7 +212,7 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse }: { proposal:
             <SectionTitle>Manager review</SectionTitle>
             <ReviewPanel proposal={proposal} sheet={s} />
           </Card>
-          <p className="px-1 text-[12px] leading-relaxed text-ink3">These figures stay on this device. They are never added to a customer document, a backup or a request to Claude. If you delete the app or clear its data, they are gone.</p>
+          <p className="px-1 text-[12px] leading-relaxed text-ink3">These figures stay on this device. They are never added to a customer document, a backup or a request to {AI}. If you delete the app or clear its data, they are gone.</p>
         </div>
       </div>
     </div>

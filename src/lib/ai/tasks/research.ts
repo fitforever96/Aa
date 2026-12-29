@@ -15,6 +15,9 @@ const SYSTEM = `You are the research assistant inside Orkin Proposal Studio. Res
 Report only what the sources say. Never invent citations. If a source could not be found, say so in the summary.
 Finish with a single JSON code block: {"findings":[{"topic":string,"summary":string (≤120 words, practical, proposal-relevant),"relevance":string (how it should inform this proposal),"sourceUrls":[urls you actually retrieved]}]}`;
 
+/** OpenAI likes to put a link behind each sentence. The sources are listed on their own, so the text stays plain. */
+const plain = (s: string) => s.replace(/\s*\(?\[[^\]]*\]\(https?:[^)\s]+\)\)?/g, "");
+
 export async function run(ctx: AICtx, body: z.infer<typeof Body>) {
 
     const out = await research(ctx, SYSTEM, `Proposal context: ${body.context}\n\nResearch topics:\n${body.topics.map((t, i) => `${i + 1}. ${t}`).join("\n")}`, body.extraDomains ?? []);
@@ -23,8 +26,8 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>) {
     const retrievedAt = new Date().toISOString();
     const findings = (parsed.success ? parsed.data.findings : []).map((f) => ({
       topic: f.topic,
-      summary: f.summary,
-      relevance: f.relevance,
+      summary: plain(f.summary),
+      relevance: plain(f.relevance),
       // Keep only URLs the search tool actually returned — prevents fabricated citations.
       sources: f.sourceUrls.filter((u) => retrieved.has(u)).map((u) => ({ url: u, title: retrieved.get(u) || u, retrievedAt })),
       unverifiedUrls: f.sourceUrls.filter((u) => !retrieved.has(u)),

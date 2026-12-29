@@ -1,19 +1,21 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
 import { z } from "zod";
 import type { AIMeta, FaultKind } from "./meta";
 
 /**
- * Claude request engine shared by the server routes and on-device mode.
+ * Request engine shared by the server routes and on-device mode, and by both AIs: what is asked,
+ * the formats and every check are the same. Only the conversation with OpenAI is in ./openai.
  * Arithmetic is never delegated to the model; all outputs are schema-validated.
  */
-export interface AICtx {
-  client: Anthropic;
+export type AICtx = Asking & ({ ai?: "claude"; client: Anthropic } | { ai: "openai"; client: OpenAI });
+interface Asking {
   model: string;
   /** Governing proposal standard (master memory or generic). */
   memory: string;
   memoryKind?: AIMeta["memory"];
   provider?: AIMeta["provider"];
-  /** Every completed Claude reply in this call, in order. */
+  /** Every completed reply in this call, in order. */
   calls?: AIMeta[];
   signal?: AbortSignal;
 }
@@ -28,7 +30,7 @@ export class AIHttpError extends Error {
 }
 
 /** Record who answered. Kept with the result so a reply can always name its true source. */
-function record(ctx: AICtx, msg: { model: string; stop_reason: string | null; usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } }, requestId: string | null | undefined, started: number) {
+export function record(ctx: AICtx, msg: { model: string; stop_reason: string | null; usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } }, requestId: string | null | undefined, started: number) {
   ctx.calls?.push({
     provider: ctx.provider ?? "direct",
     model: msg.model,
@@ -43,10 +45,17 @@ function record(ctx: AICtx, msg: { model: string; stop_reason: string | null; us
   });
 }
 
-type Content = Anthropic.Beta.Messages.BetaContentBlockParam[];
+export type Content = Anthropic.Beta.Messages.BetaContentBlockParam[];
+
+export interface Ask {
+  system: string;
+  content: string | Content;
+  maxTokens?: number;
+  effort?: "low" | "medium" | "high";
+}
 
 /** How a structured call is sent; later modes are simpler fallbacks when the API rejects a request shape. */
-type Mode = "structured+fallback" | "structured" | "plain";
+export type Mode = "structured+fallback" | "structured" | "plain";
 
 /**
  * Structured JSON call. Arithmetic is never delegated to the model.
@@ -55,7 +64,7 @@ type Mode = "structured+fallback" | "structured" | "plain";
  * The formats in ./tasks are kept small enough for the first form (checked against the real API
  * in the live test run), so the later forms are only a safety net.
  */
-export async function callJSON<T>(ctx: AICtx, opts: { system: string; content: string | Content; schema: z.ZodType<T>; maxTokens?: number; effort?: "low" | "medium" | "high" }): Promise<T> {
+export async function callJSON<T>(ctx: AICtx, opts: Ask & { schema: z.ZodType<T> }): Promise<T> {
   const raw = z.toJSONSchema(opts.schema, { target: "draft-7" }) as Record<string, unknown>;
   delete raw.$schema;
   const jsonSchema = requestSchema(raw);
@@ -71,7 +80,7 @@ export async function callJSON<T>(ctx: AICtx, opts: { system: string; content: s
       } catch {
         data = null;
       }
-      if (data == null) throw new AIHttpError(502, "Claude's answer was not valid JSON.", "invalid", ctx.calls?.at(-1)?.requestId);
+      if (data == null) throw new AIHttpError(502, "The answer was not valid JSON.", "invalid", ctx.calls?.at(-1)?.requestId);
       return conform(opts.schema, sanitize(data, raw, raw));
     } catch (e) {
       const status = (e as { status?: number }).status;
@@ -87,9 +96,10 @@ export async function callJSON<T>(ctx: AICtx, opts: { system: string; content: s
   throw new AIHttpError(502, attempts.join(" Then: "));
 }
 
-async function send(ctx: AICtx, opts: { system: string; content: string | Content; maxTokens?: number; effort?: "low" | "medium" | "high" }, mode: Mode, jsonSchema: Record<string, unknown>): Promise<string> {
+async function send(ctx: AICtx, opts: Ask, mode: Mode, jsonSchema: Record<string, unknown>): Promise<string> {
   const plain = mode === "plain";
   const system = plain ? `${opts.system}\n\nOUTPUT: reply with only one JSON object that matches this JSON Schema. No prose, no code fences.\n${JSON.stringify(jsonSchema)}` : opts.system;
+  if (ctx.ai === "openai") return (await import("./openai")).send(ctx, { ...opts, system }, mode, jsonSchema);
   const params = {
     model: ctx.model,
     max_tokens: opts.maxTokens ?? 16000,
@@ -123,9 +133,9 @@ export function describeError(e: unknown): string {
   return `${x.status ? `(${x.status}${x.error?.error?.type ? ` ${x.error.error.type}` : ""}) ` : ""}${detail.slice(0, 300)}${x.requestID ? ` [${x.requestID}]` : ""}`;
 }
 
-type JSONSchema = { [k: string]: unknown };
+export type JSONSchema = { [k: string]: unknown };
 
-/** Schema words the API enforces while Claude writes. Lists of allowed values are among them. */
+/** Schema words the API enforces while the answer is written. Lists of allowed values are among them. */
 const ENFORCED = new Set(["type", "description", "title", "enum", "const", "anyOf", "allOf", "$ref", "required", "properties", "items", "additionalProperties", "$defs", "definitions"]);
 const LIMITS: Record<string, string> = { minItems: "at least {} items", maxItems: "at most {} items", minimum: "at least {}", maximum: "at most {}", exclusiveMinimum: "more than {}", exclusiveMaximum: "less than {}", minLength: "at least {} characters", maxLength: "at most {} characters", multipleOf: "a multiple of {}", pattern: "matching {}" };
 /** Limits nobody would exceed only add noise to the instructions. */
@@ -196,11 +206,21 @@ export function sanitize(value: unknown, schema: JSONSchema, root: JSONSchema): 
   }
   if (schema.type === "object" && value && typeof value === "object" && !Array.isArray(value)) {
     const props = (schema.properties ?? {}) as Record<string, JSONSchema>;
+    const needed = new Set((schema.required ?? []) as string[]);
     const out: JSONSchema = { ...(value as JSONSchema) };
-    for (const [k, p] of Object.entries(props)) if (k in out) out[k] = sanitize(out[k], p, root);
+    for (const [k, p] of Object.entries(props)) {
+      // "Nothing" for a field that may be missing means it is missing.
+      if (out[k] === null && !needed.has(k) && !takesNull(p, root)) delete out[k];
+      else if (k in out) out[k] = sanitize(out[k], p, root);
+    }
     return out;
   }
   return value;
+}
+
+function takesNull(s: JSONSchema, root: JSONSchema): boolean {
+  const r = resolve(s, root);
+  return r.type === "null" || (Array.isArray(r.type) && r.type.includes("null")) || !!(r.enum as unknown[] | undefined)?.includes(null) || !!(r.anyOf as JSONSchema[] | undefined)?.some((x) => takesNull(x, root));
 }
 
 function resolve(s: JSONSchema, root: JSONSchema): JSONSchema {
@@ -239,12 +259,12 @@ export function conform<T>(schema: z.ZodType<T>, input: unknown): T {
         break;
       }
     }
-    if (cut < 0) throw new AIHttpError(502, `Claude's answer did not match the expected structure (${path.join(".") || "root"}: ${issue.message}).`, "invalid");
+    if (cut < 0) throw new AIHttpError(502, `The answer did not match the expected structure (${path.join(".") || "root"}: ${issue.message}).`, "invalid");
     data = structuredClone(data);
     const parent = path.slice(0, cut).reduce<unknown>((o, k) => (o as Record<string | number, unknown>)[k], data) as unknown[];
     parent.splice(path[cut] as number, 1);
   }
-  throw new AIHttpError(502, "Claude's answer did not match the expected structure.", "invalid");
+  throw new AIHttpError(502, "The answer did not match the expected structure.", "invalid");
 }
 
 export const RESEARCH_DOMAINS = [
@@ -275,9 +295,16 @@ export interface ResearchOut {
   searches: number;
 }
 
-/** Live research using Anthropic's server-side web search, restricted to authoritative domains. */
-export async function research(ctx: AICtx, system: string, prompt: string, extraDomains: string[] = [], opts: { open?: boolean; maxUses?: number; effort?: "low" | "medium" } = {}): Promise<ResearchOut> {
+export interface ResearchOpts {
+  open?: boolean;
+  maxUses?: number;
+  effort?: "low" | "medium";
+}
+
+/** Live research using the AI's own web search, restricted to authoritative domains. */
+export async function research(ctx: AICtx, system: string, prompt: string, extraDomains: string[] = [], opts: ResearchOpts = {}): Promise<ResearchOut> {
   const domains = [...new Set([...RESEARCH_DOMAINS, ...extraDomains])].slice(0, 60);
+  if (ctx.ai === "openai") return (await import("./openai")).research(ctx, system, prompt, domains, opts);
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: prompt }];
   const sources = new Map<string, string>();
   let searches = 0;

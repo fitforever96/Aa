@@ -9,7 +9,7 @@ import { Badge, Callout, Card, SectionTitle, Segmented, Sheet, Spinner, TextArea
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
-import { useEngine, useSettings } from "@/lib/client";
+import { useEngine, useSettings, useAI } from "@/lib/client";
 import { aiRewrite, templateRegenerate } from "@/lib/aiActions";
 import { addPicture, lookAtNew } from "@/lib/composer/pictures";
 import { materialContentLost } from "@/lib/commands/ops";
@@ -63,6 +63,7 @@ function CoverThumb({ style, image }: { style: CoverStyle; image?: string | null
 
 /** Cover, sections and writing of the classic landscape layout. The other layouts don't use any of this. */
 export function ClassicSections({ proposal: p, update, replace, ctx }: Pick<StepProps, "proposal" | "update" | "replace"> & { ctx: WriterContext | null }) {
+  const AI = useAI().name;
   const settings = useSettings();
   const engine = useEngine();
   /** Only Claude writes unless Require Claude was switched off and Claude is not there. */
@@ -90,7 +91,7 @@ export function ClassicSections({ proposal: p, update, replace, ctx }: Pick<Step
     try {
       const r = claude ? await aiRewrite(p, settings, { instruction: instruction || "Make this proposal more specific, persuasive and technically precise for this customer.", target, allowContractual }) : templateRegenerate(p, ctx, target);
       replace(r.proposal);
-      toast(`${r.mode === "ai" ? "Claude rewrote" : "The offline writer rewrote"} ${r.changed.length} section(s). Pricing unchanged.${r.skipped.length ? ` ${r.skipped.length} protected section(s) skipped.` : ""}`, r.skipped.length ? "warn" : "ok");
+      toast(`${r.mode === "ai" ? `${AI} rewrote` : "The offline writer rewrote"} ${r.changed.length} section(s). Pricing unchanged.${r.skipped.length ? ` ${r.skipped.length} protected section(s) skipped.` : ""}`, r.skipped.length ? "warn" : "ok");
       setSelected([]);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Rewrite failed", "error");
@@ -233,7 +234,7 @@ export function ClassicSections({ proposal: p, update, replace, ctx }: Pick<Step
                         <button className="btn-ghost btn-sm" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={15} /> Move up</button>
                         <button className="btn-ghost btn-sm" disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15} /> Move down</button>
                         <button className="btn-secondary btn-sm" onClick={() => ctx && replace(templateRegenerate(p, ctx, [s.id]).proposal)}><RefreshCw size={14} /> Use standard text</button>
-                        {claude && <button className="btn-secondary btn-sm" disabled={!!busy || !engine.ready} onClick={() => rewrite([s.id])}>{busy ? <Spinner size={14} /> : <Sparkles size={14} />} Rewrite with Claude</button>}
+                        {claude && <button className="btn-secondary btn-sm" disabled={!!busy || !engine.ready} onClick={() => rewrite([s.id])}>{busy ? <Spinner size={14} /> : <Sparkles size={14} />} Rewrite with {AI}</button>}
                         <button
                           className="btn-ghost btn-sm text-red"
                           onClick={() => {
@@ -264,7 +265,7 @@ export function ClassicSections({ proposal: p, update, replace, ctx }: Pick<Step
                 <Toggle checked={allowContractual} onChange={setAllowContractual} label="Also reword the contractual sections" description="Exclusions, responsibilities, the guarantee and the pricing pages are left alone unless you turn this on. Read them again afterwards." />
               </>
             ) : (
-              <Callout>Require Claude is off and Claude isn’t connected, so the offline writer rewrites sections from your structured scope. <Link href="/settings#ai" className="font-semibold text-red">Connect Claude</Link></Callout>
+              <Callout>Require {AI} is off and {AI} isn’t connected, so the offline writer rewrites sections from your structured scope. <Link href="/settings#ai" className="font-semibold text-red">Connect {AI}</Link></Callout>
             )}
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary" disabled={!!busy || (claude && !engine.ready)} onClick={() => rewrite(selected.length ? selected : "all")}>

@@ -6,10 +6,14 @@ import { db, ensureSeeded } from "./db";
 import type { Settings } from "./types";
 import { STATIC_BUILD, withBase } from "./base";
 import { AI_META_HEADER, fault, type AIMeta, type Fault, type FaultKind } from "./ai/meta";
+import { keyFor, maySend, picked, type AIName, type AIService } from "./ai/who";
 
 export function useSettings(): Settings | undefined {
   return useLiveQuery(() => db().settings.get("settings"), []);
 }
+
+/** The AI the rep picked. */
+export const useAI = (): AIService => picked(useSettings());
 
 export interface AIStatus {
   configured: boolean;
@@ -39,18 +43,21 @@ export function useAIStatus(): AIStatus | null {
       })
       .catch(() => setSrv({ configured: false, model: null, passcodeRequired: false, research: false, reachable: false, mode: "none" }));
   }, []);
-  if (srv?.configured) return srv;
-  if (settings?.ai.apiKey) return { configured: true, model: "claude-opus-5-5", passcodeRequired: false, research: true, reachable: true, mode: "direct" };
-  return srv;
+  const ai = picked(settings);
+  if (srv?.configured && ai.id === "claude") return srv;
+  if (keyFor(settings, ai.id)) return { configured: true, model: ai.model, passcodeRequired: false, research: true, reachable: true, mode: "direct" };
+  return srv?.configured ? { ...srv, configured: false, model: null, mode: "none" } : srv;
 }
 
-/** Which engine a request would go to, and why Claude can't take it when it can't. */
+/** Which engine a request would go to, and why the chosen AI can't take it when it can't. */
 export interface EngineState {
   /** Settings and the connection are known. */
   known: boolean;
-  /** Claude can answer now. */
+  /** The AI the rep picked. */
+  ai: AIService;
+  /** It can answer now. */
   ready: boolean;
-  /** Only Claude may write. Nothing is written in its place. */
+  /** Only this AI may write. Nothing is written in its place. */
   required: boolean;
   blocked: Extract<FaultKind, "offline" | "key" | "consent"> | null;
   model: string | null;
@@ -65,29 +72,33 @@ export function useEngine(): EngineState {
   const ai = useAIStatus();
   const online = useOnline();
   const configured = !!ai?.configured;
-  const consent = !!settings?.ai.consent;
-  const now = useSyncExternalStore(watchLink, () => link, () => NO_LINK);
+  const use = picked(settings);
+  const consent = maySend(settings, use.id);
+  const seen = useSyncExternalStore(watchLink, () => link, () => NO_LINK);
+  // What was seen of the other AI says nothing about this one.
+  const now = seen.ai === use.id ? seen : NO_LINK;
   const blocked = !configured ? "key" : !consent ? "consent" : !online ? "offline" : null;
-  return { known: !!settings && !!ai && (!settings.ai.apiKey || configured), ready: !blocked, required: settings?.ai.requireClaude ?? true, blocked, model: ai?.model ?? null, link: blocked ? "unknown" : now.state, problem: blocked ? null : now.fault };
+  return { known: !!settings && !!ai && (!keyFor(settings, use.id) || configured), ai: use, ready: !blocked, required: settings?.ai.requireClaude ?? true, blocked, model: ai?.model ?? null, link: blocked ? "unknown" : now.state, problem: blocked ? null : now.fault };
 }
 
 // ───────────────────────── Staying connected ─────────────────────────
 
-/** The connection to Claude as last seen. Kept in memory only, so it is checked again each time the app opens. */
+/** The connection as last seen. Kept in memory only, so it is checked again each time the app opens. */
 export interface Link {
+  ai: AIName;
   state: "unknown" | "checking" | "up" | "down";
   at: number;
   fault: Fault | null;
 }
-const NO_LINK: Link = { state: "unknown", at: 0, fault: null };
+const NO_LINK: Link = { ai: "claude", state: "unknown", at: 0, fault: null };
 let link = NO_LINK;
 const watchers = new Set<() => void>();
 const watchLink = (f: () => void) => {
   watchers.add(f);
   return () => void watchers.delete(f);
 };
-function setLink(state: Link["state"], fault: Fault | null = null) {
-  link = { state, at: Date.now(), fault };
+function setLink(ai: AIName, state: Link["state"], fault: Fault | null = null) {
+  link = { ai, state, at: Date.now(), fault };
   watchers.forEach((f) => f());
 }
 
@@ -97,19 +108,27 @@ const LOST = new Set<FaultKind>([...NEEDS_SETUP, "network", "overloaded", "rate"
 
 /** Does the saved key still work? Free: nothing is written, and nothing about a customer is sent. */
 async function checkLink(settings: Settings) {
-  if (link.state !== "up") setLink("checking", link.fault);
+  const ai = picked(settings).id;
+  if (link.ai !== ai) setLink(ai, "checking");
+  else if (link.state !== "up") setLink(ai, "checking", link.fault);
+  let down: Fault | null = null;
   try {
-    if (serverStatus?.configured) {
+    if (onServer(ai)) {
       const r = await fetch(withBase("/api/ai/status"), { cache: "no-store" });
-      if (!r.ok) throw new AIError(fault("network"));
-    } else await (await import("./ai/direct")).ping(settings.ai.apiKey ?? "");
-    // Only a real answer proves there is credit again.
-    if (link.fault?.kind !== "billing") setLink("up");
-    else setLink("down", link.fault);
+      if (!r.ok) throw new AIError(fault("network", "", null, ai));
+    } else await (await import("./ai/direct")).ping(ai, keyFor(settings, ai));
   } catch (e) {
-    setLink("down", (e as { fault?: Fault }).fault ?? fault("network"));
+    down = (e as { fault?: Fault }).fault ?? fault("network", "", null, ai);
   }
+  // The rep may have picked the other AI while this was on its way.
+  if (link.ai !== ai) return;
+  // Only a real answer proves there is credit again.
+  if (!down && link.fault?.kind === "billing") down = link.fault;
+  setLink(ai, down ? "down" : "up", down);
 }
+
+/** A company server speaks to Claude only. */
+const onServer = (ai: AIName) => !!serverStatus?.configured && ai === "claude";
 
 /** Keeps the connection known for as long as the app is open. Mounted once, around every screen. */
 export function useKeepConnected() {
@@ -118,10 +137,11 @@ export function useKeepConnected() {
   const online = useOnline();
   const latest = useRef(settings);
   latest.current = settings;
-  const on = !!ai?.configured && !!settings?.ai.consent && online;
-  const key = settings?.ai.apiKey ?? "";
+  const use = picked(settings).id;
+  const on = !!ai?.configured && maySend(settings, use) && online;
+  const key = keyFor(settings, use);
   useEffect(() => {
-    if (!on) return setLink("unknown");
+    if (!on) return setLink(use, "unknown");
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let wait = 10_000;
@@ -151,7 +171,7 @@ export function useKeepConnected() {
       document.removeEventListener("visibilitychange", back);
       watchers.delete(seen);
     };
-  }, [on, key]);
+  }, [on, use, key]);
 }
 
 export class AIError extends Error {
@@ -160,43 +180,46 @@ export class AIError extends Error {
   }
 }
 
-/** The last real answer from Claude and the last failure, for the connection status in Settings. */
+/** The last real answer and the last failure of each AI, for the connection status in Settings. */
 export interface AILast {
   ok?: AIMeta;
   failed?: { at: string; kind: FaultKind; message: string; requestId: string | null };
 }
 export const AI_LAST_KEY = "ai:last";
+const lastKey = (ai: AIName) => (ai === "claude" ? AI_LAST_KEY : `${AI_LAST_KEY}:${ai}`);
 
-export async function rememberAI(patch: AILast) {
+export async function rememberAI(ai: AIName, patch: AILast) {
   const t = db().meta;
-  const old = ((await t.get(AI_LAST_KEY))?.value ?? {}) as AILast;
-  await t.put({ key: AI_LAST_KEY, value: { ...old, ...patch } }).catch(() => undefined);
-  // Claude just answered, so there is nothing left to put right.
-  if (patch.ok) setLink("up");
+  const old = ((await t.get(lastKey(ai)))?.value ?? {}) as AILast;
+  await t.put({ key: lastKey(ai), value: { ...old, ...patch } }).catch(() => undefined);
+  // It just answered, so there is nothing left to put right.
+  if (patch.ok && link.ai === ai) setLink(ai, "up");
 }
 
 export function useAILast(): AILast | undefined {
-  return useLiveQuery(async () => ((await db().meta.get(AI_LAST_KEY))?.value ?? {}) as AILast, []);
+  const ai = useAI().id;
+  return useLiveQuery(async () => ((await db().meta.get(lastKey(ai)))?.value ?? {}) as AILast, [ai]);
 }
 
 /**
  * Calls an AI task and says who answered. Uses the company server when one is configured;
- * otherwise calls Claude from this device with the user's own key. Enforces explicit consent.
- * It never falls back to local writing: a failure is a failure.
+ * otherwise calls the chosen AI from this device with the user's own key. Enforces explicit consent.
+ * It never falls back to local writing or to the other AI: a failure is a failure.
  */
 export async function aiCall<T>(path: string, body: unknown, settings: Settings | undefined, signal?: AbortSignal): Promise<{ data: T; meta: AIMeta | null }> {
-  if (!settings?.ai.consent) throw new AIError(fault("consent"));
+  const ai = picked(settings).id;
+  if (!settings || !maySend(settings, ai)) throw new AIError(fault("consent", "", null, ai));
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new AIError(fault("offline"));
   try {
-    const { data, calls } = serverStatus?.configured ? await viaServer<T>(path, body, settings, signal) : await viaDevice<T>(path, body, settings, signal);
+    const { data, calls } = onServer(ai) ? await viaServer<T>(path, body, settings, signal) : await viaDevice<T>(path, body, settings, signal);
     const meta = calls.at(-1) ?? null;
-    if (meta) await rememberAI({ ok: meta });
-    else setLink("up");
+    if (meta) await rememberAI(ai, { ok: meta });
+    else if (link.ai === ai) setLink(ai, "up");
     return { data, meta };
   } catch (e) {
-    const f = (e as { fault?: Fault }).fault ?? fault(e instanceof TypeError ? "network" : e instanceof DOMException && e.name === "AbortError" ? "cancelled" : "other");
-    if (f.kind !== "cancelled") await rememberAI({ failed: { at: new Date().toISOString(), kind: f.kind, message: f.message, requestId: f.requestId } });
-    if (LOST.has(f.kind)) setLink("down", f);
+    const f = (e as { fault?: Fault }).fault ?? fault(e instanceof TypeError ? "network" : e instanceof DOMException && e.name === "AbortError" ? "cancelled" : "other", "", null, ai);
+    if (f.kind !== "cancelled") await rememberAI(ai, { failed: { at: new Date().toISOString(), kind: f.kind, message: f.message, requestId: f.requestId } });
+    if (LOST.has(f.kind) && link.ai === ai) setLink(ai, "down", f);
     throw new AIError(f);
   }
 }
@@ -206,7 +229,8 @@ export async function aiFetch<T>(path: string, body: unknown, settings: Settings
 }
 
 async function viaDevice<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal) {
-  if (!settings.ai.apiKey) throw new AIError(fault("key"));
+  const ai = picked(settings).id;
+  if (!keyFor(settings, ai)) throw new AIError(fault("key", "", null, ai));
   const { runDirect } = await import("./ai/direct");
   return runDirect<T>(path, body, settings, signal);
 }
