@@ -5,7 +5,7 @@ const FILES = [];
 const VERSION = `ops-${BUILD}`;
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
-const SHELL = ["/", "/new", "/compose", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
+const SHELL = ["/", "/new", "/compose", "/intel", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
 
 self.addEventListener("install", (e) => {

@@ -27,6 +27,8 @@ const TASKS = {
   "/api/ai/lookup": () => import("./tasks/lookup"),
   "/api/ai/negotiate": () => import("./tasks/negotiate"),
   "/api/ai/reply": () => import("./tasks/reply"),
+  "/api/ai/talk": () => import("./tasks/talk"),
+  "/api/ai/updates": () => import("./tasks/updates"),
 } as const;
 
 export const MASTER_MEMORY_DOC_ID = "doc_master_memory";
@@ -63,7 +65,7 @@ export class DirectFault extends Error {
   }
 }
 
-export async function runDirect<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal): Promise<{ data: T; calls: AIMeta[] }> {
+export async function runDirect<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal, onStep?: AICtx["onStep"]): Promise<{ data: T; calls: AIMeta[] }> {
   const loader = TASKS[path as keyof typeof TASKS];
   if (!loader) throw new Error(`Unknown AI task ${path}`);
   const task = await loader();
@@ -73,7 +75,7 @@ export async function runDirect<T>(path: string, body: unknown, settings: Settin
     const i = parsed.error.issues[0];
     throw new DirectFault(fault("request", `(${i.path.join(".") || "request"}: ${i.message})`, null, ai));
   }
-  const c = await ctx(ai, keyFor(settings, ai), signal);
+  const c = { ...(await ctx(ai, keyFor(settings, ai), signal)), onStep };
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = (await task.run(c, parsed.data as any)) as T;

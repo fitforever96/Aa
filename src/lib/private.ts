@@ -17,4 +17,10 @@ export const refreshKey = (id: string) => `${PER_PROPOSAL[3]}${id}`;
 export const PROFIT_SETTINGS = "profit:settings";
 
 export const PRIVATE_PREFIXES: readonly string[] = PER_PROPOSAL;
+
+const RESEARCH = ["talk:", "talkfiles:"] as const;
+/** A research conversation, and the files of one of its questions. Unlike the records above they are part of a backup. */
+export const talkKey = (id: string) => `${RESEARCH[0]}${id}`;
+export const talkFilesKey = (turnId: string) => `${RESEARCH[1]}${turnId}`;
+export const RESEARCH_PREFIXES: readonly string[] = RESEARCH;
 export const privateKeys = (id: string) => PER_PROPOSAL.map((p) => p + id);

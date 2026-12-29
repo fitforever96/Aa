@@ -216,6 +216,30 @@ export const answerFor = (format: Record<string, unknown> | undefined, text: str
   return null;
 };
 
+type Page_ = { url: string; title: string };
+interface Found { query: string; pages: Page_[]; cites: Page_[]; text: string }
+const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+
+/** Prepared research: what was searched for, the pages it found, and an answer that rests on some of them. */
+function researchFor(system: string, said: string, photo: boolean, web: boolean): Found {
+  const pages = ["drain-flies", "floor-drains", "monitoring", "labels", "rules", "unused"].map((k, i) => ({ url: `https://www.example.${i % 2 ? "org" : "edu"}/pests/${k}`, title: `A page about ${k.replace("-", " ")}` }));
+  const out = (query: string, text: string, cites: number) => ({ query, text, pages: web ? pages : [], cites: web ? pages.slice(0, cites) : [] });
+  if (/Industry Updates/.test(system) && !/You are Pest Intelligence/.test(system)) {
+    const item = (title: string, date: string, url: string) => ({ title, date, url, summary: "The agency proposed new limits on where one product may be used. Comments are open until spring.", why: "Tell customers with exterior stations that nothing changes for them yet." });
+    const items = [item("Older, still recent", day(20), pages[0].url), item("The newest one", day(3), `${pages[4].url}/`), item("Not from the search", day(4), "https://invented.example/none"), item("Without a day", "this week", pages[1].url), item("Too old", day(300), pages[2].url)];
+    return out("pest management news", `Here is what I found.\n\n\`\`\`json\n${JSON.stringify({ items })}\n\`\`\``, 1);
+  }
+  if (photo) return out("brown-banded cockroach identification", "**Most likely a brown-banded cockroach**, and I'm fairly sure. You can see it by:\n\n- two pale bands across the wings\n- no dark stripes behind the head\n\nIt could be confused with a German cockroach, which has two dark stripes there. Check warm, dry spots on site: motors, cabinets and wall frames, and put monitors up high.", 2);
+  if (/Quillfeather/.test(said)) return out("Quillfeather Tamsin Orchard Refrigeration", "I couldn't find a company with that name in Michigan. There is no website, listing or news about it, so I can't tell you what they do. Check the spelling, or give me the address or the parent company, and I'll look again.", 0);
+  if (/Zoo/.test(said)) return out("Smithsonian National Zoo facilities", "**A public zoo with animal houses, food service and a lot of visitors.** For the first visit three things matter:\n\n1. Animal feed is stored and prepared on site.\n2. Treatments have to be safe around animals and visitors.\n3. Buildings are old and open.\n\nAsk who approves products, where feed is kept, and when keepers see rodents. ([example.edu](https://www.example.edu/pests/drain-flies))\n\n**PROPOSAL NOTE:** Smithsonian's National Zoo in Washington, DC is a public zoo that stores and prepares animal feed on site.", 3);
+  return out("small flies floor drains restaurant", `**Most likely drain flies.** They breed in the film inside a drain, so killing the adults alone doesn't fix it ([example.edu](https://www.example.edu/pests/drain-flies)).\n\n- Tape a cup over each drain overnight to see which one they come from.\n- Brush the inside of the pipe, then use a drain gel made for this.\n\nThe customer should see fewer flies once the film is gone.${web ? "" : " This wasn't looked up."}`, 2);
+}
+const searchCall = (f: Found) => ({ type: "web_search_call", id: "ws_1", status: "completed", action: { type: "search", query: f.query, sources: f.pages.map((p) => ({ type: "url", url: p.url })) } });
+const searchBlocks = (f: Found, ev: (type: string, data: object) => string) =>
+  ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Let me look that up." } }) + ev("content_block_stop", { index: 0 }) +
+  ev("content_block_start", { index: 1, content_block: { type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: {} } }) + ev("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ query: f.query }) } }) + ev("content_block_stop", { index: 1 }) +
+  ev("content_block_start", { index: 2, content_block: { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: f.pages.map((p) => ({ type: "web_search_result", url: p.url, title: p.title, encrypted_content: "x", page_age: null })) } }) + ev("content_block_stop", { index: 2 });
+
 export async function simulate(page: Page, api: string) {
   const openai = api.includes("openai");
   await page.route(`${api}**`, async (route) => {
@@ -230,19 +254,22 @@ export async function simulate(page: Page, api: string) {
     const said: string = typeof last === "string" ? last : last.filter((b: { type: string }) => /^(input_)?text$/.test(b.type)).map((b: { text: string }) => b.text).join("\n");
     const schema = (body.output_config ?? body.text)?.format?.schema;
     const answer = answerFor(schema, said);
-    const text = schema ? JSON.stringify(answer ?? {}) : body.tools ? "No lookup in a simulated run." : "ready";
+    const system = JSON.stringify(body.system ?? body.instructions ?? "");
+    const found = /Pest Intelligence|Industry Updates/.test(system) ? researchFor(system, said, JSON.stringify(last).includes("image"), !!body.tools?.length) : null;
+    const text = found?.text ?? (schema ? JSON.stringify(answer ?? {}) : body.tools ? "No lookup in a simulated run." : "ready");
     const message = { id: `msg_simulated_${n}`, type: "message", role: "assistant", model: `${body.model} (simulated)`, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1 } };
     if (!body.stream) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ ...message, content: [{ type: "text", text }], stop_reason: "end_turn" }) });
     const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
-    await new Promise((r) => setTimeout(r, 400));
+    // A question that is going to be stopped, and one whose progress is looked at, need time for that.
+    await new Promise((r) => setTimeout(r, /^Tell me more about this/.test(said) ? 6000 : /^Small flies/.test(said) ? 2500 : 400));
     if (openai) {
-      const response = { id: `resp_simulated_${n}`, object: "response", model: `${body.model} (simulated)`, status: "completed", error: null, incomplete_details: null, output: [{ type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 200, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 1200 } };
-      return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: ev("response.created", { response: { ...response, status: "in_progress", output: [] } }) + ev("response.output_text.delta", { delta: text }) + ev("response.completed", { response }) });
+      const response = { id: `resp_simulated_${n}`, object: "response", model: `${body.model} (simulated)`, status: "completed", error: null, incomplete_details: null, output: [...(found?.pages.length ? [searchCall(found)] : []), { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: (found?.cites ?? []).map((p) => ({ type: "url_citation", start_index: 0, end_index: 1, url: `${p.url}?utm_source=openai`, title: p.title })) }] }], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 200, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 1200 } };
+      return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: ev("response.created", { response: { ...response, status: "in_progress", output: [] } }) + (found?.pages.length ? ev("response.output_item.done", { output_index: 0, item: searchCall(found) }) : "") + ev("response.content_part.added", { part: { type: "output_text", text: "", annotations: [] } }) + ev("response.output_text.delta", { delta: text }) + ev("response.completed", { response }) });
     }
     return route.fulfill({
       status: 200,
       headers: { ...cors, "content-type": "text/event-stream" },
-      body: ev("message_start", { message }) + ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text } }) + ev("content_block_stop", { index: 0 }) + ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 500 } }) + ev("message_stop", {}),
+      body: ev("message_start", { message }) + (found?.pages.length ? searchBlocks(found, ev) : "") + ev("content_block_start", { index: found?.pages.length ? 3 : 0, content_block: { type: "text", text: "", citations: [] } }) + ev("content_block_delta", { index: found?.pages.length ? 3 : 0, delta: { type: "text_delta", text } }) + (found?.cites ?? []).map((p) => ev("content_block_delta", { index: found?.pages.length ? 3 : 0, delta: { type: "citations_delta", citation: { type: "web_search_result_location", url: p.url, title: p.title, encrypted_index: "x", cited_text: "" } } })).join("") + ev("content_block_stop", { index: found?.pages.length ? 3 : 0 }) + ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 500 } }) + ev("message_stop", {}),
     });
   });
 }

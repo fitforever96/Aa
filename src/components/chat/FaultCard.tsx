@@ -12,7 +12,7 @@ import { NEEDS_SETUP, type EngineState, useAI } from "@/lib/client";
  * A request that didn't finish. The words and files stay on screen, the proposal is as it was, and
  * writing without Claude only happens when it is chosen here.
  */
-export function FaultCard({ turn, engine, existing, onRetry, onEdit, onOffline, onDismiss }: { turn: PendingTurn; engine: EngineState; existing: boolean; onRetry: () => void; onEdit: () => void; onOffline: () => void; onDismiss: () => void }) {
+export function FaultCard({ turn, engine, existing, onRetry, onEdit, onOffline, onDismiss }: { turn: PendingTurn; engine: EngineState; existing: boolean; onRetry: () => void; onEdit: () => void; /** Left out where only the AI can answer. */ onOffline?: () => void; onDismiss: () => void }) {
   const AI = useAI().name;
   const toast = useToast();
   const f = turn.fault!;
@@ -32,7 +32,8 @@ export function FaultCard({ turn, engine, existing, onRetry, onEdit, onOffline, 
         <p className="break-words text-[15px] font-semibold leading-snug">{f.message}</p>
         <p className="mt-1 text-[13.5px] leading-relaxed text-ink2">{f.action}</p>
         <p className="mt-2 text-[12.5px] leading-snug text-ink3">
-          {existing ? "Your proposal is unchanged and" : "Nothing was written, and"} your request{turn.attachments.length ? " and files are" : " is"} kept.
+          {existing ? "Your proposal is unchanged and" : "Nothing was written, and"} your {onOffline ? "request" : "question"}
+          {turn.attachments.length ? " and files are" : " is"} kept.
           {turn.resume ? " The deal terms were already read, so a retry only repeats the writing." : ""}
           {!turn.local && ["network", "offline"].includes(f.kind) ? ` It goes out again as soon as ${AI} is back.` : ""}
         </p>
@@ -48,10 +49,10 @@ export function FaultCard({ turn, engine, existing, onRetry, onEdit, onOffline, 
           <RotateCcw size={15} /> Retry
         </button>
         <button className="btn-secondary !py-2.5 text-[13.5px]" onClick={onEdit}>
-          <PencilLine size={15} /> Edit request
+          <PencilLine size={15} /> Edit {onOffline ? "request" : "question"}
         </button>
       </div>
-      {!turn.local && (
+      {onOffline && !turn.local && (
         <div className="mt-3 border-t hairline pt-3">
           <button className="text-left text-[13px] font-medium text-ink2 underline decoration-white/20 underline-offset-4 hover:text-ink" onClick={onOffline}>
             {existing ? "Make this change with the offline engine" : "Write a draft with the offline engine"}

@@ -17,6 +17,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf, sharedSentences } from "./checks.mjs";
 import { DEAL } from "./deal.mjs";
+import { INTEL } from "./intel.mjs";
 import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
 import { testKey } from "./key.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -451,7 +452,7 @@ async function getPdf(s, name) {
 
 const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
 /** What the steps in deal.mjs need from here. */
-const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude, ai: AI.name };
+const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude, ai: AI.name, model: AI.model };
 
 async function doTurn(s, sc, turn, memo) {
   const { page } = s;
@@ -520,6 +521,8 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("compare", "The change can be compared, and no price or term is in it", text.length > 80 && !/\$\d+[^$]{0,30}→/.test(text), text));
       await sheet.getByRole("button", { name: "Close" }).first().click();
       await sheet.waitFor({ state: "hidden" });
+    } else if (turn.intel) {
+      r.checks.push(...(await INTEL[turn.intel](s, name, turn, kit)));
     } else if (turn.style) {
       r.checks.push(...(await styleRun(s, name, turn.style)));
     } else if (turn.import) {
@@ -614,7 +617,7 @@ async function doTurn(s, sc, turn, memo) {
     await Promise.allSettled(s.pending);
     r.calls = s.calls.slice(from);
     r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
-    if ((turn.say || turn.asksClaude || turn.style || turn.import) && usesClaude) {
+    if ((turn.say || turn.asksClaude || turn.style || turn.import || turn.ask || turn.file || turn.who) && usesClaude) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : `${AI.name} answered: HTTP 200 with a request ID`, good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
@@ -763,7 +766,7 @@ async function scenario(key) {
       const bad = r.checks.filter((c) => c.status === "fail");
       log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}${sc.device === "phone" && report.phoneMemory ? `, pages up to ${report.phoneMemory} MB so far` : ""}`);
       for (const c of bad) log(`     ✗ ${c.label}: ${c.detail}`);
-      if (!memo.job && !turn.style) break;
+      if (!memo.job && !turn.style && !turn.intel) break;
       memo.first ??= memo.job;
     }
     if (usesClaude && sc.rejectedKey && memo.job) out.turns.push(await rejectedKey(s, memo));

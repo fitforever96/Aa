@@ -18,6 +18,8 @@ interface Asking {
   /** Every completed reply in this call, in order. */
   calls?: AIMeta[];
   signal?: AbortSignal;
+  /** Told what is searched for as soon as it happens, and null when the answer is being written. */
+  onStep?: (search: string | null) => void;
 }
 
 export class AIHttpError extends Error {
@@ -293,8 +295,13 @@ export const RESEARCH_DOMAINS = [
 ];
 
 export interface ResearchOut {
+  /** Everything that was written, including words between the searches. */
   text: string;
+  /** What was written after the last search. */
+  answer: string;
+  /** Every page the search found. `cited` are the addresses of those the answer names. */
   sources: { title: string; url: string }[];
+  cited: string[];
   searches: number;
 }
 
@@ -302,16 +309,26 @@ export interface ResearchOpts {
   open?: boolean;
   maxUses?: number;
   effort?: "low" | "medium";
+  /** False answers without searching, for a rep who turned web lookups off. */
+  web?: boolean;
+}
+
+/** One side of a conversation. The last one is the question to answer. */
+export interface Said {
+  role: "user" | "assistant";
+  content: string | Content;
 }
 
 /** Live research using the AI's own web search, restricted to authoritative domains. */
-export async function research(ctx: AICtx, system: string, prompt: string, extraDomains: string[] = [], opts: ResearchOpts = {}): Promise<ResearchOut> {
+export async function research(ctx: AICtx, system: string, prompt: string | Said[], extraDomains: string[] = [], opts: ResearchOpts = {}): Promise<ResearchOut> {
   const domains = [...new Set([...RESEARCH_DOMAINS, ...extraDomains])].slice(0, 60);
   if (ctx.ai === "openai") return (await import("./openai")).research(ctx, system, prompt, domains, opts);
-  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: prompt }];
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = typeof prompt === "string" ? [{ role: "user", content: prompt }] : [...prompt];
   const sources = new Map<string, string>();
+  const cited = new Set<string>();
   let searches = 0;
   let finalText = "";
+  let answer = "";
   for (let turn = 0; turn < 4; turn++) {
     const started = Date.now();
     const stream = ctx.client.beta.messages.stream({
@@ -320,19 +337,24 @@ export async function research(ctx: AICtx, system: string, prompt: string, extra
       system,
       messages,
       // Open search is used only to identify a property from its address; topic research stays on authoritative domains.
-      tools: [opts.open ? { type: "web_search_20260209", name: "web_search", max_uses: opts.maxUses ?? 8 } : { type: "web_search_20260209", name: "web_search", max_uses: 6, allowed_domains: domains }],
+      ...(opts.web === false ? {} : { tools: [opts.open ? { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: opts.maxUses ?? 8 } : { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 6, allowed_domains: domains }] }),
       output_config: { effort: opts.effort ?? "medium" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
     }, { signal: ctx.signal });
+    if (ctx.onStep) stream.on("streamEvent", (e) => e.type === "content_block_start" && e.content_block.type === "text" && ctx.onStep!(null));
+    if (ctx.onStep) stream.on("contentBlock", (b) => b.type === "server_tool_use" && b.name === "web_search" && ctx.onStep!(String((b.input as { query?: unknown })?.query ?? "")));
     const msg = await stream.finalMessage();
     record(ctx, msg, stream.request_id, started);
     for (const b of msg.content) {
+      // Words before the last search only announce it.
+      if (b.type === "server_tool_use" || b.type === "web_search_tool_result") answer = "";
       if (b.type === "server_tool_use") searches++;
       if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (r.type === "web_search_result") sources.set(r.url, r.title);
       if (b.type === "text") {
         finalText += b.text;
-        for (const c of b.citations ?? []) if (c.type === "web_search_result_location") sources.set(c.url, c.title ?? c.url);
+        answer += b.text;
+        for (const c of b.citations ?? []) if (c.type === "web_search_result_location") (sources.set(c.url, c.title ?? c.url), cited.add(c.url));
       }
     }
     if (msg.stop_reason === "pause_turn") {
@@ -343,7 +365,7 @@ export async function research(ctx: AICtx, system: string, prompt: string, extra
     if (msg.stop_reason === "refusal") throw new AIHttpError(422, "Claude declined this request.", "refused", stream.request_id);
     break;
   }
-  return { text: finalText, sources: [...sources.entries()].map(([url, title]) => ({ url, title })), searches };
+  return { text: finalText, answer, cited: [...cited], sources: [...sources.entries()].map(([url, title]) => ({ url, title })), searches };
 }
 
 /** Pull the first JSON object/array out of model text (used where structured output can't be combined with tools). */

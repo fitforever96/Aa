@@ -206,12 +206,12 @@ export function useAILast(): AILast | undefined {
  * otherwise calls the chosen AI from this device with the user's own key. Enforces explicit consent.
  * It never falls back to local writing or to the other AI: a failure is a failure.
  */
-export async function aiCall<T>(path: string, body: unknown, settings: Settings | undefined, signal?: AbortSignal): Promise<{ data: T; meta: AIMeta | null }> {
+export async function aiCall<T>(path: string, body: unknown, settings: Settings | undefined, signal?: AbortSignal, onStep?: (search: string | null) => void): Promise<{ data: T; meta: AIMeta | null }> {
   const ai = picked(settings).id;
   if (!settings || !maySend(settings, ai)) throw new AIError(fault("consent", "", null, ai));
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new AIError(fault("offline"));
   try {
-    const { data, calls } = onServer(ai) ? await viaServer<T>(path, body, settings, signal) : await viaDevice<T>(path, body, settings, signal);
+    const { data, calls } = onServer(ai) ? await viaServer<T>(path, body, settings, signal) : await viaDevice<T>(path, body, settings, signal, onStep);
     const meta = calls.at(-1) ?? null;
     if (meta) await rememberAI(ai, { ok: meta });
     else if (link.ai === ai) setLink(ai, "up");
@@ -228,11 +228,11 @@ export async function aiFetch<T>(path: string, body: unknown, settings: Settings
   return (await aiCall<T>(path, body, settings)).data;
 }
 
-async function viaDevice<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal) {
+async function viaDevice<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal, onStep?: (search: string | null) => void) {
   const ai = picked(settings).id;
   if (!keyFor(settings, ai)) throw new AIError(fault("key", "", null, ai));
   const { runDirect } = await import("./ai/direct");
-  return runDirect<T>(path, body, settings, signal);
+  return runDirect<T>(path, body, settings, signal, onStep);
 }
 
 async function viaServer<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal): Promise<{ data: T; calls: AIMeta[] }> {

@@ -5,9 +5,10 @@ import Link from "next/link";
 import clsx from "clsx";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowUp, Check, ChevronDown, FileText, Image as ImageIcon, Mic, Paperclip, PencilLine, Square, SquarePen, X } from "lucide-react";
+import { Check, ChevronDown, PencilLine, SquarePen, X } from "lucide-react";
 import { BuildSequence, type BuildChip } from "@/components/BuildSequence";
 import { briefChips, composeLog } from "@/components/buildSequenceData";
+import { ChatBody, EngineEmblem, UserBubble } from "@/components/chat/ChatBody";
 import { CompareSheet } from "@/components/chat/CompareSheet";
 import { DocPanel } from "@/components/chat/DocPanel";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
@@ -16,6 +17,8 @@ import { MemoryStatus } from "@/components/MemoryStatus";
 import { useMasterMemory } from "@/lib/memory";
 import { EngineMenu, engineWord } from "@/components/chat/EngineMenu";
 import { FaultCard } from "@/components/chat/FaultCard";
+import { MessageBox } from "@/components/chat/MessageBox";
+import { useResend, useWakeLock } from "@/components/chat/keepGoing";
 import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
 import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
@@ -23,11 +26,9 @@ import { ProfitSheet } from "@/components/profit/ProfitSheet";
 import { movesFromFinding } from "@/lib/negotiation/moves";
 import { AssistantCard, AssistantShell, refreshSteps, stepsFor, WorkingCard, type Working } from "@/components/chat/Reply";
 import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
-import { useKeyboardInset } from "@/components/dialog";
 import { pickLength } from "@/components/LengthPicker";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { getRecognition, type Rec } from "@/components/VoiceInput";
 import { db, restoreVersion, saveProposal } from "@/lib/db";
 import { useEngine, type EngineState, useAI } from "@/lib/client";
 import { fault } from "@/lib/ai/meta";
@@ -35,7 +36,7 @@ import { EXAMPLES } from "@/lib/examples";
 import { LENGTH_REQUEST } from "@/lib/composer/length";
 import { dropPending, findPending, keepPending, newPending, type PendingTurn } from "@/lib/composer/pending";
 import { startRefresh, stopRefresh, useRefresh, useUnfinishedRefresh } from "@/lib/composer/refresh";
-import { composeTurn, prepareAttachment, TurnError, wantsLookup, type ComposeStep, type PreparedAttachment } from "@/lib/composer/run";
+import { composeTurn, TurnError, wantsLookup, type ComposeStep, type PreparedAttachment } from "@/lib/composer/run";
 import { playBuildDone, playBuildStart, playBuildStep, prepareBuildSounds, unlockBuildSounds } from "@/lib/chime";
 import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { Finding } from "@/lib/quote/match";
@@ -278,17 +279,8 @@ function Composer() {
     router.push("/compose");
   };
 
-  // The connection came back: a request it dropped goes out again by itself, once. It keeps its turn id, so it can't be applied twice.
-  const resent = useRef<string | null>(null);
-  useEffect(() => {
-    const dropped = !!failed?.fault && !failed.local && ["network", "offline"].includes(failed.fault.kind) && Date.now() - new Date(failed.at).getTime() < 15 * 60_000;
-    if (!dropped || busy || engine.link !== "up" || resent.current === failed.turnId) return;
-    const t = setTimeout(() => {
-      resent.current = failed.turnId;
-      void sendRef.current?.(failed);
-    }, 1200);
-    return () => clearTimeout(t);
-  }, [failed, busy, engine.link]);
+  // It keeps its turn id, so it can't be applied twice.
+  useResend(failed, busy, engine.link, (t) => void sendRef.current?.(t));
 
   /** Puts words into the box, with the cursor behind them. */
   const startMessage = (text: string) => {
@@ -437,31 +429,6 @@ function Composer() {
   );
 }
 
-// ─────────────────────────── Layout ───────────────────────────
-
-/** Conversation column plus a dock that sits above the keyboard on iPhone. */
-function ChatBody({ children, dock }: { children: React.ReactNode; dock: React.ReactNode }) {
-  const dockRef = useRef<HTMLDivElement>(null);
-  const [dockH, setDockH] = useState(140);
-  const inset = useKeyboardInset();
-  useEffect(() => {
-    const el = dockRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setDockH(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    <>
-      <main className="px-safe mx-auto max-w-3xl pt-4" style={{ paddingBottom: dockH + 24 }}>
-        {children}
-      </main>
-      <div ref={dockRef} className="dock-fade fixed inset-x-0 bottom-0 z-40 lg:left-[232px]" style={inset ? { transform: `translateY(-${inset}px)` } : undefined}>
-        {dock}
-      </div>
-    </>
-  );
-}
 
 // ─────────────────────────── Empty state ───────────────────────────
 
@@ -494,59 +461,7 @@ function EmptyHero({ memoryWords, onPick }: { memoryWords: number; onPick: (t: s
   );
 }
 
-/** Small idle reactor: the same language as the build sequence, at rest. */
-function EngineEmblem() {
-  return (
-    <div className="hud-in relative h-28 w-28">
-      <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full overflow-visible">
-        <g className="hud-r1" style={{ transformOrigin: "60px 60px" }}>
-          <circle cx="60" cy="60" r="56" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="0.6" />
-          {Array.from({ length: 36 }, (_, i) => {
-            const a = (i / 36) * Math.PI * 2;
-            const long = i % 3 === 0;
-            return <line key={i} x1={60 + Math.cos(a) * (long ? 50 : 52.5)} y1={60 + Math.sin(a) * (long ? 50 : 52.5)} x2={60 + Math.cos(a) * 56} y2={60 + Math.sin(a) * 56} stroke={long ? "rgba(255,51,85,0.75)" : "rgba(255,255,255,0.22)"} strokeWidth={long ? 1 : 0.5} />;
-          })}
-        </g>
-        <g className="hud-r2" style={{ transformOrigin: "60px 60px" }}>
-          <circle cx="60" cy="60" r="42" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="1" strokeDasharray="26 8 3 8" />
-        </g>
-        <g className="hud-r4" style={{ transformOrigin: "60px 60px" }}>
-          <circle cx="60" cy="60" r="33" fill="none" stroke="#E4002B" strokeWidth="2" strokeLinecap="round" strokeDasharray="14 38" />
-        </g>
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center">
-        <div className="engine-core h-9 w-9 rounded-full bg-red" />
-      </div>
-    </div>
-  );
-}
 
-// ─────────────────────────── Messages ───────────────────────────
-
-function UserBubble({ text, attachments, previews }: { text: string; attachments: { name: string; kind: "image" | "pdf" | "text" }[]; previews?: (string | undefined)[] }) {
-  return (
-    <div className="msg-user flex justify-end">
-      <div className="max-w-[86%]">
-        {attachments.length > 0 && (
-          <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
-            {attachments.map((a, i) =>
-              previews?.[i] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={a.name + i} src={previews[i]} alt={a.name} className="h-16 w-16 rounded-xl border border-white/10 object-cover" />
-              ) : (
-                <span key={a.name + i} className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-surface2 px-2 py-1 text-[12px] text-ink2">
-                  {a.kind === "image" ? <ImageIcon size={13} /> : <FileText size={13} />}
-                  <span className="max-w-[160px] truncate">{a.name}</span>
-                </span>
-              ),
-            )}
-          </div>
-        )}
-        <div className="whitespace-pre-wrap rounded-[20px] rounded-br-md bg-red/90 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-lg shadow-red/10">{text}</div>
-      </div>
-    </div>
-  );
-}
 
 // ─────────────────────────── Dock ───────────────────────────
 
@@ -567,79 +482,8 @@ function Dock(props: {
   isNew: boolean;
 }) {
   const AI = useAI().name;
-  const { inputRef, draft, setDraft, files, setFiles, answering, busy, engine } = props;
-  const toast = useToast();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [attaching, setAttaching] = useState(false);
+  const { answering, busy, engine } = props;
   const [listening, setListening] = useState(false);
-  const [micOk, setMicOk] = useState(false);
-  const rec = useRef<Rec | null>(null);
-  useEffect(() => setMicOk(!!getRecognition()), []);
-
-  // The box grows with the text, up to about a third of the screen.
-  const placeholder = busy ? "Working…" : props.isNew ? "Describe the proposal…" : "Ask for a change…";
-  useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.height = "auto";
-      el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight * 0.34))}px`;
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [draft, placeholder, inputRef]);
-
-  const addFiles = async (list: FileList | null) => {
-    if (!list?.length) return;
-    setAttaching(true);
-    for (const f of Array.from(list).slice(0, Math.max(0, 12 - files.length))) {
-      try {
-        const a = await prepareAttachment(f);
-        setFiles((x) => [...x, a]);
-        if (!engine.ready && !engine.required && a.kind !== "text") toast(`${AI} isn’t connected, so photos and PDFs are saved with the proposal but not read.`, "info");
-      } catch (e) {
-        toast(e instanceof Error ? e.message : `Couldn't read ${f.name}`, "error");
-      }
-    }
-    setAttaching(false);
-    if (fileRef.current) fileRef.current.value = "";
-  };
-
-  const toggleMic = () => {
-    if (listening) return rec.current?.stop();
-    const R = getRecognition();
-    if (!R) return;
-    const r = new R();
-    r.continuous = true;
-    r.interimResults = true;
-    r.lang = "en-US";
-    const base = draft ? `${draft.trimEnd()} ` : "";
-    r.onresult = (e) => {
-      let said = "";
-      for (let i = 0; i < e.results.length; i++) said += e.results[i][0].transcript;
-      setDraft((base + said).replace(/\s+/g, " "));
-    };
-    r.onerror = (e) => {
-      setListening(false);
-      toast(e.error === "not-allowed" ? "Microphone permission was denied. Use the keyboard dictation key instead." : `Dictation stopped (${e.error}).`, "warn");
-    };
-    r.onend = () => setListening(false);
-    rec.current = r;
-    try {
-      r.start();
-      setListening(true);
-    } catch {
-      toast("Couldn't start dictation.", "error");
-    }
-  };
-
-  const canSend = !busy && !attaching && (draft.trim().length > 0 || files.length > 0);
-  const send = () => {
-    if (!canSend) return;
-    if (listening) rec.current?.stop();
-    props.onSend();
-  };
 
   return (
     <div className="pb-safe mx-auto max-w-3xl px-3 pt-6">
@@ -652,66 +496,20 @@ function Dock(props: {
           </button>
         </div>
       )}
-      {(files.length > 0 || attaching) && (
-        <div className="mb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          {files.map((f, i) => (
-            <span key={f.name + i} className="msg-in relative flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-surface2 py-1 pl-1 pr-7 text-[12px] text-ink2">
-              {f.preview ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={f.preview} alt="" className="h-8 w-8 rounded-lg object-cover" />
-              ) : (
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface3 text-ink3">
-                  <FileText size={15} />
-                </span>
-              )}
-              <span className="max-w-[130px] truncate">{f.name}</span>
-              <button className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-ink3 hover:text-ink" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}>
-                <X size={14} />
-              </button>
-            </span>
-          ))}
-          {attaching && (
-            <span className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-[12px] text-ink3">
-              <Spinner size={12} /> Reading
-            </span>
-          )}
-        </div>
-      )}
-      <div className={clsx("dock-panel flex items-end gap-1 rounded-[24px] border border-white/10 bg-surface/95 p-1.5 backdrop-blur-xl", busy && "dock-busy")}>
-        <input ref={fileRef} type="file" multiple hidden accept="image/*,application/pdf,.pdf,.docx,.txt,.md,.csv" onChange={(e) => void addFiles(e.target.files)} />
-        <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink2 transition hover:bg-surface2 hover:text-ink" onClick={() => fileRef.current?.click()} aria-label="Attach photos or files" disabled={busy}>
-          <Paperclip size={19} />
-        </button>
-        <textarea
-          ref={inputRef}
-          rows={1}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          placeholder={placeholder}
-          className="max-h-[34vh] min-h-[40px] flex-1 resize-none bg-transparent px-1.5 py-2.5 text-[16px] leading-[1.35] text-ink outline-none placeholder:text-ink3"
-          aria-label="Message the proposal engine"
-        />
-        {micOk && (
-          <button className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition", listening ? "mic-live bg-red/15 text-red" : "text-ink2 hover:bg-surface2 hover:text-ink")} onClick={toggleMic} aria-label={listening ? "Stop dictation" : "Dictate"} disabled={busy}>
-            {listening ? <Square size={15} fill="currentColor" /> : <Mic size={19} />}
-          </button>
-        )}
-        {busy ? (
-          <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface3 text-ink transition hover:bg-surface2" onClick={props.onStop} aria-label="Stop">
-            <Square size={13} fill="currentColor" />
-          </button>
-        ) : (
-          <button data-silent className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition duration-300", canSend ? "send-ready bg-red text-white" : "bg-surface3 text-ink3")} onClick={send} disabled={!canSend} aria-label="Send">
-            <ArrowUp size={20} strokeWidth={2.4} />
-          </button>
-        )}
-      </div>
+      <MessageBox
+        inputRef={props.inputRef}
+        label="Message the proposal engine"
+        placeholder={props.isNew ? "Describe the proposal…" : "Ask for a change…"}
+        draft={props.draft}
+        setDraft={props.setDraft}
+        files={props.files}
+        setFiles={props.setFiles}
+        busy={busy}
+        onSend={props.onSend}
+        onStop={props.onStop}
+        onFile={(a) => (!engine.ready && !engine.required && a.kind !== "text" ? `${AI} isn’t connected, so photos and PDFs are saved with the proposal but not read.` : null)}
+        onListening={setListening}
+      />
       <div className="mt-1.5 flex items-center gap-2 px-2 pb-2">
         <LengthMenu value={props.length} onChange={props.onLength} disabled={busy} />
         {listening && <span className="hud-mono truncate text-[10px] uppercase text-red">Listening…</span>}
@@ -764,29 +562,4 @@ function LengthMenu({ value, onChange, disabled }: { value: LengthSet; onChange:
       )}
     </div>
   );
-}
-
-/** Keeps the screen on while Claude writes: iPhone drops the connection when the screen locks. */
-function useWakeLock(active: boolean) {
-  useEffect(() => {
-    if (!active) return;
-    type Sentinel = { release: () => Promise<void> };
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Sentinel> } };
-    let lock: Sentinel | null = null;
-    let done = false;
-    const take = () =>
-      nav.wakeLock
-        ?.request("screen")
-        .then((l) => (done ? void l.release() : (lock = l)))
-        .catch(() => {});
-    void take();
-    // The lock is released when the page is hidden; take it again on return.
-    const onVis = () => document.visibilityState === "visible" && void take();
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      done = true;
-      document.removeEventListener("visibilitychange", onVis);
-      void lock?.release().catch(() => {});
-    };
-  }, [active]);
 }

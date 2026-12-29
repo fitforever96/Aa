@@ -100,7 +100,7 @@ describe("What OpenAI is asked", () => {
     );
     const r = await research(ctx, "S", "P", ["example.com"]);
     expect(bodies[0]).toMatchObject({ instructions: "S", input: "P", store: false, tools: [{ type: "web_search", filters: { allowed_domains: expect.arrayContaining(["orkin.com", "epa.gov", "example.com"]) } }] });
-    expect(r).toEqual({ text: "Mice follow walls ([epa.gov](https://www.epa.gov/ipm)).", searches: 1, sources: [{ url: "https://www.epa.gov/ipm", title: "IPM" }, { url: "https://www.orkin.com/a?x=1", title: "https://www.orkin.com/a?x=1" }] });
+    expect(r).toEqual({ text: "Mice follow walls ([epa.gov](https://www.epa.gov/ipm)).", answer: "Mice follow walls ([epa.gov](https://www.epa.gov/ipm)).", cited: ["https://www.epa.gov/ipm"], searches: 1, sources: [{ url: "https://www.epa.gov/ipm", title: "IPM" }, { url: "https://www.orkin.com/a?x=1", title: "https://www.orkin.com/a?x=1" }] });
     await research(ctx, "S", "P", [], { open: true, maxUses: 3, effort: "low" });
     expect(bodies[1]).toMatchObject({ max_tool_calls: 3, tools: [{ type: "web_search", search_context_size: "low" }] });
     expect(bodies[1].tools![0]).not.toHaveProperty("filters");

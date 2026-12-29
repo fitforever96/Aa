@@ -157,7 +157,7 @@ export function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo, onCompare
 }
 
 /** Reveals a new reply word by word (about a second and a half). `hold` waits, e.g. behind the build screen. */
-function useReveal(text: string, active: boolean, hold: boolean): [string, boolean] {
+export function useReveal(text: string, active: boolean, hold: boolean): [string, boolean] {
   const parts = useMemo(() => text.split(/(\s+)/), [text]);
   const [n, setN] = useState(active ? 0 : parts.length);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import type OpenAI from "openai";
 import type { Response, ResponseCreateParamsNonStreaming, ResponseInputContent } from "openai/resources/responses/responses";
-import { AIHttpError, record, type AICtx, type Ask, type Content, type JSONSchema, type Mode, type ResearchOpts, type ResearchOut } from "./engine";
+import { AIHttpError, record, type AICtx, type Ask, type Content, type JSONSchema, type Mode, type ResearchOpts, type ResearchOut, type Said } from "./engine";
 
 /**
  * The same requests as in ./engine, spoken to OpenAI. Tasks, formats, checks and arithmetic are
@@ -46,7 +46,11 @@ async function answer(ctx: OpenAICtx, params: ResponseCreateParamsNonStreaming):
   // Nothing is kept at OpenAI for later calls: each request carries all it needs.
   const { data: stream, request_id } = await ctx.client.responses.create({ ...params, model: ctx.model, store: false, stream: true }, { signal: ctx.signal }).withResponse();
   let response: Response | null = null;
-  for await (const e of stream) if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") response = e.response;
+  for await (const e of stream) {
+    if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") response = e.response;
+    else if (e.type === "response.output_item.done" && e.item.type === "web_search_call" && e.item.action.type === "search") ctx.onStep?.(e.item.action.query ?? "");
+    else if (e.type === "response.content_part.added") ctx.onStep?.(null);
+  }
   if (ctx.signal?.aborted) throw new DOMException("Stopped", "AbortError");
   const id = request_id ?? response?.id ?? null;
   if (!response) throw new AIHttpError(502, "The answer broke off.", "network", id);
@@ -94,28 +98,40 @@ export async function send(ctx: OpenAICtx, ask: Ask, mode: Mode, schema: JSONSch
 const address = (url: string) => url.replace(/([?&])utm_source=openai(&|$)/g, (_, a: string, b: string) => (b ? a : "")).replace(/[?&]$/, "");
 
 /** Live research with OpenAI's web search, on the same list of authoritative sites. */
-export async function research(ctx: OpenAICtx, system: string, prompt: string, domains: string[], opts: ResearchOpts): Promise<ResearchOut> {
-  const { text, response } = await answer(ctx, {
-    instructions: system,
-    input: prompt,
+export async function research(ctx: OpenAICtx, system: string, prompt: string | Said[], domains: string[], opts: ResearchOpts): Promise<ResearchOut> {
+  const web: Partial<ResponseCreateParamsNonStreaming> = {
     tools: [{ type: "web_search", ...(opts.effort === "low" ? { search_context_size: "low" as const } : {}), ...(opts.open ? {} : { filters: { allowed_domains: domains } }) }],
     max_tool_calls: opts.maxUses ?? (opts.open ? 8 : 6),
     include: ["web_search_call.action.sources"],
+  };
+  const { text, response } = await answer(ctx, {
+    instructions: system,
+    input: typeof prompt === "string" ? prompt : prompt.map((s) => (s.role === "user" ? { role: "user" as const, content: parts(s.content) } : { role: "assistant" as const, content: typeof s.content === "string" ? s.content : "" })),
+    ...(opts.web === false ? {} : web),
     reasoning: { effort: opts.effort ?? "medium" },
     max_output_tokens: ceiling(),
   });
   const sources = new Map<string, string>();
+  const cited = new Set<string>();
   let searches = 0;
+  let last = "";
   for (const item of response.output) {
     if (item.type === "web_search_call") {
+      last = "";
       if (item.action.type === "search") {
         searches++;
         for (const s of item.action.sources ?? []) if (!sources.has(address(s.url))) sources.set(address(s.url), address(s.url));
       } else if (item.action.type === "open_page" && item.action.url) sources.set(address(item.action.url), address(item.action.url));
     }
-    if (item.type === "message") for (const c of item.content) if (c.type === "output_text") for (const a of c.annotations) if (a.type === "url_citation") sources.set(address(a.url), a.title || address(a.url));
+    if (item.type === "message")
+      for (const c of item.content)
+        if (c.type === "output_text") {
+          last += c.text;
+          for (const a of c.annotations) if (a.type === "url_citation") (sources.set(address(a.url), a.title || address(a.url)), cited.add(address(a.url)));
+        }
   }
-  return { text: text.replace(/https?:\/\/[^\s)"'<>\]]+/g, address), sources: [...sources].map(([url, title]) => ({ url, title })), searches };
+  const clean = (s: string) => s.replace(/https?:\/\/[^\s)"'<>\]]+/g, address);
+  return { text: clean(text), answer: clean(last), cited: [...cited], sources: [...sources].map(([url, title]) => ({ url, title })), searches };
 }
 
 /** The smallest real request. */

@@ -15,7 +15,7 @@ import type {
 import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
 import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
-import { PRIVATE_PREFIXES } from "./private";
+import { PRIVATE_PREFIXES, RESEARCH_PREFIXES } from "./private";
 
 /**
  * Local persistence (IndexedDB via Dexie). Data stays on this device. It is not
@@ -193,9 +193,10 @@ export async function exportBackup(d: StudioDB = db()) {
     d.assumptionVersions.toArray(),
     d.settings.toArray(),
   ]);
+  const research = (await d.meta.where("key").startsWithAnyOf([...RESEARCH_PREFIXES]).toArray()).map((r) => ({ id: r.key, value: r.value }));
   // The passcode and the AI keys are credentials; never include them in backup files.
   const safeSettings = settings.map((s) => ({ ...s, ai: { ...s.ai, accessToken: "", apiKey: "", ...(s.ai.openai ? { openai: { ...s.ai.openai, key: "" } } : {}) } }));
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: nowISO(), data: { proposals, versions, customers, equipment, historical, capabilities, knowledge, assets, assumptionVersions, settings: safeSettings } };
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: nowISO(), data: { proposals, versions, customers, equipment, historical, capabilities, knowledge, assets, assumptionVersions, research, settings: safeSettings } };
 }
 
 export interface RestoreReport {
@@ -215,8 +216,15 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
     if (rows !== undefined && !Array.isArray(rows)) throw new Error(`Invalid backup: ${t} is not a list`);
     for (const r of (rows ?? []) as { id?: unknown }[]) if (!r || typeof r !== "object" || typeof r.id !== "string") throw new Error(`Invalid backup: ${t} row without id`);
   }
+  const research = (Array.isArray(data.research) ? (data.research as { id?: unknown; value?: unknown }[]) : null)?.flatMap((r) => (typeof r?.id === "string" && RESEARCH_PREFIXES.some((p) => (r.id as string).startsWith(p)) ? [{ key: r.id, value: r.value }] : []));
   const currentSettings = await d.settings.get("settings");
   await d.transaction("rw", [...tables.map((t) => d[t]), d.meta], async () => {
+    if (research) {
+      // A backup from before there was research leaves what is here.
+      if (mode === "replace") await d.meta.where("key").startsWithAnyOf([...RESEARCH_PREFIXES]).delete();
+      await d.meta.bulkPut(research);
+      counts.research = research.length;
+    }
     if (mode === "replace") await d.meta.where("key").startsWithAnyOf([...PRIVATE_PREFIXES]).delete();
     for (const t of tables) {
       const rows = (data[t] ?? []) as never[];
