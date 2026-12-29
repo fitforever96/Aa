@@ -2,25 +2,31 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { createPortal } from "react-dom";
-import { exportConflicts, runQC, type PdfQAResult } from "@/lib/qc";
-import { dealRevenue } from "@/lib/engine/profitability";
 import clsx from "clsx";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { AlertTriangle, ArrowUp, Check, ChevronDown, Download, FileText, Image as ImageIcon, Maximize2, Mic, Paperclip, PencilLine, RotateCcw, Share, Square, SquarePen, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, Check, ChevronDown, FileText, GitCompareArrows, Image as ImageIcon, Mic, Paperclip, PencilLine, RotateCcw, Scale, Square, SquarePen, X } from "lucide-react";
 import { BuildSequence, type BuildChip } from "@/components/BuildSequence";
 import { briefChips, composeLog } from "@/components/buildSequenceData";
+import { CompareSheet } from "@/components/chat/CompareSheet";
+import { DocPanel } from "@/components/chat/DocPanel";
+import { ClaudeStatus, claudeNeedsSetup, claudeUp } from "@/components/ClaudeStatus";
+import { EngineMenu, engineWord } from "@/components/chat/EngineMenu";
+import { FaultCard } from "@/components/chat/FaultCard";
+import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
+import { useKeyboardInset } from "@/components/dialog";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { getRecognition, type Rec } from "@/components/VoiceInput";
-import { db, restoreVersion, saveProposal, snapshotVersion } from "@/lib/db";
-import { downloadBlob, safeFileName, shareOrDownload, useAIStatus, useOnline, useSettings } from "@/lib/client";
-import { composeTurn, prepareAttachment, wantsLookup, type ComposeStep, type PreparedAttachment } from "@/lib/composer/run";
+import { db, restoreVersion, saveProposal } from "@/lib/db";
+import { useEngine, useSettings, type EngineState } from "@/lib/client";
+import { fault, providerLabel } from "@/lib/ai/meta";
+import { dropPending, findPending, keepPending, newPending, type PendingTurn } from "@/lib/composer/pending";
+import { composeTurn, prepareAttachment, TurnError, wantsLookup, type ComposeStep, type PreparedAttachment } from "@/lib/composer/run";
 import { playBuildDone, playBuildStart, playBuildStep, prepareBuildSounds, unlockBuildSounds } from "@/lib/chime";
 import { LENGTH_OPTIONS } from "@/lib/pdf/condense";
-import type { ChatTurn, DocLength, Proposal } from "@/lib/types";
-import { BUILD_ID } from "@/lib/build";
+import type { Finding } from "@/lib/quote/match";
+import type { ChatTurn, DocLength } from "@/lib/types";
 
 /** Same id the on-device AI uses for the governing proposal standard. */
 const MASTER_MEMORY_ID = "doc_master_memory";
@@ -35,8 +41,9 @@ const EXAMPLES = [
 const STEP_LABEL: Record<ComposeStep, string> = {
   read: "Reading your request",
   lookup: "Researching the site and pest",
-  compose: "Claude is writing the proposal",
-  apply: "Applying pricing and guardrails",
+  compose: "Claude is reading the deal terms",
+  apply: "Checking every number against your words",
+  write: "Claude is writing the proposal",
   check: "Checking core information",
 };
 
@@ -53,10 +60,10 @@ interface Working {
 function stepsFor(useAI: boolean, first: boolean, lookup: boolean): Working["steps"] {
   if (!useAI) return [
     { key: "read", label: STEP_LABEL.read },
-    { key: "compose", label: first ? "Building with the local engine" : "Applying your change" },
+    { key: "compose", label: first ? "Building with the offline engine" : "Applying your change" },
     { key: "check", label: STEP_LABEL.check },
   ];
-  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "compose" && !first ? "Claude is revising the proposal" : STEP_LABEL[k] }));
+  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? "Claude is revising the wording" : STEP_LABEL[k] }));
 }
 
 export default function ComposePage() {
@@ -72,11 +79,7 @@ function Composer() {
   const params = useSearchParams();
   const toast = useToast();
   const settings = useSettings();
-  const ai = useAIStatus();
-  const online = useOnline();
-  const useAI = !!ai?.configured && !!settings?.ai.consent && online;
-  // The AI status hook reads settings on its own; wait until it agrees with them before auto-sending.
-  const aiReady = !!settings && !!ai && (!settings.ai.apiKey || ai.configured);
+  const engine = useEngine();
 
   const [localId, setLocalId] = useState<string | null>(null);
   const id = localId ?? params.get("id");
@@ -90,17 +93,20 @@ function Composer() {
   const [files, setFiles] = useState<PreparedAttachment[]>([]);
   const [answering, setAnswering] = useState<string | null>(null);
   const [working, setWorking] = useState<Working | null>(null);
-  const [failed, setFailed] = useState<{ request: string; attachments: PreparedAttachment[]; message: string; at: string; secs: number } | null>(null);
+  // A request that didn't finish: its words, files and finished work stay here until it succeeds or is dismissed.
+  const [failed, setFailed] = useState<PendingTurn | null>(null);
   // Replies that arrive after this moment animate in.
   const [freshSince, setFreshSince] = useState<number | null>(null);
   const [chips, setChips] = useState<BuildChip[] | null>(null);
   const [log, setLog] = useState<Record<string, string[]>>({});
   const [buildDone, setBuildDone] = useState(false);
   const [lengthPick, setLengthPick] = useState<DocLength | null>(null);
+  const [comparing, setComparing] = useState<ChatTurn | null>(null);
   const length: DocLength = proposal?.document.options.length ?? lengthPick ?? settings?.defaults.docLength ?? "two_page";
   const busy = !!working && !working.resolved;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const sendRef = useRef<((retry?: { request: string; attachments: PreparedAttachment[] }, opts?: { soundPlayed?: boolean }) => Promise<void>) | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const sendRef = useRef<typeof send | null>(null);
   useEffect(() => prepareBuildSounds(), []);
   useWakeLock(busy);
 
@@ -114,28 +120,52 @@ function Composer() {
     return () => clearTimeout(t);
   }, [chat.length, busy, failed]);
 
-  const send = async (retry?: { request: string; attachments: PreparedAttachment[] }, opts: { soundPlayed?: boolean; local?: boolean } = {}) => {
+  // A request that was cut off by a reload comes back with its words and files.
+  const looked = useRef<string | null>(null);
+  useEffect(() => {
+    if (params.get("q") || busy || looked.current === (id ?? "new")) return;
+    looked.current = id ?? "new";
+    void findPending(id ?? null).then((r) => {
+      if (!r) return;
+      if (r.done) {
+        toast("Your last request had finished. Here is the result.", "ok");
+        if (r.done !== id) router.replace(`/compose?id=${r.done}`);
+      } else setFailed(r.turn);
+    });
+  }, [id, busy, params, router, toast]);
+
+  const send = async (again?: PendingTurn, opts: { soundPlayed?: boolean; local?: boolean } = {}) => {
     if (busy) return;
     const typed = draft.trim();
-    const request = retry?.request ?? (answering && typed ? `Answering your question "${answering}": ${typed}` : typed || (files.length ? "Build the proposal from the attached files." : ""));
-    const attachments = retry?.attachments ?? files;
+    const request = again?.request ?? (answering && typed ? `Answering your question "${answering}": ${typed}` : typed || (files.length ? "Build the proposal from the attached files." : ""));
     if (!request) return;
+    const attachments = again?.attachments ?? files;
+    // The offline engine writes only when it was chosen: for this request, or by switching Require Claude off.
+    const local = opts.local ?? (again?.local || !(engine.ready || engine.required));
+    // The same turn id on a retry, so a request is never saved twice; finished work is reused, not bought again.
+    const turn: PendingTurn = { ...newPending(proposal?.id ?? null, request, attachments, local), ...(again ? { turnId: again.turnId, resume: local === again.local ? again.resume : null } : {}) };
     const first = !proposal;
-    const withAI = useAI && !opts.local;
+    if (!again) {
+      setDraft("");
+      setFiles([]);
+      setAnswering(null);
+    }
+    if (!local && engine.blocked) {
+      const stopped = { ...turn, fault: fault(engine.blocked) };
+      setFailed(stopped);
+      return void keepPending(stopped);
+    }
     // Sounds must start inside the tap for iPhone to allow them later.
     if (first) {
       if (!opts.soundPlayed) playBuildStart();
     } else unlockBuildSounds();
-    const steps = stepsFor(withAI, first, withAI && wantsLookup(request, first));
+    const steps = stepsFor(!local, first, !local && !turn.resume && wantsLookup(request, first));
     setFailed(null);
-    setDraft("");
-    setFiles([]);
-    setAnswering(null);
     setWorking({ request, attachments, steps, step: "read", first, startedAt: Date.now() });
     setFreshSince(Date.now() - 1000);
     if (first) {
       setChips(briefChips(request));
-      setLog(composeLog(request, withAI, length, { attachments: attachments.length, memoryWords: withAI ? memoryWords : 0 }));
+      setLog(composeLog(request, !local, length, { attachments: attachments.length, memoryWords: local ? 0 : memoryWords }));
       setBuildDone(false);
     }
     const started = Date.now();
@@ -152,8 +182,12 @@ function Composer() {
         setWorking((w) => (w ? { ...w, step: st } : w));
       });
     };
+    const stop = new AbortController();
+    abort.current = stop;
+    await keepPending(turn);
     try {
-      const r = await composeTurn({ proposalId: proposal?.id ?? null, request, attachments, useAI: withAI, length, onStep: paced });
+      const r = await composeTurn({ proposalId: proposal?.id ?? null, request, attachments, useAI: !local, length, turnId: turn.turnId, resume: turn.resume, signal: stop.signal, onStep: paced });
+      await dropPending(turn.proposalId);
       await chain;
       await new Promise((res) => setTimeout(res, Math.max(0, minMs - (performance.now() - last))));
       if (first) {
@@ -167,11 +201,34 @@ function Composer() {
         playBuildStep();
       }
     } catch (e) {
-      await chain;
+      const f = e instanceof TurnError ? e.fault : { ...fault("other"), message: e instanceof Error ? e.message : fault("other").message };
+      if (!stop.signal.aborted) await chain;
       setWorking(null);
       setChips(null);
-      setFailed({ request, attachments, message: e instanceof Error ? e.message : "The engine couldn't finish that request.", at: new Date().toLocaleString("en-US"), secs: Math.round((Date.now() - started) / 1000) });
+      if (stop.signal.aborted) {
+        // Stopped on purpose: the words go back into the box.
+        await dropPending(turn.proposalId);
+        setDraft(request);
+        setFiles(attachments);
+        return toast(first ? "Stopped. Your request is back in the box." : "Stopped. The proposal is unchanged.", "info");
+      }
+      const kept = { ...turn, fault: f, resume: e instanceof TurnError ? e.resume : null, secs: Math.round((Date.now() - started) / 1000) };
+      setFailed(kept);
+      void keepPending(kept);
+    } finally {
+      if (abort.current === stop) abort.current = null;
     }
+  };
+
+  const dismiss = (toBox: boolean) => {
+    if (!failed) return;
+    if (toBox) {
+      setDraft(failed.request);
+      setFiles(failed.attachments);
+      inputRef.current?.focus();
+    }
+    void dropPending(failed.proposalId);
+    setFailed(null);
   };
 
   const finishBuild = useCallback(() => {
@@ -183,16 +240,18 @@ function Composer() {
   // ?q= fills the box; go=1 sends it right away (from the dashboard command bar).
   const autoSent = useRef(false);
   useEffect(() => {
-    if (autoSent.current || !aiReady) return;
+    if (autoSent.current || !engine.known) return;
     const q = params.get("q");
     if (!q) return;
     autoSent.current = true;
     if (params.get("go") === "1" && !params.get("id")) {
       router.replace("/compose");
+      looked.current = "new";
+      const now = newPending(null, q, [], !(engine.ready || engine.required));
       // The dashboard tap already played the start sound.
-      void sendRef.current?.({ request: q, attachments: [] }, { soundPlayed: true });
+      void sendRef.current?.(now, { soundPlayed: true });
     } else setDraft(q);
-  }, [aiReady, params, router]);
+  }, [engine, params, router]);
   sendRef.current = send;
 
   const chooseLength = async (v: DocLength) => {
@@ -219,12 +278,30 @@ function Composer() {
     setDraft("");
     setFiles([]);
     setFreshSince(null);
+    looked.current = null;
     router.push("/compose");
   };
+
+  // The connection came back: a request it dropped goes out again by itself, once. It keeps its turn id, so it can't be applied twice.
+  const resent = useRef<string | null>(null);
+  useEffect(() => {
+    const dropped = !!failed?.fault && !failed.local && ["network", "offline"].includes(failed.fault.kind) && Date.now() - new Date(failed.at).getTime() < 15 * 60_000;
+    if (!dropped || busy || engine.link !== "up" || resent.current === failed.turnId) return;
+    const t = setTimeout(() => {
+      resent.current = failed.turnId;
+      void sendRef.current?.(failed);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [failed, busy, engine.link]);
 
   const ask = (q: string) => {
     setAnswering(q);
     inputRef.current?.focus();
+  };
+  const negotiate = (f?: Finding, words?: string) => {
+    if (!proposal) return;
+    const q = new URLSearchParams({ id: proposal.id, step: "8", negotiate: words ?? f?.source ?? "" });
+    router.push(`/proposal?${q}`);
   };
 
   const title = proposal ? proposal.customer.name || proposal.property.name || proposal.title : "Proposal Engine";
@@ -234,11 +311,11 @@ function Composer() {
 
   return (
     <>
-      {overlay && working && chips && <BuildSequence mode={working.steps.some((x) => x.key === "apply") ? "ai" : "offline"} steps={working.steps} current={working.step} done={buildDone} chips={chips} log={log} onFinished={finishBuild} />}
+      {overlay && working && chips && <BuildSequence mode={working.steps.some((x) => x.key === "apply") ? "ai" : "offline"} steps={working.steps} current={working.step} done={buildDone} chips={chips} log={log} onFinished={finishBuild} onStop={() => abort.current?.abort()} />}
       <PageHeader
         vtTarget
         title={title}
-        eyebrow={<EngineStatus useAI={useAI} online={online} memoryWords={memoryWords} />}
+        eyebrow={<EngineStatus engine={engine} memoryWords={memoryWords} />}
         back="/"
         actions={
           <>
@@ -248,7 +325,7 @@ function Composer() {
               </Link>
             )}
             {(proposal || chat.length > 0) && (
-              <button className="rounded-full p-2 text-ink2 hover:bg-surface2 hover:text-ink" onClick={newChat} aria-label="New proposal">
+              <button className="flex h-10 w-10 items-center justify-center rounded-full text-ink2 hover:bg-surface2 hover:text-ink" onClick={newChat} aria-label="New proposal">
                 <SquarePen size={19} />
               </button>
             )}
@@ -266,15 +343,16 @@ function Composer() {
             answering={answering}
             clearAnswering={() => setAnswering(null)}
             busy={busy}
-            useAI={useAI}
+            engine={engine}
             length={length}
             onLength={chooseLength}
             onSend={() => void send()}
+            onStop={() => abort.current?.abort()}
             isNew={!proposal}
           />
         }
       >
-        {showEmpty && <EmptyHero useAI={useAI} online={online} memoryWords={memoryWords} onPick={(t) => (setDraft(t), inputRef.current?.focus())} />}
+        {showEmpty && <EmptyHero engine={engine} memoryWords={memoryWords} onPick={(t) => (setDraft(t), inputRef.current?.focus())} />}
 
         {proposal && chat.length === 0 && !busy && (
           <AssistantShell label="ENGINE · READY">
@@ -289,45 +367,25 @@ function Composer() {
             t.role === "user" ? (
               <UserBubble key={t.id} text={t.text} attachments={t.attachments ?? []} />
             ) : (
-              <AssistantCard key={t.id} t={t} fresh={isFresh(t)} hold={overlay} latest={t.id === lastAssistant?.id && !busy} onAsk={ask} onUndo={() => void undo(t)} />
+              <AssistantCard key={t.id} t={t} fresh={isFresh(t)} hold={overlay} latest={t.id === lastAssistant?.id && !busy} onAsk={ask} onUndo={() => void undo(t)} onCompare={() => setComparing(t)} onNegotiate={(words) => negotiate(undefined, words)} />
             ),
           )}
           {busy && working && <UserBubble text={working.request} attachments={working.attachments.map((a) => ({ name: a.name, kind: a.kind }))} previews={working.attachments.map((a) => a.preview)} />}
-          {busy && working && !working.first && <WorkingCard working={working} />}
-          {failed && (
-            <AssistantShell label="ENGINE · FAULT" tone="red">
-              <p className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed">{failed.message}</p>
-              <div className="hud-mono mt-2 text-[10px] uppercase text-ink3">
-                Build {BUILD_ID} · {failed.at} · after {failed.secs}s · {useAI ? "Claude" : "local"}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button className="btn-secondary !py-2 text-[13.5px]" onClick={() => void send(failed)}>
-                  <RotateCcw size={15} /> Try again
-                </button>
-                {useAI && (
-                  <button className="btn-ghost !py-2 text-[13.5px]" onClick={() => void send(failed, { local: true })}>
-                    Use the local engine instead
-                  </button>
-                )}
-                <button
-                  className="btn-ghost !py-2 text-[13.5px]"
-                  onClick={() => {
-                    // Diagnostics only: the error, build and timing. No proposal content.
-                    const text = `Proposal engine fault\n${failed.message}\nBuild ${BUILD_ID} · ${failed.at} · after ${failed.secs}s · ${useAI ? "Claude" : "local"} · ${navigator.userAgent}`;
-                    void navigator.clipboard?.writeText(text).then(
-                      () => toast("Error details copied. Paste them to whoever is fixing it.", "ok"),
-                      () => toast("Couldn't copy. Take a screenshot instead.", "warn"),
-                    );
-                  }}
-                >
-                  Copy details
-                </button>
-              </div>
-            </AssistantShell>
+          {busy && working && !working.first && <WorkingCard working={working} onStop={() => abort.current?.abort()} />}
+          {failed?.fault && (
+            <>
+              <UserBubble text={failed.request} attachments={failed.attachments.map((a) => ({ name: a.name, kind: a.kind }))} previews={failed.attachments.map((a) => a.preview)} />
+              <FaultCard turn={failed} engine={engine} existing={!!proposal} onRetry={() => void send(failed)} onEdit={() => dismiss(true)} onOffline={() => void send(failed, { local: true })} onDismiss={() => dismiss(false)} />
+            </>
           )}
         </div>
-
-        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} />}
+        {proposal && (
+          <div id="understood" className="scroll-mt-24">
+            <UnderstoodCard proposal={proposal} busy={busy} onAnswer={ask} />
+          </div>
+        )}
+        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} engine={engine} onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })} onLength={(l) => void chooseLength(l)} onNegotiate={negotiate} />}
+        {proposal && <CompareSheet proposal={proposal} turn={comparing} onClose={() => setComparing(null)} />}
       </ChatBody>
     </>
   );
@@ -359,35 +417,10 @@ function ChatBody({ children, dock }: { children: React.ReactNode; dock: React.R
   );
 }
 
-/** How far the on-screen keyboard covers the bottom of the layout viewport (iOS doesn't resize it). */
-function useKeyboardInset() {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const on = () => {
-      const v = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setInset(v > 60 ? v : 0);
-    };
-    vv.addEventListener("resize", on);
-    vv.addEventListener("scroll", on);
-    on();
-    return () => {
-      vv.removeEventListener("resize", on);
-      vv.removeEventListener("scroll", on);
-    };
-  }, []);
-  return inset;
-}
-
-function EngineStatus({ useAI, online, memoryWords }: { useAI: boolean; online: boolean; memoryWords: number }) {
+function EngineStatus({ engine, memoryWords }: { engine: EngineState; memoryWords: number }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span className={clsx("relative inline-flex h-1.5 w-1.5", useAI ? "text-ok" : "text-ink3")}>
-        {useAI && <span className="build-ping absolute inset-0 rounded-full bg-current" />}
-        <span className="relative h-1.5 w-1.5 rounded-full bg-current" />
-      </span>
-      {useAI ? "Claude" : online ? "Local engine" : "Offline"}
+      {engine.ready || engine.required ? <ClaudeStatus engine={engine} /> : engineWord(engine)}
       <span className="text-ink3/60">·</span>
       <span className={memoryWords ? "" : "text-warn"}>{memoryWords ? "Memory loaded" : "No memory"}</span>
     </span>
@@ -396,7 +429,7 @@ function EngineStatus({ useAI, online, memoryWords }: { useAI: boolean; online: 
 
 // ─────────────────────────── Empty state ───────────────────────────
 
-function EmptyHero({ useAI, online, memoryWords, onPick }: { useAI: boolean; online: boolean; memoryWords: number; onPick: (t: string) => void }) {
+function EmptyHero({ engine, memoryWords, onPick }: { engine: EngineState; memoryWords: number; onPick: (t: string) => void }) {
   return (
     <div className="pt-4">
       <div className="flex flex-col items-center text-center">
@@ -407,7 +440,7 @@ function EmptyHero({ useAI, online, memoryWords, onPick }: { useAI: boolean; onl
 
       <div className="stagger mt-5 flex flex-wrap justify-center gap-1.5">
         {[
-          useAI ? ["ok", "Claude linked"] : ["neutral", online ? "Local engine" : "Offline"],
+          [claudeUp(engine) ? "ok" : engine.required && !engine.ready ? "warn" : "neutral", engineWord(engine)],
           memoryWords ? ["ok", `Master memory · ${memoryWords.toLocaleString()} words`] : ["warn", "Master memory not loaded"],
           ["neutral", "Prices only as you state them"],
           ["neutral", "Terms verbatim"],
@@ -427,14 +460,14 @@ function EmptyHero({ useAI, online, memoryWords, onPick }: { useAI: boolean; onl
           to load it.
         </p>
       )}
-      {!useAI && (
-        <p className="mt-3 text-center text-[12.5px] text-ink3">
-          Without Claude, the local engine builds a standard proposal from the basics.{" "}
-          <Link href="/settings#ai" className="font-medium text-red">
-            Connect Claude
-          </Link>{" "}
-          for research, findings and custom writing.
-        </p>
+      {engine.known && (engine.blocked === "key" || engine.blocked === "consent" || (engine.ready && claudeNeedsSetup(engine) && engine.link === "down")) && (
+        <Card hud className="mt-5 border-red/40 text-center">
+          <p className="text-[15px] font-semibold">{engine.problem?.message ?? (engine.blocked === "consent" ? "Claude is paused on this device." : "Connect Claude to start.")}</p>
+          <p className="mx-auto mt-1 max-w-sm text-[13px] leading-snug text-ink2">{engine.problem?.action ?? (engine.blocked === "consent" ? "Allow the app to send your requests, and Claude writes every proposal and every change." : "Claude writes every proposal and every change. Add your key once and the app stays connected.")}</p>
+          <Link href="/settings#ai" className="btn-primary mt-3 !py-2.5 text-[13.5px]">
+            {engine.blocked === "key" ? "Connect Claude" : "Open Claude settings"}
+          </Link>
+        </Card>
       )}
 
       <div className="hud-section mt-7">Try</div>
@@ -516,11 +549,11 @@ function AssistantShell({ label, children, tone, time }: { label: string; childr
   );
 }
 
-function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo }: { t: ChatTurn; fresh: boolean; hold: boolean; latest: boolean; onAsk: (q: string) => void; onUndo: () => void }) {
+function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo, onCompare, onNegotiate }: { t: ChatTurn; fresh: boolean; hold: boolean; latest: boolean; onAsk: (q: string) => void; onUndo: () => void; onCompare: () => void; onNegotiate: (words: string) => void }) {
   const [text, revealed] = useReveal(t.text, fresh, hold);
   const time = new Date(t.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return (
-    <AssistantShell label={`ENGINE · ${t.mode === "offline" ? "LOCAL" : "CLAUDE"}`} time={time}>
+    <AssistantShell label={t.mode === "manual" ? "YOUR EDIT" : t.mode === "offline" ? "OFFLINE ENGINE" : "ENGINE · CLAUDE"} time={time}>
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
         {text}
         {!revealed && <span className="hud-blink ml-0.5 text-red">▌</span>}
@@ -579,10 +612,30 @@ function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo }: { t: ChatTurn;
             </div>
           )}
           {!!t.core?.length && <CoreStrip core={t.core} />}
-          {latest && t.beforeVersionId && (
-            <button className="hud-mono mt-3 flex items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onUndo}>
-              <RotateCcw size={12} /> Undo this change
-            </button>
+          {t.ask && latest && (
+            <div className="mt-3 rounded-xl border border-white/10 bg-surface2/70 p-3">
+              <p className="text-[13.5px] leading-snug text-ink2">This would change the deal, so it wasn’t applied. See what each answer costs first.</p>
+              <button className="btn-secondary mt-2.5 !py-2.5 text-[13.5px]" onClick={() => onNegotiate(t.ask!)}>
+                <Scale size={15} /> Compare the options
+              </button>
+            </div>
+          )}
+          {t.beforeVersionId && !!t.changes?.length && (
+            <div className="-mb-1 mt-2 flex flex-wrap gap-x-4">
+              <button className="hud-mono flex min-h-[40px] items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onCompare}>
+                <GitCompareArrows size={13} /> Compare changes
+              </button>
+              {latest && (
+                <button className="hud-mono flex min-h-[40px] items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onUndo}>
+                  <RotateCcw size={12} /> Undo this change
+                </button>
+              )}
+            </div>
+          )}
+          {t.mode !== "manual" && (t.source || t.mode === "offline") && (
+            <p className="hud-mono mt-2 text-[10px] uppercase text-ink3" data-testid="provider">
+              Written by {providerLabel(t.source ?? { provider: "local" })}
+            </p>
           )}
         </div>
       )}
@@ -648,7 +701,7 @@ function CoreStrip({ core }: { core: NonNullable<ChatTurn["core"]> }) {
   );
 }
 
-function WorkingCard({ working }: { working: Working }) {
+function WorkingCard({ working, onStop }: { working: Working; onStop: () => void }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -677,149 +730,10 @@ function WorkingCard({ working }: { working: Working }) {
           </li>
         ))}
       </ol>
-      {working.steps.some((x) => x.key === "compose") && idx <= working.steps.findIndex((x) => x.key === "compose") && <div className="mt-2 text-[12px] text-ink3">Claude rewrites the full proposal on each change. This can take a minute or two.</div>}
+      <button className="hud-mono -mb-2 mt-1 flex min-h-[40px] items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onStop}>
+        <Square size={10} fill="currentColor" /> Stop
+      </button>
     </Card>
-  );
-}
-
-// ─────────────────────────── Document ───────────────────────────
-
-function DocPanel({ proposal, paused, fresh }: { proposal: Proposal; paused: boolean; fresh: boolean }) {
-  const toast = useToast();
-  const [pdf, setPdf] = useState<{ key: string; blob: Blob; previews: string[]; qa: PdfQAResult } | null>(null);
-  const [rendering, setRendering] = useState(false);
-  const [viewer, setViewer] = useState<number | null>(null);
-  const key = `${proposal.id}:${proposal.updatedAt}`;
-  const fileBase = safeFileName(`${proposal.customer.name || proposal.property.name} ${proposal.title}`);
-
-  useEffect(() => {
-    if (paused || pdf?.key === key) return;
-    let cancelled = false;
-    const t = setTimeout(async () => {
-      setRendering(true);
-      try {
-        const { generateCustomerPdf, inspectPdf, renderPreviews } = await import("@/lib/pdf/client");
-        const assets = await db().assets.where("proposalId").equals(proposal.id).toArray();
-        const blob = await generateCustomerPdf(proposal, assets);
-        const [previews, qa] = await Promise.all([renderPreviews(blob, 760), inspectPdf(blob)]);
-        if (!cancelled) setPdf({ key, blob, previews, qa });
-      } catch (e) {
-        if (!cancelled) toast(e instanceof Error ? `PDF: ${e.message}` : "Couldn't render the PDF", "error");
-      } finally {
-        if (!cancelled) setRendering(false);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-      setRendering(false);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, paused]);
-
-  const conflicts = useMemo(() => exportConflicts(runQC(proposal, pdf?.key === key ? pdf.qa : null)), [proposal, key, pdf]);
-  const deal = useMemo(() => dealRevenue(proposal), [proposal]);
-  const canExport = pdf?.key === key && !paused && !rendering && !conflicts.length;
-  const exportPdf = async (mode: "share" | "download") => {
-    if (!pdf || !canExport) return;
-    await snapshotVersion(proposal, "Exported customer PDF");
-    const name = `${fileBase}.pdf`;
-    if (mode === "download") return downloadBlob(pdf.blob, name);
-    const r = await shareOrDownload(pdf.blob, name, proposal.title);
-    if (r === "downloaded") toast("Sharing isn’t available here. The PDF was downloaded instead.", "info");
-  };
-
-  const pages = pdf?.previews ?? [];
-  const lengthLabel = LENGTH_OPTIONS.find((o) => o.value === (proposal.document.options.length ?? "full"))?.label ?? "";
-  return (
-    <section className="mt-5">
-      <div className="hud-section mb-2.5 flex items-center">
-        <span>Document</span>
-        <span className="ml-auto flex items-center gap-1.5 font-normal normal-case tracking-normal">
-          {rendering ? (
-            <>
-              <Spinner size={12} /> <span className="hud-mono text-[10px] uppercase">Rendering</span>
-            </>
-          ) : (
-            pdf && <span className="hud-mono text-[10px] uppercase">{pages.length} {pages.length === 1 ? "page" : "pages"} · portrait · {lengthLabel === `${pages.length} ${pages.length === 1 ? "page" : "pages"}` ? "fitted" : lengthLabel}</span>
-          )}
-        </span>
-      </div>
-      <Card hud pad={false} className="overflow-hidden">
-        <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3 [scrollbar-width:none]">
-          {pages.length === 0 &&
-            [0, 1].map((i) => (
-              <div key={i} className="doc-skeleton relative aspect-[8.5/11] w-[46%] shrink-0 overflow-hidden rounded-lg bg-surface2 sm:w-[32%]" />
-            ))}
-          {pages.map((src, i) => (
-            <button key={`${pdf?.key}:${i}`} onClick={() => setViewer(i)} className={clsx("doc-page relative w-[46%] shrink-0 snap-start overflow-hidden rounded-lg border border-white/10 bg-white sm:w-[32%]", fresh && "doc-scan")} style={{ animationDelay: `${i * 90}ms` }} aria-label={`Open page ${i + 1}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={src} alt={`Page ${i + 1}`} className={clsx("block w-full transition-opacity duration-300", rendering && "opacity-40")} />
-              <span className="hud-mono absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white/85">{String(i + 1).padStart(2, "0")}</span>
-            </button>
-          ))}
-        </div>
-        {conflicts.length > 0 && <div role="alert" className="border-t hairline px-4 py-3 text-sm text-warn">
-          <b>Resolve before sharing</b> {conflicts.map(c => c.detail).join(" ")}
-        </div>}
-        <Link href={`/proposal?id=${proposal.id}&step=8`} className="flex items-center justify-between gap-3 border-t hairline px-4 py-3 text-sm font-semibold">
-          Profitability <span className={deal.review ? "text-warn" : "text-ink3"}>{deal.review ? "Review suggested ›" : "Internal only ›"}</span>
-        </Link>
-        <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-t hairline p-3">
-          <button className="btn-primary !py-3" disabled={!canExport} onClick={() => void exportPdf("share")}>
-            <Share size={17} /> Send PDF
-          </button>
-          <button className="btn-secondary !px-3.5" disabled={!canExport} onClick={() => void exportPdf("download")} aria-label="Download PDF">
-            <Download size={17} />
-          </button>
-          <button className="btn-secondary !px-3.5" disabled={!pdf} onClick={() => setViewer(0)} aria-label="View full size">
-            <Maximize2 size={17} />
-          </button>
-        </div>
-      </Card>
-      <p className="mt-2 text-center text-[12px] text-ink3">
-        Want to set something by hand?{" "}
-        <Link href={`/proposal?id=${proposal.id}&step=0`} className="font-medium text-red">
-          Edit details
-        </Link>{" "}
-        ·{" "}
-        <Link href={`/proposal?id=${proposal.id}&step=7`} className="font-medium text-red">
-          Full quality check
-        </Link>
-      </p>
-      {viewer != null && pages.length > 0 && createPortal(<PageViewer pages={pages} start={viewer} onClose={() => setViewer(null)} />, document.body)}
-    </section>
-  );
-}
-
-function PageViewer({ pages, start, onClose }: { pages: string[]; start: number; onClose: () => void }) {
-  const refs = useRef<(HTMLImageElement | null)[]>([]);
-  useEffect(() => {
-    refs.current[start]?.scrollIntoView({ block: "start" });
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [start, onClose]);
-  return (
-    <div className="viewer-in fixed inset-0 z-[85] overflow-y-auto bg-black/92 backdrop-blur-md" role="dialog" aria-label="Proposal pages">
-      <div className="pt-safe sticky top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent px-4 pb-4 pt-3">
-        <span className="hud-mono text-[10px] uppercase text-white/60">{pages.length} {pages.length === 1 ? "page" : "pages"}</span>
-        <button className="rounded-full bg-white/10 p-2 text-white" onClick={onClose} aria-label="Close">
-          <X size={20} />
-        </button>
-      </div>
-      <div className="pb-safe mx-auto max-w-2xl space-y-3 px-3 pb-8">
-        {pages.map((src, i) => (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={i} ref={(el) => void (refs.current[i] = el)} src={src} alt={`Page ${i + 1}`} className="doc-page block w-full rounded-md bg-white shadow-2xl" style={{ animationDelay: `${i * 70}ms` }} />
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -834,13 +748,14 @@ function Dock(props: {
   answering: string | null;
   clearAnswering: () => void;
   busy: boolean;
-  useAI: boolean;
+  engine: EngineState;
   length: DocLength;
   onLength: (v: DocLength) => void;
   onSend: () => void;
+  onStop: () => void;
   isNew: boolean;
 }) {
-  const { inputRef, draft, setDraft, files, setFiles, answering, busy, useAI } = props;
+  const { inputRef, draft, setDraft, files, setFiles, answering, busy, engine } = props;
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [attaching, setAttaching] = useState(false);
@@ -870,7 +785,7 @@ function Dock(props: {
       try {
         const a = await prepareAttachment(f);
         setFiles((x) => [...x, a]);
-        if (!useAI && a.kind !== "text") toast("Claude isn’t connected, so photos and PDFs are saved with the proposal but not read.", "info");
+        if (!engine.ready && !engine.required && a.kind !== "text") toast("Claude isn’t connected, so photos and PDFs are saved with the proposal but not read.", "info");
       } catch (e) {
         toast(e instanceof Error ? e.message : `Couldn't read ${f.name}`, "error");
       }
@@ -975,13 +890,20 @@ function Dock(props: {
             {listening ? <Square size={15} fill="currentColor" /> : <Mic size={19} />}
           </button>
         )}
-        <button data-silent className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition duration-300", canSend ? "send-ready bg-red text-white" : "bg-surface3 text-ink3")} onClick={send} disabled={!canSend} aria-label="Send">
-          {busy ? <Spinner size={16} /> : <ArrowUp size={20} strokeWidth={2.4} />}
-        </button>
+        {busy ? (
+          <button className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface3 text-ink transition hover:bg-surface2" onClick={props.onStop} aria-label="Stop">
+            <Square size={13} fill="currentColor" />
+          </button>
+        ) : (
+          <button data-silent className={clsx("flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition duration-300", canSend ? "send-ready bg-red text-white" : "bg-surface3 text-ink3")} onClick={send} disabled={!canSend} aria-label="Send">
+            <ArrowUp size={20} strokeWidth={2.4} />
+          </button>
+        )}
       </div>
       <div className="mt-1.5 flex items-center gap-2 px-2 pb-2">
         <LengthMenu value={props.length} onChange={props.onLength} disabled={busy} />
-        <span className="hud-mono ml-auto truncate text-[10px] uppercase text-ink3">{listening ? <span className="text-red">Listening…</span> : useAI ? "Prices only as you state them" : "Local engine"}</span>
+        {listening && <span className="hud-mono truncate text-[10px] uppercase text-red">Listening…</span>}
+        <EngineMenu engine={engine} disabled={busy} />
       </div>
     </div>
   );
@@ -1000,7 +922,7 @@ function LengthMenu({ value, onChange, disabled }: { value: DocLength; onChange:
   const label = LENGTH_OPTIONS.find((o) => o.value === value)?.label ?? "";
   return (
     <div ref={ref} className="relative">
-      <button className="hud-mono flex items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 text-[10px] uppercase text-ink2 transition hover:border-white/20" onClick={() => setOpen(!open)} disabled={disabled} aria-haspopup="menu" aria-expanded={open}>
+      <button className="hud-mono flex min-h-[32px] items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 text-[10px] uppercase text-ink2 transition hover:border-white/20" onClick={() => setOpen(!open)} disabled={disabled} aria-haspopup="menu" aria-expanded={open}>
         <span className="text-ink3">Length</span>
         <span className="font-semibold text-ink">{label}</span>
         <ChevronDown size={11} className={clsx("text-ink3 transition-transform duration-300", open && "rotate-180")} />

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db, saveProposal } from "./db";
-import type { Proposal } from "./types";
+import { adoptEdits } from "./quote/ledger";
+import type { Proposal, QuoteStamp } from "./types";
 import { priceProposal, type ProgramPricingResult } from "./engine/pricing";
 
 export type SaveState = "idle" | "saving" | "saved" | "error";
@@ -17,6 +18,8 @@ export function useProposal(id: string | null) {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const pending = useRef<Proposal | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The version number of the last save, so two quick saves never share one.
+  const stamp = useRef<QuoteStamp | undefined>(undefined);
 
   useEffect(() => {
     if (!id) return;
@@ -25,8 +28,10 @@ export function useProposal(id: string | null) {
       .proposals.get(id)
       .then((p) => {
         if (cancelled) return;
-        if (p) setProposal(p);
-        else setMissing(true);
+        if (p) {
+          stamp.current = p.quote;
+          setProposal(p);
+        } else setMissing(true);
       });
     return () => {
       cancelled = true;
@@ -40,7 +45,9 @@ export function useProposal(id: string | null) {
     if (!p) return;
     pending.current = null;
     try {
-      await saveProposal(p);
+      const saved = await saveProposal({ ...p, quote: stamp.current ?? p.quote });
+      stamp.current = saved.quote;
+      setProposal((cur) => (cur ? { ...cur, quote: saved.quote, updatedAt: saved.updatedAt } : cur));
       setSaveState("saved");
     } catch {
       setSaveState("error");
@@ -65,6 +72,8 @@ export function useProposal(id: string | null) {
         const draft = structuredClone(prev);
         const res = fn(draft);
         const next = res ?? draft;
+        // A change made by hand becomes the current direction for every check.
+        adoptEdits(prev, next);
         pending.current = next;
         setSaveState("saving");
         if (timer.current) clearTimeout(timer.current);
@@ -77,6 +86,7 @@ export function useProposal(id: string | null) {
 
   const replace = useCallback(
     (next: Proposal) => {
+      stamp.current = next.quote;
       setProposal(next);
       pending.current = next;
       setSaveState("saving");

@@ -1,8 +1,8 @@
 /* Orkin Proposal Studio service worker — offline app shell. API routes are never cached. */
-const VERSION = "ops-v2";
+const VERSION = "ops-v3";
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
-const SHELL = ["/", "/new", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
+const SHELL = ["/", "/new", "/compose", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
 
 self.addEventListener("install", (e) => {
@@ -45,7 +45,7 @@ self.addEventListener("fetch", (e) => {
           if (res.ok) caches.open(VERSION).then((c) => c.put(url.pathname, res.clone()));
           return res;
         })
-        .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match("/"))),
+        .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match(BASE + "/"))),
     );
     return;
   }

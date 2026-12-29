@@ -1,11 +1,13 @@
 import type { Proposal, ProposalKind, ProposalSection, SectionType, ServiceCategory, Settings, VerifiedCapability } from "../types";
 import { MODEL_CONTEXT, SERVICE_COPY } from "./library";
 import { DEFAULT_EXCLUSIONS } from "../seed";
-import { stationScope } from "./stations";
+import { goalsFor, isDeviceJob, isStationJob, reasonFor, responsibilitiesFor, stepsFor, summaryFor } from "./plan";
+import { concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf } from "./scope";
 import { newSection } from "../commands/ops";
 import { frequencyLabel } from "../engine/frequency";
 import { SERVICE_LABELS } from "../engine/assumptions";
 import { frequencyRationale, rotationCheck, rotationSentence } from "./rationale";
+import { list } from "./text";
 
 /**
  * Offline, deterministic proposal writer. Produces customer-specific sections from
@@ -59,8 +61,6 @@ export const SECTION_TITLES: Record<SectionType, string> = {
   custom: "Custom Section",
 };
 
-const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : xs.length === 2 ? `${xs[0]} and ${xs[1]}` : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
-
 function customerName(p: Proposal) {
   return p.customer.name || p.property.name || "your organization";
 }
@@ -82,6 +82,83 @@ function deviceSummary(p: Proposal) {
   return parts;
 }
 
+/** Every device on the quote is already in place. */
+const allExisting = (p: Proposal) => p.programs.every((pr) => pr.equipment.every((e) => !(e.quantity > 0) || e.status === "existing"));
+
+/**
+ * Sections for a job that is only about servicing or installing devices. The general library copy
+ * talks about installation, treatment and mapping, which can contradict the quote, so these are
+ * written from the deal itself.
+ */
+function deviceSection(type: SectionType, p: Proposal): Partial<ProposalSection> | null {
+  if (!isDeviceJob(p)) return null;
+  const scopes = p.programs.map((pr) => scopeOf(p, pr));
+  if (!isStationJob(p) && !scopes.some((x) => x.once || x.routes.some((r) => r.coverage.rotates || r.lines.every((e) => e.status)))) return null;
+  const site = siteName(p);
+  const install = scopes.every((x) => x.install);
+  const once = scopes.every((x) => x.once);
+  const thing = isStationJob(p) ? "station" : "device";
+  const lines = p.programs.flatMap((pr, i) => scopes[i].lines.map((l) => (p.programs.length > 1 ? `${pr.name}: ${l.text}` : l.text)));
+  const bullets = (xs: string[]) => xs.map((x) => `- ${x}`).join("\n");
+  const steps = stepsFor(p)!;
+  const record = steps.items[steps.items.length - 1].body;
+  const timing = p.programs.map((pr, i) => (p.programs.length > 1 ? `${pr.name}: ${scopes[i].timing}` : scopes[i].timing)).join(" · ");
+  switch (type) {
+    case "executive_overview":
+      return { eyebrow: "Executive Overview", headline: install ? "An installation planned for" : "A program built for", headlineAccent: `${site}.`, body: summaryFor(p) };
+    case "property_assessment": {
+      const concerns = concernsOf(p).map(concernSentence);
+      return { eyebrow: "Property Assessment", headline: "Understanding the site.", headlineAccent: "Planning the response.", body: [...concerns, once ? `Each ${thing} location is agreed with your site contact before work begins.` : `Site access and ${thing} locations are confirmed with your site contact at the first visit.`].join(" ") };
+    }
+    case "program_objectives":
+      return { eyebrow: "Program Objectives", headline: "Clear objectives.", headlineAccent: "Measured follow-through.", items: once ? [{ title: "Complete the agreed scope", body: lines[0] ?? "" }, { title: "Leave a record", body: record }] : goalsFor(p) };
+    case "coverage":
+      return { eyebrow: "What Your Program Covers", headline: once ? "The work." : "The service.", headlineAccent: "Clearly defined.", body: bullets(lines) };
+    case "service_methodology":
+      return { eyebrow: once ? "How The Work Is Done" : "Service Methodology", headline: steps.title, items: steps.items };
+    case "equipment_allocation":
+      return { eyebrow: "Equipment Allocation", headline: install ? "New equipment." : "Equipment serviced.", body: bullets(scopes.flatMap((x) => x.lines.filter((l) => l.role === "devices" || l.role === "install" || l.role === "coverage").map((l) => l.text))) };
+    case "documentation":
+      return { eyebrow: "Documentation & Monitoring", headline: install ? "Placement record." : "Every visit documented.", body: record };
+    case "service_frequency": {
+      const why = p.programs.map((pr) => reasonFor(p, pr)).filter((r) => !!r);
+      return { eyebrow: once ? "Schedule" : "Service Frequency", headline: timing, body: [...scopes.flatMap((x) => x.lines.filter((l) => l.role === "coverage").map((l) => l.text)), ...why.flatMap((r) => [r!.text, r!.emphasis])].filter(Boolean).join(" ") };
+    }
+    case "implementation":
+      return {
+        eyebrow: "Implementation",
+        headline: "Start strong.",
+        headlineAccent: once ? "" : "Stay accountable.",
+        items: [
+          { title: "Approve", body: "Confirm scope, pricing and site contacts." },
+          { title: "Authorize", body: "Execute the Orkin service agreement and confirm access requirements." },
+          install ? { title: "Install", body: `Place and secure each ${thing} at its agreed location.` } : { title: once ? "Complete" : "First visit", body: once ? "Complete the agreed work and review the findings." : `Walk the route, confirm each ${thing} on the list and record its condition.` },
+          once ? { title: "Record", body: record } : { title: "Refine", body: "Review findings with your team. Any change to the scope is agreed in writing." },
+        ],
+      };
+    case "review_milestones":
+      return {
+        eyebrow: "Review Milestones",
+        headline: "Results reviewed.",
+        headlineAccent: "Program adjusted on findings.",
+        body: "Review milestones are structured evaluation points, not guaranteed outcomes.",
+        items: [
+          { title: "First visit", body: `Condition of every ${thing} on the visit list and priority recommendations.` },
+          { title: "60-day review", body: "Activity trends, recurring problem areas and the status of recommended corrections." },
+          { title: "Ongoing evaluation", body: "Coverage and frequency change only on documented findings and by mutual agreement." },
+        ],
+      };
+    case "investment":
+      return { eyebrow: once ? "Project Investment" : "Service Investment", headline: "Clear terms.", headlineAccent: "Exact pricing.", body: feesNote(p), contractual: true };
+    case "customer_responsibilities":
+      return { eyebrow: "Customer Responsibilities", headline: "A shared program.", headlineAccent: "Shared accountability.", body: bullets(responsibilitiesFor(p) ?? []), contractual: true };
+    case "conclusion":
+      return { eyebrow: "Next Step", headline: install ? "Ready to install at" : "A program built around", headlineAccent: `${site}.`, body: nextStepFor(p) };
+    default:
+      return null;
+  }
+}
+
 export function generateSection(type: SectionType, p: Proposal, ctx: WriterContext): ProposalSection {
   const cust = customerName(p);
   const site = siteName(p);
@@ -93,27 +170,8 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
   const devices = deviceSummary(p);
   const s = (partial: Partial<ProposalSection>) => newSection(type, { headline: SECTION_TITLES[type], ...partial });
 
-  const station = stationScope(p);
-  if (station) {
-    const { summary, timing, coverage, reason, record, billing, next, install } = station;
-    const specific: Partial<Record<SectionType, Partial<ProposalSection>>> = {
-      executive_overview: { body: summary },
-      property_assessment: { body: [summary, String(p.property.conditions.activity_areas || "")].filter(Boolean).join(" ") },
-      program_objectives: { items: [{ title: "Coverage", body: coverage }, { title: "Documentation", body: record }] },
-      coverage: { body: coverage },
-      service_methodology: { body: station.bullets.join(" ") },
-      equipment_allocation: { body: summary },
-      ipm: { body: "Station locations follow site access, entry points and conditions along the perimeter." },
-      documentation: { headline: "Documentation", body: record },
-      service_frequency: { headline: timing, body: [coverage, reason].join(" ") },
-      implementation: { body: reason },
-      review_milestones: { headline: install ? "Installation record" : "Service record", body: record },
-      investment: { headline: install ? "Project total" : "Service price", body: billing || timing },
-      customer_responsibilities: { body: "- Provide safe access to the agreed exterior locations.\n- Identify a site contact and any restricted areas." },
-      conclusion: { headline: "Next step", body: next },
-    };
-    if (specific[type]) return s(specific[type]!);
-  }
+  const specific = deviceSection(type, p);
+  if (specific) return s(specific);
 
   switch (type) {
     case "executive_overview": {
@@ -221,7 +279,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
         headline: "The right device.",
         headlineAccent: "In the right place.",
         body: devices.length
-          ? `Equipment is allocated to intercept pests along the routes they travel: exterior devices at the perimeter, interior devices at entry points, wall lines and risk areas. Final placement is confirmed on site and mapped during installation.`
+          ? `Equipment is allocated to intercept pests along the routes they travel${p.programs.some((pr) => pr.equipment.some((e) => e.quantity > 0 && e.location === "interior")) ? ": exterior devices at the perimeter, interior devices at entry points, wall lines and risk areas" : ""}. ${allExisting(p) ? "Locations and condition are confirmed at the first visit." : "Final placement is confirmed on site and mapped during installation."}`
           : "No equipment is included in the current scope.",
       });
     case "service_frequency": {
@@ -277,7 +335,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
         eyebrow: "Service Investment",
         headline: "Clear terms.",
         headlineAccent: "Exact pricing.",
-        body: `Pricing below reflects the approved scope for ${site}. Initial service, recurring service and equipment are shown separately.`,
+        body: `Pricing below reflects the approved scope for ${site}. Each charge is listed once with its billing unit.`,
         contractual: true,
       });
     case "specialty_services":
@@ -298,7 +356,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
         items: [
           { title: "Approve", body: "Confirm scope, frequency, pricing and site contacts." },
           { title: "Authorize", body: "Execute the Orkin service agreement and confirm access requirements." },
-          { title: "Launch", body: devices.length ? "Complete the initial service, install and map equipment." : "Complete the initial service and establish the service route." },
+          { title: "Launch", body: !devices.length ? "Complete the first service and establish the service route." : allExisting(p) ? "Complete the first service and confirm every device on the route." : "Complete the first service, install and map equipment." },
           { title: "Refine", body: "Review activity, access and recommendations with management and adjust the program as needed." },
         ],
       });
@@ -314,7 +372,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
             ]
           : rodent
             ? [
-                { title: "Initial service", body: "Baseline inspection, device installation and mapping, and priority recommendations." },
+                { title: "Initial service", body: allExisting(p) ? "Baseline inspection of the devices in place and priority recommendations." : "Baseline inspection, device installation and mapping, and priority recommendations." },
                 { title: "60-day review", body: "Activity and capture trends, device performance, recurring problem areas and status of structural and sanitation items." },
                 { title: "Ongoing evaluation", body: "Frequency and placement are adjusted only on documented findings and by mutual agreement." },
               ]
@@ -351,7 +409,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
       return s({
         eyebrow: "Exclusions",
         headline: "What is not included.",
-        body: [...new Set([...ctx.settings.defaultExclusions.map(line => p.programs.every(pr => pr.chargeType === "one_time") && DEFAULT_EXCLUSIONS.includes(line) ? line.replace("the recurring service charge", "the project price") : line), ...svc.flatMap((x) => SERVICE_COPY[x].exclusions), ...(svc.some((x) => ["bed_bug", "german_cockroach", "bed_bug_heat"].includes(x)) ? ["Scheduled service visits, planned follow-ups, callbacks between visits and additional billable treatments are distinct; their scope and limits are defined in the service agreement."] : [])])].map((e) => `- ${e}`).join("\n"),
+        body: [...new Set([...saleExclusions(p), ...ctx.settings.defaultExclusions.map(line => p.programs.every(pr => pr.chargeType === "one_time") && DEFAULT_EXCLUSIONS.includes(line) ? line.replace("the recurring service charge", "the project price") : line), ...svc.flatMap((x) => SERVICE_COPY[x].exclusions), ...(svc.some((x) => ["bed_bug", "german_cockroach", "bed_bug_heat"].includes(x)) ? ["Scheduled service visits, planned follow-ups, callbacks between visits and additional billable treatments are distinct; their scope and limits are defined in the service agreement."] : [])])].map((e) => `- ${e}`).join("\n"),
         contractual: true,
       });
     case "authorization":
@@ -386,15 +444,46 @@ export function generateDocument(p: Proposal, ctx: WriterContext): ProposalSecti
   const plan = [...SECTION_PLAN[p.kind]];
   const has = (t: SectionType) => plan.includes(t);
   const anyEquip = p.programs.some((pr) => pr.equipment.some((e) => e.quantity > 0));
+  const once = isDeviceJob(p) && p.programs.every((pr) => pr.chargeType === "one_time");
   const filtered = plan.filter((t) => {
     if (t === "equipment_allocation" && !anyEquip) return false;
     if (t === "specialty_services" && !p.specialtyItems.length) return false;
     if (t === "portfolio_schedules" && !p.portfolioSchedules.length) return false;
+    // Sections about a repeating program say nothing true about a job that happens once.
+    if (once && ["service_frequency", "review_milestones", "ipm", "documentation"].includes(t)) return false;
     return true;
   });
   if (ctx.includeReporting && !has("reporting_capability")) filtered.splice(Math.max(0, filtered.indexOf("service_frequency")), 0, "reporting_capability");
   if (ctx.includeGuarantee) filtered.splice(Math.max(0, filtered.indexOf("investment")), 0, "triple_guarantee");
   return filtered.map((t) => generateSection(t, p, ctx));
+}
+
+/**
+ * Bring the standard sections in line with a changed quote. Sections someone wrote, imported or
+ * locked stay exactly as they are, and so do their order and whether they are shown.
+ */
+export function refreshDocument(before: Proposal, p: Proposal, ctx: WriterContext, guarantee: "include" | "exclude" | "keep" = "keep"): ProposalSection[] {
+  const mine = p.document.sections;
+  const had = mine.some((s) => s.type === "triple_guarantee" && s.enabled);
+  const wants = guarantee === "include" || (guarantee === "keep" && had);
+  const plain = { ...ctx, includeGuarantee: wants, includeReporting: false };
+  const old = new Set(generateDocument(before, plain).map((s) => s.type));
+  const plan = generateDocument(p, plain);
+  const types = new Set(plan.map((s) => s.type));
+  const out: ProposalSection[] = [];
+  for (const s of mine) {
+    if (s.type === "triple_guarantee" && !wants) {
+      if (s.source !== "template" || s.locked) out.push({ ...s, enabled: false });
+    } else if (s.source !== "template" || s.locked) out.push(s.type === "triple_guarantee" && guarantee === "include" ? { ...s, enabled: true } : s);
+    else if (types.has(s.type) || !old.has(s.type)) out.push({ ...generateSection(s.type, p, ctx), id: s.id, enabled: s.enabled || (s.type === "triple_guarantee" && guarantee === "include") });
+  }
+  // A part that only now applies (devices were added, a guarantee was asked for) goes to its usual place.
+  plan.forEach((s, i) => {
+    if (out.some((x) => x.type === s.type) || (old.has(s.type) && !(s.type === "triple_guarantee" && guarantee === "include"))) return;
+    const after = plan.slice(0, i).reverse().map((x) => out.findIndex((y) => y.type === x.type)).find((n) => n >= 0);
+    out.splice(after != null ? after + 1 : 0, 0, s);
+  });
+  return out;
 }
 
 /** Internal checklist: items requiring field verification for the selected services. */

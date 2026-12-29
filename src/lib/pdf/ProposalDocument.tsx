@@ -1,7 +1,7 @@
 /* eslint-disable jsx-a11y/alt-text */
 import React, { createContext, useContext } from "react";
 import { Document, Font, Image, Page, Path, Polygon, Rect, StyleSheet, Svg, Text, View, Defs, LinearGradient, Stop } from "@react-pdf/renderer";
-import type { PdfModel } from "./model";
+import type { PdfCharge, PdfModel } from "./model";
 import type { ProposalSection } from "../types";
 import { C } from "./theme";
 import { CompactPages, OnePage } from "./CompactDocument";
@@ -229,6 +229,26 @@ function AIM({ items }: { items: { title: string; body: string }[] }) {
   );
 }
 
+function ChargeCards({ charges }: { charges: PdfCharge[] }) {
+  // Three to a row; the last row fills the width.
+  const rows = Array.from({ length: Math.ceil(charges.length / 3) }, (_, r) => charges.slice(r * 3, r * 3 + 3));
+  return (
+    <View style={{ gap: 10, backgroundColor: C.card2, padding: 12, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 }}>
+      {rows.map((row, r) => (
+        <View key={r} style={{ flexDirection: "row", gap: 10 }}>
+          {row.map((c, j) => (
+            <View key={j} style={{ flex: 1, backgroundColor: C.white, borderRadius: 4, padding: 12, borderTopWidth: 3, borderTopColor: r + j === 0 ? C.red : C.dark }}>
+              <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 8, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c.label}</Text>
+              <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 26, color: C.ink, marginTop: 5 }}>{c.value}</Text>
+              <Text style={[S.small, { marginTop: 3 }]}>{c.sub}</Text>
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function Investment({ m }: { m: PdfModel }) {
   const nw = useNoWrap();
   return (
@@ -239,21 +259,7 @@ function Investment({ m }: { m: PdfModel }) {
             <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 12, color: C.white, textTransform: "uppercase" }}>{p.name}</Text>
             <Text style={[S.th, { color: C.mint }]}>{p.frequency}</Text>
           </View>
-          <View style={{ flexDirection: "row", gap: 10, backgroundColor: C.card2, padding: 12, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 }}>
-            {[
-              p.initial ? { label: p.recurring ? "Initial service" : "Project total", value: p.initial, sub: p.recurring ? "one-time, before recurring service" : "one-time charge" } : null,
-              p.recurring ? { label: p.monthly ? "Monthly service" : "Recurring service", value: p.monthly ?? p.recurring, sub: p.monthly ? `${p.frequency.toLowerCase()} service, billed monthly` : p.billingLabel } : null,
-              p.equipmentTotal ? { label: "Equipment investment", value: p.equipmentTotal, sub: "one-time, billed separately" } : null,
-            ]
-              .filter(Boolean)
-              .map((c, j) => (
-                <View key={j} style={{ flex: 1, backgroundColor: C.white, borderRadius: 4, padding: 12, borderTopWidth: 3, borderTopColor: j === 0 ? C.red : C.dark }}>
-                  <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 8, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c!.label}</Text>
-                  <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 26, color: C.ink, marginTop: 5 }}>{c!.value}</Text>
-                  <Text style={[S.small, { marginTop: 3 }]}>{c!.sub}</Text>
-                </View>
-              ))}
-          </View>
+          <ChargeCards charges={p.charges} />
           {p.equipment.some((e) => e.unit) && (
             <Table
               cols={[
@@ -269,6 +275,15 @@ function Investment({ m }: { m: PdfModel }) {
           {(p.terms || p.contractTotal) && <Text style={[S.small, { marginTop: 6 }]}>{[p.terms, p.contractTotal ? `Contract-period total (recurring): ${p.contractTotal}.` : ""].filter(Boolean).join(" ")}</Text>}
         </View>
       ))}
+      {m.shared.length > 0 && (
+        <View {...nw} style={{ marginBottom: 14 }}>
+          <View style={{ backgroundColor: C.darker, borderTopLeftRadius: 4, borderTopRightRadius: 4, paddingVertical: 9, paddingHorizontal: 14 }}>
+            <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 12, color: C.white, textTransform: "uppercase" }}>Charged once for all services</Text>
+          </View>
+          <ChargeCards charges={m.shared} />
+        </View>
+      )}
+      {!!m.deal && <Text style={[S.small, { marginTop: -4, color: C.ink2 }]}>{m.deal}</Text>}
     </View>
   );
 }
@@ -775,7 +790,8 @@ export function estimateHeight(s: ProposalSection, m: PdfModel, contentW: number
       h += 90;
       break;
     case "investment":
-      h += m.programs.reduce((a, p) => a + 130 + (p.equipment.some((e) => e.unit) ? 30 + p.equipment.length * 22 : 0), 0);
+      h += m.programs.reduce((a, p) => a + 142 + Math.max(0, Math.ceil(p.charges.length / 3) - 1) * 92 + (p.equipment.some((e) => e.unit) ? 30 + p.equipment.length * 22 : 0) + (p.terms || p.contractTotal ? 18 : 0), 0);
+      h += (m.shared.length ? 50 + Math.ceil(m.shared.length / 3) * 92 : 0) + (m.deal ? 18 : 0);
       break;
     case "specialty_services":
       h += 30 + m.specialty.length * 36;

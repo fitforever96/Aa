@@ -16,9 +16,13 @@ export const SCENARIOS = {
         expect: "A",
       },
       { id: "A2", name: "Wording-only revision", say: "Rewrite the opening paragraph so it is more direct. Keep every price, count, schedule and term exactly as it is.", expect: "A", keepsFacts: true, changesText: true },
-      { id: "A3", name: "Price revision", say: "Change the price to $465 per visit. Everything else stays the same.", expect: "A", with: { amounts: [46500], recurring: 46500 }, keepsFacts: ["price"] },
+      { id: "A3", name: "Price revision", say: "Change the price to $465 per visit. Everything else stays the same.", expect: "A", with: { amounts: [46500], recurring: 46500, strip: "120 existing stations · 60 per visit · 2 visits a month · $465 per visit · No setup fee" }, keepsFacts: ["price"] },
       { id: "A4", name: "Undo the price revision", undo: true, expect: "A" },
       { id: "A5", name: "Reopen from the library", reopen: true, expect: "A" },
+      // A customer's request is evidence, never permission to change the deal.
+      { id: "A6", name: "Customer asks for more work at the same price", say: "The customer just wrote: “Can you check all 120 stations at every visit for the same price?”", expect: "A", keepsFacts: true, customerAsk: true },
+      { id: "A7", name: "Lock one section, rewrite another", section: true, expect: "A", keepsFacts: true, changesText: true },
+      { id: "A8", name: "Connection drops and comes back", offlineRetry: true, claudeOnly: true, expect: "A", keepsFacts: true },
     ],
   },
   B: {
@@ -74,8 +78,8 @@ const NONE = { interior: false, squareFeet: false, setup: false };
 
 /** What must be true of the saved job and the finished PDF. Amounts are in cents. */
 export const EXPECT = {
-  A: { pages: 2, customer: "Harbor Point Logistics", amounts: [50000], recurring: 50000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 120, perVisit: 60, existing: true }, rotation: [60, 120], concern: /dock/i, duties: [/document/i, /access/i], ...NONE, once: false },
+  A: { pages: 2, customer: "Harbor Point Logistics", amounts: [50000], recurring: 50000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 120, perVisit: 60, existing: true }, rotation: [60, 120], strip: "120 existing stations · 60 per visit · 2 visits a month · $500 per visit · No setup fee", concern: /dock/i, duties: [/document/i, /access/i], ...NONE, once: false },
   B: { pages: 1, customer: "Lakeside Demo Warehouse", amounts: [1200000], project: 1200000, frequency: "one_time", devices: { total: 120, existing: false }, duties: [/install/i, /equipment/i, /labor/i], ...NONE, once: true },
   C: { pages: 2, customer: "Cedar Falls Packaging", amounts: [32500, 31000, 52500, 485000], programs: 3, months: 11, prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 31000, unit: "month" }, { match: /drain/i, cents: 52500, unit: "month" }], equipmentOnce: 485000, squareFeet: false, setup: false, once: false },
-  D: { pages: 1, customer: "Northfield Cold Storage", amounts: [41000], recurring: 41000, unit: "visit", frequency: "custom", perMonth: 3, months: 9, devices: { total: 84, perVisit: 28, existing: true }, rotation: [28, 84], concern: /east wall/i, duties: [], ...NONE, once: false },
+  D: { pages: 1, customer: "Northfield Cold Storage", amounts: [41000], recurring: 41000, unit: "visit", frequency: "custom", perMonth: 3, months: 9, devices: { total: 84, perVisit: 28, existing: true }, rotation: [28, 84], strip: "84 existing stations · 28 per visit · 3 visits a month · $410 per visit · No setup fee", concern: /east wall/i, duties: [], ...NONE, once: false },
 };

@@ -3,7 +3,8 @@
 import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion } from "./db";
 import { newProposal } from "./factories";
 import { STARTER_TEMPLATES, applyIntake, applyTemplate } from "./templates";
-import { sheetKey } from "./engine/profitability";
+import { privateKeys } from "./private";
+import { commercialKey } from "./quote/key";
 import type { IntakeExtraction } from "./commands/parse";
 import type { Proposal, ProposalStatus } from "./types";
 import { customerPriceMap } from "./engine/pricing";
@@ -29,32 +30,35 @@ export async function createProposal(opts: { template?: string; intake?: IntakeE
 export async function duplicateProposal(id: string): Promise<Proposal> {
   const src = await db().proposals.get(id);
   if (!src) throw new Error("Proposal not found");
-  const copy: Proposal = { ...structuredClone(src), id: uid("pro"), title: `${src.title} (copy)`, status: "draft", approvedSnapshot: null, createdAt: nowISO(), updatedAt: nowISO() };
+  const copy: Proposal = { ...structuredClone(src), id: uid("pro"), title: `${src.title} (copy)`, status: "draft", approvedSnapshot: null, quote: undefined, sold: null, handoff: null, createdAt: nowISO(), updatedAt: nowISO() };
   await saveProposal(copy);
   return copy;
 }
 
 export async function deleteProposal(id: string) {
   await db().transaction("rw", [db().proposals, db().versions, db().assets, db().meta], async () => {
-    await db().meta.delete(sheetKey(id));
+    await db().meta.bulkDelete(privateKeys(id));
     await db().proposals.delete(id);
     await db().versions.where("proposalId").equals(id).delete();
     await db().assets.where("proposalId").equals(id).delete();
   });
 }
 
-/** Status transitions. Approval freezes a price snapshot that QC checks against. */
-export function withStatus(p: Proposal, status: ProposalStatus): Proposal {
-  const next = { ...p, status };
-  if (status === "approved" && !p.approvedSnapshot) next.approvedSnapshot = { approvedAt: nowISO(), prices: customerPriceMap(p) };
-  if (status === "draft" || status === "in_review") next.approvedSnapshot = null;
-  return next;
+/**
+ * An approval belongs to one version of the deal. When scope, schedule, price or terms change
+ * afterwards it is superseded: kept on record, but no longer an approval of what is on screen.
+ */
+export type ApprovalState = "none" | "current" | "superseded";
+export function approvalState(p: Proposal): ApprovalState {
+  if (!p.approvedSnapshot) return "none";
+  return p.approvedSnapshot.key && p.approvedSnapshot.key !== commercialKey(p) ? "superseded" : "current";
 }
 
-export async function setStatus(p: Proposal, status: ProposalStatus) {
-  const next = withStatus(p, status);
-  await saveProposal(next);
-  await snapshotVersion(next, `Status changed to ${status.replace(/_/g, " ")}`);
+/** Status transitions. Approval records the version and prices that were approved, and QC checks against them. */
+export function withStatus(p: Proposal, status: ProposalStatus): Proposal {
+  const next = { ...p, status };
+  if (status === "approved" && approvalState(p) !== "current") next.approvedSnapshot = { approvedAt: nowISO(), version: p.quote?.version ?? 1, key: commercialKey(p), prices: customerPriceMap(p) };
+  if (status === "draft" || status === "in_review") next.approvedSnapshot = null;
   return next;
 }
 

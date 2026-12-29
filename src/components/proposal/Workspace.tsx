@@ -24,13 +24,15 @@ import type { StepProps } from "./types";
 const STEPS = ["Customer", "Services", "Conditions", "Equipment", "Labor", "Pricing", "Document", "Review", "Profitability"];
 // IDs are persisted and linked in existing quotes. Display order may change independently.
 const ORDER = [0, 1, 2, 3, 4, 5, 8, 6, 7];
+/** A saved or linked step that exists, or null. */
+const known = (v: unknown): number | null => (v != null && v !== "" && ORDER.includes(Number(v)) ? Number(v) : null);
 
 export function Workspace() {
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
   const { proposal, missing, update, replace, pricing, saveState } = useProposal(id);
-  const [step, setStep] = useState(() => Number(params.get("step") ?? -1));
+  const [step, setStep] = useState(() => known(params.get("step")) ?? -1);
   const [programIdx, setProgramIdx] = useState(0);
   const [assistant, setAssistant] = useState(false);
   const pos = ORDER.indexOf(step);
@@ -51,7 +53,7 @@ export function Workspace() {
   }, [saveState]);
 
   useEffect(() => {
-    if (proposal && step < 0) setStep(proposal.wizardStep ?? 0);
+    if (proposal && step < 0) setStep(known(proposal.wizardStep) ?? 0);
   }, [proposal, step]);
 
   useEffect(() => {

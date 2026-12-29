@@ -4,7 +4,7 @@
  *
  *   node scripts/live/run.mjs --engine=claude      the real Claude API. Needs PROPOSAL_STUDIO_TEST_KEY.
  *   node scripts/live/run.mjs --engine=offline     the on-device engine. No key, no calls to Claude.
- *   node scripts/live/run.mjs --engine=simulated   canned replies, to test this script. Never counts as a live test.
+ *   npx tsx scripts/live/run.mjs --engine=simulated   prepared replies, to test this script. Never counts as a live test.
  *
  * Options: --only=A,B  --out=folder  --port=3200  --parallel=2
  * Build the site first with scripts/build-pages.sh.
@@ -76,15 +76,20 @@ async function open(device) {
   const browser = await browserFor(device);
   const ctx = await browser.newContext({ ...(device === "phone" ? devices["iPhone 14"] : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }), acceptDownloads: true });
   const page = await ctx.newPage();
-  const s = { ctx, page, calls: [], errors: [], pending: [] };
+  await ctx.addInitScript(() => sessionStorage.setItem("ops-intro-seen", "1"));
+  // `expected` is on only while a failure is being caused on purpose.
+  const s = { ctx, page, calls: [], pings: [], errors: [], pending: [], expected: false };
   page.on("dialog", (d) => void d.accept());
   page.on("pageerror", (e) => s.errors.push(clean(e.message).slice(0, 300)));
-  page.on("console", (m) => m.type() === "error" && !/status of 401/.test(m.text()) && s.errors.push(clean(m.text()).slice(0, 300)));
+  page.on("console", (m) => m.type() === "error" && !s.expected && !/status of 401/.test(m.text()) && s.errors.push(clean(m.text()).slice(0, 300)));
   page.on("response", (r) => {
-    if (r.url().startsWith(API) && r.request().method() !== "OPTIONS") s.pending.push(recordCall(s, r));
+    if (!r.url().startsWith(API) || r.request().method() === "OPTIONS") return;
+    // The app also asks, for free, whether its key still works. That is not a reply from Claude.
+    if (r.request().method() === "GET") s.pings.push({ status: r.status(), path: new URL(r.url()).pathname });
+    else s.pending.push(recordCall(s, r));
   });
-  page.on("requestfailed", (r) => r.url().startsWith(API) && s.calls.push({ at: new Date().toISOString(), status: 0, error: r.failure()?.errorText ?? "failed" }));
-  if (ENGINE === "simulated") await (await import("./simulate.mjs")).simulate(page, API);
+  page.on("requestfailed", (r) => r.url().startsWith(API) && r.method() === "POST" && s.calls.push({ at: new Date().toISOString(), status: 0, error: r.failure()?.errorText ?? "failed" }));
+  if (ENGINE === "simulated") await (await import("./simulate.ts")).simulate(page, API);
   return s;
 }
 
@@ -179,6 +184,39 @@ async function connect(s, name) {
   return { id: "connect", label: "The key test in Settings passes", status: ok ? "pass" : "fail", detail: text };
 }
 
+/** What the app says about its connection, on the home screen. */
+async function status(s, want) {
+  await go(s, "");
+  const line = s.page.getByTestId("claude-status").first();
+  for (const until = Date.now() + 25_000; Date.now() < until && !want.test(await line.innerText().catch(() => "")); ) await sleep(300);
+  return (await line.innerText().catch(() => "")).trim();
+}
+
+/**
+ * Without a connection the app must refuse to write. Only then, and only because it is asked to for
+ * this one request, does the offline engine write a draft. Later turns switch Require Claude off by hand.
+ */
+async function refusesWithoutClaude(s, say) {
+  const { page } = s, out = [];
+  out.push(pass("says_connect", "The home screen says to connect Claude", /connect claude/i.test(await status(s, /connect claude/i))));
+  await go(s, "compose");
+  await page.getByLabel("Message the proposal engine").fill(say);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await faultCard(page).waitFor({ timeout: 30_000 });
+  await sleep(1500);
+  out.push(pass("refuses", "Without Claude nothing is written", !(await jobOf(page)) && !(await table(page, "proposals")).some((p) => p.chat?.length), clean(await faultCard(page).innerText()).replace(/\s+/g, " ")));
+  await shot(s, "N1-not-connected", false);
+  await faultCard(page).getByRole("button", { name: "Dismiss this request" }).click();
+  await page.getByRole("button", { name: /^Engine: / }).click();
+  await page.locator("#require-claude").click();
+  await page.keyboard.press("Escape");
+  await sleep(400);
+  return out;
+}
+
+/** The card for a request that didn't finish. */
+const faultCard = (page) => page.locator(".card").filter({ has: page.getByRole("button", { name: "Dismiss this request" }) }).last();
+
 /** Waits for the reply to be saved, or for the app to say it failed. */
 async function reply(page, before) {
   const until = Date.now() + WAIT;
@@ -186,8 +224,8 @@ async function reply(page, before) {
     const p = await jobOf(page);
     const turns = p?.chat?.filter((t) => t.role === "assistant").length ?? 0;
     if (turns > before) return { job: p };
-    const fault = page.getByText("ENGINE · FAULT");
-    if (await fault.isVisible().catch(() => false)) return { fault: clean(await fault.locator("xpath=ancestor::*[contains(@class,'card')][1]").innerText()) };
+    const fault = faultCard(page);
+    if (await fault.isVisible().catch(() => false)) return { fault: clean(await fault.innerText()) };
     await sleep(700);
   }
   return { fault: `No answer after ${Math.round(WAIT / 1000)} seconds.` };
@@ -200,11 +238,10 @@ async function getPdf(s, name) {
   const until = Date.now() + 90_000;
   while (Date.now() < until) {
     if (await button.isEnabled().catch(() => false)) break;
-    const alert = page.getByRole("alert").filter({ hasText: /resolve|before/i });
-    if ((await alert.count()) && !(await page.getByText("Rendering").isVisible().catch(() => false))) {
+    if (await page.getByText("but it can’t be sent until").isVisible().catch(() => false)) {
       await sleep(1500);
       if (await button.isEnabled().catch(() => false)) break;
-      return { blocked: (await alert.first().innerText()).replace(/\s+/g, " ") };
+      return { blocked: (await page.getByRole("region", { name: "Document" }).innerText()).replace(/\s+/g, " ").slice(0, 700) };
     }
     await sleep(400);
   }
@@ -240,10 +277,17 @@ async function doTurn(s, sc, turn, memo) {
       memo.job = got.job;
       const last = got.job.chat.filter((t) => t.role === "assistant").at(-1);
       r.reply = last.text;
-      r.shownAs = await page.getByText(/^ENGINE · (?!READY)/).last().innerText().catch(() => "");
+      const shown = page.getByTestId("provider").last();
+      await shown.waitFor({ timeout: 15_000 }).catch(() => {});
+      r.shownAs = await shown.innerText().catch(() => "");
       r.checks.push(pass("reply", "The request was answered", true, `${r.seconds} s`));
-      if (usesClaude) r.checks.push(pass("provider", "Written by Claude, not by the on-device engine", last.mode === "ai", `${last.mode} · ${r.shownAs}`));
-      else r.checks.push(pass("provider", "Labeled as the on-device engine", last.mode === "offline", `${last.mode} · ${r.shownAs}`));
+      if (usesClaude) r.checks.push(pass("provider", "Written by Claude, and labeled with the model that answered", last.mode === "ai" && /claude-/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
+      else r.checks.push(pass("provider", "Labeled as the offline engine", last.mode === "offline" && /offline engine/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
+      if (turn.changesText && !usesClaude) r.checks.push(pass("honest", "Says that rewording needs Claude", /needs claude/i.test(last.text), last.text));
+      if (turn.customerAsk) {
+        const offered = await page.getByRole("button", { name: "Compare the options" }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        r.checks.push(pass("ask", "The customer's request is offered as a decision, not applied", !!last.ask && offered, last.ask ?? "no comparison offered"));
+      }
     } else if (turn.undo) {
       await page.getByRole("button", { name: /undo this change/i }).last().click();
       await page.waitForFunction((n) => document.body.innerText.includes(n), "Undone", { timeout: 20_000 });
@@ -258,6 +302,12 @@ async function doTurn(s, sc, turn, memo) {
       memo.job = await jobOf(page);
       r.checks.push(pass("reopen", "The saved job is unchanged after reopening", !changedFacts(factsOf(before), factsOf(memo.job)).length, changedFacts(factsOf(before), factsOf(memo.job)).join("; ")));
       r.checks.push(pass("history", "The conversation is still there", memo.job.chat.length === before.chat.length, `${memo.job.chat.length} of ${before.chat.length} messages`));
+    } else if (turn.section) {
+      r.checks.push(...(await sectionTools(s, name, before)));
+      memo.job = await jobOf(page);
+    } else if (turn.offlineRetry) {
+      r.checks.push(...(await offlineRetry(s, name, before)));
+      memo.job = await jobOf(page);
     }
     r.checks.push(...checkJob(memo.job, expect));
     if (turn.keepsFacts) {
@@ -265,7 +315,13 @@ async function doTurn(s, sc, turn, memo) {
       const moved = changedFacts(factsOf(before), factsOf(memo.job)).filter((c) => !allowed.some((a) => c.split(":")[0].endsWith(a)));
       r.checks.push(pass("kept", allowed.length ? `Only the ${allowed.join(" and ")} changed` : "Every price, count, schedule and term stayed the same", !moved.length, moved.join("; ")));
     }
+    if (expect.strip) {
+      const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
+      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(expect.strip), strip));
+    }
     const pdf = await getPdf(s, name);
+    const verdict = (await page.locator("button", { hasText: "Matches your instructions" }).innerText().catch(() => "")).replace(/\s+/g, " ");
+    if (!pdf.blocked) r.checks.push(pass("match", "The app's own check against the instructions passes", /instructions? (?:are|is) in the document|worth a look/i.test(verdict), verdict));
     await shot(s, `${name}-chat`);
     if (pdf.blocked) r.checks.push(pass("pdf", "The customer PDF can be downloaded", false, pdf.blocked));
     else {
@@ -274,7 +330,7 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(...checkPdf(pdf.text, pdf.pages, expect));
       const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
       r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));
-      if (turn.changesText) r.checks.push(pass("text_changed", "The wording really changed", pdf.text !== memo.text));
+      if (turn.changesText && usesClaude) r.checks.push(pass("text_changed", "The wording really changed", pdf.text !== memo.text));
       memo.text = pdf.text;
       writeFileSync(join(OUT, `${name}.txt`), pdf.text);
     }
@@ -289,9 +345,74 @@ async function doTurn(s, sc, turn, memo) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : "Claude answered: HTTP 200 with a request ID", good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
-    if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0, `${r.calls.length} calls`));
+    if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0 && !s.pings.length, `${r.calls.length} calls`));
   }
   return r;
+}
+
+/** Locks one section, then rewrites (or, without Claude, edits) another. Everything else must stay. */
+async function sectionTools(s, name, before) {
+  const { page } = s, out = [];
+  const texts = (p) => Object.fromEntries((p.story?.blocks ?? []).map(({ locked, ...b }) => [b.id, JSON.stringify(b)]));
+  await page.getByRole("button", { name: "Rewrite or lock a section" }).click();
+  const sheet = page.getByRole("dialog", { name: "Sections" });
+  await sheet.waitFor();
+  // Lock the opening paragraph; the section after it is the one to rewrite.
+  const opening = await sheet.getByRole("listitem").evaluateAll((rows) => rows.findIndex((r) => /^paragraph/i.test(r.innerText.trim())));
+  await sheet.getByRole("listitem").nth(Math.max(0, opening)).getByRole("button", { name: /^Lock section: / }).click();
+  await sheet.getByRole("button", { name: /^Unlock section: / }).first().waitFor();
+  const start = await jobOf(page);
+  const locked = start.story.blocks.filter((b) => b.locked);
+  out.push(pass("lock", "One section is locked", locked.length === 1, locked.map((b) => b.kind).join(", ")));
+  // The next section that is wording, not a line the app keeps.
+  const target = start.story.blocks.find((b, i) => i > opening && !b.locked && ["paragraph", "callout", "checks", "steps", "note"].includes(b.kind));
+  if (!target) return [...out, pass("rewrite", "There is a section to rewrite", false, start.story.blocks.map((b) => b.kind).join(", "))];
+  const box = sheet.locator(`#ask-${target.id}`);
+  const row = sheet.getByRole("listitem").nth(start.story.blocks.indexOf(target));
+  await row.locator("button[aria-expanded]").first().click();
+  await sleep(500);
+  if (usesClaude) {
+    await box.fill("Shorter, in plain words.");
+    await row.getByRole("button", { name: "Rewrite with Claude" }).click();
+  } else {
+    const field = row.locator("label textarea").first();
+    await field.fill(`${await field.inputValue()} Findings are written up after each route.`);
+    await row.getByRole("button", { name: "Save wording" }).click();
+  }
+  const turns = before.chat.length;
+  for (const until = Date.now() + WAIT; Date.now() < until && (await jobOf(page)).chat.length <= turns && !(await row.getByRole("alert").isVisible().catch(() => false)); ) await sleep(600);
+  await shot(s, `${name}-sections`, false);
+  const now = await jobOf(page), a = texts(start), b = texts(now);
+  const changed = Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]);
+  out.push(pass("rewrite", usesClaude ? "Claude rewrote only that section" : "Only the edited section changed", changed.length === 1 && changed[0] === target.id, `${changed.length} changed: ${changed.map((k) => now.story.blocks.find((x) => x.id === k)?.kind ?? "removed").join(", ")}`));
+  out.push(pass("lock_kept", "The locked section is word for word the same", locked.every((x) => a[x.id] === b[x.id])));
+  await sheet.getByRole("button", { name: "Close" }).first().click();
+  await sheet.waitFor({ state: "hidden" });
+  return out;
+}
+
+/** The connection really drops: the browser itself is taken offline and brought back. The request must go out again by itself. */
+async function offlineRetry(s, name, before) {
+  const { page } = s, out = [], say = "Make the first paragraph one sentence shorter.";
+  s.expected = true;
+  await s.ctx.setOffline(true);
+  await page.getByLabel("Message the proposal engine").fill(say);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await faultCard(page).waitFor({ timeout: 60_000 });
+  const card = clean(await faultCard(page).innerText()).replace(/\s+/g, " ");
+  await shot(s, `${name}-offline`, false);
+  const during = await jobOf(page);
+  out.push(pass("says_offline", "The message says there is no connection", /offline|connection/i.test(card), card));
+  out.push(pass("nothing_local", "Nothing was written in Claude's place", during.chat.length === before.chat.length));
+  out.push(pass("request_kept", "The request is still on screen", (await page.getByText(say).count()) > 0));
+  out.push(pass("can_retry", "Retry is offered", await faultCard(page).getByRole("button", { name: "Retry" }).isVisible()));
+  await s.ctx.setOffline(false);
+  await faultCard(page).waitFor({ state: "hidden", timeout: 45_000 }).catch(() => {});
+  const got = await reply(page, before.chat.filter((t) => t.role === "assistant").length);
+  out.push(pass("retry", "The app reconnected and finished the request by itself", !!got.job, got.fault ?? ""));
+  if (got.job) out.push(pass("once", "It made one revision, not two", got.job.chat.length === before.chat.length + 2, `${got.job.chat.length - before.chat.length} new messages`));
+  s.expected = false;
+  return out;
 }
 
 /** A key that stops working after it was saved. The API really rejects it; nothing here is faked. */
@@ -306,8 +427,8 @@ async function rejectedKey(s, memo) {
     await settled(page);
     await page.getByLabel("Message the proposal engine").fill(r.say);
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await page.getByText("ENGINE · FAULT").waitFor({ timeout: 120_000 });
-    const card = clean(await page.getByText("ENGINE · FAULT").locator("xpath=ancestor::*[contains(@class,'card')][1]").innerText());
+    await faultCard(page).waitFor({ timeout: 120_000 });
+    const card = clean(await faultCard(page).innerText());
     await shot(s, "K1-fault");
     const now = await jobOf(page);
     r.checks.push(pass("says_why", "The message says the key was rejected and what to do", /key/i.test(card), card.replace(/\s+/g, " ")));
@@ -317,8 +438,7 @@ async function rejectedKey(s, memo) {
     r.checks.push(pass("rejected", ENGINE === "simulated" ? "The rejection was simulated" : "The rejection came from the real API", s.calls.slice(from).some((c) => c.status === 401), s.calls.slice(from).map((c) => c.status).join(", ")));
     await setKey(page, ENGINE === "simulated" ? ["sk", "ant", "api03", "simulated"].join("-") : KEY);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const retry = page.getByRole("button", { name: /try again|retry/i });
-    await retry.click();
+    await faultCard(page).getByRole("button", { name: "Retry" }).click();
     const got = await reply(page, before.chat.filter((t) => t.role === "assistant").length);
     r.checks.push(pass("retry", "Retry works once the key is good again", !!got.job, got.fault ?? ""));
     if (got.job) {
@@ -348,10 +468,14 @@ async function scenario(key) {
       out.turns.push({ id: `${key}0`, name: "Connect", checks: [c], calls: s.calls.slice() });
       // Without a working connection there is nothing real to test, so stop here instead of testing something else.
       if (c.status === "fail") throw new Error(`Claude is not connected: ${c.detail}`);
-    }
+      const says = await status(s, /connected/i);
+      out.turns[0].checks.push(pass("status", "The home screen shows Claude connected", /^claude connected$/i.test(says), says));
+      out.turns[0].checks.push(pass("ping", "The connection check was answered", s.pings.some((p) => p.status === 200), s.pings.map((p) => `${p.status} ${p.path}`).join(", ") || "no check was made"));
+    } else out.turns.push({ id: `${key}0`, name: "Not connected", checks: await refusesWithoutClaude(s, sc.turns[0].say), calls: s.calls.slice() });
     await go(s, "compose");
     const memo = { job: null, text: "", beforeEdit: null };
     for (const turn of sc.turns) {
+      if (turn.claudeOnly && !usesClaude) continue;
       log(`${turn.id} ${turn.name}: started`);
       const r = await doTurn(s, sc, turn, memo);
       out.turns.push(r);

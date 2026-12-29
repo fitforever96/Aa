@@ -2,14 +2,15 @@
 
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Sparkles, Wand2 } from "lucide-react";
+import { ArrowRight, Wand2 } from "lucide-react";
 import { Callout, Card, Page, PageHeader, SectionTitle, Spinner } from "@/components/ui";
 import { VoiceInput } from "@/components/VoiceInput";
 import { IntakePreview } from "@/components/IntakePreview";
 import { parseIntake, type IntakeExtraction } from "@/lib/commands/parse";
 import { createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
-import { aiFetch, useAIStatus, useSettings } from "@/lib/client";
+import { aiFetch, useEngine, useSettings } from "@/lib/client";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
 import { useToast } from "@/components/shell/Toast";
 import type { ServiceCategory } from "@/lib/types";
 
@@ -18,7 +19,8 @@ function NewProposalInner() {
   const params = useSearchParams();
   const toast = useToast();
   const settings = useSettings();
-  const ai = useAIStatus();
+  const engine = useEngine();
+  const claude = engine.ready || engine.required;
   const [text, setText] = useState("");
   const [intake, setIntake] = useState<IntakeExtraction | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -64,14 +66,10 @@ function NewProposalInner() {
             placeholder={voiceFirst ? "e.g. New proposal for a 250,000-square-foot distribution warehouse. Mice around the loading docks and office entrances. 35 exterior bait stations, 50 Tin Cats, weekly service." : "Dictate or type: property, size, pests, equipment counts and frequency…"}
           />
           <div className="mt-3 flex flex-wrap gap-2">
-            <button className="btn-secondary" disabled={!text.trim()} onClick={() => setIntake(parseIntake(text))}>
-              <Wand2 size={16} /> Extract details
+            <button className="btn-secondary" disabled={!text.trim() || !!busy || (claude && !engine.ready)} onClick={() => (claude ? void interpretWithAI() : setIntake(parseIntake(text)))}>
+              {busy === "ai" ? <Spinner /> : <Wand2 size={16} />} {busy === "ai" ? "Claude is reading" : "Extract details"}
             </button>
-            {ai?.configured && (
-              <button className="btn-ghost" disabled={!text.trim() || !!busy} onClick={interpretWithAI}>
-                {busy === "ai" ? <Spinner /> : <Sparkles size={16} />} Interpret with AI
-              </button>
-            )}
+            {claude && <ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />}
           </div>
           {intake && (
             <div className="mt-4 animate-rise">

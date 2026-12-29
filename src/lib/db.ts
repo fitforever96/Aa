@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie";
+import { commercialKey } from "./quote/key";
 import type {
   Asset,
   AssumptionVersion,
@@ -14,6 +15,7 @@ import type {
 import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
+import { PRIVATE_PREFIXES } from "./private";
 
 /**
  * Local persistence (IndexedDB via Dexie). Data stays on this device. It is not
@@ -108,8 +110,15 @@ export async function publishAssumptions(next: AssumptionVersion["assumptions"],
   return v;
 }
 
+/** Give the deal a new version number when scope, schedule, price or terms changed. */
+export function stampQuote(p: Proposal): Proposal {
+  const key = commercialKey(p);
+  if (p.quote?.key === key) return p;
+  return { ...p, quote: { version: (p.quote?.version ?? 0) + 1, key, at: nowISO() } };
+}
+
 export async function saveProposal(p: Proposal, d: StudioDB = db()) {
-  const next = { ...p, updatedAt: nowISO() };
+  const next = { ...stampQuote(p), updatedAt: nowISO() };
   await d.proposals.put(next);
   return next;
 }
@@ -127,7 +136,14 @@ export async function restoreVersion(versionId: string, d: StudioDB = db()) {
   if (!v) throw new Error("Version not found");
   const current = await d.proposals.get(v.proposalId);
   if (current) await snapshotVersion(current, `Auto-saved before restoring ${v.label}`, "", d);
-  const restored = { ...structuredClone(v.snapshot), updatedAt: nowISO() };
+  const restored = stampQuote({
+    ...structuredClone(v.snapshot),
+    // Going back is a new version of the deal, so one number never means two different quotes.
+    ...(current ? { quote: current.quote, handoff: current.handoff } : {}),
+    // A sale stays on record whatever happens to the draft afterwards.
+    ...(current?.sold ? { sold: current.sold, status: current.status, approvedSnapshot: current.approvedSnapshot } : {}),
+    updatedAt: nowISO(),
+  });
   await d.proposals.put(restored);
   return restored;
 }
@@ -174,7 +190,7 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
   }
   const currentSettings = await d.settings.get("settings");
   await d.transaction("rw", [...tables.map((t) => d[t]), d.meta], async () => {
-    if (mode === "replace") await d.meta.where("key").startsWith("profitability:v1:").delete();
+    if (mode === "replace") await d.meta.where("key").startsWithAnyOf([...PRIVATE_PREFIXES]).delete();
     for (const t of tables) {
       const rows = (data[t] ?? []) as never[];
       if (mode === "replace") await d[t].clear();

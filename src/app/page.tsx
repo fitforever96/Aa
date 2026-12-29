@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowUp, Calculator, FileUp, Plus, Settings as Cog, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
-import { relTime, useAIStatus, useOnline, useSettings } from "@/lib/client";
+import { relTime, useEngine, useSettings } from "@/lib/client";
 import { Badge, Card, EmptyState, Page, SectionTitle, Wordmark } from "@/components/ui";
 import { STATUS_LABEL, STATUS_TONE, createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
@@ -15,6 +15,7 @@ import { formatMoney } from "@/lib/engine/money";
 import { frequencyLabel } from "@/lib/engine/frequency";
 import { useToast } from "@/components/shell/Toast";
 import { openWithTransition } from "@/lib/motion";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { playBuildStart, prepareBuildSounds } from "@/lib/chime";
 
@@ -158,11 +159,8 @@ export default function Dashboard() {
 /** The main way in: ask for a proposal in plain words; the proposal engine builds it right away. */
 function CommandBar() {
   const router = useRouter();
-  const settings = useSettings();
-  const ai = useAIStatus();
-  const online = useOnline();
+  const engine = useEngine();
   const [q, setQ] = useState("");
-  const linked = !!ai?.configured && !!settings?.ai.consent && online;
   // Ready the build sounds after the intro so the tap can play them instantly.
   useEffect(() => {
     const t = setTimeout(prepareBuildSounds, 5500);
@@ -205,10 +203,7 @@ function CommandBar() {
         </button>
       </form>
       <div className="mt-2 flex items-center justify-between px-1">
-        <span className="hud-mono flex items-center gap-1.5 text-[10px] uppercase text-ink3">
-          <span className={linked ? "h-1.5 w-1.5 rounded-full bg-ok" : "h-1.5 w-1.5 rounded-full bg-ink3"} />
-          Proposal engine · {linked ? "Claude linked" : "Local"}
-        </span>
+        <ClaudeStatus engine={engine} className="hud-mono min-h-[32px] text-[10px] uppercase text-ink3" />
         <Link href="/compose" className="text-[12.5px] font-medium text-red">
           Attach photos or files
         </Link>

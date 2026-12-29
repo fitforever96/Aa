@@ -31,6 +31,9 @@ async function turn(request: string, proposalId: string | null = null) {
   return (await db.proposals.get(proposal.id))!;
 }
 
+/** The two "Matches your instructions" checks that need no PDF. */
+const termChecks = (p: Proposal) => Object.fromEntries(runQC(p).filter((c) => c.id.startsWith("terms_") && c.status !== "not_run").map((c) => [c.id, c.status]));
+
 async function render(p: Proposal, limit: number) {
   const m = buildStoryModel(p);
   const fit = await fitStory(m, async (plan, squeeze) => new Uint8Array(await renderToBuffer(<StoryDocument m={m} plan={plan} squeeze={squeeze} />)));
@@ -50,7 +53,7 @@ describe("Commercial quotes from chat through customer PDF", () => {
     expect(p.document.options.length).toBe("two_page");
     const pr = p.programs[0];
     expect(pr.equipment).toHaveLength(1);
-    expect(pr.equipment[0]).toMatchObject({ quantity: 120, servicedFraction: .5, billable: false, installMinutesEach: 0 });
+    expect(pr.equipment[0]).toMatchObject({ quantity: 120, perVisit: 60, servicedFraction: .5, billable: false, status: "existing" });
     expect(pr.zones.some(z => z.interior)).toBe(false);
     expect(p.property.squareFeet).toBeNull();
     const r = priceProposal(p)[0];
@@ -59,16 +62,22 @@ describe("Commercial quotes from chat through customer PDF", () => {
     expect(r.recurring?.finalCents).toBe(50000);
     expect(r.initial.finalCents).toBe(0);
     expect(r.equipment.totalCents).toBe(0);
-    expect(runQC(p).filter(c => c.id.startsWith("terms_")).map(c=>c.status)).toEqual(["pass"]);
+    // Stations that are already there take no installation time.
+    expect(r.estimate.initial.byComponent.install ?? 0).toBe(0);
+    expect(termChecks(p)).toEqual({ terms_job: "pass", terms_text: "pass" });
     const text = await render(p, 2);
-    expect(text).toMatch(/60 of 120/i);
+    expect(text).toMatch(/inspect 60 stations at the first visit each month and the remaining 60 at the second visit/i);
     expect(text).toMatch(/once per month/i);
     expect(text).toMatch(/twice monthly/i);
     expect(text).toMatch(/access issues/i);
     expect(text.match(/\$[\d,]+/g)).toEqual(["$500"]);
-    expect(text).not.toMatch(/tin cat|interior|100,000|installation|margin|technician.hours/i);
+    expect(text).toMatch(/no initial (?:service )?charge/i);
+    expect(text).toMatch(/12 months/i);
+    // Interior service may only appear as something that is not included.
+    for (const line of text.split(/(?<=[.!?])\s+/)) if (/interior/i.test(line)) expect(line).toMatch(/not included|no interior|exclud/i);
+    expect(text).not.toMatch(/tin cat|100,000|square feet|margin|technician.hours|per device|worksheet/i);
     pr.equipment[0].quantity = 60;
-    expect(runQC(p).find(c=>c.id.startsWith("terms_"))?.status).toBe("fail");
+    expect(termChecks(p).terms_job).toBe("fail");
   }, 90000);
   it("quotes one inclusive project and preserves it after a chat correction and reload", async () => {
     const original = await turn(install);
@@ -84,13 +93,15 @@ describe("Commercial quotes from chat through customer PDF", () => {
       expect(r.initial.locked).toBe(true);
       expect(r.equipment.totalCents).toBe(0);
       expect(r.estimate.initial.byComponent.install).toBeGreaterThan(0);
-      expect(runQC(draft).filter(c=>c.id.startsWith("terms_")).map(c=>c.status)).toEqual(["pass"]);
+      expect(termChecks(draft)).toEqual({ terms_job: "pass", terms_text: "pass" });
     }
     const text = await render(p, 1);
     expect(text.match(/\$[\d,]+/g)).toEqual(["$12,000"]);
     expect(text).toMatch(/install 120/i);
     expect(text).toMatch(/equipment and installation labor/i);
-    expect(text).not.toMatch(/tin cat|interior|100,000|recurring|monthly|per visit|setup|reported activity|margin/i);
+    const said = text.split(/(?<=[.!?])\s+/).filter((x) => !/not included|\bno (?:recurring|monthly|interior|additional)|exclud/i.test(x)).join(" ");
+    expect(said).not.toMatch(/tin cat|interior|recurring|monthly|per visit/i);
+    expect(text).not.toMatch(/tin cat|100,000|square feet|setup|reported activity|margin/i);
   }, 90000);
   it("repairs an earlier saved monthly draft in place", async () => {
     const old = await turn("Create a proposal for Lakeside Warehouse, 100,000 square feet, 120 exterior stations, 26 Tin Cats, monthly, $12000 per visit.");

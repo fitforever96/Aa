@@ -7,7 +7,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, FileText, ImagePlus, Plus, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Badge, Callout, Card, SectionTitle, Segmented, Sheet, Spinner, TextArea, TextField, Toggle } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { aiFetch, useAIStatus, useSettings } from "@/lib/client";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
+import { aiFetch, useAIStatus, useEngine, useSettings } from "@/lib/client";
 import { aiRewrite, templateRegenerate } from "@/lib/aiActions";
 import { generateDocument, generateSection, SECTION_TITLES } from "@/lib/writer/generate";
 import { suggestedResearchTopics, writerContext } from "@/lib/writer/aiPayload";
@@ -69,6 +70,9 @@ export function StepDocument(props: StepProps) {
   const capabilities = useLiveQuery(() => db().capabilities.toArray(), []);
   const assets = useLiveQuery(() => db().assets.where("proposalId").equals(p.id).toArray(), [p.id]);
   const ai = useAIStatus();
+  const engine = useEngine();
+  /** Only Claude writes unless Require Claude was switched off and Claude is not there. */
+  const claude = engine.ready || engine.required;
   const toast = useToast();
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -92,10 +96,9 @@ export function StepDocument(props: StepProps) {
     if (!ctx) return;
     setBusy("rewrite");
     try {
-      const useAI = ai?.configured && settings?.ai.consent;
-      const r = useAI ? await aiRewrite(p, settings, { instruction: instruction || "Make this proposal more specific, persuasive and technically precise for this customer.", target, allowContractual }) : templateRegenerate(p, ctx, target);
+      const r = claude ? await aiRewrite(p, settings, { instruction: instruction || "Make this proposal more specific, persuasive and technically precise for this customer.", target, allowContractual }) : templateRegenerate(p, ctx, target);
       replace(r.proposal);
-      toast(`${r.mode === "ai" ? "AI rewrote" : "Regenerated"} ${r.changed.length} section(s). Pricing unchanged.${r.skipped.length ? ` ${r.skipped.length} protected section(s) skipped.` : ""}`, r.skipped.length ? "warn" : "ok");
+      toast(`${r.mode === "ai" ? "Claude rewrote" : "The offline writer rewrote"} ${r.changed.length} section(s). Pricing unchanged.${r.skipped.length ? ` ${r.skipped.length} protected section(s) skipped.` : ""}`, r.skipped.length ? "warn" : "ok");
       setSelected([]);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Rewrite failed", "error");
@@ -280,7 +283,7 @@ export function StepDocument(props: StepProps) {
                       {["investment", "specialty_services", "portfolio_schedules", "equipment_allocation"].includes(s.type) && <Callout>Tables in this section render automatically from approved pricing and scope data — edit numbers on the Equipment and Pricing steps.</Callout>}
                       <div className="flex flex-wrap gap-2">
                         <button className="btn-secondary btn-sm" onClick={() => ctx && replace(templateRegenerate(p, ctx, [s.id]).proposal)}><RefreshCw size={14} /> Regenerate (template)</button>
-                        {ai?.configured && <button className="btn-secondary btn-sm" disabled={!!busy} onClick={() => rewrite([s.id])}>{busy ? <Spinner size={14} /> : <Sparkles size={14} />} AI rewrite</button>}
+                        {claude && <button className="btn-secondary btn-sm" disabled={!!busy || !engine.ready} onClick={() => rewrite([s.id])}>{busy ? <Spinner size={14} /> : <Sparkles size={14} />} Rewrite with Claude</button>}
                         <button
                           className="btn-ghost btn-sm text-red"
                           onClick={() => {
@@ -303,23 +306,22 @@ export function StepDocument(props: StepProps) {
 
       {sections.length > 0 && (
         <div>
-          <SectionTitle>{ai?.configured ? "AI writing" : "Regenerate writing"}</SectionTitle>
+          <SectionTitle action={claude ? <ClaudeStatus engine={engine} className="text-[12px] text-ink3" /> : undefined}>{claude ? "Writing" : "Regenerate writing"}</SectionTitle>
           <Card className="space-y-3">
-            {ai?.configured ? (
+            {claude ? (
               <>
                 <TextArea rows={2} value={instruction} onChange={setInstruction} placeholder="e.g. Give me a stronger executive overview. Make the methodology more technical for a plant manager." />
                 <Toggle checked={allowContractual} onChange={setAllowContractual} label="Allow rewording contractual sections" description="Exclusions, responsibilities, guarantees and pricing pages are skipped unless enabled. Commitments must be preserved; review afterwards." />
-                {!settings?.ai.consent && <Callout tone="warn">AI is configured but you haven’t authorized sending proposal content. Enable it in Settings › AI & Research.</Callout>}
               </>
             ) : (
-              <Callout>AI writing is off. <Link href="/settings#ai" className="font-semibold text-red">Connect Claude in Settings</Link> to turn it on. Until then, the offline writer regenerates sections from your structured scope.</Callout>
+              <Callout>Require Claude is off and Claude isn’t connected, so the offline writer rewrites sections from your structured scope. <Link href="/settings#ai" className="font-semibold text-red">Connect Claude</Link></Callout>
             )}
             <div className="flex flex-wrap gap-2">
-              <button className="btn-primary" disabled={!!busy} onClick={() => rewrite(selected.length ? selected : "all")}>
+              <button className="btn-primary" disabled={!!busy || (claude && !engine.ready)} onClick={() => rewrite(selected.length ? selected : "all")}>
                 {busy === "rewrite" ? <Spinner /> : <Sparkles size={16} />} {selected.length ? `Rewrite ${selected.length} selected` : "Rewrite all sections"}
               </button>
             </div>
-            <p className="text-[12px] text-ink3">Writing changes never alter prices, equipment counts or frequencies — those are enforced in code and re-verified after every revision. A version is saved before each AI revision.</p>
+            <p className="text-[12px] text-ink3">Writing changes never alter prices, equipment counts or frequencies — those are enforced in code and re-verified after every revision. A version is saved before each revision.</p>
           </Card>
         </div>
       )}

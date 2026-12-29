@@ -1,6 +1,7 @@
-name: Test both engines
+name: Test with real Claude
 
-# Runs the finished app in real browsers. It never publishes anything.
+# Uses the finished app in real browsers against the real Claude API. It never publishes anything.
+# Add [both engines] to a commit message to check the on-device engine too.
 on:
   push:
     branches: [dev/quote-profit]
@@ -25,7 +26,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/live/formats.mjs scripts/live/formats.json --out=report
+      - run: npx tsx scripts/live/formats.ts --out=report
         env:
           PROPOSAL_STUDIO_TEST_KEY: ${{ secrets.PROPOSAL_STUDIO_TEST_KEY }}
 
@@ -59,9 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { engine: offline, title: "On-device engine", parallel: 4 }
-          - { engine: claude, title: "Real Claude", parallel: 2 }
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

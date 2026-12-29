@@ -1,16 +1,11 @@
 import { describe, it, expect } from "vitest";
-import Anthropic from "@anthropic-ai/sdk";
-import { buildQuickProposal, mergeDraft, parseAddress, parseBrief, parsePrice, estimateDevices, type AIDraft } from "@/lib/quick/brief";
-import { run as runDraft, type DraftOutput } from "@/lib/ai/tasks/draft";
+import { buildQuickProposal, parseAddress, parseBrief, parsePrice, estimateDevices } from "@/lib/quick/brief";
 import { priceProposal } from "@/lib/engine/pricing";
 import { runQC } from "@/lib/qc";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT } from "@/lib/seed";
 import { settings, version } from "./helpers";
 
 const deps = { settings, version, catalog: SEED_EQUIPMENT, capabilities: SEED_CAPABILITIES };
-// Compile-time check: Claude's output satisfies the shape the merger expects.
-const _shape: (d: DraftOutput) => AIDraft = (d) => d as AIDraft;
-void _shape;
 
 describe("Quick Build: reading a short brief", () => {
   it("pulls address, price and pest from a few words", () => {
@@ -71,97 +66,17 @@ describe("Quick Build: complete proposal", () => {
     expect(runQC(proposal).filter((c) => c.status === "fail").map((c) => c.id)).toEqual([]);
   });
 
-  it("never converts a monthly price to per-visit on its own", () => {
-    const { proposal, priceNote } = buildQuickProposal(parseBrief("12 Main St, roaches, weekly, $800 a month"), deps);
-    expect(proposal.programs[0].pricing.recurringOverride).toBeNull();
-    expect(priceNote).toMatch(/per month/);
+  it("keeps a monthly price monthly on a weekly service", () => {
+    const { proposal } = buildQuickProposal(parseBrief("12 Main St, roaches, weekly, $800 a month"), deps);
+    const pr = proposal.programs[0];
+    expect(pr.frequency).toEqual({ kind: "weekly" });
+    expect(pr.billing.method).toBe("fixed_monthly");
+    expect(priceProposal(proposal)[0].billing?.fixedMonthlyCents).toBe(80000);
   });
 
   it("works with no price: shows the calculated price", () => {
     const { proposal, priceNote } = buildQuickProposal(parseBrief("Office at 9 Elm St, 10 Tin Cats, monthly, mice"), deps);
     expect(priceNote).toMatch(/No price/);
     expect(priceProposal(proposal)[0].recurring!.finalCents).toBeGreaterThan(0);
-  });
-});
-
-function sse(content: unknown[]) {
-  const ev: string[] = [];
-  const push = (type: string, data: object) => ev.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-  push("message_start", { message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } });
-  content.forEach((block, index) => {
-    const b = block as { type: string; text?: string };
-    if (b.type === "text") {
-      push("content_block_start", { index, content_block: { type: "text", text: "" } });
-      push("content_block_delta", { index, delta: { type: "text_delta", text: b.text } });
-    } else push("content_block_start", { index, content_block: block });
-    push("content_block_stop", { index });
-  });
-  push("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
-  push("message_stop", {});
-  return new Response(ev.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
-describe("Quick Build with Claude", () => {
-  it("looks up the property, keeps only real sources, and Anthony's stated facts win", async () => {
-    const plan = {
-      customerName: "Made Up Corp",
-      customerNameBasis: "found_online",
-      customerNameUrl: "https://fake.example/x",
-      address: { line1: "1234 Woodward Ave", city: "Detroit", state: "MI", zip: "48226" },
-      propertyType: "Grocery distribution warehouse",
-      propertyTypeBasis: "found_online",
-      model: "warehouse",
-      squareFeet: 180000,
-      squareFeetBasis: "found_online",
-      buildings: 1,
-      floors: 1,
-      apartments: null,
-      services: ["rodent"],
-      pestsBasis: "stated",
-      activityAreas: ["loading dock"],
-      activityLevel: "moderate",
-      frequency: "twice_monthly",
-      frequencyBasis: "estimate",
-      frequencyReason: "Dock doors stay open during receiving.",
-      rodentDevicesNeeded: true,
-      tinCats: 60,
-      exteriorStations: 36,
-      equipmentBasis: "estimate",
-      equipmentReason: "Perimeter every 60 ft.",
-      title: "Distribution Center Rodent Management Program",
-      assumptions: ["Size from county records."],
-      fieldVerification: ["Confirm contact details."],
-      recommended: ["Dock door sweeps."],
-      research: [{ topic: "House mice", summary: "Seal gaps.", relevance: "Docks.", sourceUrls: ["https://www.epa.gov/rodents", "https://fake.example/y"] }],
-    };
-    const calls: Record<string, unknown>[] = [];
-    const responses = [
-      () => sse([{ type: "server_tool_use", id: "s1", name: "web_search", input: { query: "1234 Woodward Ave Detroit" } }, { type: "web_search_tool_result", tool_use_id: "s1", content: [{ type: "web_search_result", url: "https://www.epa.gov/rodents", title: "EPA", encrypted_content: "x", page_age: null }] }, { type: "text", text: "It is a warehouse of about 180,000 sq ft." }]),
-      () => sse([{ type: "text", text: JSON.stringify(plan) }]),
-    ];
-    const fetch = async (_u: unknown, init?: RequestInit) => {
-      calls.push(JSON.parse(String(init?.body)));
-      return responses[calls.length - 1]();
-    };
-    const client = new Anthropic({ apiKey: "sk-ant-test", dangerouslyAllowBrowser: true, fetch: fetch as typeof globalThis.fetch, maxRetries: 0 });
-    const brief = "1234 Woodward Ave Detroit MI, mice at the dock, $425 per visit";
-    const out = await runDraft({ client, model: "claude-opus-5-5", memory: "" }, { brief, hints: { address: "1234 Woodward Ave, Detroit, MI", customerName: null } });
-    // Open search for the address lookup; no prices requested from the model.
-    expect((calls[0].tools as { allowed_domains?: string[] }[])[0].allowed_domains).toBeUndefined();
-    expect(JSON.stringify(calls[1].output_config)).not.toMatch(/price/i);
-    // A business name "found" at a URL the search never returned is dropped.
-    expect(out.customerName).toBeNull();
-    expect(out.research[0].sourceUrls).toEqual(["https://www.epa.gov/rodents"]);
-
-    const merged = mergeDraft(parseBrief(brief), out);
-    expect(merged.mode).toBe("ai");
-    expect(merged.squareFeet).toBe(180000);
-    expect(merged.tinCats).toBe(60);
-    expect(merged.priceCents).toBe(42500);
-    const { proposal } = buildQuickProposal(merged, deps);
-    expect(priceProposal(proposal)[0].recurring!.finalCents).toBe(42500);
-    expect(proposal.research).toHaveLength(1);
-    expect(proposal.research[0].status).toBe("accepted");
-    expect(proposal.kind).toBe("industrial");
   });
 });

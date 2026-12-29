@@ -4,12 +4,14 @@ import clsx from "clsx";
 import { ChevronLeft, Minus, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Provenance } from "@/lib/types";
 import { dollarsToCents } from "@/lib/engine/money";
+import { useDialog, useKeyboardInset } from "@/components/dialog";
 
 export function Wordmark({ className, size = 22 }: { className?: string; size?: number }) {
   return (
-    <span className={clsx("font-display font-extrabold leading-none tracking-[0.01em] text-red", className)} style={{ fontSize: size }} aria-label="Orkin">
+    <span className={clsx("font-display font-extrabold leading-none tracking-[0.01em]", className)} style={{ fontSize: size, color: "rgb(var(--red))" }} aria-label="Orkin">
       ORKIN
     </span>
   );
@@ -222,33 +224,48 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   );
 }
 
-export function Sheet({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
-      <button className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-sm" aria-label="Close" onClick={onClose} />
-      <div className={clsx("relative flex max-h-[92dvh] w-full animate-sheet flex-col rounded-t-3xl border hairline bg-surface sm:animate-rise sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg")}>
-        <div className="flex items-center justify-between gap-3 border-b hairline px-5 py-3.5">
-          <div className="text-[16px] font-semibold">{title}</div>
-          <button className="rounded-full p-1.5 text-ink3 hover:bg-surface2 hover:text-ink" onClick={onClose} aria-label="Close">
+/**
+ * A panel over the page: from the bottom on a phone, centered on a larger screen. `side` puts it at
+ * the right edge on a desktop, so the page it belongs to stays visible.
+ */
+export function Sheet({ open, onClose, title, children, footer, wide, side, tall }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean; side?: boolean; tall?: boolean }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const keyboard = useKeyboardInset();
+  useDialog(open, onClose, panel);
+  if (!open || typeof document === "undefined") return null;
+  // Rendered at the end of the page: a panel inside a card would be clipped or sit under the header.
+  return createPortal(
+    <div className={clsx("fixed inset-0 z-[60] flex items-end justify-center sm:items-center", side && "lg:items-stretch lg:justify-end")}>
+      <button tabIndex={-1} className="absolute inset-0 animate-fade bg-black/60 backdrop-blur-sm" aria-label="Close" onClick={onClose} />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        style={keyboard ? { marginBottom: keyboard, maxHeight: `calc(100dvh - ${keyboard}px - 8px)` } : undefined}
+        className={clsx("relative flex max-h-[92dvh] w-full animate-sheet flex-col rounded-t-3xl border hairline bg-surface outline-none sm:animate-rise sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg", tall && "h-[92dvh] sm:h-auto", side && "lg:h-full lg:max-h-none lg:max-w-[560px] lg:animate-side lg:rounded-none lg:rounded-l-3xl")}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b hairline px-5 py-2.5">
+          <div id={titleId} className="min-w-0 text-[16px] font-semibold">
+            {title}
+          </div>
+          <button className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink3 hover:bg-surface2 hover:text-ink" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
-        {footer && <div className="pb-safe border-t hairline px-5 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4" style={{ paddingBottom: footer ? 16 : "max(16px, env(safe-area-inset-bottom))" }}>
+          {children}
+        </div>
+        {footer && (
+          <div className="shrink-0 border-t hairline px-5 pt-3" style={{ paddingBottom: keyboard ? 12 : "max(12px, env(safe-area-inset-bottom))" }}>
+            {footer}
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

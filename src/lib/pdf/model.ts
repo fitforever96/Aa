@@ -2,6 +2,8 @@ import type { Asset, CoverStyle, DocLength, Proposal, ProposalSection } from "..
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
+import { chargesOf, type Charge } from "../quote/charges";
+import { feesNote, termNote } from "../writer/scope";
 
 /**
  * Customer-facing PDF view model. This is the ONLY data the customer document
@@ -16,16 +18,22 @@ export interface PdfPriceLine {
   emphasis?: boolean;
 }
 
+/** One amount as the classic layouts print it. */
+export interface PdfCharge {
+  kind: Charge["phase"];
+  label: string;
+  value: string;
+  sub: string;
+}
+
 export interface PdfProgram {
   name: string;
   frequency: string;
   billingLabel: string;
-  initial: string | null;
-  recurring: string | null;
-  recurringBasis: string;
   monthly: string | null;
+  /** Every charge of this service once, the recurring price first. */
+  charges: PdfCharge[];
   equipment: { name: string; location: string; quantity: number; reserve: number; unit: string | null; total: string | null }[];
-  equipmentTotal: string | null;
   contractTotal: string | null;
   terms: string;
   services: string[];
@@ -43,6 +51,10 @@ export interface PdfModel {
   preparedBy: { name: string; title: string; phone: string; email: string }[];
   sections: ProposalSection[];
   programs: PdfProgram[];
+  /** Charges that cover all services together. */
+  shared: PdfCharge[];
+  /** Length of service and what does not cost extra, printed with the prices at every length. */
+  deal: string;
   specialty: { name: string; description: string; price: string }[];
   schedules: { code: string; title: string; subtitle: string; rateLabel: string; rows: { name: string; address: string; metro: string; units: string; rot: string; apv: string; rate: string }[]; homes: number }[];
   photos: { src: string; caption: string }[];
@@ -75,8 +87,18 @@ function coverStats(p: Proposal): { value: string; label: string }[] {
   return out.slice(0, 3);
 }
 
+const EXTRA_SUB: Record<Charge["unit"], string> = { visit: "per completed service visit", month: "billed monthly", project: "one-time charge", once: "one-time" };
+const PHASE_ORDER: Charge["phase"][] = ["recurring", "initial", "extra", "equipment", "option"];
+
 export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
   const results = priceProposal(p);
+  const charges = chargesOf(p, results).filter((c) => c.phase !== "option");
+  const card = (c: Charge, frequency: string): PdfCharge => {
+    const base = { kind: c.phase, value: formatMoney(c.cents) };
+    if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: "Per service visit", sub: frequency };
+    if (c.phase === "initial") return c.unit === "project" ? { ...base, label: "Project total", sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
+    return { ...base, label: c.label, sub: EXTRA_SUB[c.unit] };
+  };
   const a = p.property.address;
   const programs: PdfProgram[] = p.programs.map((pr, i) => {
     const r = results[i];
@@ -86,10 +108,11 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       name: pr.name,
       frequency: frequencyLabel(pr.frequency),
       billingLabel: billing?.customerLabel ?? (pr.chargeType === "one_time" ? "one-time service" : "per completed service visit"),
-      initial: r.initial.finalCents > 0 ? formatMoney(r.initial.finalCents) : null,
-      recurring: r.recurring ? formatMoney(r.recurring.finalCents) : null,
-      recurringBasis: billing?.method === "fixed_monthly" && monthly ? "per month" : "per completed service visit",
       monthly,
+      charges: charges
+        .filter((c) => c.programId === pr.id && !c.shared)
+        .sort((a, b) => PHASE_ORDER.indexOf(a.phase) - PHASE_ORDER.indexOf(b.phase))
+        .map((c) => card(c, frequencyLabel(pr.frequency))),
       equipment: pr.equipment
         .filter((e) => e.quantity + (e.reserveQuantity || 0) > 0)
         .map((e) => ({
@@ -100,7 +123,6 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
           unit: e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents) : null,
           total: e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
         })),
-      equipmentTotal: r.equipment.lines.length && !r.equipment.unpriced.length ? formatMoney(r.equipment.totalCents) : null,
       contractTotal: r.contractTotal ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
       terms: pr.billing.terms,
       services: pr.services,
@@ -127,6 +149,8 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
     preparedBy: p.document.preparedBy,
     sections: enabled,
     programs,
+    shared: charges.filter((c) => c.shared).map((c) => card(c, "")),
+    deal: [termNote(p), feesNote(p)].filter(Boolean).join(" "),
     specialty: p.specialtyItems
       .filter((s) => s.approved && s.priceCents != null)
       .map((s) => ({ name: s.name, description: s.description, price: `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),

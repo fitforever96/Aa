@@ -1,6 +1,6 @@
-import type { Cents, EstimatingAssumptions, PriceOverride, Proposal, ServiceProgram } from "../types";
+import type { Cents, EstimatingAssumptions, LineItem, PriceOverride, Proposal, ServiceProgram } from "../types";
 import { estimateProgram, type EstimateResult } from "./estimator";
-import { presentBilling, visitsPerYear, type BillingPresentation } from "./frequency";
+import { presentBilling, termMonthsOf, visitsPerYear, type BillingPresentation } from "./frequency";
 import { applyPct, formatMoney, laborCents, roundCents } from "./money";
 
 /**
@@ -42,6 +42,18 @@ export interface EquipmentLine {
   priceSource: string;
 }
 
+/** A charge the customer sees on its own line, with how it repeats. */
+export interface SeparateCharge {
+  id: string;
+  label: string;
+  description: string;
+  cents: Cents;
+  phase: "initial" | "recurring";
+  basis: "once" | "visit" | "month";
+  kind: NonNullable<LineItem["kind"]>;
+  shared?: boolean;
+}
+
 export interface ProgramPricingResult {
   programId: string;
   rateCentsPerHour: Cents;
@@ -50,6 +62,8 @@ export interface ProgramPricingResult {
   recurring: PricePoint | null;
   initial: PricePoint;
   equipment: { lines: EquipmentLine[]; totalCents: Cents; unpriced: string[] };
+  /** Charges billed on top of the program price, each shown once. */
+  charges: SeparateCharge[];
   billing: BillingPresentation | null;
   visitsPerYear: number;
   contractTotal: { months: number; visits: number; cents: Cents; formula: string } | null;
@@ -65,6 +79,20 @@ export function resolveRate(p: Pick<Proposal, "laborRateOverrideCents" | "custom
   return { cents: p.assumptions.laborRateCentsPerHour, source: "default" };
 }
 
+/**
+ * Is this line billed on its own? New lines always are. An older line was added into the calculated
+ * price, so it only stands alone when a set price replaced that calculation (which never included it).
+ */
+export const isSeparate = (l: LineItem, override: PriceOverride | null) => l.approved && l.amountCents > 0 && (l.separate ?? override != null);
+
+export function separateCharges(pr: ServiceProgram): SeparateCharge[] {
+  const of = (l: LineItem, phase: "initial" | "recurring"): SeparateCharge => ({ id: l.id, label: l.label, description: l.description, cents: l.amountCents, phase, basis: l.basis ?? (phase === "initial" ? "once" : "visit"), kind: l.kind ?? "other", shared: l.shared });
+  return [
+    ...pr.pricing.additionalInitial.filter((l) => isSeparate(l, pr.pricing.initialOverride)).map((l) => of(l, "initial")),
+    ...(pr.chargeType === "recurring" ? pr.pricing.additionalRecurring.filter((l) => isSeparate(l, pr.pricing.recurringOverride)).map((l) => of(l, "recurring")) : []),
+  ];
+}
+
 const rateText = (c: Cents) => `${formatMoney(c)}/hr`;
 const minText = (m: number) => (Number.isInteger(m) ? `${m}` : m.toFixed(1));
 
@@ -72,7 +100,7 @@ function buildPoint(
   label: string,
   minutes: number,
   rate: Cents,
-  lines: { label: string; amountCents: Cents; approved: boolean }[],
+  lines: LineItem[],
   override: PriceOverride | null,
   program: ServiceProgram,
   assumptions: EstimatingAssumptions,
@@ -91,7 +119,7 @@ function buildPoint(
     components.push({ label: "External travel (approved billable)", cents: t, kind: "travel", formula: `${minText(travelMinutes)} technician-min ÷ 60 × ${rateText(rate)} = ${formatMoney(t)}` });
   }
   for (const l of lines) {
-    if (!l.approved) continue;
+    if (!l.approved || l.separate) continue;
     components.push({ label: l.label, cents: l.amountCents, kind: "line", formula: `Approved additional charge ${formatMoney(l.amountCents)}` });
   }
   let subtotal = components.reduce((s, c) => s + c.cents, 0);
@@ -112,7 +140,8 @@ function buildPoint(
   }
   const calculated = subtotal;
   const locked = !!override?.locked;
-  const overrideCents = override ? override.cents : null;
+  // A stated monthly price is authoritative; the per-visit figure is only its equivalent.
+  const overrideCents = override ? (override.basis === "month" ? monthlyToVisit(override.cents, program) : override.cents) : null;
   const finalCents = overrideCents ?? calculated;
   const yieldC = minutes > 0 ? roundCents((finalCents * 60) / minutes) : null;
   return {
@@ -128,6 +157,12 @@ function buildPoint(
   };
 }
 
+/** Per-visit equivalent of a monthly price (planning figures only, never shown to the customer as a price). */
+function monthlyToVisit(monthly: Cents, program: ServiceProgram): Cents {
+  const vpy = visitsPerYear(program.frequency);
+  return vpy > 0 ? roundCents((monthly * 12) / vpy) : monthly;
+}
+
 export function priceProgram(proposal: Proposal, program: ServiceProgram): ProgramPricingResult {
   const assumptions = proposal.assumptions;
   const rate = resolveRate(proposal);
@@ -136,9 +171,9 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
 
   const recurring =
     program.chargeType === "recurring"
-      ? buildPoint("Recurring service", estimate.recurring.technicianMinutes, rate.cents, program.pricing.additionalRecurring.map((l) => ({ label: l.label, amountCents: l.amountCents, approved: l.approved })), program.pricing.recurringOverride, program, assumptions, travelTech)
+      ? buildPoint("Recurring service", estimate.recurring.technicianMinutes, rate.cents, program.pricing.additionalRecurring, program.pricing.recurringOverride, program, assumptions, travelTech)
       : null;
-  const initial = buildPoint("Initial service", estimate.initial.technicianMinutes, rate.cents, program.pricing.additionalInitial.map((l) => ({ label: l.label, amountCents: l.amountCents, approved: l.approved })), program.pricing.initialOverride, program, assumptions, travelTech);
+  const initial = buildPoint("Initial service", estimate.initial.technicianMinutes, rate.cents, program.pricing.additionalInitial, program.pricing.initialOverride, program, assumptions, travelTech);
 
   const lines: EquipmentLine[] = program.equipment
     .filter((e) => e.billable && e.quantity + (e.reserveQuantity ?? 0) > 0)
@@ -157,14 +192,16 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
   const equipmentTotal = lines.reduce((s, l) => s + (l.totalCents ?? 0), 0);
 
   const vpy = visitsPerYear(program.frequency);
-  const billing = recurring ? presentBilling(recurring.finalCents, program.frequency, program.billing) : null;
+  const statedMonthly = program.pricing.recurringOverride?.basis === "month" ? program.pricing.recurringOverride.cents : null;
+  const billing = recurring ? presentBilling(recurring.finalCents, program.frequency, statedMonthly != null ? { ...program.billing, method: "fixed_monthly", fixedMonthlyApproved: true } : program.billing, statedMonthly) : null;
 
   let contractTotal: ProgramPricingResult["contractTotal"] = null;
   if (recurring && proposal.document.options.showContractTotals) {
-    const months = proposal.document.options.contractMonths;
+    const months = termMonthsOf(program, proposal.document.options.contractMonths);
     const visits = (vpy * months) / 12;
-    const cents = roundCents(recurring.finalCents * visits);
-    contractTotal = { months, visits, cents, formula: `${formatMoney(recurring.finalCents)} × ${Number.isInteger(visits) ? visits : visits.toFixed(2)} visits over ${months} months = ${formatMoney(cents)}` };
+    const monthly = billing?.fixedMonthlyCents;
+    const cents = monthly != null ? monthly * months : roundCents(recurring.finalCents * visits);
+    contractTotal = { months, visits, cents, formula: monthly != null ? `${formatMoney(monthly)} × ${months} months = ${formatMoney(cents)}` : `${formatMoney(recurring.finalCents)} × ${Number.isInteger(visits) ? visits : visits.toFixed(2)} visits over ${months} months = ${formatMoney(cents)}` };
   }
 
   const advisories: string[] = [];
@@ -189,6 +226,7 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
     recurring,
     initial,
     equipment: { lines, totalCents: equipmentTotal, unpriced },
+    charges: separateCharges(program),
     billing,
     visitsPerYear: vpy,
     contractTotal,
@@ -211,6 +249,7 @@ export function customerPriceMap(proposal: Proposal): Record<string, Cents> {
     out[`${r.programId}:initial`] = r.initial.finalCents;
     if (r.billing?.fixedMonthlyCents != null) out[`${r.programId}:monthly`] = r.billing.fixedMonthlyCents;
     for (const l of r.equipment.lines) if (l.unitPriceCents != null) out[`${r.programId}:equip:${l.allocationId}`] = l.unitPriceCents;
+    for (const c of r.charges) out[`${r.programId}:charge:${c.id}`] = c.cents;
   }
   for (const s of proposal.specialtyItems) {
     if (s.priceCents != null) out[`specialty:${s.id}`] = s.priceCents;

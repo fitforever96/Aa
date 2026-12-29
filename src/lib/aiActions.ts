@@ -44,12 +44,15 @@ export function templateRegenerate(p: Proposal, ctx: WriterContext, target: "all
   return { proposal: next, changed, skipped: [], notes: [], mode: "template" };
 }
 
-/** Claude writes the portrait story for this proposal; prices, terms and the summary are attached by code. */
-export async function aiStory(p: Proposal, settings: Settings | undefined, instruction?: string): Promise<Proposal> {
-  const { finalizeAIStory, priceKeys, storyFacts } = await import("./story/ai");
+/** Claude writes the portrait text for this proposal; the deal lines, prices and terms stay the app's. */
+export async function aiStory(p: Proposal, settings: Settings | undefined, instruction?: string): Promise<{ proposal: Proposal; removed: string[] }> {
+  const { addedLines, currentText, finalizeAIStory, storyFacts, upgradeStory } = await import("./story/ai");
   const sections = p.document.sections.filter((s) => s.enabled);
-  const out = await aiFetch<import("./ai/tasks/story").StoryOutput>("/api/ai/story", { facts: storyFacts(p, sections), priceKeys: priceKeys(p).map(({ key, label }) => ({ key, label })), length: p.document.options.length ?? "full", instruction }, settings);
-  const next = { ...p, story: finalizeAIStory(out, p, sections) };
-  await snapshotVersion(p, "Before Claude wrote the proposal story");
-  return next;
+  const prev = p.story ? upgradeStory(p.story, p, sections) : null;
+  const request = instruction?.trim() || "Write the proposal for this site from the facts.";
+  const transcript = (p.chat ?? []).slice(-12).map((t) => ({ role: t.role, text: t.text.slice(0, 20_000) }));
+  const out = await aiFetch<import("./ai/tasks/story").StoryOutput>("/api/ai/story", { mode: prev ? "revise" : "new", request, transcript, facts: storyFacts(p, sections), added: addedLines(p, sections).slice(0, 60).map((x) => x.slice(0, 900)), length: p.document.options.length ?? "two_page", current: prev ? currentText(p, prev) : null, section: null, photos: [], lookupNotes: null, attachments: [] }, settings);
+  const f = finalizeAIStory(out, p, sections, { mode: prev ? "revise" : "new", request, prev });
+  await snapshotVersion(p, "Before Claude wrote the proposal text");
+  return { proposal: { ...p, story: f.story }, removed: f.removed };
 }

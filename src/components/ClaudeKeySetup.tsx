@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { CheckCircle2, ExternalLink, KeyRound } from "lucide-react";
 import { Spinner } from "@/components/ui";
+import { rememberAI } from "@/lib/client";
 import { db } from "@/lib/db";
+import type { Fault } from "@/lib/ai/meta";
 import type { Settings } from "@/lib/types";
 
 /** Paste-once Claude API key for on-device AI. The key stays in this device's local database only. */
@@ -21,11 +23,14 @@ export function ClaudeKeySetup({ settings }: { settings: Settings }) {
     setMsg(null);
     try {
       const { testKey } = await import("@/lib/ai/direct");
-      const text = await testKey(k);
+      const { text, meta } = await testKey(k);
+      await rememberAI({ ok: meta });
       if (!saved) await db().settings.update("settings", { "ai.apiKey": k, "ai.consent": true, updatedAt: new Date().toISOString() });
       setKey("");
       setMsg({ ok: true, text });
     } catch (e) {
+      const f = (e as { fault?: Fault }).fault;
+      if (f) await rememberAI({ failed: { at: new Date().toISOString(), kind: f.kind, message: f.message, requestId: f.requestId } });
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn’t connect." });
     } finally {
       setBusy(false);

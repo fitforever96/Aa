@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
+import type { AIMeta, FaultKind } from "./meta";
 
 /**
  * Claude request engine shared by the server routes and on-device mode.
@@ -11,12 +11,36 @@ export interface AICtx {
   model: string;
   /** Governing proposal standard (master memory or generic). */
   memory: string;
+  memoryKind?: AIMeta["memory"];
+  provider?: AIMeta["provider"];
+  /** Every completed Claude reply in this call, in order. */
+  calls?: AIMeta[];
+  signal?: AbortSignal;
 }
 
 export class AIHttpError extends Error {
-  constructor(public status: number, message: string) {
+  requestId: string | null = null;
+  detail = "";
+  constructor(public status: number, message: string, public kind?: FaultKind, requestId?: string | null) {
     super(message);
+    this.requestId = requestId ?? null;
   }
+}
+
+/** Record who answered. Kept with the result so a reply can always name its true source. */
+function record(ctx: AICtx, msg: { model: string; stop_reason: string | null; usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } }, requestId: string | null | undefined, started: number) {
+  ctx.calls?.push({
+    provider: ctx.provider ?? "direct",
+    model: msg.model,
+    requestId: requestId ?? null,
+    at: new Date().toISOString(),
+    ms: Date.now() - started,
+    stopReason: msg.stop_reason,
+    inputTokens: (msg.usage?.input_tokens ?? 0) + (msg.usage?.cache_read_input_tokens ?? 0) + (msg.usage?.cache_creation_input_tokens ?? 0),
+    outputTokens: msg.usage?.output_tokens ?? 0,
+    cachedTokens: msg.usage?.cache_read_input_tokens ?? 0,
+    memory: ctx.memoryKind ?? "generic",
+  });
 }
 
 type Content = Anthropic.Beta.Messages.BetaContentBlockParam[];
@@ -28,14 +52,17 @@ type Mode = "structured+fallback" | "structured" | "plain";
  * Structured JSON call. Arithmetic is never delegated to the model.
  * If the API rejects the request shape (400), it is retried in simpler forms: without refusal
  * fallbacks, then as plain JSON text validated here. Every attempt's reason is kept for the error.
+ * The formats in ./tasks are kept small enough for the first form (checked against the real API
+ * in the live test run), so the later forms are only a safety net.
  */
 export async function callJSON<T>(ctx: AICtx, opts: { system: string; content: string | Content; schema: z.ZodType<T>; maxTokens?: number; effort?: "low" | "medium" | "high" }): Promise<T> {
   const raw = z.toJSONSchema(opts.schema, { target: "draft-7" }) as Record<string, unknown>;
   delete raw.$schema;
-  // The SDK transformer moves unsupported constraints (lengths, ranges…) into descriptions; the reply is trimmed to them on return.
-  const jsonSchema = transformJSONSchema(raw);
+  const jsonSchema = requestSchema(raw);
   const attempts: string[] = [];
+  let tooLarge = false;
   for (const mode of ["structured+fallback", "structured", "plain"] as Mode[]) {
+    if (tooLarge && mode !== "plain") continue; // the same format would be refused again
     try {
       const text = await send(ctx, opts, mode, jsonSchema);
       let data: unknown;
@@ -44,7 +71,7 @@ export async function callJSON<T>(ctx: AICtx, opts: { system: string; content: s
       } catch {
         data = null;
       }
-      if (data == null) throw new AIHttpError(502, "The AI returned malformed JSON.");
+      if (data == null) throw new AIHttpError(502, "Claude's answer was not valid JSON.", "invalid", ctx.calls?.at(-1)?.requestId);
       return conform(opts.schema, sanitize(data, raw, raw));
     } catch (e) {
       const status = (e as { status?: number }).status;
@@ -54,6 +81,7 @@ export async function callJSON<T>(ctx: AICtx, opts: { system: string; content: s
         throw new AIHttpError(status ?? 502, `${attempts.join(" Then: ")} Then: ${describeError(e)}`);
       }
       attempts.push(describeError(e));
+      tooLarge ||= /grammar|schema/i.test(attempts.at(-1)!);
     }
   }
   throw new AIHttpError(502, attempts.join(" Then: "));
@@ -70,15 +98,21 @@ async function send(ctx: AICtx, opts: { system: string; content: string | Conten
     messages: [{ role: "user" as const, content: opts.content }],
     output_config: plain ? { effort: opts.effort ?? "medium" } : { effort: opts.effort ?? "medium", format: { type: "json_schema" as const, schema: jsonSchema } },
   };
-  const msg =
+  const started = Date.now();
+  const stream =
     mode === "structured+fallback"
-      ? await ctx.client.beta.messages.stream({ ...params, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }).finalMessage()
-      : await ctx.client.beta.messages.stream(params).finalMessage();
-  if (msg.stop_reason === "refusal") {
+      ? ctx.client.beta.messages.stream({ ...params, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }, { signal: ctx.signal })
+      : ctx.client.beta.messages.stream(params, { signal: ctx.signal });
+  const msg = await stream.finalMessage();
+  const requestId = stream.request_id ?? null;
+  const stop = msg.stop_reason as string | null;
+  if (stop === "refusal") {
     const category = (msg as { stop_details?: { category?: string | null } }).stop_details?.category;
-    throw new AIHttpError(422, `Claude's safety filter declined this request${category ? ` (category: ${category})` : ""}. Rewording the request usually gets past it.`);
+    throw new AIHttpError(422, `Claude's safety filter declined this request${category ? ` (category: ${category})` : ""}. Rewording the request usually gets past it.`, "refused", requestId);
   }
-  if (msg.stop_reason === "max_tokens") throw new AIHttpError(502, "The AI response was cut off. Try a smaller request.");
+  if (stop === "max_tokens" || stop === "model_context_window_exceeded") throw new AIHttpError(502, "Claude's answer was cut off before it finished.", "truncated", requestId);
+  if (stop === "schema_enforcement_failed") throw new AIHttpError(502, "Claude's answer didn't match the required format.", "invalid", requestId);
+  record(ctx, msg, requestId, started);
   return msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
 }
 
@@ -90,6 +124,36 @@ export function describeError(e: unknown): string {
 }
 
 type JSONSchema = { [k: string]: unknown };
+
+/** Schema words the API enforces while Claude writes. Lists of allowed values are among them. */
+const ENFORCED = new Set(["type", "description", "title", "enum", "const", "anyOf", "allOf", "$ref", "required", "properties", "items", "additionalProperties", "$defs", "definitions"]);
+const LIMITS: Record<string, string> = { minItems: "at least {} items", maxItems: "at most {} items", minimum: "at least {}", maximum: "at most {}", exclusiveMinimum: "more than {}", exclusiveMaximum: "less than {}", minLength: "at least {} characters", maxLength: "at most {} characters", multipleOf: "a multiple of {}", pattern: "matching {}" };
+/** Limits nobody would exceed only add noise to the instructions. */
+const OBVIOUS = (k: string, v: unknown) => typeof v === "number" && (Math.abs(v) >= Number.MAX_SAFE_INTEGER || (k === "minimum" && v <= 0));
+
+/**
+ * The form of a schema the API accepts. Allowed values (enum, const) stay enforced, so a choice
+ * can only be one of the listed ones. Sizes and ranges are not enforced by the API: they are
+ * written into the description, and the reply is trimmed to them on return.
+ */
+export function requestSchema(node: JSONSchema): JSONSchema {
+  const map = (o: unknown) => Object.fromEntries(Object.entries((o ?? {}) as Record<string, JSONSchema>).map(([k, v]) => [k, requestSchema(v)]));
+  if (node.$ref) return { $ref: node.$ref, ...(node.$defs ? { $defs: map(node.$defs) } : {}), ...(node.definitions ? { definitions: map(node.definitions) } : {}) };
+  const out: JSONSchema = {};
+  const notes: string[] = [];
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "oneOf") out.anyOf = (v as JSONSchema[]).map(requestSchema);
+    else if (k === "anyOf" || k === "allOf") out[k] = (v as JSONSchema[]).map(requestSchema);
+    else if (k === "properties" || k === "$defs" || k === "definitions") out[k] = map(v);
+    else if (k === "items") out.items = requestSchema(v as JSONSchema);
+    else if (k === "minItems" && (v === 0 || v === 1)) out.minItems = v;
+    else if (ENFORCED.has(k)) out[k] = v;
+    else if (LIMITS[k] && !OBVIOUS(k, v)) notes.push(LIMITS[k].replace("{}", String(v)));
+  }
+  if (out.type === "object") out.additionalProperties = false;
+  if (notes.length) out.description = [out.description, `(${notes.join(", ")})`].filter(Boolean).join(" ");
+  return out;
+}
 
 /**
  * Size and range limits (max items, min/max values) are only hints to the model, so a long
@@ -175,12 +239,12 @@ export function conform<T>(schema: z.ZodType<T>, input: unknown): T {
         break;
       }
     }
-    if (cut < 0) throw new AIHttpError(502, `The AI response did not match the expected structure (${path.join(".") || "root"}: ${issue.message}).`);
+    if (cut < 0) throw new AIHttpError(502, `Claude's answer did not match the expected structure (${path.join(".") || "root"}: ${issue.message}).`, "invalid");
     data = structuredClone(data);
     const parent = path.slice(0, cut).reduce<unknown>((o, k) => (o as Record<string | number, unknown>)[k], data) as unknown[];
     parent.splice(path[cut] as number, 1);
   }
-  throw new AIHttpError(502, "The AI response did not match the expected structure.");
+  throw new AIHttpError(502, "Claude's answer did not match the expected structure.", "invalid");
 }
 
 export const RESEARCH_DOMAINS = [
@@ -212,25 +276,27 @@ export interface ResearchOut {
 }
 
 /** Live research using Anthropic's server-side web search, restricted to authoritative domains. */
-export async function research(ctx: AICtx, system: string, prompt: string, extraDomains: string[] = [], opts: { open?: boolean } = {}): Promise<ResearchOut> {
+export async function research(ctx: AICtx, system: string, prompt: string, extraDomains: string[] = [], opts: { open?: boolean; maxUses?: number; effort?: "low" | "medium" } = {}): Promise<ResearchOut> {
   const domains = [...new Set([...RESEARCH_DOMAINS, ...extraDomains])].slice(0, 60);
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: prompt }];
   const sources = new Map<string, string>();
   let searches = 0;
   let finalText = "";
   for (let turn = 0; turn < 4; turn++) {
+    const started = Date.now();
     const stream = ctx.client.beta.messages.stream({
       model: ctx.model,
       max_tokens: 16000,
       system,
       messages,
       // Open search is used only to identify a property from its address; topic research stays on authoritative domains.
-      tools: [opts.open ? { type: "web_search_20260209", name: "web_search", max_uses: 8 } : { type: "web_search_20260209", name: "web_search", max_uses: 6, allowed_domains: domains }],
-      output_config: { effort: "medium" },
+      tools: [opts.open ? { type: "web_search_20260209", name: "web_search", max_uses: opts.maxUses ?? 8 } : { type: "web_search_20260209", name: "web_search", max_uses: 6, allowed_domains: domains }],
+      output_config: { effort: opts.effort ?? "medium" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-    });
+    }, { signal: ctx.signal });
     const msg = await stream.finalMessage();
+    record(ctx, msg, stream.request_id, started);
     for (const b of msg.content) {
       if (b.type === "server_tool_use") searches++;
       if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (r.type === "web_search_result") sources.set(r.url, r.title);
@@ -244,7 +310,7 @@ export async function research(ctx: AICtx, system: string, prompt: string, extra
       finalText = "";
       continue;
     }
-    if (msg.stop_reason === "refusal") throw new AIHttpError(422, "The AI declined this request.");
+    if (msg.stop_reason === "refusal") throw new AIHttpError(422, "Claude declined this request.", "refused", stream.request_id);
     break;
   }
   return { text: finalText, sources: [...sources.entries()].map(([url, title]) => ({ url, title })), searches };

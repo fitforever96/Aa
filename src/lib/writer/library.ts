@@ -30,10 +30,10 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
   },
   rodent: {
     coverageTitle: "Rodents",
-    card: "Exterior monitoring, interior trapping and entry-point identification to intercept rodents before they establish.",
+    card: "Device monitoring, trapping and entry-point identification to intercept rodents before they establish.",
     methodology:
-      "Rodent management is structured in layers. Exterior devices along the perimeter intercept rodents before they reach the structure; interior devices at entry points, wall lines and risk areas monitor and capture activity that reaches the building. Each serviced device is inspected, cleaned or replenished as required, and activity is recorded so trends can direct device placement and follow-up.",
-    objective: "Intercept rodent pressure at the perimeter, detect interior activity early and reduce the conditions that allow entry.",
+      "Rodent management is structured in layers. Devices along the perimeter intercept rodents before they reach the structure, and devices inside the building, where they are part of the scope, show activity that gets past it. Each serviced device is inspected, cleaned or replenished as required, and activity is recorded so trends can direct device placement and follow-up.",
+    objective: "Intercept rodent pressure at the perimeter, find activity early and reduce the conditions that allow entry.",
     responsibilities: [
       "Keep doors closed when not in use and maintain door sweeps and seals.",
       "Repair entry points and structural deficiencies identified in Orkin recommendations.",

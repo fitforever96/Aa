@@ -66,6 +66,8 @@ export interface PropertyInfo {
   facilityNotes: string;
   accessLevel: AccessLevel;
   activityLevel: ActivityLevel;
+  /** Someone described how much activity there is. Otherwise the level is a planning default and is never printed. */
+  activityStated?: boolean;
   complexity: {
     largeCampus: boolean;
     complexPlacement: boolean;
@@ -129,6 +131,8 @@ export interface FrequencySpec {
   /** Custom: visits per year (takes precedence) or interval in days. */
   customVisitsPerYear?: number;
   customIntervalDays?: number;
+  /** Custom: visits in every calendar month (for example 4). Never the same thing as weekly. */
+  customPerMonth?: number;
   customLabel?: string;
 }
 
@@ -143,6 +147,8 @@ export interface BillingSpec {
 }
 
 export type DeviceLocation = "interior" | "exterior";
+/** Already on site, bought for this job, or replacing a device that is on site. */
+export type DeviceStatus = "existing" | "new" | "replacement";
 
 export interface EquipmentAllocation {
   id: ID;
@@ -159,6 +165,12 @@ export interface EquipmentAllocation {
   installTimeSource: Provenance;
   /** Fraction of devices serviced per visit (1 = all devices every visit). */
   servicedFraction: number;
+  /** Absent on older proposals (install minutes then decide whether installation is included). */
+  status?: DeviceStatus;
+  /** Different devices inspected at each visit when the route rotates. Absent or null = all of them. */
+  perVisit?: number | null;
+  /** Group sizes in visit order, only when they were given and are not equal (for example 70 then 50). */
+  groups?: number[];
   /** Equipment billed to the customer (separate from labor). */
   billable: boolean;
   unitPriceCents: Cents | null;
@@ -195,6 +207,13 @@ export interface LineItem {
   description: string;
   amountCents: Cents;
   approved: boolean;
+  /** Billed on top of the program price. Absent on older lines, which are part of a calculated price. */
+  separate?: boolean;
+  /** How a separate charge repeats. Absent = once for initial lines, every visit for recurring lines. */
+  basis?: "once" | "visit" | "month";
+  kind?: "equipment" | "service" | "other";
+  /** One charge for the whole proposal: no single service was named with it. */
+  shared?: boolean;
 }
 
 export interface PriceOverride {
@@ -202,6 +221,10 @@ export interface PriceOverride {
   locked: boolean;
   lockedAt: ISODate | null;
   note: string;
+  /** "month" = the amount is the monthly price however many visits there are. Absent = per visit, or per project. */
+  basis?: "visit" | "month";
+  /** Nobody has confirmed this yet: a charge that was never mentioned (0) or an amount read from a photo. */
+  assumed?: boolean;
 }
 
 export interface ProgramPricing {
@@ -217,23 +240,69 @@ export interface ProgramPricing {
   billExternalTravel: boolean;
 }
 
-/** Explicit instructions only. Older proposals have no constraints. */
-export interface QuoteTerms {
-  cadence?: FrequencySpec["kind"];
-  months?: number;
-  stationCount?: number;
-  perVisit?: number;
-  exteriorOnly?: boolean;
-  existing?: boolean;
-  noSetup?: boolean;
-  equipmentIncluded?: boolean;
-  installOnly?: boolean;
-  omitSize?: boolean;
-  price?: { cents: number; basis: "one_time" | "per_visit" | "per_month" };
+/** How sure we are about a term of the sale. "zero" (a stated $0) is never the same as "unknown". */
+export type TermState = "confirmed" | "estimated" | "unknown" | "zero" | "waived" | "included" | "excluded";
+/** Where a term came from. Pasted correspondence is evidence and never becomes a term by itself. */
+export type TermOrigin = "request" | "attachment" | "engine" | "editor" | "negotiation" | "default";
+export type TermKind =
+  | "devices" // how many are on site or bought
+  | "coverage" // how many are inspected at each visit
+  | "cover_all" // how long it takes to reach every device
+  | "cadence"
+  | "term"
+  | "price"
+  | "initial_fee"
+  | "equipment_fee"
+  | "extra_fees"
+  | "installation"
+  | "recurring_service"
+  | "monthly_charge"
+  | "new_equipment"
+  | "interior"
+  | "site_size"
+  | "record" // something the service must document or report
+  | "instruction" // access, timing or another promise the branch has to keep
+  | "concern"; // activity someone reported, or a finding from an inspection
+
+export type BillUnit = "visit" | "month" | "project" | "once";
+
+/**
+ * One accepted requirement of the sale, kept in the rep's own words. The structured quote, the
+ * estimate and the finished PDF are all checked against these.
+ */
+export interface QuoteTerm {
+  id: ID;
+  kind: TermKind;
+  /** Null = applies to the whole proposal. */
+  programId: ID | null;
+  /** The device line or separate charge this is about. */
+  refId?: ID;
+  state: TermState;
+  origin: TermOrigin;
+  /** The exact words it came from. Empty when nobody said it. */
+  source: string;
+  count?: number;
+  groups?: number[];
+  /** Coverage given as a share of the route (0.5 = half at each visit, 1 = all of them). */
+  share?: number;
+  every?: { n: number; unit: "visit" | "week" | "month" | "quarter" | "year" };
+  /** A known device ("station", "tin_cat"…) or the lower-case name of any other one. */
+  device?: string;
+  status?: DeviceStatus;
+  frequency?: FrequencySpec;
+  cents?: Cents;
+  unit?: BillUnit;
+  phase?: "initial" | "recurring" | "equipment" | "charge";
+  /** Customer-facing wording (records and concerns), or what a separate charge is for. */
+  text?: string;
+  /** Concerns only: someone told us, or we saw it during an inspection. */
+  basis?: "reported" | "observed";
+  /** Instructions only: what kind of promise it is. */
+  topic?: "access" | "timing" | "promise";
+  at: ISODate;
 }
 
 export interface ServiceProgram {
-  requested?: QuoteTerms;
   id: ID;
   name: string;
   services: ServiceCategory[];
@@ -247,6 +316,10 @@ export interface ServiceProgram {
   treatments: TreatmentActivity[];
   /** Optional one-way drive time to the site (minutes). Separate from on-site walking. */
   externalTravelMinutesOneWay: number | null;
+  /** Agreement length when this program's differs from the proposal's. */
+  termMonths?: number | null;
+  /** Internal planning date used to count visits by the calendar. Never shown to the customer. */
+  planStart?: ISODate | null;
   pricing: ProgramPricing;
   scopeNotes: string;
   /** Actual observed labor for calibration. */
@@ -350,12 +423,39 @@ export interface SectionItem {
 }
 
 /** Price placeholder in a story block, resolved from the pricing engine at render time (text never carries amounts). */
-export type PriceRef = { program: number; part: "initial" | "recurring" | "equipment" } | { specialty: string } | { line: string; program: number; phase: "initial" | "recurring" };
+export type PriceRef =
+  | { program: number; programId?: ID; part: "initial" | "recurring" | "equipment" }
+  | { specialty: string }
+  | { line: string; lineId?: ID; program: number; programId?: ID; phase: "initial" | "recurring" };
 
 /** Importance of a story block: 1 = essential (scope, price, terms), 2 = supporting, 3 = optional depth. Shorter lengths drop 3, then 2. */
 export type StoryPriority = 1 | 2 | 3;
 
-export type StoryBlock = { priority: StoryPriority } & (
+export interface ScopeCard {
+  eyebrow: string;
+  title: string;
+  /** Older drafts printed a price on the card. New ones print each price once, in the price summary. */
+  price: PriceRef | null;
+  priceSuffix: string;
+  /** The deal lines written by the app, followed by `extra`. */
+  bullets: string[];
+  programId?: ID;
+  /** Wording added by Claude or the rep under the deal lines. */
+  extra?: string[];
+}
+
+export type StoryBlock = {
+  priority: StoryPriority;
+  /** Stable, so one block can be rewritten, locked or compared. */
+  id?: ID;
+  /** Locked wording is never rewritten. */
+  locked?: boolean;
+  /**
+   * Written and kept up to date by the app from the quote. Absent for wording a person or Claude
+   * may change ("summary" and "why" only mark what a block is for).
+   */
+  role?: "summary" | "why" | "scope" | "options" | "schedules" | "guarantee" | "terms" | "prices" | "next" | "sources";
+} & (
   | { kind: "heading"; title: string; accent: string; lead: string }
   | { kind: "label"; text: string }
   | { kind: "paragraph"; text: string }
@@ -363,13 +463,14 @@ export type StoryBlock = { priority: StoryPriority } & (
   | { kind: "checks"; title: string; items: { title: string; body: string }[] }
   | { kind: "darkColumns"; title: string; columns: { title: string; body: string }[] }
   | { kind: "stats"; title: string; stats: { value: string; label: string }[] }
-  | { kind: "scope"; cards: { eyebrow: string; title: string; price: PriceRef | null; priceSuffix: string; bullets: string[] }[] }
+  | { kind: "scope"; cards: ScopeCard[] }
   | { kind: "bigNumber"; title: string; value: string; caption: string; text: string }
   | { kind: "charge"; title: string; price: PriceRef; priceLabel: string; text: string }
   | { kind: "note"; text: string }
   | { kind: "steps"; title: string; items: { title: string; body: string }[] }
   | { kind: "twoLists"; left: { title: string; items: string[] }; right: { title: string; items: string[] } }
-  | { kind: "priceStrip"; items: { label: string; price: PriceRef; caption: string }[] }
+  | { kind: "priceStrip"; items: { label: string; price: PriceRef; caption: string }[]; note?: string }
+  | { kind: "photo"; assetId: ID; caption: string; finding: string }
   | { kind: "sources"; items: string[] }
   | { kind: "schedules" }
 );
@@ -380,6 +481,17 @@ export interface Story {
   blocks: StoryBlock[];
   source: "rules" | "ai";
   updatedAt: ISODate;
+}
+
+/** Which engine wrote a reply. A Claude reply carries the request ids of the real calls behind it. */
+export interface TurnSource {
+  provider: "direct" | "server" | "local";
+  model?: string;
+  requestIds?: string[];
+  at: ISODate;
+  ms?: number;
+  /** Which governing standard was sent along. */
+  memory?: "master" | "generic";
 }
 
 /** One turn of the proposal conversation. */
@@ -399,7 +511,11 @@ export interface ChatTurn {
   core?: { item: string; ok: boolean; note?: string }[];
   /** Version saved before this turn's changes (for undo). */
   beforeVersionId?: ID | null;
-  mode?: "ai" | "offline";
+  /** "manual" is a change made by hand, outside the conversation. */
+  mode?: "ai" | "offline" | "manual";
+  source?: TurnSource;
+  /** The customer's words when this turn carried a request for a change nobody has agreed to yet. */
+  ask?: string;
   error?: boolean;
 }
 
@@ -419,6 +535,8 @@ export interface ProposalSection {
   /** Contains contractual commitments (scope, exclusions, guarantees, responsibilities). */
   contractual: boolean;
   source: "template" | "ai" | "manual" | "imported";
+  /** Locked wording is never rewritten. */
+  locked?: boolean;
   sourceRefs: ID[]; // research finding ids / knowledge doc ids
   updatedAt: ISODate;
 }
@@ -481,8 +599,34 @@ export interface RfpRequirement {
 
 export interface ApprovedSnapshot {
   approvedAt: ISODate;
+  /** The quote version and fingerprint that were approved. Absent on older approvals. */
+  version?: number;
+  key?: string;
   /** Final customer-facing prices at approval, keyed "programId:recurring" etc. */
   prices: Record<string, Cents>;
+}
+
+export interface QuoteStamp {
+  version: number;
+  key: string;
+  at: ISODate;
+}
+
+export interface SoldRecord extends QuoteStamp {
+  /** Saved copy of the proposal exactly as it was sold. */
+  versionId: ID;
+}
+
+export interface HandoffRecord {
+  /** Quote version and fingerprint the brief was released for. */
+  version: number;
+  key: string;
+  releasedAt: ISODate | null;
+  /** Edits on top of what the quote says. */
+  notes: { access: string; contact: string; open: string[]; done: string[] };
+  /** The kickoff email when it was edited by hand. */
+  email: { subject: string; body: string } | null;
+  history: { version: number; at: ISODate; changes: string[] }[];
 }
 
 export interface Proposal {
@@ -509,6 +653,14 @@ export interface Proposal {
   internalNotes: string;
   /** Present for government/RFP proposals. */
   rfpRequirements?: RfpRequirement[];
+  /** The accepted requirements of this sale, in the words they were given. Absent on older drafts. */
+  terms?: QuoteTerm[];
+  /** Which version of the deal this is. The number goes up when scope, schedule, price or terms change. */
+  quote?: QuoteStamp;
+  /** Set when the customer accepted. Later edits are amendments; what was sold stays on record. */
+  sold?: SoldRecord | null;
+  /** The internal kickoff brief as last edited. Never part of a customer document or an AI request. */
+  handoff?: HandoffRecord | null;
   /** Story content written by Claude; when absent the story is composed from the proposal's sections and data. */
   story?: Story | null;
   /** The proposal conversation (requests to and replies from the proposal engine). */
@@ -735,6 +887,8 @@ export interface Settings {
     /** Claude API key for on-device mode. Stored only on this device; excluded from backups. */
     apiKey?: string;
     researchEnabled: boolean;
+    /** Only Claude may write or revise. On unless it was switched off. */
+    requireClaude?: boolean;
   };
   recentTemplates: string[];
   updatedAt: ISODate;

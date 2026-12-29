@@ -6,7 +6,8 @@ import { RotateCcw, Sparkles } from "lucide-react";
 import { Callout, Card, SectionTitle, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { aiStory } from "@/lib/aiActions";
-import { useAIStatus, useSettings } from "@/lib/client";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
+import { useEngine, useSettings } from "@/lib/client";
 import { relTime } from "@/lib/client";
 import type { Proposal } from "@/lib/types";
 
@@ -18,7 +19,7 @@ const LAYOUTS = [
 /** Layout choice and the Claude-written story for the portrait layout. */
 export function LayoutCard({ p, update, replace }: { p: Proposal; update: (fn: (d: Proposal) => void) => void; replace: (p: Proposal) => void }) {
   const settings = useSettings();
-  const ai = useAIStatus();
+  const engine = useEngine();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [instruction, setInstruction] = useState("");
@@ -27,8 +28,9 @@ export function LayoutCard({ p, update, replace }: { p: Proposal; update: (fn: (
   const write = async () => {
     setBusy(true);
     try {
-      replace(await aiStory(p, settings, instruction || undefined));
-      toast("Claude wrote the proposal. Prices and terms come from your approved figures.");
+      const r = await aiStory(p, settings, instruction || undefined);
+      replace(r.proposal);
+      toast(r.removed.length ? `Claude wrote the proposal. ${r.removed.length} ${r.removed.length === 1 ? "sentence" : "sentences"} that didn't match the quote ${r.removed.length === 1 ? "was" : "were"} left out.` : "Claude wrote the proposal. Prices and terms come from your quote.");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Claude couldn't write the proposal", "error");
     } finally {
@@ -53,25 +55,26 @@ export function LayoutCard({ p, update, replace }: { p: Proposal; update: (fn: (
             {p.story?.source === "ai" ? (
               <>Written by Claude {relTime(p.story.updatedAt)}. Prices, terms and the price summary always come from your approved figures.</>
             ) : (
-              <>Written automatically from this proposal’s details and sections. {ai?.configured ? "Have Claude write it for this specific site:" : "Connect Claude in Settings to have it written for this specific site."}</>
+              <>This is standard text from the proposal’s details, not written by Claude yet. Have Claude write it for this specific site:</>
             )}
           </div>
-          {ai?.configured && (
+          {(engine.ready || engine.required) && (
             <>
               <input className="input" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional direction, e.g. stress the dock doors and night activity" />
               <div className="flex flex-wrap gap-2">
-                <button className="btn-primary" disabled={busy} onClick={write}>
+                <button className="btn-primary" disabled={busy || !engine.ready} onClick={write}>
                   {busy ? <Spinner /> : <Sparkles size={16} />} {p.story?.source === "ai" ? "Rewrite with Claude" : "Write with Claude"}
                 </button>
                 {p.story && (
                   <button className="btn-ghost" disabled={busy} onClick={() => update((d) => void (d.story = null))}>
-                    <RotateCcw size={15} /> Use automatic text
+                    <RotateCcw size={15} /> Use standard text
                   </button>
                 )}
+                <ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />
               </div>
             </>
           )}
-          {p.story?.source === "ai" && <Callout tone="info">If you change devices, frequency or scope after this, rewrite so the text matches. Prices update on their own.</Callout>}
+          {p.story?.source === "ai" && <Callout tone="info">Prices, scope lines and terms update on their own. If you change devices, frequency or scope, sentences that no longer match are listed under Matches your instructions.</Callout>}
         </Card>
       )}
     </div>

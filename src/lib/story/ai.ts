@@ -1,97 +1,419 @@
-import type { PriceRef, Proposal, ProposalSection, Story, StoryBlock } from "../types";
-import type { StoryOutput } from "../ai/tasks/story";
-import { writerContext } from "../writer/aiPayload";
-import { frequencyRationale, rotationCheck } from "../writer/rationale";
-import { priceProposal } from "../engine/pricing";
+import type { ID, Proposal, ProposalSection, Story, StoryBlock } from "../types";
+import type { BlockOutT, BlockWireT, StoryOutput } from "../ai/tasks/story";
+import { blockToWire } from "../ai/tasks/story";
+import { SERVICE_LABELS } from "../engine/assumptions";
 import { frequencyLabel } from "../engine/frequency";
+import { formatMoney } from "../engine/money";
+import { uid } from "../ids";
 import { sentences } from "../pdf/condense";
-import { stationScope } from "../writer/stations";
-import { composeStory } from "./compose";
+import { blockTexts, quoteFacts, sentenceConflict, type QuoteFacts } from "../quote/match";
+import { termsOf } from "../quote/ledger";
+import { reasonFor } from "../writer/plan";
+import { rotationCheck } from "../writer/rationale";
+import { concernSentence, concernsOf, saleExclusions, scopeOf } from "../writer/scope";
+import { similarity } from "../writer/text";
+import { forbiddenPromise } from "../writer/promises";
+import { appLines, closingBlocks, isAppBlock, prose, scopeBlock, scopeHeading, type CardText } from "./blocks";
+import { heroFor } from "./hero";
 
-/** Price keys Claude may attach (labels only; amounts never leave the pricing engine). */
-export function priceKeys(p: Proposal): { key: string; label: string; ref: PriceRef }[] {
-  const out: { key: string; label: string; ref: PriceRef }[] = [];
-  priceProposal(p).forEach((r, i) => {
-    const pr = p.programs[i];
-    if (r.initial.finalCents > 0) out.push({ key: `p${i}_initial`, label: `${pr.name}: initial service (one-time)`, ref: { program: i, part: "initial" } });
-    if (r.recurring) out.push({ key: `p${i}_recurring`, label: `${pr.name}: ${frequencyLabel(pr.frequency).toLowerCase()} service, per ${r.billing?.method === "fixed_monthly" && r.billing.fixedMonthlyCents != null ? "month" : "visit"}`, ref: { program: i, part: "recurring" } });
-    if (r.equipment.lines.length && !r.equipment.unpriced.length && r.equipment.totalCents > 0) out.push({ key: `p${i}_equipment`, label: `${pr.name}: equipment (one-time): ${pr.equipment.filter((e) => e.billable && e.quantity > 0).map((e) => `${e.quantity} ${e.name}`).join(", ")}`, ref: { program: i, part: "equipment" } });
-    pr.pricing.additionalInitial.filter((l) => l.approved && l.amountCents > 0).forEach((l, j) => out.push({ key: `p${i}_add_initial_${j}`, label: `${l.label} (one-time)`, ref: { line: l.label, program: i, phase: "initial" } }));
-    pr.pricing.additionalRecurring.filter((l) => l.approved && l.amountCents > 0).forEach((l, j) => out.push({ key: `p${i}_add_recurring_${j}`, label: `${l.label} (per visit)`, ref: { line: l.label, program: i, phase: "recurring" } }));
-  });
-  p.specialtyItems.filter((s) => s.approved && s.priceCents != null).forEach((s, j) => out.push({ key: `specialty_${j}`, label: `${s.name}${s.basis ? ` (${s.basis})` : ""}`, ref: { specialty: s.name } }));
-  return out;
-}
+// ───────────────────────── What Claude is given ─────────────────────────
 
-/** Customer-facing facts for the story writer (no rates, minutes, yields or amounts). */
+/** The checked facts of the sale. No prices, rates, minutes, costs or internal notes. */
 export function storyFacts(p: Proposal, sections: ProposalSection[]) {
-  const prog = p.programs[0];
-  const rot = prog ? rotationCheck(p.property, prog) : null;
-  const devices = p.programs.flatMap((x) => x.equipment.filter((e) => e.quantity > 0));
-  const sec = (t: ProposalSection["type"]) => sections.find((s) => s.type === t && s.enabled);
+  const a = p.property;
+  const hidden = termsOf(p).some((t) => t.kind === "site_size");
+  const concerns = termsOf(p).filter((t) => t.kind === "concern" && t.text);
+  const old = concerns.length ? [] : Object.values(a.conditions).filter((v): v is string => typeof v === "string" && !!v.trim());
+  const rot = p.programs.map((pr) => rotationCheck(a, pr)).find(Boolean);
+  const method = sections.find((s) => s.type === "ipm" && s.enabled);
   return {
-    ...writerContext(p),
-    address: [p.property.address.line1, p.property.address.city, p.property.address.state].filter(Boolean).join(", "),
-    interiorDevices: devices.filter((e) => e.location === "interior").reduce((a, e) => a + e.quantity, 0),
-    exteriorStations: devices.filter((e) => e.location === "exterior").reduce((a, e) => a + e.quantity, 0),
-    rotationMath: rot ? { apartments: rot.units, apartmentsPerVisit: rot.aptsPerVisit, visitsPerMonth: rot.visitsPerMonth, apartmentServicesPerMonth: rot.monthlyCapacity, monthsToReachEveryApartment: rot.cycleMonths } : null,
-    frequencyReasoning: prog ? frequencyRationale(p.property, prog) : "",
-    recommendation: p.recommendation ? { assumptions: p.recommendation.assumptions, recommended: p.recommendation.recommended } : null,
-    acceptedResearch: p.research.filter((r) => r.status === "accepted").map((r) => ({ topic: r.topic, summary: r.summary })),
-    approvedMethodology: sec("service_methodology")?.body ?? "",
+    customer: p.customer.name || null,
     contact: p.customer.contactName || null,
+    site: a.name || p.customer.name || null,
+    address: [a.address.line1, a.address.city, a.address.state].filter(Boolean).join(", ") || null,
+    propertyType: a.propertyType || null,
+    squareFeet: hidden ? null : a.squareFeet,
+    buildings: a.buildingCount > 1 ? a.buildingCount : null,
+    floors: a.floorCount > 1 ? a.floorCount : null,
+    apartments: a.apartmentCount,
+    reported: [...concerns.filter((t) => t.basis !== "observed").map((t) => t.text!), ...old],
+    foundByTheRep: concerns.filter((t) => t.basis === "observed").map((t) => t.text!),
+    activityLevel: a.activityStated ? a.activityLevel : null,
+    programs: p.programs.map((pr, i) => {
+      const s = scopeOf(p, pr);
+      const why = reasonFor(p, pr);
+      return {
+        id: `p${i}`,
+        name: pr.name,
+        services: pr.services.map((x) => SERVICE_LABELS[x]),
+        kind: s.install ? "one-time installation" : s.once ? "one-time job" : "recurring service",
+        schedule: s.timing,
+        devices: s.routes.map((r) => ({
+          what: r.noun,
+          total: r.total,
+          ...(r.lines.every((e) => e.status) ? { alreadyOnSite: r.existing, newToInstall: r.added, replacements: r.replaced } : { onSiteOrNew: "not stated" }),
+          ...(s.once ? {} : { inspectedEachVisit: Math.round(r.coverage.perVisit), everyOneCovered: r.coverage.cycle }),
+        })),
+        ...(why ? { reasonForSchedule: [why.text, why.emphasis].filter(Boolean).join(" ") } : {}),
+      };
+    }),
+    optionalServices: p.specialtyItems.filter((s) => s.approved).map((s) => s.name),
+    notIncluded: saleExclusions(p),
+    rotationMath: rot ? { apartments: rot.units, apartmentsPerVisit: rot.aptsPerVisit, visitsPerMonth: rot.visitsPerMonth, apartmentServicesPerMonth: rot.monthlyCapacity, monthsToReachEveryApartment: rot.cycleMonths } : null,
+    research: p.research.filter((r) => r.status === "accepted").map((r) => ({ topic: r.topic, summary: r.summary })),
+    approvedMethodWording: method ? prose(method.body)[0] : null,
   };
 }
 
-const MONEY = /\$\s?\d|\b\d[\d,]*(?:\.\d{2})?\s?(?:dollars|USD)\b/i;
-const AMOUNTS = /\$\s?([\d,]+(?:\.\d{1,2})?)|\b([\d,]+(?:\.\d{2})?)\s?(?:dollars|USD)\b/gi;
-/** A sentence may keep its amounts only when every one of them is an amount Anthony stated. */
-const statedOnly = (s: string, allowed?: Set<number>) => !!allowed && [...s.matchAll(AMOUNTS)].every((m) => allowed.has(Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100)));
-/** Drop any sentence that states an amount Anthony didn't: prices come from the pricing engine. */
-const noMoney = (t: string, allowed?: Set<number>) => (MONEY.test(t) ? sentences(t).filter((s) => !MONEY.test(s) || statedOnly(s, allowed)).join(" ") : t);
+/** The wording Claude may change, in the shape it writes. The deal lines are listed separately. */
+export function currentText(p: Proposal, story: Story): { hero: { eyebrow: string; subtitle: string; tagline: string }; blocks: (BlockWireT & { locked: boolean })[] } {
+  const { eyebrow, subtitle, tagline } = story.hero;
+  const blocks: (BlockWireT & { locked: boolean })[] = [];
+  for (const b of story.blocks) {
+    const w = toOut(b, p);
+    if (w) blocks.push({ ...blockToWire(w), locked: !!b.locked });
+  }
+  return { hero: { eyebrow, subtitle, tagline }, blocks };
+}
+
+function toOut(b: StoryBlock, p: Proposal): BlockOutT | null {
+  const id = b.id ?? "";
+  const base = { id, priority: b.priority };
+  switch (b.kind) {
+    case "scope":
+      return { ...base, kind: "scope", cards: b.cards.map((c, i) => ({ program: `p${Math.max(0, c.programId ? p.programs.findIndex((x) => x.id === c.programId) : i)}`, title: c.title, bullets: c.extra ?? c.bullets })) };
+    case "photo":
+      return { ...base, kind: "photo", photo: b.assetId, caption: b.caption, finding: b.finding };
+    case "heading":
+    case "label":
+    case "paragraph":
+    case "callout":
+    case "checks":
+    case "darkColumns":
+    case "stats":
+    case "bigNumber":
+    case "note":
+    case "steps": {
+      if (isAppBlock(b)) return null;
+      const { role, locked, ...rest } = b;
+      void role;
+      void locked;
+      return { ...rest, id } as BlockOutT;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Lines the app prints itself. */
+export const addedLines = appLines;
+
+// ───────────────────────── What Claude wrote ─────────────────────────
+
+const AMOUNT = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{2})?)\s?(?:dollars|USD)\b/gi;
+const amountsIn = (s: string) => [...s.matchAll(AMOUNT)].map((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100));
+
+export interface Finalize {
+  mode: "new" | "revise" | "section";
+  request: string;
+  /** The story before this turn. */
+  prev: Story | null;
+  section?: string | null;
+  lengthChanged?: boolean;
+  /** Amounts the rep gave, which a comparison may repeat. */
+  mentioned?: Set<number>;
+  /** Every number the rep, the files or the lookup gave. Undefined = don't check. */
+  numbers?: Set<number>;
+  photos?: Set<ID>;
+}
+export interface Finalized {
+  story: Story;
+  /** Sentences that were left out, each with the reason. */
+  removed: string[];
+}
+
+const REMOVES = /\b(?:remove|delete|drop|take (?:out|off)|leave out|cut|shorten|shorter|condense|trim|tighten|start over|redo|from scratch|re-?write (?:it|this|the (?:whole|entire|proposal|document))|less (?:text|detail)|too long|simplif\w*|(?:one|1|two|2)[- ]pages?)\b/i;
+
+/** Checks every sentence against the quote. What doesn't fit is left out and reported, never quietly changed. */
+class Checker {
+  readonly removed: string[] = [];
+  private said: string[];
+  constructor(
+    private q: QuoteFacts,
+    private opt: Finalize,
+    app: string[],
+  ) {
+    this.said = app.map((x) => x.replace(/^(?:Customer responsibility|Not included|Price summary|Optional service): /, ""));
+  }
+
+  private reject(s: string, why: string) {
+    const line = `Left out “${s.length > 140 ? `${s.slice(0, 139)}…` : s}”: ${why}`;
+    if (!this.removed.includes(line)) this.removed.push(line);
+  }
+
+  ok(s: string): boolean {
+    const amounts = amountsIn(s);
+    if (amounts.length) {
+      const known = amounts.every((a) => this.q.mentioned.has(a) || this.q.charges.some((c) => c.cents === a));
+      const comparison = amounts.some((a) => !this.q.charges.some((c) => c.cents === a));
+      if (!known) {
+        this.reject(s, `${amounts.map((a) => formatMoney(a)).join(" and ")} did not come from you.`);
+        return false;
+      }
+      if (!comparison) return false; // the price summary already says it
+    }
+    const promise = forbiddenPromise(s);
+    if (promise) {
+      this.reject(s, promise);
+      return false;
+    }
+    const c = sentenceConflict(this.q, s);
+    if (c) {
+      this.reject(s, c.consequence);
+      return false;
+    }
+    if (this.opt.numbers) {
+      const loose = [...s.replace(AMOUNT, " ").matchAll(/(?<![\d.,/-])(\d[\d,]*(?:\.\d+)?)(\s?%| percent)?/g)].find((m) => {
+        const n = Number(m[1].replace(/,/g, ""));
+        return (m[2] || n >= 10) && !this.opt.numbers!.has(n);
+      });
+      if (loose) {
+        this.reject(s, `${loose[0].trim()} is not a figure you gave.`);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** One short piece: a title, a label, a stat. */
+  line = (s: string): string => (s.trim() && this.ok(s) ? s.trim() : "");
+
+  /** Running text, sentence by sentence. Repeats are dropped. */
+  text = (t: string): string =>
+    sentences(t)
+      .filter((s) => {
+        if (!this.ok(s)) return false;
+        const long = s.split(/\s+/).length >= 6;
+        if (long && this.said.some((x) => similarity(x, s) >= 0.8)) return false;
+        if (long) this.said.push(s);
+        return true;
+      })
+      .join(" ");
+
+  items = (xs: { title: string; body: string }[]) => xs.map((i) => ({ title: this.line(i.title), body: this.text(i.body) })).filter((i) => i.title && (i.body || i.title.split(/\s+/).length > 2));
+
+  block(b: BlockOutT): StoryBlock | null {
+    if (b.kind === "keep" || b.kind === "scope") return null;
+    const base = { id: b.id, priority: b.priority };
+    switch (b.kind) {
+      case "heading": {
+        const title = this.line(b.title);
+        return title ? { ...base, kind: "heading", title, accent: this.line(b.accent), lead: this.text(b.lead) } : null;
+      }
+      case "label": {
+        const text = this.line(b.text);
+        return text ? { ...base, kind: "label", text } : null;
+      }
+      case "paragraph":
+      case "note": {
+        const text = this.text(b.text);
+        return text ? { ...base, kind: b.kind, text } : null;
+      }
+      case "callout": {
+        const text = this.text(b.text);
+        const emphasis = this.text(b.emphasis);
+        return text || emphasis ? { ...base, kind: "callout", title: this.line(b.title) || "Why this plan", text: text || emphasis, emphasis: text ? emphasis : "" } : null;
+      }
+      case "checks":
+      case "steps": {
+        const items = this.items(b.items);
+        return items.length > 1 ? { ...base, kind: b.kind, title: this.line(b.title), items } : null;
+      }
+      case "darkColumns": {
+        const columns = this.items(b.columns);
+        return columns.length > 1 ? { ...base, kind: "darkColumns", title: this.line(b.title), columns } : null;
+      }
+      case "stats": {
+        const stats = b.stats.filter((x) => x.value.trim() && x.label.trim() && this.ok(`${x.value} ${x.label}`));
+        return stats.length > 1 ? { ...base, kind: "stats", title: this.line(b.title), stats } : null;
+      }
+      case "bigNumber": {
+        const text = this.text(b.text);
+        return text && this.ok(`${b.value} ${b.caption}`) ? { ...base, kind: "bigNumber", title: this.line(b.title), value: b.value, caption: b.caption, text } : null;
+      }
+      case "photo":
+        return this.opt.photos?.has(b.photo) && b.caption.trim() ? { ...base, kind: "photo", assetId: b.photo, caption: this.text(b.caption) || b.caption, finding: this.text(b.finding) } : null;
+    }
+  }
+}
+
+const isScope = (b: StoryBlock | undefined): b is Extract<StoryBlock, { kind: "scope" }> => b?.kind === "scope";
 
 /**
- * Turn Claude's draft into a safe Story: price keys become engine references, any
- * amount written in prose is removed, and approved scope pricing, terms, guarantee
- * wording, schedules and the price summary come from the rules story.
+ * Claude's wording → the finished document. Kept and locked blocks come back exactly as they were,
+ * blocks Claude forgot are restored, sentences that don't fit the quote are left out and reported,
+ * and the deal lines are written by the app.
  */
-export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: ProposalSection[], allowed?: Set<number>): Story {
-  const rules = composeStory(p, sections);
-  const keys = new Map(priceKeys(p).map((k) => [k.key, k.ref]));
-  const blocks: StoryBlock[] = [];
-  const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v), (_k, x) => (typeof x === "string" ? noMoney(x, allowed) : x));
+export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: ProposalSection[], opt: Finalize): Finalized {
+  const q = quoteFacts(p, opt.mentioned);
+  const check = new Checker(q, opt, appLines(p, sections));
+  const old = (opt.prev?.blocks ?? []).filter((b) => !isAppBlock(b) && b.kind !== "charge" && b.kind !== "twoLists" && b.kind !== "priceStrip");
+  const byId = new Map(old.filter((b) => b.id).map((b) => [b.id!, b]));
+  const oldScope = opt.prev?.blocks.find(isScope);
+  const cards = new Map<ID, CardText>(isScope(oldScope) ? oldScope.cards.filter((c) => c.programId).map((c) => [c.programId!, { title: c.title, extra: c.extra ?? [] }]) : []);
+  const programOf = (key: string, i: number) => p.programs[Number(key.replace(/^p/, ""))] ?? p.programs[i];
+  const setCards = (b: Extract<BlockOutT, { kind: "scope" }>) =>
+    b.cards.forEach((c, i) => {
+      const pr = programOf(c.program, i);
+      if (pr) cards.set(pr.id, { title: check.line(c.title) || pr.name, extra: c.bullets.map(check.text).filter(Boolean) });
+    });
+
+  if (opt.mode === "section" && opt.prev) {
+    const id = opt.section ?? "";
+    const raw = out.blocks.find((b) => b.kind !== "keep");
+    if (!raw) return { story: opt.prev, removed: [] };
+    if (raw.kind === "scope") {
+      setCards(raw);
+      return { story: { ...opt.prev, source: "ai", updatedAt: new Date().toISOString(), blocks: opt.prev.blocks.map((b) => (b.role === "scope" ? scopeBlock(p, cards, b.locked) : b)) }, removed: check.removed };
+    }
+    const next = check.block(raw);
+    const target = byId.get(id);
+    if (!next || !target) return { story: opt.prev, removed: check.removed };
+    return { story: { ...opt.prev, source: "ai", updatedAt: new Date().toISOString(), blocks: opt.prev.blocks.map((b) => (b.id === id ? { ...next, id, priority: target.priority, ...(target.role ? { role: target.role } : {}) } : b)) }, removed: check.removed };
+  }
+
+  const body: (StoryBlock | "scope")[] = [];
+  const used = new Set<string>();
   for (const raw of out.blocks) {
-    const b = clean(raw);
-    if (b.kind === "scope") blocks.push({ kind: "scope", priority: b.priority, cards: b.cards.map((c) => ({ eyebrow: c.eyebrow, title: c.title, price: keys.get(c.priceKey) ?? null, priceSuffix: c.priceSuffix, bullets: c.bullets })) });
-    else if (b.kind === "charge") {
-      const ref = keys.get(b.priceKey);
-      if (ref) blocks.push({ kind: "charge", priority: b.priority, title: b.title, price: ref, priceLabel: b.priceLabel, text: b.text });
-    } else blocks.push(b as StoryBlock);
+    if (raw.kind === "scope" || (raw.kind === "keep" && raw.id === "scope")) {
+      if (raw.kind === "scope" && !oldScope?.locked) setCards(raw);
+      if (!body.includes("scope")) body.push("scope");
+      continue;
+    }
+    const was = raw.id ? byId.get(raw.id) : undefined;
+    if (was && used.has(was.id!)) continue;
+    if (raw.kind === "keep" || was?.locked) {
+      if (was) {
+        body.push(was);
+        used.add(was.id!);
+      }
+      continue;
+    }
+    const b = check.block(raw);
+    if (!b) continue; // nothing usable in it; the old block, if any, is put back below
+    if (was) used.add(was.id!);
+    body.push({ ...b, id: was?.id ?? uid("blk"), ...(was?.role ? { role: was.role } : {}) });
   }
-  // Every price must appear in the body; if Claude's scope missed one, use the approved scope and charges instead.
-  const used = new Set(blocks.flatMap((b) => (b.kind === "scope" ? b.cards.map((c) => JSON.stringify(c.price)) : b.kind === "charge" ? [JSON.stringify(b.price)] : [])));
-  const missing = [...keys.values()].some((ref) => !used.has(JSON.stringify(ref)));
-  let body = blocks;
-  // Retain Claude's narrative. Show coverage and prices from the same approved data as offline.
-  const explicitStations = stationScope(p);
-  if (missing || explicitStations) {
-    body = blocks.filter((b) => b.kind !== "scope" && b.kind !== "charge");
-    const at = Math.max(0, body.findIndex((b) => b.kind === "heading"));
-    const priced = rules.blocks.filter((b) => b.kind === "scope" || b.kind === "charge");
-    body.splice(at + 1, 0, ...priced);
+
+  // Blocks Claude left out come back unless the request was to cut something.
+  if (opt.mode === "revise") {
+    const may = opt.lengthChanged || REMOVES.test(opt.request);
+    old.forEach((b, i) => {
+      if (!b.id || used.has(b.id) || body.includes(b) || (may && !b.locked)) return;
+      const before = old.slice(0, i).reverse().map((x) => body.findIndex((y) => y !== "scope" && y.id === x.id)).find((n) => n >= 0);
+      body.splice(before != null ? before + 1 : 0, 0, b);
+      used.add(b.id);
+    });
   }
-  // Approved wording from the rules story: schedules, guarantee, terms, price summary, next step.
-  const fromRules = rules.blocks.filter((b) => b.kind === "schedules" || b.kind === "twoLists" || b.kind === "priceStrip" || (b.kind === "callout" && b.priority === 1));
-  const next = rules.blocks[rules.blocks.length - 1];
-  const research = p.research.filter((r) => r.status === "accepted" && r.sources.length);
-  const hasNext = body.some((b) => b.kind === "paragraph" && /\bnext step\b/i.test(b.text));
-  const tail: StoryBlock[] = [...fromRules, ...(next?.kind === "paragraph" && !hasNext ? [next] : [])];
-  if (research.length) tail.push({ kind: "sources", priority: 3, items: research.flatMap((r) => r.sources.map((s) => `${s.title}: ${s.url}`)).slice(0, 6) });
-  const h = clean(out.hero);
+
+  if (!body.includes("scope")) {
+    const heading = body.findIndex((b) => b !== "scope" && b.kind === "heading" && /scope|service|work|plan/i.test(b.title));
+    body.splice(heading >= 0 ? heading + 1 : body.length, 0, "scope");
+  }
+  const blocks: StoryBlock[] = [];
+  body.forEach((b) => {
+    if (b !== "scope") return void blocks.push(b);
+    if (blocks.at(-1)?.kind !== "heading") blocks.push(scopeHeading(p));
+    blocks.push(scopeBlock(p, cards, oldScope?.locked));
+  });
+  ensureSituation(blocks, p);
+  ensureReasons(blocks, p);
+
+  const base = heroFor(p);
   return {
-    hero: explicitStations ? rules.hero : { eyebrow: h.eyebrow || rules.hero.eyebrow, title: h.title || rules.hero.title, subtitle: h.subtitle || rules.hero.subtitle, tagline: h.tagline, stats: h.stats.length ? h.stats : rules.hero.stats },
-    blocks: [...body, ...tail],
-    source: "ai",
-    updatedAt: new Date().toISOString(),
+    story: {
+      hero: { ...base, eyebrow: check.line(out.hero.eyebrow).toUpperCase() || base.eyebrow, subtitle: check.line(out.hero.subtitle) || base.subtitle, tagline: check.line(out.hero.tagline) || base.tagline },
+      blocks: [...blocks.filter((b, i) => !(b.kind === "label" && (!blocks[i + 1] || blocks[i + 1].kind === "label" || blocks[i + 1].kind === "heading"))), ...closingBlocks(p, sections)],
+      source: "ai",
+      updatedAt: new Date().toISOString(),
+    },
+    removed: check.removed,
   };
+}
+
+/** Give a story from an earlier version what newer ones have: block ids, and deal lines the app keeps up to date. */
+export function upgradeStory(story: Story, p: Proposal, sections: ProposalSection[]): Story {
+  const ids = (blocks: StoryBlock[]) => blocks.map((b) => (b.id ? b : { ...b, id: uid("blk") }));
+  if (story.blocks.some((b) => b.role === "prices")) return story.blocks.every((b) => b.id) ? story : { ...story, blocks: ids(story.blocks) };
+  const cards = new Map<ID, CardText>();
+  for (const b of story.blocks)
+    if (b.kind === "scope")
+      b.cards.forEach((c, i) => {
+        const pr = (c.price && "program" in c.price ? p.programs[c.price.program] : undefined) ?? p.programs[i];
+        if (pr) cards.set(pr.id, { title: c.title, extra: [...(cards.get(pr.id)?.extra ?? []), ...c.bullets] });
+      });
+  const blocks = story.blocks.filter((b) => !["charge", "twoLists", "priceStrip", "sources", "schedules"].includes(b.kind) && !(b.kind === "callout" && /guarantee/i.test(b.title)) && !(b.kind === "paragraph" && /^next step/i.test(b.text)));
+  const at = blocks.findIndex((b) => b.kind === "scope");
+  const narrative: StoryBlock[] = blocks.filter((b) => b.kind !== "scope");
+  const scope = scopeBlock(p, cards);
+  if (at >= 0) narrative.splice(blocks.slice(0, at).filter((b) => b.kind !== "scope").length, 0, scope);
+  else narrative.push(scopeHeading(p), scope);
+  return { ...story, blocks: [...ids(narrative), ...closingBlocks(p, sections)] };
+}
+
+/**
+ * After the quote changed without new wording: take out sentences that are no longer true and say
+ * which. Locked blocks stay as they are; the check under Matches your instructions points at them.
+ */
+export function reconcileStory(story: Story, p: Proposal, sections: ProposalSection[], mentioned?: Set<number>): Finalized {
+  const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story }, appLines(p, sections));
+  const blocks = story.blocks.flatMap((b): StoryBlock[] => {
+    if (b.locked) return [b];
+    if (b.kind === "scope") return [{ ...b, cards: b.cards.map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: (c.extra ?? []).map(check.text).filter(Boolean) })) }];
+    const out = isAppBlock(b) ? null : toOut(b, p);
+    if (!out) return [b];
+    const next = check.block(out);
+    return next ? [{ ...next, id: b.id, priority: b.priority, ...(b.role ? { role: b.role } : {}) }] : [];
+  });
+  ensureReasons(blocks, p);
+  return { story: { ...story, blocks }, removed: check.removed };
+}
+
+/** The reported concern is always in the document, in the words it was given. */
+function ensureSituation(blocks: StoryBlock[], p: Proposal) {
+  const text = blocks.flatMap(blockTexts).join(" ").toLowerCase();
+  const missing = concernsOf(p).filter((c) => {
+    const words = c.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3);
+    return words.length && words.filter((w) => text.includes(w.slice(0, Math.max(4, w.length - 3)))).length / words.length < 0.5;
+  });
+  if (!missing.length) return;
+  const add = missing.map(concernSentence).join(" ");
+  const first = blocks.find((b) => b.kind === "paragraph" && !b.locked);
+  if (first?.kind === "paragraph") first.text = `${add} ${first.text}`;
+  else blocks.unshift({ id: uid("blk"), role: "summary", kind: "paragraph", priority: 1, text: add });
+}
+
+const CAUSE = /\b(?:because|so that|so |keeps?|allows?|lets?|gives?|means|fits?|supports?|before|catch\w*|early|reason)\b/i;
+
+/** Every repeating service explains its schedule. */
+export function ensureReasons(blocks: StoryBlock[], p: Proposal): void {
+  const texts = blocks.filter((b) => !isAppBlock(b)).map((b) => blockTexts(b).join(" "));
+  const missing = p.programs.filter((pr) => {
+    if (pr.chargeType !== "recurring") return false;
+    const label = frequencyLabel(pr.frequency).toLowerCase().split(/[\s-]/)[0];
+    const name = pr.name.toLowerCase().split(/\s+/).find((w) => w.length > 4 && !/service|program|pest/.test(w));
+    return !texts.some((t) => {
+      const low = t.toLowerCase();
+      return CAUSE.test(t) && (low.includes(label) || /\b(?:visits? (?:a|per|each|every) (?:month|week|year)|schedule|rotation|frequency)\b/.test(low)) && (p.programs.length === 1 || !name || low.includes(name));
+    });
+  });
+  if (!missing.length) return;
+  const reasons = missing.map((pr) => reasonFor(p, pr)).filter((r) => !!r);
+  if (!reasons.length) return;
+  const at = blocks.findIndex((b) => b.kind === "paragraph") + 1;
+  const add: StoryBlock =
+    reasons.length === 1
+      ? { id: uid("blk"), role: "why", kind: "callout", priority: 1, ...reasons[0]! }
+      : { id: uid("blk"), role: "why", kind: "checks", priority: 1, title: "Why each schedule fits", items: missing.map((pr) => ({ title: pr.name, body: sentences(reasonFor(p, pr)!.text).slice(0, 2).join(" ") })) };
+  blocks.splice(at, 0, add);
 }

@@ -14,7 +14,7 @@ export const Body = z.object({
   scenario: z.enum(["as_quoted", "all_devices", "extra_work"]),
   targetStatus: z.enum(["unknown", "below", "meets"])
 }).strict();
-const Out = z.object({ finding: z.string().min(1).max(500), question: z.string().min(1).max(350) });
+export const Out = z.object({ finding: z.string().min(1).max(500), question: z.string().min(1).max(350) });
 export type ScopeReview = z.infer<typeof Out>;
 
 export function run(ctx: AICtx, body: z.infer<typeof Body>) {

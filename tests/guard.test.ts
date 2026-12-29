@@ -102,6 +102,7 @@ describe("QC", () => {
     const p = lockedProposal();
     const exec = p.document.sections.find((s) => s.type === "executive_overview")!;
     exec.body = "Each Tin Cat takes 1 minute per device at $180 per hour. Service is only $99.";
+    exec.source = "manual"; // typed in the Document step
     const qc = runQC(p);
     expect(qc.find((c) => c.id === "doc_internal_leak")!.status).toBe("fail");
     expect(qc.find((c) => c.id === "fin_text_prices")!.status).toBe("fail");

@@ -1,9 +1,9 @@
 /* eslint-disable jsx-a11y/alt-text */
 import React from "react";
-import { Document, Page, Path, Svg, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Page, Path, Svg, Text, View } from "@react-pdf/renderer";
 import type { StoryBlock } from "../types";
 import type { StoryModel } from "../story/resolve";
-import { applyPlan, STORY_SCALE, STORY_SQUEEZE, type StoryPlan } from "../story/resolve";
+import { applyPlan, STORY_GROW, STORY_SCALE, STORY_SQUEEZE, type StoryPlan } from "../story/resolve";
 
 /**
  * Portrait, argument-driven proposal (the layout of Anthony's own proposals):
@@ -31,8 +31,8 @@ const H = 792;
 const PAD_L = 46;
 const PAD_R = 40;
 
-function useScale(level: number, squeeze: number) {
-  const k = STORY_SCALE[Math.min(STORY_SCALE.length - 1, level)] * STORY_SQUEEZE[Math.min(STORY_SQUEEZE.length - 1, squeeze)];
+function useScale(level: number, squeeze: number, grow = 0) {
+  const k = STORY_SCALE[Math.min(STORY_SCALE.length - 1, level)] * STORY_SQUEEZE[Math.min(STORY_SQUEEZE.length - 1, squeeze)] * STORY_GROW[Math.min(STORY_GROW.length - 1, grow)];
   // Type never goes below 6.2 pt.
   return (n: number) => Math.max(n < 7 ? 6.2 : 0, Math.round(n * k * 10) / 10);
 }
@@ -73,7 +73,7 @@ function Hero({ m, z, compact }: { m: StoryModel; z: (n: number) => number; comp
   const h = m.hero;
   return (
     <View wrap={false} style={{ marginBottom: z(compact ? 9 : 14) }}>
-      <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(29), color: K.ink, textTransform: "uppercase", lineHeight: 1.08 }}>{h.title}</Text>
+      <Text style={{ fontFamily: F, fontWeight: 900, fontSize: h.title.length > 34 ? Math.min(24, z(24)) : Math.min(31, z(29)), color: K.ink, textTransform: "uppercase", lineHeight: 1.08 }}>{h.title}</Text>
       {!!h.subtitle && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(14.5), color: K.red, textTransform: "uppercase", marginTop: 4 }}>{h.subtitle}</Text>}
       {!!h.tagline && <Text style={{ fontSize: z(8.8), color: K.ink3, marginTop: 6 }}>{h.tagline}</Text>}
       {!!m.address && <Text style={{ fontSize: z(7.8), color: K.ink3, marginTop: 2 }}>{m.address}</Text>}
@@ -168,7 +168,7 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
           {b.cards.map((c, i) => {
             const pr = m.price(c.price);
             return (
-              <View key={i} wrap={false} style={{ width: b.cards.length === 1 ? "100%" : "48.4%" }}>
+              <View key={i} wrap={false} style={{ width: b.cards.length === 1 || (b.cards.length % 2 === 1 && i === b.cards.length - 1) ? "100%" : "48.4%" }}>
                 <View style={{ backgroundColor: K.red, borderTopLeftRadius: 6, borderTopRightRadius: 6, paddingVertical: z(7), paddingHorizontal: 11 }}>
                   <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(5.8), color: "#FFD3DA", letterSpacing: 0.25, textTransform: "uppercase" }}>{c.eyebrow}</Text>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 1 }}>
@@ -263,12 +263,30 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
               {row.map((it, i) => (
                 <View key={i} style={{ flex: 1, alignItems: "center", borderLeftWidth: i ? 0.6 : 0, borderLeftColor: "#E36C80", paddingHorizontal: 6 }}>
                   <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(6.2), color: K.white, letterSpacing: 0.25, textTransform: "uppercase", textAlign: "center" }}>{it.label}</Text>
-                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(19), color: K.white, marginTop: 3 }}>{m.price(it.price) ?? "—"}</Text>
+                  <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(19), color: K.white, marginTop: 3 }}>{m.price(it.price) ?? "To be confirmed"}</Text>
                   <Text style={{ fontSize: z(6.5), color: "#FFD3DA", marginTop: 2, textAlign: "center" }}>{it.caption}</Text>
                 </View>
               ))}
             </View>
           ))}
+          {!!b.note && (
+            <View style={{ borderTopWidth: 0.6, borderTopColor: "#E36C80", marginTop: z(9), paddingTop: z(7), paddingHorizontal: 14 }}>
+              <Text style={{ fontSize: z(7.8), color: K.white, textAlign: "center", lineHeight: 1.4 }}>{b.note}</Text>
+            </View>
+          )}
+        </View>
+      );
+    }
+    case "photo": {
+      const src = m.photo(b.assetId);
+      if (!src) return null;
+      return (
+        <View wrap={false} style={{ flexDirection: "row", borderWidth: 0.8, borderColor: K.line, borderRadius: 6, overflow: "hidden", marginBottom: gap }}>
+          <Image src={src} style={{ width: 190, height: 132, objectFit: "cover" }} />
+          <View style={{ flex: 1, padding: z(11), justifyContent: "center" }}>
+            {!!b.finding && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(9), color: K.ink, marginBottom: 4 }}>{b.finding}</Text>}
+            <Text style={{ fontSize: z(8.4), lineHeight: 1.45, color: K.ink2 }}>{b.caption}</Text>
+          </View>
         </View>
       );
     }
@@ -319,11 +337,11 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
 
 export function StoryDocument({ m, plan = { level: 0, drop: [] }, squeeze = 0 }: { m: StoryModel; plan?: StoryPlan; squeeze?: number }) {
   const level = plan.level;
-  const z = useScale(level, squeeze);
+  const z = useScale(level, squeeze, plan.grow);
   const blocks = applyPlan(m.blocks, plan);
   const site = m.site.toUpperCase();
   return (
-    <Document title={`${m.programTitle}${m.customer ? ` — ${m.customer}` : ""}`} author={m.preparedBy.map((p) => p.name).join(", ")} subject="Orkin Commercial proposal" creator="Orkin Proposal Studio" producer="Orkin Proposal Studio" language="en-US">
+    <Document title={`${m.programTitle}${m.customer ? ` for ${m.customer}` : ""}`} author={m.preparedBy.map((p) => p.name).join(", ")} subject="Orkin Commercial proposal" creator="Orkin Proposal Studio" producer="Orkin Proposal Studio" language="en-US">
       <Page size={[W, H]} style={{ fontFamily: F, paddingTop: 64, paddingBottom: 54, paddingLeft: PAD_L, paddingRight: PAD_R, backgroundColor: K.white }} wrap>
         <View fixed style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 12, backgroundColor: K.red }} />
         <View fixed style={{ position: "absolute", top: 26, left: PAD_L, right: PAD_R, flexDirection: "row", justifyContent: "space-between", borderBottomWidth: 0.6, borderBottomColor: K.line, paddingBottom: 7 }}>

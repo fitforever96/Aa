@@ -1,5 +1,6 @@
 import type { PropertyInfo, ServiceProgram } from "../types";
 import { frequencyLabel } from "../engine/frequency";
+import { cadencePhrase } from "./scope";
 import { plannedVisitsPerMonth } from "../engine/rotation";
 
 /**
@@ -56,7 +57,10 @@ export function frequencyRationale(property: PropertyInfo, program: ServiceProgr
   if ((s.has("fly") || s.has("drain")) && (f === "custom" || f === "biweekly")) return `A ${label.toLowerCase()} cadence aligns follow-up with small-fly breeding cycles so drains and source conditions are re-evaluated before a new generation develops.`;
   if (f === "seasonal") return "Service is concentrated in the months when the target pests are active, so visits align with seasonal pest pressure rather than a fixed calendar.";
   if (f === "quarterly") return "Quarterly visits provide a structured, documented review of the property at regular intervals, appropriate where pest pressure is low and steady.";
-  if (f === "monthly") return "Monthly service maintains preventive coverage, monitoring and documentation at a cadence suited to routine pest pressure.";
-  if (f === "weekly") return "Weekly service provides consistent monitoring and timely response to activity identified between visits.";
-  return `${label} service is matched to the activity, risk areas and equipment on site.`;
+  const phrase = cadencePhrase(program);
+  const many = /visits/.test(phrase);
+  if (s.has("drain")) return `${phrase} ${many ? "keep" : "keeps"} organic film from building up in the drains, which is where small flies breed.`;
+  if (s.has("fly")) return `${phrase} ${many ? "keep" : "keeps"} the fly lights clean and working, and the catch from one visit can be compared with the next.`;
+  if (rodent) return `${phrase} ${many ? "show" : "shows"} a change in rodent activity early, while it is still in one place.`;
+  return `${phrase} ${many ? "keep" : "keeps"} the program on a steady rhythm, so what is found at one visit can be compared with the next.`;
 }

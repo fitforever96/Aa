@@ -7,11 +7,12 @@ import { registerPdfFonts } from "@/lib/pdf/ProposalDocument";
 import { StoryDocument } from "@/lib/pdf/StoryDocument";
 import { buildStoryModel } from "@/lib/story/resolve";
 import { composeStory } from "@/lib/story/compose";
-import { finalizeAIStory, priceKeys, storyFacts } from "@/lib/story/ai";
+import { finalizeAIStory, storyFacts } from "@/lib/story/ai";
 import { fitStory } from "@/lib/story/fit";
 import { analyzePdf, type PdfjsLike } from "@/lib/pdf/qa";
 import { runQC } from "@/lib/qc";
 import type { StoryOutput } from "@/lib/ai/tasks/story";
+import { chargesOf } from "@/lib/quote/charges";
 import type { DocLength, Proposal } from "@/lib/types";
 import { warehouse, restaurant } from "../scripts/samples";
 
@@ -56,8 +57,11 @@ describe("Portrait story proposal", () => {
     const page = await doc.getPage(1);
     expect(page.view.slice(2)).toEqual([612, 792]);
     const text = await textOf(fit.bytes);
-    expect(text).toMatch(/SERVICE FREQUENCY/);
     expect(text).toMatch(/SCOPE OF SERVICE/i);
+    // The bar under the title carries figures from the quote.
+    const hero = buildStoryModel(restaurant()).hero;
+    expect(hero.stats.length).toBeGreaterThan(1);
+    for (const x of hero.stats) expect(text.toLowerCase()).toContain(x.value.toLowerCase());
   }, 60000);
 
   it("rules story never writes amounts in prose", () => {
@@ -68,42 +72,51 @@ describe("Portrait story proposal", () => {
 });
 
 describe("Claude-written story safety", () => {
-  const draft = (p: Proposal): StoryOutput => ({
-    hero: { eyebrow: "COMMERCIAL RODENT CONTROL", title: "Test Site", subtitle: "Rodent Program", tagline: "Trapping  |  Exclusion", stats: [{ value: "50", label: "Interior devices" }] },
+  const draft = (extra: StoryOutput["blocks"] = []): StoryOutput => ({
+    reply: "Done.",
+    hero: { eyebrow: "COMMERCIAL RODENT CONTROL", subtitle: "Rodent Program", tagline: "Trapping  |  Exclusion" },
     blocks: [
-      { kind: "paragraph", priority: 1, text: "Activity was reported at the docks. Service costs only $99 per visit. Devices sit on wall lines." },
-      { kind: "heading", priority: 1, title: "Scope of service", accent: "", lead: "" },
-      { kind: "scope", priority: 1, cards: [{ eyebrow: "Thereafter", title: "Weekly service", priceKey: "p0_recurring", priceSuffix: " / VISIT", bullets: ["Service 50 Tin Cats."] }] },
-      { kind: "charge", priority: 1, title: "Made-up item", priceKey: "not_a_key", priceLabel: "", text: "x" },
+      { kind: "paragraph", id: "", priority: 1, text: "Activity was reported at the docks. Service costs only $99 per visit. Devices sit on wall lines." },
+      { kind: "heading", id: "", priority: 1, title: "Scope of service", accent: "", lead: "" },
+      { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Weekly service", bullets: ["Keep device records by location."] }] },
+      ...extra,
     ],
   });
+  const finalize = (p: Proposal, out: StoryOutput) => finalizeAIStory(out, p, p.document.sections, { mode: "new", request: "Write the proposal.", prev: null, mentioned: new Set() });
 
-  it("removes any amount Claude writes, drops unknown price keys, and restores the full approved scope", () => {
+  it("removes an amount nobody gave, and prints every approved charge from the quote exactly once", () => {
     const p = warehouse();
-    const story = finalizeAIStory(draft(p), p, p.document.sections);
+    const { story, removed } = finalize(p, draft());
     const json = JSON.stringify(story);
     expect(json).not.toMatch(/\$99/);
+    expect(removed.join(" ")).toMatch(/\$99/);
     expect(json).toContain("Activity was reported at the docks.");
-    expect(json).not.toContain("Made-up item");
-    // The draft missed the initial, equipment and second-program prices, so the approved scope replaces it.
-    const refs = story.blocks.flatMap((b) => (b.kind === "scope" ? b.cards.map((c) => JSON.stringify(c.price)) : b.kind === "charge" ? [JSON.stringify(b.price)] : []));
-    for (const k of priceKeys(p)) expect(refs).toContain(JSON.stringify(k.ref));
-    // Approved terms and price summary are always appended from the rules story.
+    const strip = story.blocks.filter((b) => b.kind === "priceStrip");
+    expect(strip).toHaveLength(1);
+    const refs = strip.flatMap((b) => (b.kind === "priceStrip" ? b.items.map((i) => JSON.stringify(i.price)) : []));
+    expect(refs.sort()).toEqual(chargesOf(p).filter((c) => c.phase !== "option").map((c) => JSON.stringify(c.ref)).sort());
+    // The device counts and the terms come from the quote, whatever Claude left out.
+    const scope = story.blocks.find((b) => b.kind === "scope");
+    expect(scope?.kind === "scope" && scope.cards.length).toBe(p.programs.length);
+    expect(JSON.stringify(scope)).toMatch(/50 /);
     expect(story.blocks.some((b) => b.kind === "twoLists")).toBe(true);
-    expect(story.blocks.some((b) => b.kind === "priceStrip")).toBe(true);
     expect(story.source).toBe("ai");
   });
 
-  it("facts sent to Claude carry no prices or internal rates", () => {
+  it("facts sent to Claude carry no prices, costs or internal rates", () => {
     const p = warehouse();
-    const facts = JSON.stringify({ facts: storyFacts(p, p.document.sections), keys: priceKeys(p).map(({ key, label }) => ({ key, label })) });
-    expect(facts).not.toMatch(/\$\s?\d|18000|laborRate|technicianMinutes|Cents/);
+    p.internalNotes = "SENTINEL-FLOOR 4400";
+    const facts = JSON.stringify(storyFacts(p, p.document.sections));
+    expect(facts).not.toMatch(/\$\s?\d|18000|laborRate|technicianMinutes|Cents|SENTINEL/);
   });
 
-  it("Claude's story text goes through the legal checks", () => {
+  it("an emergency or eradication promise is taken out before it can reach the document, and still fails the legal check if typed by hand", () => {
     const p = warehouse();
-    p.story = finalizeAIStory({ ...draft(p), blocks: [...draft(p).blocks, { kind: "callout", priority: 2, title: "Fast", text: "Orkin will be on-site within 24 hours and will eliminate all rodents.", emphasis: "" }] }, p, p.document.sections);
-    const bad = runQC(p).filter((c) => c.status === "fail" && c.group === "legal");
-    expect(bad.length).toBeGreaterThan(0);
+    const promise: StoryOutput["blocks"][number] = { kind: "callout", id: "", priority: 2, title: "Fast", text: "Orkin will be on-site within 24 hours and will eliminate all rodents.", emphasis: "" };
+    const { story, removed } = finalize(p, draft([promise]));
+    expect(removed, JSON.stringify(removed)).toHaveLength(2);
+    expect(JSON.stringify(story)).not.toMatch(/24 hours|eliminate all/);
+    p.story = { ...story, blocks: [...story.blocks, { ...promise, id: "typed" }] };
+    expect(runQC(p).filter((c) => c.status === "fail" && c.group === "legal").length).toBeGreaterThan(0);
   });
 });

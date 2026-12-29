@@ -1,0 +1,497 @@
+import type { FrequencySpec, ID, Proposal, QuoteTerm, ServiceProgram, StoryBlock } from "../types";
+import { visitsPerCalendarMonth } from "../engine/coverage";
+import { frequencyLabel, visitsPerYear } from "../engine/frequency";
+import { formatMoney } from "../engine/money";
+import { chargesOf, UNIT_LABEL, type Charge } from "./charges";
+import { hashOf } from "./key";
+import { coverageConflict, deviceNoun, termsOf } from "./ledger";
+import { readFacts, splitSentences, type Fact, type FactOf } from "./read";
+import { routesOf, type Route } from "./understood";
+import { storyOf } from "../story/resolve";
+
+/**
+ * "Matches your instructions": every accepted requirement compared with the job, the estimate and
+ * the words of the document itself. This is separate from the completeness check, which only asks
+ * whether a proposal has all its parts.
+ */
+
+export type FixKind = "wording" | "expand" | "manual" | "answer" | "refresh";
+export const FIX_LABEL: Record<FixKind, string> = { wording: "Correct wording", expand: "Model expanded scope", manual: "Review manually", answer: "Answer the question", refresh: "Refresh the document" };
+
+export interface Finding {
+  id: string;
+  severity: "fail" | "warn";
+  title: string;
+  /** The rep's exact words, or "" when the rule doesn't come from a message. */
+  source: string;
+  /** What the job, the estimate or the document says instead. */
+  found: string;
+  consequence: string;
+  where: "job" | "estimate" | "document";
+  fixes: FixKind[];
+  programId?: ID | null;
+  /** The document sentence that has to change. */
+  sentence?: string;
+  /** Work the document describes beyond the quote, ready to be priced. */
+  scope?: { device?: string; perVisit?: number | "all"; total?: number; frequency?: FrequencySpec };
+}
+
+export interface Requirement {
+  id: string;
+  label: string;
+  source: string;
+  state: QuoteTerm["state"];
+  job: "ok" | "conflict";
+  /** "missing" and "ok" are only known once the finished PDF has been read. */
+  document: "ok" | "missing" | "conflict" | "not_checked" | "not_needed";
+}
+
+export interface MatchReport {
+  requirements: Requirement[];
+  findings: Finding[];
+  /** The text of the finished PDF was read, not only the draft. */
+  checkedPdf: boolean;
+}
+
+const NEG = /\b(?:no|not|never|without|excluded?|excludes|exclusions?|outside (?:the )?scope|separately|separate written|instead of|rather than|isn't|aren't|won't|doesn't|don't|cannot)\b/i;
+const COMPARES = /\bbetween (?:weekly|monthly|quarterly|annual|scheduled|two-week) (?:services?|visits?|checks?|inspections?)\b|\b(?:rather than|instead of|unlike|than|if|when|until|unless|only when|would|could|versus|compared)\b/i;
+const num = (n: number) => n.toLocaleString("en-US");
+const clip = (s: string, n = 180) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+// ───────────────────────── What the quote allows a sentence to say ─────────────────────────
+
+export interface QuoteFacts {
+  p: Proposal;
+  programs: { pr: ServiceProgram; once: boolean; routes: Route[] }[];
+  charges: Charge[];
+  /** Amounts a comparison may mention because the rep gave them. */
+  mentioned: Set<number>;
+  allOnce: boolean;
+  noInterior: boolean;
+  noSize: boolean;
+  source: (kind: QuoteTerm["kind"]) => string;
+}
+
+export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): QuoteFacts {
+  return {
+    p,
+    programs: p.programs.map((pr) => ({ pr, once: pr.chargeType === "one_time", routes: routesOf(pr) })),
+    charges: chargesOf(p),
+    mentioned,
+    allOnce: p.programs.every((pr) => pr.chargeType === "one_time"),
+    noInterior: termsOf(p).some((t) => t.kind === "interior"),
+    noSize: termsOf(p).some((t) => t.kind === "site_size"),
+    source: (kind) => termsOf(p).find((t) => t.kind === kind)?.source ?? "",
+  };
+}
+
+type Conflict = Omit<Finding, "id" | "severity" | "where" | "found" | "sentence"> & { severity?: Finding["severity"]; kind: string };
+
+const LEAK = /\b(?:profit(?:ability)?|margins?|commissions?|labou?r (?:cost|hours?|rate|minutes?)|loaded (?:cost|rate)|mark-?up|our cost|cost basis|internal (?:notes?|use only|costs?)|target price|floor price|walk-?away|technician[- ](?:hours?|min(?:ute)?s?)|minutes? per (?:station|device|unit|apartment)|per[- ]door|negotiat\w+|worksheet|hourly (?:rate|yield))\b|\$\s?[\d,.]+\s*(?:\/|per|an)\s*(?:hour|hr)\b/i;
+const INTERIOR = /\b(?:interior|indoor)\s+(?:rodent\s+|pest\s+)?(?:service|devices?|traps?|trapping|monitor\w*|inspections?|treatments?|stations?)\b|\btin\s?cats?\b/i;
+const REPEATS = /\b(?:monthly|weekly|biweekly|quarterly|annual(?:ly)?|recurring|ongoing|(?:each|every|per|scheduled|follow[- ]?up|next|between)\s+(?:service\s+)?visits?|routine (?:service|visits?)|every (?:month|week|quarter)|each month)\b/i;
+const INSTALLS = /\b(?:install(?:s|ing|ation)?|will be installed|place new|new stations|add new)\b/i;
+const SIZE = /\b\d[\d,]*[\s-]*(?:sq\.?\s?(?:ft|feet)\b\.?|square[\s-]f(?:ee|oo)t)/i;
+
+const visitsInPeriod = (f: FrequencySpec, every: FactOf<"cover_all">["every"]): number | null => {
+  if (every.unit === "visit") return every.n;
+  const months = every.unit === "month" ? every.n : every.unit === "quarter" ? every.n * 3 : every.unit === "year" ? every.n * 12 : null;
+  if (months == null) return f.kind === "weekly" ? every.n : null;
+  const per = visitsPerCalendarMonth(f);
+  return per ? per * months : (visitsPerYear(f) * months) / 12;
+};
+
+const sameCadence = (a: FrequencySpec, b: FrequencySpec) => (a.kind === "one_time") === (b.kind === "one_time") && Math.abs(visitsPerYear(a) - visitsPerYear(b)) < 0.51 && !(a.kind !== b.kind && [a.kind, b.kind].includes("weekly") && [a.kind, b.kind].includes("custom"));
+
+/** Does this sentence promise something the quote doesn't? Null when it agrees or says nothing about the deal. */
+export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" | "strict" = "all"): Conflict | null {
+  const s = sentence.trim();
+  if (!s) return null;
+  const negative = NEG.test(s);
+  const routes = q.programs.flatMap((x) => x.routes);
+
+  if (LEAK.test(s)) return { kind: "leak", title: "Internal information", source: "", consequence: "Costs, margins, labor time and negotiation notes stay inside the company.", fixes: ["wording"] };
+
+  const facts = readFacts(s);
+  const of = <K extends Fact["kind"]>(k: K) => facts.filter((f): f is FactOf<K> => f.kind === k);
+
+  // Amounts.
+  for (const m of s.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)/g)) {
+    const cents = Math.round(Number(m[1].replace(/,/g, "")) * 100);
+    if (!Number.isFinite(cents) || cents === 0) continue;
+    const hits = q.charges.filter((c) => c.cents === cents);
+    if (!hits.length) {
+      if (q.mentioned.has(cents)) continue;
+      return { kind: "price", title: "Price that is not on the quote", source: q.source("price"), consequence: `${formatMoney(cents)} is printed but nothing on the quote costs that.`, fixes: ["wording", "manual"] };
+    }
+    // In the finished PDF the captions of neighbouring prices run together, so only the words right after an amount count.
+    const near = s.slice(m.index! + m[0].length).match(/^\s*(?:per (?:service )?(visit)\b|\/\s*(visit)\b|(?:per|a|each) (month)\b|\/\s*(month|mo)\b|(monthly)\b)/i);
+    const printed = near ? { unit: near[1] || near[2] ? ("visit" as const) : ("month" as const) } : null;
+    const f = scope === "strict" ? printed : of("price").find((x) => x.cents === cents);
+    if (f && (f.unit === "visit" || f.unit === "month") && hits.every((c) => c.unit !== f.unit)) return { kind: "unit", title: "Wrong billing unit", source: q.source("price"), consequence: `The quote charges ${formatMoney(cents)} ${UNIT_LABEL[hits[0].unit]}, not per ${f.unit}.`, fixes: ["wording"], programId: hits[0].programId };
+  }
+
+  if (q.noSize && SIZE.test(s)) return { kind: "size", title: "Building size is shown", source: q.source("site_size"), consequence: "You asked to leave the size out.", fixes: ["wording"] };
+  if (q.noInterior && !negative && INTERIOR.test(s)) return { kind: "interior", title: "Interior work is described", source: q.source("interior"), consequence: "The quote has no interior service, so this would be done without being paid for.", fixes: ["wording", "expand"], scope: {} };
+  if (q.allOnce && !negative && REPEATS.test(s)) return { kind: "recurring", title: "Ongoing service is described", source: q.source("recurring_service") || q.source("cadence"), consequence: "This is a one-time job. The customer could expect visits nobody has priced.", fixes: ["wording", "manual"] };
+  if (scope === "strict") {
+    const every = of("coverage").find((f) => f.all);
+    if (!every) return null;
+  }
+
+  // How many devices at each visit.
+  for (const f of of("coverage")) {
+    const targets = routes.filter((r) => !f.device || r.key === f.device);
+    if (!targets.length) continue;
+    const fits = targets.some((r) => {
+      const c = r.coverage;
+      if (f.of && f.of !== r.total) return false;
+      if (f.all) return !c.rotates && (!f.count || f.count === r.total);
+      if (f.groups) return c.groups.length === f.groups.length && c.groups.every((g, i) => g === f.groups![i]);
+      if (f.share) return Math.abs(f.share - c.perVisit / r.total) < 0.02;
+      if (f.count) return Math.round(c.perVisit) === f.count || c.groups.includes(f.count);
+      return !f.groupCount || c.groups.length === f.groupCount;
+    });
+    if (fits) continue;
+    const r = targets[0];
+    const quoted = r.coverage.rotates ? `${num(Math.round(r.coverage.perVisit))} of ${num(r.total)}` : `all ${num(r.total)}`;
+    const more = f.all || (f.count ?? 0) > r.coverage.perVisit;
+    return { kind: "coverage", title: more ? "More coverage than the quote" : "Coverage doesn't match the quote", source: q.source("coverage") || q.source("cover_all"), consequence: more ? `The price covers ${quoted} at each visit. Promising more adds labor on every visit.` : `The quote covers ${quoted} at each visit.`, fixes: more ? ["wording", "expand", "manual"] : ["wording", "manual"], scope: { device: r.key, perVisit: f.all ? "all" : f.count } };
+  }
+  for (const f of of("cover_all")) {
+    if (f.count && !routes.some((r) => r.total === f.count)) return { kind: "count", title: "Device count doesn't match", source: q.source("devices"), consequence: `The quote has ${routes.map((r) => `${num(r.total)} ${r.noun}`).join(" and ") || "no devices"}.`, fixes: ["wording", "manual"] };
+    const bad = q.programs.filter((x) => !x.once && x.routes.length).every((x) => {
+      const visits = visitsInPeriod(x.pr.frequency, f.every);
+      return visits != null && x.routes.every((r) => r.coverage.perVisit * visits < r.total - 0.5);
+    });
+    if (bad && q.programs.some((x) => !x.once && x.routes.length)) return { kind: "coverage", title: "More coverage than the quote", source: q.source("coverage") || q.source("cover_all"), consequence: "The scheduled visits can't reach every device that often.", fixes: ["wording", "expand", "manual"], scope: { perVisit: "all" } };
+  }
+
+  // How many devices.
+  const counts = new Set(routes.flatMap((r) => [r.total, r.existing, r.added, r.replaced, Math.round(r.coverage.perVisit), ...r.coverage.groups]).filter((n) => n > 0));
+  for (const f of of("devices")) {
+    const own = routes.filter((r) => r.key === f.device);
+    if (own.length ? !own.some((r) => [r.total, r.existing, r.added, r.replaced, Math.round(r.coverage.perVisit), ...r.coverage.groups].includes(f.count)) : !negative && !counts.has(f.count)) {
+      const have = (own.length ? own : routes).map((r) => `${num(r.total)} ${r.noun}`).join(" and ") || "no devices";
+      return { kind: "count", title: "Device count doesn't match", source: q.source("devices"), consequence: `The quote has ${have}. This says ${num(f.count)} ${deviceNoun(f.device, f.count)}.`, fixes: ["wording", "expand", "manual"], scope: { device: f.device, total: f.count } };
+    }
+  }
+
+  // Existing devices are serviced, not installed.
+  const known = routes.length > 0 && routes.every((r) => r.lines.every((e) => e.status));
+  if (known && !negative && routes.every((r) => !r.added && !r.replaced) && INSTALLS.test(s) && /\b(?:stations?|devices?|traps?|equipment)\b/i.test(s) && !/\binstalled\b/i.test(s)) return { kind: "install", title: "Installation is described", source: q.source("devices") || q.source("new_equipment"), consequence: "The devices are already on site. No purchase or installation is on the quote.", fixes: ["wording", "expand"], scope: {} };
+
+  // The schedule.
+  for (const f of of("cadence")) {
+    if (negative || COMPARES.test(s)) continue;
+    if (!q.programs.some((x) => sameCadence(x.pr.frequency, f.frequency))) return { kind: "schedule", title: "Schedule doesn't match the quote", source: q.source("cadence"), consequence: `The quote is ${[...new Set(q.programs.map((x) => frequencyLabel(x.pr.frequency).toLowerCase()))].join(" and ")}. This says ${frequencyLabel(f.frequency).toLowerCase()}.`, fixes: ["wording", "expand", "manual"], scope: { frequency: f.frequency } };
+  }
+  return null;
+}
+
+// ───────────────────────── Sentences of the document ─────────────────────────
+
+const unique = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
+
+export function blockTexts(b: StoryBlock): string[] {
+  switch (b.kind) {
+    case "heading":
+      return [b.title, b.accent, b.lead];
+    case "label":
+    case "paragraph":
+    case "note":
+      return [b.text];
+    case "callout":
+      return [b.title, b.text, b.emphasis];
+    case "checks":
+    case "steps":
+      return [b.title, ...b.items.flatMap((i) => [i.title, i.body])];
+    case "darkColumns":
+      return [b.title, ...b.columns.flatMap((i) => [i.title, i.body])];
+    case "stats":
+      return [b.title, ...b.stats.map((x) => `${x.value} ${x.label}`)];
+    case "scope":
+      return b.cards.flatMap((c) => [c.eyebrow, c.title, ...c.bullets]);
+    case "bigNumber":
+      return [b.title, `${b.value} ${b.caption}`, b.text];
+    case "charge":
+      return [b.title, b.text];
+    case "twoLists":
+      return [...b.left.items, ...b.right.items.map((x) => (NEG.test(x) ? x : `Not included: ${x}`))];
+    case "priceStrip":
+      return [b.note ?? ""];
+    case "photo":
+      return [b.caption, b.finding];
+    default:
+      return [];
+  }
+}
+
+/** Everything the customer will read, one statement at a time. */
+export function documentSentences(p: Proposal): string[] {
+  const classic = (p.document.options.layout ?? "story") === "classic";
+  const out: string[] = [];
+  if (!classic) {
+    const { hero: h, blocks } = storyOf(p);
+    out.push(h.eyebrow, h.title, h.subtitle, h.tagline, ...h.stats.map((s) => `${s.value} ${s.label}`));
+    for (const b of blocks) if (b.role !== "guarantee") out.push(...blockTexts(b).flatMap(splitSentences));
+  } else
+    for (const s of p.document.sections)
+      if (s.enabled && s.type !== "triple_guarantee") {
+        const not = s.type === "exclusions" ? (x: string) => (NEG.test(x) ? x : `Not included: ${x}`) : (x: string) => x;
+        out.push(s.headline, s.headlineAccent, ...splitSentences(s.body).map(not), ...s.items.flatMap((i) => [i.title, ...splitSentences(i.body)]).map(not), ...splitSentences(s.callout));
+      }
+  return unique(out);
+}
+
+/** The text of a finished PDF as statements. Bullets and headings are separate; wrapped lines are joined. */
+export function pdfSentences(text: string): string[] {
+  return unique(
+    text
+      .replace(/-\s*\n\s*/g, "-")
+      .split(/[•▪●]|\n\s*\n/)
+      .flatMap((x) => splitSentences(x.replace(/\s+/g, " "))),
+  );
+}
+
+// ───────────────────────── Accepted terms against the job ─────────────────────────
+
+export function termLabel(t: QuoteTerm): string {
+  const money = t.cents != null ? formatMoney(t.cents).replace(/\.00$/, "") : "";
+  switch (t.kind) {
+    case "devices":
+      return `${num(t.count ?? 0)} ${t.status ? `${t.status} ` : ""}${deviceNoun(t.device ?? "device", t.count ?? 2)}`;
+    case "coverage":
+      return t.share === 1 ? "Every device at every visit" : t.groups ? `${t.groups.join(", then ")} at each visit in turn` : t.count ? `${num(t.count)} at each visit` : "A share of the route at each visit";
+    case "cover_all":
+      return `Every device ${t.every?.n === 1 ? `once per ${t.every.unit}` : `every ${t.every?.n} ${t.every?.unit}s`}`;
+    case "cadence":
+      return frequencyLabel(t.frequency ?? { kind: "monthly" });
+    case "term":
+      return `${t.count} months`;
+    case "price":
+      return t.state === "unknown" ? `${money}, not placed yet` : `${money} ${t.unit === "visit" ? "per visit" : t.unit === "month" ? "per month" : t.unit === "project" ? "for the job" : t.phase === "equipment" ? "for equipment, once" : `once${t.text ? ` for ${t.text.toLowerCase()}` : ""}`}`;
+    case "initial_fee":
+      return t.state === "waived" ? "Initial charge waived" : t.state === "included" ? "Initial service included" : "No initial charge";
+    case "equipment_fee":
+      return t.state === "included" ? "Equipment included" : t.state === "waived" ? "Equipment charge waived" : "No equipment charge";
+    case "extra_fees":
+      return "No additional fees";
+    case "installation":
+      return t.state === "included" ? "Installation included" : t.state === "excluded" ? "No installation" : "Installation only";
+    case "recurring_service":
+      return "No recurring service";
+    case "monthly_charge":
+      return "No monthly charge";
+    case "new_equipment":
+      return "No new equipment";
+    case "interior":
+      return "No interior service";
+    case "site_size":
+      return "Leave out the building size";
+    default:
+      return t.text ?? "";
+  }
+}
+
+function jobConflict(q: QuoteFacts, t: QuoteTerm): { found: string; consequence: string } | null {
+  const p = q.p;
+  const programs = t.programId ? q.programs.filter((x) => x.pr.id === t.programId) : q.programs;
+  if (!programs.length) return null;
+  const routes = programs.flatMap((x) => x.routes);
+  const charges = q.charges.filter((c) => (!t.programId || c.programId === t.programId) && c.phase !== "option");
+  switch (t.kind) {
+    case "devices": {
+      const own = routes.filter((r) => r.key === t.device);
+      const n = own.reduce((a, r) => a + (t.status === "existing" ? (r.lines.every((e) => e.status) ? r.existing : r.total) : t.status === "new" ? r.added || r.total : t.status === "replacement" ? r.replaced : r.total), 0);
+      return n === t.count ? null : { found: n ? `${num(n)} ${deviceNoun(t.device ?? "device", n)} on the job` : "None on the job", consequence: "Labor, equipment and the document would be based on the wrong count." };
+    }
+    case "coverage": {
+      const r = routes.find((x) => !t.device || x.key === t.device);
+      if (!r || programs.every((x) => x.once)) return null;
+      const want = t.share ? r.total * t.share : t.groups ? t.groups.reduce((a, b) => a + b, 0) / t.groups.length : (t.count ?? r.total);
+      return Math.abs(r.coverage.perVisit - Math.min(want, r.total)) < 0.51 ? null : { found: `${num(Math.round(r.coverage.perVisit))} at each visit on the job`, consequence: "Visit labor would be planned for a different number of devices." };
+    }
+    case "cadence":
+      return programs.some((x) => t.frequency && sameCadence(x.pr.frequency, t.frequency)) ? null : { found: `The job is ${frequencyLabel(programs[0].pr.frequency).toLowerCase()}`, consequence: "Visits, revenue and labor would all be counted wrong." };
+    case "term": {
+      const months = programs[0].pr.termMonths ?? p.document.options.contractMonths;
+      return months === t.count ? null : { found: `The job uses ${months} months`, consequence: "Totals over the agreement would be wrong." };
+    }
+    case "price": {
+      if (t.state === "unknown") return { found: "Not on the quote yet", consequence: "This amount needs a decision before the proposal can go out." };
+      if (t.text === "each") return null;
+      const units: (string | undefined)[] = t.unit === "project" ? ["project", "once"] : [t.unit];
+      return charges.some((c) => c.cents === t.cents && units.includes(c.unit)) ? null : { found: charges.length ? charges.map((c) => `${formatMoney(c.cents)} ${UNIT_LABEL[c.unit]}`).join(", ") : "No price on the job", consequence: "The customer would be charged a different amount." };
+    }
+    case "initial_fee": {
+      const c = charges.find((x) => x.phase === "initial" && x.unit !== "project");
+      return c ? { found: `${formatMoney(c.cents)} initial charge on the job`, consequence: "The customer would be billed for something you ruled out." } : null;
+    }
+    case "equipment_fee": {
+      const c = charges.find((x) => x.phase === "equipment");
+      return c ? { found: `${formatMoney(c.cents)} for equipment on the job`, consequence: "The customer would be billed for something you ruled out." } : null;
+    }
+    case "extra_fees": {
+      const c = charges.find((x) => x.phase === "extra");
+      return c ? { found: `${formatMoney(c.cents)} for ${c.label.toLowerCase()}`, consequence: "You said there are no additional fees." } : null;
+    }
+    case "recurring_service":
+      return programs.some((x) => !x.once) ? { found: `${programs.find((x) => !x.once)!.pr.name} still repeats`, consequence: "The customer would be quoted ongoing service you ruled out." } : null;
+    case "monthly_charge": {
+      const c = charges.find((x) => x.unit === "month");
+      return c ? { found: `${formatMoney(c.cents)} per month on the job`, consequence: "You ruled out a monthly charge." } : null;
+    }
+    case "new_equipment":
+      return routes.some((r) => r.lines.every((e) => e.status) && (r.added || r.replaced)) ? { found: "New devices are on the job", consequence: "Equipment would be bought and installed that nobody asked for." } : null;
+    case "installation":
+      return t.state === "excluded" && routes.some((r) => r.lines.every((e) => e.status) && (r.added || r.replaced)) ? { found: "New devices are on the job", consequence: "Installation was ruled out." } : null;
+    case "interior":
+      return routes.some((r) => r.location === "interior") || programs.some((x) => x.pr.zones.some((z) => z.interior)) ? { found: "Interior devices or areas are on the job", consequence: "Interior work was ruled out." } : null;
+    case "site_size":
+      return p.property.squareFeet != null ? { found: `${num(p.property.squareFeet)} square feet is on file`, consequence: "It could be printed in the document." } : null;
+    default:
+      return null;
+  }
+}
+
+// ───────────────────────── Accepted terms in the finished text ─────────────────────────
+
+const FREQ_WORDS: Partial<Record<FrequencySpec["kind"], RegExp>> = {
+  weekly: /\bweekly\b|\b(?:every|each|per|a) week\b/i,
+  biweekly: /\bevery (?:two|2|other) weeks?\b|\bbi-?weekly\b/i,
+  twice_monthly: /\btwice[- ](?:monthly|a month|per month|each month)\b|\b(?:two|2) (?:scheduled |service )?visits? (?:a|per|each|every) month\b|\b(?:second|both) visits? each month\b|\bfirst visit each month\b/i,
+  monthly: /\bmonthly\b|\b(?:every|each|per|once a) month\b/i,
+  bimonthly: /\bevery (?:other|two|2) months?\b|\bbi-?monthly\b/i,
+  quarterly: /\bquarterly\b|\bevery (?:three|3) months\b|\b(?:four|4) times a year\b/i,
+  semiannual: /\bsemi-?annual\w*\b|\btwice (?:a|per) year\b|\btwice[- ]yearly\b|\bevery (?:six|6) months\b/i,
+  annual: /\bannual\w*\b|\byearly\b|\b(?:once|1 time) a year\b/i,
+  five_day_weekly: /\bfive days (?:a|per) week\b/i,
+  one_time: /\bone[- ]time\b|\bproject\b/i,
+};
+const STOP = new Set("the and for with that this from after each every will our your are was were has have been any all into over per its their they them then than not".split(" "));
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w));
+/** Same meaning, allowing for "documented" against "document". */
+const covers = (text: string, wanted: string, share = 0.6) => {
+  const w = words(wanted);
+  if (!w.length) return true;
+  const t = text.toLowerCase();
+  return w.filter((x) => t.includes(x.slice(0, Math.max(4, x.length - 3)))).length / w.length >= share;
+};
+const countIn = (text: string, n: number, noun: RegExp) => new RegExp(`\\b${num(n).replace(/,/g, ",?")}\\b[^.•]{0,60}?${noun.source}`, "i").test(text) || new RegExp(`${noun.source}[^.•]{0,40}?\\b${num(n).replace(/,/g, ",?")}\\b`, "i").test(text);
+const nounOf = (device?: string) => (device === "station" ? /\bstations?\b/ : device === "tin_cat" ? /\b(?:tin\s?cats?|traps?)\b/ : device === "fly_light" ? /\blight traps?\b/ : device === "glue_board" ? /\bmonitors?\b/ : new RegExp(`\\b${(device ?? "device").replace(/[^a-z0-9 ]/g, "").replace(/s$/, "")}s?\\b`));
+
+function inDocument(q: QuoteFacts, t: QuoteTerm, text: string): "ok" | "missing" | "not_needed" {
+  const has = (re: RegExp) => (re.test(text) ? "ok" : "missing");
+  const pr = q.programs.find((x) => x.pr.id === t.programId) ?? q.programs[0];
+  switch (t.kind) {
+    case "devices":
+      return countIn(text, t.count ?? 0, nounOf(t.device)) ? "ok" : "missing";
+    case "coverage":
+    case "cover_all": {
+      const r = pr?.routes.find((x) => !t.device || x.key === t.device);
+      if (!r || pr.once) return "not_needed";
+      if (!r.coverage.rotates) return has(/\b(?:at|on|during|each|every|per)\s+(?:each\s+|every\s+)?visits?\b/i);
+      const per = [...new Set(r.coverage.groups)];
+      return per.every((n) => new RegExp(`\\b(?:remaining\\s+|other\\s+)?${num(n)}\\b[^.•]{0,80}?\\bvisits?\\b`, "i").test(text)) ? "ok" : "missing";
+    }
+    case "cadence":
+      if (t.frequency?.kind === "custom") {
+        const per = t.frequency.customPerMonth;
+        const said = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"][per ?? 0];
+        return per ? has(new RegExp(`\\b(?:${per}${said ? `|${said}` : ""})\\s+(?:scheduled\\s+|service\\s+)?(?:visits?|times)\\s+(?:a|per|each|every)\\s+month\\b`, "i")) : text.toLowerCase().includes(frequencyLabel(t.frequency).toLowerCase()) ? "ok" : "missing";
+      }
+      return t.frequency?.kind === "seasonal" ? has(/\bseason|\bthrough\b/i) : FREQ_WORDS[t.frequency?.kind ?? "monthly"] ? has(FREQ_WORDS[t.frequency?.kind ?? "monthly"]!) : "ok";
+    case "term":
+      return has(new RegExp(`\\b${t.count}[- ]months?\\b`, "i"));
+    case "price":
+      return t.state === "unknown" || t.text === "each" ? "not_needed" : has(new RegExp(`\\$\\s?${num(Math.trunc((t.cents ?? 0) / 100)).replace(/,/g, ",?")}${(t.cents ?? 0) % 100 ? `\\.${String((t.cents ?? 0) % 100).padStart(2, "0")}` : "(?:\\.00)?"}(?![\\d,.]*\\d)`));
+    case "initial_fee":
+      return has(/\bno (?:separate )?(?:initial|set-?up)\b|\binitial (?:charge|service|visit) is (?:waived|included)\b|\bno (?:additional|other) (?:charges?|fees?)\b/i);
+    case "equipment_fee":
+      return t.state === "included" ? has(/\bequipment\b[^.•]{0,60}\binclud|\binclud\w*\b[^.•]{0,60}\bequipment\b/i) : has(/\bno (?:separate )?(?:[\w-]+ (?:charge )?(?:or|and) (?:no )?)?equipment (?:charge|fee|cost)\b/i);
+    case "installation":
+      return t.state === "included" ? has(/\binstall\w*\b[^.•]{0,60}\binclud|\binclud\w*\b[^.•]{0,80}\binstall/i) : "not_needed";
+    case "interior":
+      return has(/\binterior\b[^.•]{0,80}\bnot included\b|\bexterior only\b|\bno interior\b/i);
+    case "record":
+    case "instruction":
+      return covers(text, t.text ?? "") ? "ok" : "missing";
+    case "concern":
+      return covers(text, t.text ?? "", 0.5) ? "ok" : "missing";
+    default:
+      return "not_needed";
+  }
+}
+
+/** Missing these holds up a finished document; the rest are worth a look. */
+const MANDATORY = new Set<QuoteTerm["kind"]>(["devices", "coverage", "cover_all", "cadence", "price", "record"]);
+
+export function matchReport(p: Proposal, opts: { pdfText?: string | null; mentioned?: Set<number> } = {}): MatchReport {
+  const q = quoteFacts(p, opts.mentioned ?? mentionedAmounts(p));
+  const findings: Finding[] = [];
+  const add = (f: Omit<Finding, "id">) => {
+    const id = `${f.where}:${hashOf(`${f.title}|${f.source}|${f.sentence ?? f.found}`)}`;
+    if (!findings.some((x) => x.id === id || (f.sentence && x.sentence === f.sentence))) findings.push({ id, ...f });
+  };
+  const text = opts.pdfText?.trim() ? opts.pdfText.replace(/\s+/g, " ") : null;
+
+  const requirements: Requirement[] = termsOf(p).map((t) => {
+    const bad = jobConflict(q, t);
+    if (bad) add({ severity: "fail", title: t.kind === "price" && t.state === "unknown" ? "A price needs a decision" : `Not on the job as you asked: ${termLabel(t).toLowerCase()}`, source: t.source, found: bad.found, consequence: bad.consequence, where: "job", fixes: t.kind === "price" && t.state === "unknown" ? ["answer"] : ["refresh", "manual"], programId: t.programId });
+    const doc = text ? inDocument(q, t, text) : "not_checked";
+    if (doc === "missing") add({ severity: MANDATORY.has(t.kind) ? "fail" : "warn", title: t.kind === "coverage" || t.kind === "cover_all" ? "The rotation is missing from the document" : `Missing from the document: ${termLabel(t).toLowerCase()}`, source: t.source, found: "The finished PDF doesn't say this.", consequence: t.kind === "coverage" || t.kind === "cover_all" ? "The customer could expect every device at every visit." : t.kind === "record" ? "The customer asked for it and could think it was left out." : "The customer won't see something you agreed.", where: "document", fixes: ["wording", "manual"], programId: t.programId });
+    return { id: t.id, label: termLabel(t), source: t.source, state: t.state, job: bad ? "conflict" : "ok", document: doc };
+  });
+
+  const clash = coverageConflict(p);
+  if (clash) add({ severity: "fail", title: "The rotation numbers don't add up", source: q.source("coverage") || q.source("cover_all"), found: clash, consequence: "The promise can't be kept with this many visits.", where: "job", fixes: ["answer", "manual"] });
+
+  // Sentences the customer will read.
+  const check = (s: string, scope: "all" | "strict") => {
+    const c = sentenceConflict(q, s, scope);
+    if (!c) return;
+    const { kind, severity, ...rest } = c;
+    void kind;
+    add({ severity: severity ?? "fail", ...rest, found: `“${clip(s)}”`, sentence: s, where: "document" });
+  };
+  documentSentences(p).forEach((s) => check(s, "all"));
+  if (opts.pdfText?.trim()) pdfSentences(opts.pdfText).forEach((s) => check(s, "strict"));
+
+  // The same charge printed more than once reads as two fees.
+  if (text)
+    for (const c of q.charges.filter((x) => x.phase !== "option")) {
+      const same = q.charges.filter((x) => x.cents === c.cents).length;
+      const amount = formatMoney(c.cents);
+      const re = new RegExp(`\\$\\s?${amount.slice(1).replace(/\.00$/, "").replace(/,/g, ",?").replace(".", "\\.")}(?:\\.00)?(?![\\d,.]*\\d)`, "g");
+      const n = [...text.matchAll(re)].length;
+      if (n > same) add({ severity: "warn", title: "A charge is printed more than once", source: q.source("price"), found: `${amount} appears ${n} times`, consequence: "It can look like a second fee.", where: "document", fixes: ["wording", "manual"], programId: c.programId });
+    }
+
+  // A calculated price nobody confirmed is fine in a draft but can't go out. In a proposal built step
+  // by step, the Pricing step is that confirmation.
+  const written = p.templateUsed === "quick_build" || p.templateUsed === "proposal_engine";
+  for (const c of written ? q.charges.filter((x) => !x.confirmed) : []) add({ severity: "fail", title: "A calculated price isn't confirmed", source: "", found: `${formatMoney(c.cents)} ${UNIT_LABEL[c.unit]}${p.programs.length > 1 ? ` for ${p.programs.find((x) => x.id === c.programId)?.name ?? c.label}` : ""}`, consequence: "It was worked out from time on site. Confirm it or set your own before the proposal goes out.", where: "estimate", fixes: ["answer"], programId: c.programId });
+
+  const order = (f: Finding) => (f.severity === "fail" ? 0 : 1);
+  findings.sort((a, b) => order(a) - order(b));
+  return { requirements, findings, checkedPdf: !!text };
+}
+
+/** Anything here must be settled before the proposal is marked ready, approved, downloaded as final or shared. */
+export const blockers = (r: MatchReport): Finding[] => r.findings.filter((f) => f.severity === "fail");
+
+/** Amounts the rep gave in the conversation or the accepted terms. A comparison may repeat them. */
+export function mentionedAmounts(p: Proposal): Set<number> {
+  const texts = [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => t.source)];
+  return new Set(texts.flatMap((t) => [...t.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s?(?:dollars|bucks)\b/gi)].map((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100))));
+}
+
+/** Accepted terms that apply to a program, as short lines for Claude and for the checks. */
+export const acceptedLines = (p: Proposal): string[] =>
+  termsOf(p)
+    .filter((t) => t.state !== "unknown")
+    .map((t) => {
+      const pr = p.programs.length > 1 && t.programId ? p.programs.find((x) => x.id === t.programId) : null;
+      return `${pr ? `${pr.name}: ` : ""}${termLabel(t)}${t.source ? ` (“${clip(t.source, 160)}”)` : ""}`;
+    });

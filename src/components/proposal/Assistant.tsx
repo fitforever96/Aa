@@ -10,7 +10,8 @@ import { IntakePreview } from "@/components/IntakePreview";
 import { useToast } from "@/components/shell/Toast";
 import { parseCommand, parseIntake, type IntakeExtraction } from "@/lib/commands/parse";
 import { applyOps, categorize, describeOp, requiresApproval, type Op } from "@/lib/commands/ops";
-import { aiFetch, useAIStatus, useSettings } from "@/lib/client";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
+import { aiFetch, useEngine, useSettings } from "@/lib/client";
 import { aiRewrite, templateRegenerate } from "@/lib/aiActions";
 import { generateSection, type WriterContext } from "@/lib/writer/generate";
 import { applyIntake } from "@/lib/templates";
@@ -28,7 +29,9 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
   const toast = useToast();
   const settings = useSettings();
   const capabilities = useLiveQuery(() => db().capabilities.toArray(), []);
-  const ai = useAIStatus();
+  const engine = useEngine();
+  /** The app reads and writes by itself only when Require Claude was switched off and Claude is not there. */
+  const claude = engine.ready || engine.required;
   const [text, setText] = useState("");
   const [ops, setOps] = useState<Op[]>([]);
   const [intake, setIntake] = useState<IntakeExtraction | null>(null);
@@ -70,7 +73,7 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
     const r = parseCommand(text);
     if (r.intake) setIntake(r.intake);
     setOps(r.ops);
-    if (!r.understood) setExplanation(ai?.configured ? "I couldn’t map that to a structured change offline. Try “Interpret with AI”." : "I couldn’t map that to a structured change. Try phrasing like “Change service to twice monthly” or “Add an IPM page”.");
+    if (!r.understood) setExplanation("I couldn’t map that to a structured change. Try phrasing like “Change service to twice monthly” or “Add an IPM page”.");
   };
 
   const apply = async () => {
@@ -115,14 +118,14 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
             out.push(`Added section: ${op.sectionType.replace(/_/g, " ")}.`);
           } else if (op.op === "rewrite" || op.op === "condense") {
             const instruction = op.op === "condense" ? `Condense the proposal to about ${op.maxPages} pages. Tighten wording and shorten cards. Do not omit essential scope, exclusions, responsibilities or pricing.` : op.instruction;
-            if (ai?.configured && settings?.ai.consent) {
+            if (claude) {
               const w = await aiRewrite(next, settings, { instruction, target: op.op === "rewrite" ? op.target : "all", allowContractual: false });
               next = w.proposal;
               out.push(`AI revised ${w.changed.length} section(s); pricing and scope unchanged.${w.skipped.length ? ` Protected sections skipped: ${w.skipped.length}.` : ""}`, ...w.notes);
             } else if (op.op === "rewrite") {
               const w = templateRegenerate(next, ctx, op.target);
               next = w.proposal;
-              out.push(`Regenerated ${w.changed.length} section(s) with the offline writer (AI not available).`);
+              out.push(`Rewrote ${w.changed.length} section(s) with the offline writer. Claude was not used.`);
             } else {
               next = structuredClone(next);
               const optional = ["reporting_capability", "documentation", "program_objectives", "review_milestones", "property_assessment", "service_methodology", "photos", "floor_plans"];
@@ -153,8 +156,8 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
       <div className="space-y-3">
         <VoiceInput value={text} onChange={setText} rows={3} placeholder="e.g. Change service to twice monthly · Add an IPM page · Show me the price at $180 an hour · Keep pricing exactly the same but give me a stronger executive overview" />
         <div className="flex flex-wrap gap-2">
-          <button className="btn-secondary" disabled={!text.trim() || !!busy} onClick={() => interpret(false)}><Wand2 size={16} /> Interpret</button>
-          {ai?.configured && <button className="btn-ghost" disabled={!text.trim() || !!busy} onClick={() => interpret(true)}>{busy === "ai" ? <Spinner /> : <Sparkles size={16} />} Interpret with AI</button>}
+          <button className="btn-secondary" disabled={!text.trim() || !!busy || (claude && !engine.ready)} onClick={() => interpret(claude)}>{busy === "ai" ? <Spinner /> : <Wand2 size={16} />} {busy === "ai" ? "Claude is reading" : "Interpret"}</button>
+          {claude && <ClaudeStatus engine={engine} className="text-[12.5px] text-ink3" />}
         </div>
         {explanation && <Callout>{explanation}</Callout>}
         {intake && (
@@ -200,7 +203,7 @@ export function Assistant({ open, onClose, ...props }: StepProps & { open: boole
             ))}
           </div>
         )}
-        <p className="text-[11.5px] text-ink3">Writing and design changes apply directly. Changes to pricing, equipment, frequency, guarantees, exclusions or contractual content always wait for your approval.{ai?.configured ? " “Interpret with AI” sends this instruction plus a short summary (program names, frequencies, equipment counts, section list) to the configured provider." : ""}</p>
+        <p className="text-[11.5px] text-ink3">Writing and design changes apply directly. Changes to pricing, equipment, frequency, guarantees, exclusions or contractual content always wait for your approval.{claude ? " Interpret sends this instruction and a short summary (program names, frequencies, equipment counts, section list) to Claude." : ""}</p>
       </div>
     </Sheet>
   );

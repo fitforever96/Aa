@@ -1,9 +1,13 @@
-import type { Proposal } from "./types";
+import type { Proposal, ProposalSection, SectionType } from "./types";
 import { customerPriceMap, priceProposal } from "./engine/pricing";
 import { diffPrices } from "./commands/ops";
-import { termsIssues } from "./commands/terms";
 import { formatMoney } from "./engine/money";
+import { overpromises, promisesResponseTime } from "./writer/promises";
 import { rotationCheck } from "./writer/rationale";
+import { commercialKey } from "./quote/key";
+import { termsOf } from "./quote/ledger";
+import { matchReport, mentionedAmounts, type Finding } from "./quote/match";
+import { storyOf } from "./story/resolve";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
 export type QCGroup = "financial" | "operational" | "legal" | "document" | "visual";
@@ -34,21 +38,26 @@ export function storyText(story: NonNullable<Proposal["story"]>): string {
     void _p;
     void _k;
     JSON.stringify(rest, (k, v) => {
-      if (typeof v === "string" && !["program", "part", "phase", "specialty", "line"].includes(k)) out.push(v);
+      if (typeof v === "string" && !["program", "part", "phase", "specialty", "line", "id", "programId", "lineId", "assetId", "role"].includes(k)) out.push(v);
       return v;
     });
   }
   return out.filter(Boolean).join("\n");
 }
 
-const SECTION_TEXT = (p: Proposal) => [
-  ...p.document.sections
-    .filter((s) => s.enabled)
-    .map((s) => ({ s, text: [s.eyebrow, s.headline, s.headlineAccent, s.body, s.callout, ...s.items.flatMap((i) => [i.title, i.body])].join("\n") })),
-  ...(p.story && (p.document.options.layout ?? "story") === "story"
-    ? [{ s: { id: "story", type: "custom", eyebrow: "Story", headline: "Proposal story", headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: p.story.source === "ai" ? "ai" : "template", sourceRefs: [], updatedAt: p.story.updatedAt } as Proposal["document"]["sections"][number], text: storyText(p.story) }]
-    : []),
-];
+/** Sections whose words reach the portrait document; the others only print in the classic layout. */
+const FEEDS_STORY: SectionType[] = ["custom", "triple_guarantee", "exclusions", "customer_responsibilities", "authorization"];
+
+/** The text the customer will read in the chosen layout. */
+const SECTION_TEXT = (p: Proposal) => {
+  const classic = (p.document.options.layout ?? "story") === "classic";
+  const sections = p.document.sections
+    .filter((s) => s.enabled && (classic || FEEDS_STORY.includes(s.type) || s.source !== "template"))
+    .map((s) => ({ s, text: [s.eyebrow, s.headline, s.headlineAccent, s.body, s.callout, ...s.items.flatMap((i) => [i.title, i.body])].join("\n") }));
+  if (classic) return sections;
+  const story = storyOf(p);
+  return [...sections, { s: { id: "story", type: "custom", eyebrow: "Story", headline: "Proposal text", headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: story.source === "ai" ? "ai" : "template", sourceRefs: [], updatedAt: story.updatedAt } as ProposalSection, text: storyText(story) }];
+};
 
 /**
  * Automated quality control. Every check listed here is actually executed against
@@ -63,45 +72,31 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   const texts = SECTION_TEXT(p);
   const all = texts.map((x) => x.text).join("\n");
 
-  const requested = p.programs.length === 1 ? p.programs[0].requested : undefined;
-  if (pdf?.text != null && requested && Object.keys(requested).length) {
-    const text = pdf.text;
-    const problems: string[] = [];
-    const q = requested;
-    if (q.cadence === "one_time" && /\b(?:per (?:completed service )?visit|recurring (?:service|charge)|monthly (?:service|charge)|initial setup)\b|\/\s*(?:visit|month)\b/i.test(text.replace(/\bno (?:recurring|monthly) (?:service|charge)s?/gi, "")))
-      problems.push("A one-time job contains ongoing or setup pricing.");
-    if (q.cadence === "twice_monthly" && !/\b(?:twice[ -]monthly|(?:two|2) visits (?:each|per|a) month|twice a month)\b/i.test(text))
-      problems.push("The PDF is missing the twice monthly schedule.");
-    if (q.exteriorOnly && /\b(?:tin cats?|interior (?:traps?|devices?|trapping))\b/i.test(text)) problems.push("Check excluded interior devices in the PDF.");
-    if (q.existing && /\binstall (?:all |\d+ )?(?:new |existing |exterior |bait )*stations?\b/i.test(text)) problems.push("The PDF promises installation of existing stations.");
-    if (q.stationCount && q.perVisit) {
-      const phrase = new RegExp(`\\b${q.perVisit}\\s+of\\s+(?:the\\s+)?${q.stationCount}\\b|\\b${q.perVisit} (?:exterior |bait )*stations (?:per|each) visit\\b`, "i");
-      if (!phrase.test(text) || new RegExp(`\\b${q.stationCount} (?:exterior |bait )*stations (?:per|each|every) visit`, "i").test(text.replace(phrase, "")))
-        problems.push(`Show ${q.perVisit} of ${q.stationCount} stations per visit in the PDF.`);
-    }
-    if (q.price && !Array.from(text.matchAll(/\$\s*([\d,]+(?:\.\d{1,2})?)/g)).some(m => Math.round(Number(m[1].replace(/,/g,""))*100) === q.price?.cents))
-      problems.push(`The PDF is missing the requested ${formatMoney(q.price.cents)} price.`);
-    add({ id:"terms_pdf", group:"document", label:"Instructions in customer PDF", status:problems.length ? "fail" : "pass", detail:problems.join(" ") || "Recognized terms checked against rendered PDF text." });
-  }
+  // ───── Matches your instructions ─────
+  const match = matchReport(p, { pdfText: pdf?.text });
+  const said = termsOf(p).length > 0;
+  const words = (f: Finding[]) => f.slice(0, 4).map((x) => `${x.title}: ${x.found}`).join(" ");
+  const verdict = (f: Finding[]): QCStatus => (f.some((x) => x.severity === "fail") ? "fail" : f.length ? "warn" : "pass");
+  const job = match.findings.filter((f) => f.where !== "document");
+  const doc = match.findings.filter((f) => f.where === "document");
+  if (said || job.length) add({ id: "terms_job", group: "operational", label: "Matches your instructions", status: verdict(job), detail: words(job) || `All ${match.requirements.length} accepted requirements are on the job and in the estimate.` });
+  if (said || doc.length) add({ id: pdf?.text != null ? "terms_pdf" : "terms_text", group: "document", label: pdf?.text != null ? "Instructions in the customer PDF" : "Instructions in the document text", status: verdict(doc), detail: words(doc) || (pdf?.text != null ? "Every accepted requirement was found in the finished PDF and nothing contradicts it." : "Nothing in the text contradicts the quote. The finished PDF is checked once it is made.") });
 
   // ───── Financial ─────
   if (p.approvedSnapshot) {
     const d = diffPrices(p.approvedSnapshot.prices, prices);
-    add({ id: "fin_approved", group: "financial", label: "Approved prices unchanged", status: d.length ? "fail" : "pass", detail: d.length ? `Changed since approval: ${d.join("; ")}` : `All ${Object.keys(prices).length} approved prices match the approval snapshot.` });
+    const moved = !d.length && !!p.approvedSnapshot.key && p.approvedSnapshot.key !== commercialKey(p);
+    add({ id: "fin_approved", group: "financial", label: "Approved quote unchanged", status: d.length || moved ? "fail" : "pass", detail: d.length ? `Changed since approval: ${d.join("; ")}` : moved ? "The scope, schedule or terms changed after approval. Approve the current version." : `All ${Object.keys(prices).length} approved prices match the approval snapshot.` });
   } else add({ id: "fin_approved", group: "financial", label: "Approved prices unchanged", status: "not_run", detail: "No approval snapshot yet. Approve the proposal to lock and track prices." });
 
   for (const r of results) {
     const prog = p.programs.find((x) => x.id === r.programId)!;
-    if (prog.requested && Object.keys(prog.requested).length) {
-      const issues = termsIssues(p, prog, r);
-      add({ id: `terms_${prog.id}`, group: "operational", label: "Matches your instructions", status: issues.length ? "fail" : "pass", detail: issues.join(" ") || "Recognized pricing and scope instructions match the quote." });
-    }
     if (r.recurring) {
       add({ id: `fin_rec_${prog.id}`, group: "financial", label: `${prog.name}: recurring rate`, status: r.recurring.finalCents > 0 ? "pass" : "fail", detail: r.recurring.finalCents > 0 ? `${formatMoney(r.recurring.finalCents)} ${r.billing?.customerLabel ?? ""}${r.recurring.locked ? " (locked)" : ""}` : "Recurring program has no recurring price." });
       const sum = r.recurring.components.reduce((s, c) => s + c.cents, 0);
       add({ id: `fin_math_${prog.id}`, group: "financial", label: `${prog.name}: arithmetic`, status: sum === r.recurring.calculatedCents ? "pass" : "fail", detail: sum === r.recurring.calculatedCents ? "Component lines sum exactly to the calculated price." : `Components sum ${formatMoney(sum)} ≠ calculated ${formatMoney(r.recurring.calculatedCents)}.` });
     }
-    const installs = prog.equipment.some((e) => e.installMinutesEach > 0 && e.quantity > 0);
+    const installs = prog.equipment.some((e) => e.quantity > 0 && (e.status ? e.status !== "existing" : e.installMinutesEach > 0)) && !termsOf(p).some((t) => t.kind === "initial_fee" || t.kind === "installation");
     add({ id: `fin_init_${prog.id}`, group: "financial", label: `${prog.name}: initial service charge`, status: r.initial.finalCents > 0 || !installs ? "pass" : "warn", detail: r.initial.finalCents > 0 ? `${formatMoney(r.initial.finalCents)} initial${r.initial.locked ? " (locked)" : ""}` : installs ? "Equipment installation is scoped but the initial charge is $0." : "No initial charge." });
     const badEquip = r.equipment.lines.filter((l) => l.unitPriceCents != null && l.totalCents !== l.unitPriceCents * l.quantity);
     add({ id: `fin_equip_${prog.id}`, group: "financial", label: `${prog.name}: equipment calculations`, status: r.equipment.unpriced.length ? "fail" : badEquip.length ? "fail" : "pass", detail: r.equipment.unpriced.length ? `No approved price: ${r.equipment.unpriced.join(", ")}` : r.equipment.lines.length ? `Equipment total ${formatMoney(r.equipment.totalCents)} verified (${r.equipment.lines.length} line${r.equipment.lines.length > 1 ? "s" : ""}).` : "No billable equipment." });
@@ -117,7 +112,8 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   const unapprovedSpec = p.specialtyItems.filter((s) => !s.approved);
   if (p.specialtyItems.length) add({ id: "fin_spec", group: "financial", label: "Specialty prices approved", status: unapprovedSpec.length ? "warn" : "pass", detail: unapprovedSpec.length ? `Not yet approved: ${unapprovedSpec.map((s) => s.name).join(", ")}` : "All specialty prices approved." });
 
-  const allowed = new Set(Object.values(prices));
+  // An amount the rep gave for comparison ("discounted from $188") may appear; anything else must be on the quote.
+  const allowed = new Set([...Object.values(prices), ...mentionedAmounts(p)]);
   const strays: string[] = [];
   for (const { s, text } of texts) {
     for (const m of text.matchAll(/\$\s?([\d,]+(?:\.\d{2})?)/g)) {
@@ -147,16 +143,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
     if (/\bweekly\b/.test(t) && !/bi-?weekly/.test(t) && !kinds.has("weekly") && !kinds.has("five_day_weekly") && s.type !== "portfolio_schedules") freqMismatch.push(`“${s.headline}” mentions weekly service`);
   }
   add({ id: "op_freq_text", group: "operational", label: "Frequencies in text match the program", status: freqMismatch.length ? "warn" : "pass", detail: freqMismatch.length ? freqMismatch.join("; ") : "Narrative frequencies are consistent with program data." });
-  const qtyMismatch: string[] = [];
-  for (const { s, text } of texts)
-    for (const m of text.matchAll(/(\d[\d,]*)\s+(tin cats?|exterior (?:rodent )?(?:bait )?stations?)/gi)) {
-      const n = Number(m[1].replace(/,/g, ""));
-      const isTin = /tin/i.test(m[2]);
-      const actual = p.programs.flatMap((x) => x.equipment).filter((e) => (isTin ? /tin cat/i.test(e.name) : e.location === "exterior")).reduce((a, e) => a + e.quantity + (e.reserveQuantity || 0), 0);
-      if (n !== actual) qtyMismatch.push(`${m[0]} in “${s.headline}” (data: ${actual})`);
-    }
-  add({ id: "op_qty_text", group: "operational", label: "Equipment counts in text match allocations", status: qtyMismatch.length ? "fail" : "pass", detail: qtyMismatch.length ? qtyMismatch.join("; ") : "No conflicting equipment counts in narrative." });
-  const rotationClaims = texts.filter(({ text }) => /rotation|every apartment|each apartment/i.test(text));
+  const rotationClaims = texts.filter(({ text }) => /every apartment|each apartment|apartment rotation/i.test(text));
   const hasRotationData = p.programs.some((x) => x.apartmentsPerVisit) || p.portfolioSchedules.length > 0;
   add({ id: "op_rotation", group: "operational", label: "Rotation claims supported", status: rotationClaims.length && !hasRotationData ? "warn" : "pass", detail: rotationClaims.length && !hasRotationData ? "Text describes an apartment rotation but no apartments-per-visit or schedule is defined." : "Rotation statements are backed by program data or absent." });
   const rot = p.programs.map((x) => rotationCheck(p.property, x)).find(Boolean);
@@ -178,15 +165,13 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   add({ id: "lg_guarantee", group: "legal", label: "Guarantee statements supported", status: guaranteeMentions.length ? "warn" : "pass", detail: guaranteeMentions.length ? `Guarantee language outside the guarantee section: ${guaranteeMentions.map((x) => x.s.headline).join(", ")}. Confirm it matches the controlling agreement.` : gSection ? "Guarantee appears only in the configurable guarantee section with agreement-control disclaimer." : "No guarantee language." });
   if (gSection) add({ id: "lg_guarantee_verify", group: "legal", label: "Triple Guarantee terms verified", status: "warn", detail: "Confirm current Triple Guarantee terms at orkin.com/commercial and that this customer’s agreement includes them." });
   // Master memory §14/§30: no fixed response times anywhere, including the guarantee section.
-  const responseRe = /(within\s+(\d+|two|twenty-four|one)\s*(hours?|hrs?|minutes?|business days?|days?))|(\d+[-\s]hour\s+(response|on-site|onsite))|(\b2\s*[x×]\s*24\b)|same[-\s]day|24\/7|(on-?site\s+(representative|response|technician)?.{0,30}\b(within|in)\s+\d+)/i;
-  const responseTimes = texts.filter(({ text }) => responseRe.test(text));
+  const responseTimes = texts.filter(({ text }) => promisesResponseTime(text));
   add({ id: "lg_response", group: "legal", label: "No invented response times", status: responseTimes.length ? "fail" : "pass", detail: responseTimes.length ? `Response-time commitments found in: ${responseTimes.map((x) => x.s.headline || x.s.type).join(", ")}. Use only terms from the executed agreement; the 24-hour on-site language was specifically rejected.` : "No response-time promises in proposal text." });
-  const overRe = /\b(eradicat\w*|pest[-\s]free|eliminat\w*\s+(all|every)|guarantee[sd]?\s+(elimination|eradication|results|compliance|infection)|permanent(ly)?\s+(eliminat\w*|resolv\w*|solv\w*)|prevent(s)?\s+(all|every)\s+infest\w*|ensures?\s+(regulatory\s+|food[-\s]safety\s+)?compliance|unlimited\s+(free\s+)?(service|treatment|callbacks?)|unconditional\s+refund|increase[sd]?\s+(property\s+value|occupancy))\b/gi;
-  const over = [...new Set(all.match(overRe) ?? [])];
+  const over = overpromises(all);
   add({ id: "lg_overpromise", group: "legal", label: "No guaranteed outcomes or overpromises", status: over.length ? "fail" : "pass", detail: over.length ? `Remove or qualify: ${over.join(", ")}` : "No eradication, compliance, refund or unlimited-service promises." });
   const startRe = /anticipated start|will (begin|commence) on|start date of|commencing on/i;
   if (startRe.test(all)) add({ id: "lg_start", group: "legal", label: "Start-date language", status: "warn", detail: "Proposal states a start date. Include only an approved date; remove anticipated-start language when procurement requests it." });
-  const labelClaims = all.match(/\b(100% (safe|effective)|completely safe|non-toxic|eliminates? all|odorless|pet[-\s]safe|child[-\s]safe|organic|green)\b/gi);
+  const labelClaims = all.match(/\b(100% (safe|effective)|completely safe|non-toxic|eliminates? all|odorless|pet[-\s]safe|child[-\s]safe|organic(?!\s+(?:build[- ]?up|matter|debris|material|residue|waste))|green)\b/gi);
   add({ id: "lg_label", group: "legal", label: "Claims requiring product-label verification", status: labelClaims ? "warn" : "pass", detail: labelClaims ? `Verify against current EPA labels: ${[...new Set(labelClaims)].join(", ")}` : "No safety/efficacy claims requiring label verification." });
   const wildlife = p.programs.some((x) => x.services.includes("wildlife") || x.services.includes("bird"));
   const wildMethods = all.match(/\b(relocat\w*|round-?ups?|egg\s+(oiling|addling|treatment)|lethal|trap\w*\s+and\s+remov\w*|nest\s+removal)\b/gi);
@@ -203,9 +188,10 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   // ───── Writing standard (master memory §35) ─────
   const buzz = [...new Set(all.match(/\b(world-class|cutting-edge|unparalleled|best-in-class|state-of-the-art|industry-leading|second to none|unmatched)\b/gi) ?? [])];
   const dashes = (all.match(/—/g) ?? []).length;
+  const emoji = /\p{Extended_Pictographic}/u.test(all.replace(/[®©™]/g, ""));
   const bangs = (all.match(/!/g) ?? []).length;
   const comp = /\bcomprehensive\b/i.test(all + " " + p.title);
-  add({ id: "doc_style", group: "document", label: "Writing standard", status: buzz.length || dashes > 4 || bangs ? "warn" : "pass", detail: buzz.length || dashes > 4 || bangs ? [buzz.length ? `Avoid: ${buzz.join(", ")}` : "", dashes > 4 ? `${dashes} em dashes; use sparingly` : "", bangs ? "Remove exclamation marks" : ""].filter(Boolean).join(" · ") : "Direct, precise language; no buzzwords or decorative punctuation." });
+  add({ id: "doc_style", group: "document", label: "Writing standard", status: buzz.length || dashes > 4 || bangs || emoji ? "warn" : "pass", detail: buzz.length || dashes > 4 || bangs || emoji ? [emoji ? "Remove emojis" : "", buzz.length ? `Avoid: ${buzz.join(", ")}` : "", dashes > 4 ? `${dashes} em dashes; use sparingly` : "", bangs ? "Remove exclamation marks" : ""].filter(Boolean).join(" · ") : "Direct, precise language; no buzzwords or decorative punctuation." });
   if (comp) add({ id: "doc_comprehensive", group: "document", label: "“Comprehensive” claim", status: "warn", detail: "Use “comprehensive” only when the actual scope justifies it." });
   if (p.document.sections.some((x) => x.type === "authorization" && x.enabled)) add({ id: "doc_signature", group: "document", label: "Signature / authorization page", status: "warn", detail: "Included. Your standard is to add signature or authorization blocks only when requested." });
   if (p.kind === "government" || p.kind === "rfp") {
@@ -237,9 +223,9 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   return out;
 }
 
-/** Only material price/scope conflicts and customer leakage block export. Other QC remains advisory. */
+/** Only material price, scope and term conflicts and internal details block a customer copy. Everything else is advice. */
 export function exportConflicts(checks: QCCheck[]) {
-  return checks.filter(c => c.status === "fail" && (c.id.startsWith("terms_") || ["doc_internal_leak", "fin_text_prices", "op_qty_text"].includes(c.id)));
+  return checks.filter((c) => c.status === "fail" && (c.id.startsWith("terms_") || ["doc_internal_leak", "fin_text_prices"].includes(c.id)));
 }
 
 export function qcSummary(checks: QCCheck[]) {

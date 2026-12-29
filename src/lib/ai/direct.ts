@@ -3,7 +3,8 @@
 import type { Settings } from "../types";
 import { db } from "../db";
 import { GENERIC_STANDARD } from "./standard";
-import { AIHttpError, describeError, type AICtx } from "./engine";
+import type { AICtx } from "./engine";
+import { fault, type AIMeta, type Fault } from "./meta";
 
 /**
  * On-device ("direct") mode: the app calls Claude from this phone with Anthony's own
@@ -19,80 +20,78 @@ const TASKS = {
   "/api/ai/command": () => import("./tasks/command"),
   "/api/ai/extract": () => import("./tasks/extract"),
   "/api/ai/recommend": () => import("./tasks/recommend"),
-  "/api/ai/draft": () => import("./tasks/draft"),
   "/api/ai/story": () => import("./tasks/story"),
   "/api/ai/compose": () => import("./tasks/compose"),
   "/api/ai/lookup": () => import("./tasks/lookup"),
+  "/api/ai/negotiate": () => import("./tasks/negotiate"),
 } as const;
 
 export const MASTER_MEMORY_DOC_ID = "doc_master_memory";
 
-async function memory(): Promise<string> {
+async function memory(): Promise<{ text: string; kind: AIMeta["memory"] }> {
   const doc = await db().knowledge.get(MASTER_MEMORY_DOC_ID);
-  return doc?.text?.trim() || GENERIC_STANDARD;
+  const text = doc?.text?.trim();
+  return text ? { text, kind: "master" } : { text: GENERIC_STANDARD, kind: "generic" };
 }
 
-async function ctx(apiKey: string): Promise<AICtx> {
+async function ctx(apiKey: string, signal?: AbortSignal): Promise<AICtx & { calls: AIMeta[] }> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 300_000 });
-  return { client, model: DIRECT_MODEL, memory: await memory() };
+  // The SDK repeats a request only when no answer has started (busy, 5xx, no connection), so an
+  // answer that was already being written is never paid for twice behind the rep's back.
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 600_000 });
+  const m = await memory();
+  return { client, model: DIRECT_MODEL, memory: m.text, memoryKind: m.kind, provider: "direct", calls: [], signal };
 }
 
-export async function friendlyError(e: unknown): Promise<string> {
-  const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  if (e instanceof AIHttpError) return e.message;
-  if (e instanceof Anthropic.AuthenticationError) return "Claude rejected your API key. Check it in Settings › AI & Research.";
-  if (e instanceof Anthropic.PermissionDeniedError) return "Your Claude API key doesn't have access to this model.";
-  if (e instanceof Anthropic.RateLimitError) return "Claude is busy or your account hit its rate limit. Wait a minute and try again.";
-  if (e instanceof Anthropic.APIConnectionError || isNetworkFailure(e)) return CONNECTION_LOST;
-  if (e instanceof Anthropic.APIError) {
-    if (/credit balance|billing/i.test(e.message)) return "Your Anthropic account needs credits. Add billing at console.anthropic.com › Billing.";
-    if (e.status === 529 || /overloaded/i.test(e.message)) return "Claude is overloaded right now. Try again in a minute.";
-    // The API's own explanation (never contains proposal content) makes faults diagnosable.
-    return `Claude returned an error ${describeError(e)}`;
+export class DirectFault extends Error {
+  constructor(public fault: Fault) {
+    super(`${fault.message} ${fault.action}`.trim());
   }
-  return e instanceof Error ? e.message : "AI request failed.";
 }
 
-const CONNECTION_LOST = "The connection to Claude dropped. Keep the app open and the screen on while it writes (iPhone pauses the connection in the background), then try again.";
-
-/** Safari reports a dropped fetch as "Load failed"; other browsers as "Failed to fetch" / network errors. */
-function isNetworkFailure(e: unknown) {
-  return e instanceof TypeError && /load failed|failed to fetch|network/i.test(e.message);
-}
-
-/** Worth one automatic retry: dropped connections and temporary server trouble. */
-async function retryable(e: unknown): Promise<boolean> {
-  const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  if (e instanceof Anthropic.APIConnectionError || isNetworkFailure(e)) return true;
-  return e instanceof Anthropic.APIError && (e.status === undefined || e.status >= 500);
-}
-
-export async function runDirect<T>(path: string, body: unknown, settings: Settings): Promise<T> {
+export async function runDirect<T>(path: string, body: unknown, settings: Settings, signal?: AbortSignal): Promise<{ data: T; calls: AIMeta[] }> {
   const loader = TASKS[path as keyof typeof TASKS];
   if (!loader) throw new Error(`Unknown AI task ${path}`);
   const task = await loader();
   const parsed = task.Body.safeParse(body);
   if (!parsed.success) {
     const i = parsed.error.issues[0];
-    throw new Error(`This request couldn't be prepared for Claude (${i.path.join(".") || "request"}: ${i.message}).`);
+    throw new DirectFault(fault("request", `(${i.path.join(".") || "request"}: ${i.message})`));
   }
+  const c = await ctx(settings.ai.apiKey!, signal);
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (await task.run(await ctx(settings.ai.apiKey!), parsed.data as any)) as T;
+    const data = (await task.run(c, parsed.data as any)) as T;
+    return { data, calls: c.calls };
   } catch (e) {
-    throw Object.assign(new Error(await friendlyError(e)), { retryable: await retryable(e) });
+    const { classify } = await import("./classify");
+    throw new DirectFault(classify(e));
   }
 }
 
-/** Minimal request to confirm the key works and the account has credit. */
-export async function testKey(apiKey: string): Promise<string> {
+/** Is the key still accepted, and may it use the app's model? Free: no text is written. */
+export async function ping(apiKey: string): Promise<void> {
   try {
-    const c = await ctx(apiKey);
-    const m = await c.client.messages.create({ model: DIRECT_MODEL, max_tokens: 64, output_config: { effort: "low" }, messages: [{ role: "user", content: "Reply with the single word: ready" }] });
-    if (!m.content.some(b => b.type === "text" && /\bready\b/i.test(b.text))) throw new Error("The connection test did not receive a complete reply. Try again.");
-    return `Verified with ${m.model}.`;
+    const { default: Anthropic } = await import("@anthropic-ai/sdk");
+    await new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 20_000 }).models.retrieve(DIRECT_MODEL);
   } catch (e) {
-    throw new Error(await friendlyError(e));
+    const { classify } = await import("./classify");
+    throw new DirectFault(classify(e));
+  }
+}
+
+/** Smallest real request: proves the key works, has credit, and may use the app's model. */
+export async function testKey(apiKey: string): Promise<{ text: string; meta: AIMeta }> {
+  const c = await ctx(apiKey);
+  const started = Date.now();
+  try {
+    const stream = c.client.messages.stream({ model: DIRECT_MODEL, max_tokens: 1024, output_config: { effort: "low" }, messages: [{ role: "user", content: "Reply with the single word: ready" }] });
+    const m = await stream.finalMessage();
+    if (!m.content.some((b) => b.type === "text" && /\bready\b/i.test(b.text))) throw new Error("The connection test did not receive a complete reply. Try again.");
+    const meta: AIMeta = { provider: "direct", model: m.model, requestId: stream.request_id ?? null, at: new Date().toISOString(), ms: Date.now() - started, stopReason: m.stop_reason, inputTokens: m.usage.input_tokens, outputTokens: m.usage.output_tokens, cachedTokens: m.usage.cache_read_input_tokens ?? 0, memory: c.memoryKind ?? "generic" };
+    return { text: `Verified with ${m.model}.`, meta };
+  } catch (e) {
+    const { classify } = await import("./classify");
+    throw new DirectFault(classify(e));
   }
 }

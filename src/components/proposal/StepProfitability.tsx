@@ -9,7 +9,7 @@ import { aiFetch, useAIStatus, useOnline, useSettings } from "@/lib/client";
 import type { ScopeReview } from "@/lib/ai/tasks/scope-review";
 import { formatMoney } from "@/lib/engine/money";
 import { dealRevenue, numberField, profit, sheetKey, type Values } from "@/lib/engine/profitability";
-import { termsIssues } from "@/lib/commands/terms";
+import { matchReport } from "@/lib/quote/match";
 import type { StepProps } from "./types";
 
 type Sheet = { stamp: string; costs: Values; visits: Values };
@@ -25,7 +25,7 @@ function Worksheet({ proposal: p, pricing, goStep }: StepProps) {
   const settings = useSettings();
   const ai = useAIStatus();
   const online = useOnline();
-  const stamp = JSON.stringify([p.programs.map(pr => [pr.frequency,pr.billing,pr.equipment,pr.treatments,pr.zones,pr.technicians,pr.pricing,pr.requested]),
+  const stamp = JSON.stringify([p.programs.map(pr => [pr.frequency,pr.billing,pr.equipment,pr.treatments,pr.zones,pr.technicians,pr.pricing]),
     p.document.options.contractMonths, dealRevenue(p), p.portfolioSchedules.length, p.specialtyItems.length]);
   const [data, setData] = useState<Sheet>();
   const [failed, setFailed] = useState(false);
@@ -53,7 +53,7 @@ function Worksheet({ proposal: p, pricing, goStep }: StepProps) {
       hint={costs[k] && numberField(costs[k]) == null ? "Use a positive number or zero, up to two decimals." : hint}
       onChange={v => setCost(k,v)} />;
   const deal = dealRevenue(p, visits);
-  const issues = [...deal.problems, ...pricing.flatMap((r,i) => termsIssues(p,p.programs[i],r))];
+  const issues = [...deal.problems, ...matchReport(p).findings.filter((f) => f.severity === "fail" && f.where !== "document").map((f) => `${f.title}: ${f.found}`)];
   const price = stale || issues.length ? null : deal.revenue;
   const base = profit(price,costs);
   const added = numberField(extra);
@@ -75,7 +75,7 @@ function Worksheet({ proposal: p, pricing, goStep }: StepProps) {
           visits:row.recurring ? row.count : 1,
           devices:p.programs[i].equipment.reduce((a,e)=>a+e.quantity,0),
           perVisit:p.programs[i].equipment.reduce((a,e)=>a+e.quantity*(row.recurring ? e.servicedFraction : 1),0),
-          existing:!!p.programs[i].requested?.existing, exteriorOnly:!!p.programs[i].requested?.exteriorOnly
+          existing:p.programs[i].equipment.some(e=>e.status==="existing"), exteriorOnly:p.programs[i].equipment.length>0 && p.programs[i].equipment.every(e=>e.location==="exterior")
         })),
         scenario:!added ? "as_quoted" : added === deal.fullCoverageHours ? "all_devices" : "extra_work",
         targetStatus:scenario?.margin == null || scenario.goal == null ? "unknown" : scenario.margin < scenario.goal ? "below" : "meets"

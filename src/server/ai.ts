@@ -22,10 +22,25 @@ function client() {
 
 export { AIHttpError as HttpError } from "@/lib/ai/engine";
 import { AIHttpError as HttpError, type AICtx } from "@/lib/ai/engine";
+import { classify } from "@/lib/ai/classify";
+import { AI_META_HEADER, fault, type AIMeta, type Fault, type FaultKind } from "@/lib/ai/meta";
 import { MASTER_MEMORY } from "./masterMemory";
 
-export function serverCtx(): AICtx {
-  return { client: client(), model: MODEL, memory: MASTER_MEMORY };
+export function serverCtx(signal?: AbortSignal): AICtx & { calls: AIMeta[] } {
+  return { client: client(), model: MODEL, memory: MASTER_MEMORY, memoryKind: "master", provider: "server", calls: [], signal };
+}
+
+/** One route: check access, validate, run the task, and say which model answered. */
+export async function handle<B, R>(req: Request, schema: z.ZodType<B>, run: (ctx: AICtx, body: B) => Promise<R>, maxBytes?: number): Promise<Response> {
+  try {
+    guard(req);
+    const body = await readJson(req, schema, maxBytes);
+    const ctx = serverCtx(req.signal);
+    const data = await run(ctx, body);
+    return Response.json(data, { headers: { [AI_META_HEADER]: JSON.stringify(ctx.calls), "cache-control": "no-store" } });
+  } catch (e) {
+    return errorResponse(e);
+  }
 }
 
 const buckets = new Map<string, { count: number; reset: number }>();
@@ -70,14 +85,13 @@ export async function readJson<T>(req: Request, schema: z.ZodType<T>, maxBytes =
   return parsed.data;
 }
 
-export function errorResponse(e: unknown) {
-  if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
-  if (e instanceof Anthropic.RateLimitError) return Response.json({ error: "The AI provider is rate limiting requests. Try again shortly." }, { status: 429 });
-  if (e instanceof Anthropic.AuthenticationError) return Response.json({ error: "The server's AI credentials were rejected." }, { status: 502 });
-  if (e instanceof Anthropic.APIConnectionError) return Response.json({ error: "Could not reach the AI provider." }, { status: 502 });
-  if (e instanceof Anthropic.APIError) return Response.json({ error: `AI provider error (${e.status ?? "unknown"}).` }, { status: 502 });
-  // Never echo proposal content in logs.
-  console.error("AI route error:", e instanceof Error ? e.name + ": " + e.message.slice(0, 200) : "unknown");
-  return Response.json({ error: e instanceof Error ? e.message.slice(0, 300) : "Unexpected error." }, { status: 500 });
-}
+const STATUS: Partial<Record<FaultKind, number>> = { auth: 502, billing: 402, model: 502, rate: 429, overloaded: 503, network: 502, timeout: 504, truncated: 502, invalid: 502, refused: 422, request: 400, cancelled: 499 };
 
+export function errorResponse(e: unknown) {
+  if (e instanceof HttpError && !e.kind) return Response.json({ error: e.message, fault: { ...fault("other"), kind: e.status === 429 ? "rate" : e.status === 401 || e.status === 503 ? "key" : "request", message: e.message, action: e.status === 401 ? "Enter the access passcode in Settings under AI & Research." : e.status === 429 ? "Wait a minute, then retry." : "" } satisfies Fault }, { status: e.status });
+  const f = classify(e);
+  // Never echo proposal content in logs.
+  if (f.kind === "other") console.error("AI route error:", e instanceof Error ? e.name + ": " + e.message.slice(0, 200) : "unknown");
+  const own = f.kind === "auth" ? { ...f, message: "The server's Claude credentials were rejected.", action: "Ask whoever runs this deployment to update its key." } : f;
+  return Response.json({ error: `${own.message} ${own.action}`.trim(), fault: own }, { status: STATUS[f.kind] ?? 500 });
+}
