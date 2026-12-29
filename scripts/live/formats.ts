@@ -14,6 +14,8 @@ import { requestSchema } from "../../src/lib/ai/engine";
 import { strict } from "../../src/lib/ai/openai";
 import { AIS, type AIName } from "../../src/lib/ai/who";
 import { OUTPUTS } from "../../tests/formats";
+// @ts-expect-error plain JavaScript, shared with run.mjs
+import { testKey } from "./key.mjs";
 
 const schemaOf = (s: z.ZodType) => {
   const raw = z.toJSONSchema(s, { target: "draft-7" }) as Record<string, unknown>;
@@ -56,15 +58,9 @@ async function main() {
     for (const f of formats) console.log(`${String(JSON.stringify(f.schema).length).padStart(7)} bytes  ${f.name}`);
     return 0;
   }
-  const secret = ai === "openai" ? "PROPOSAL_STUDIO_OPENAI_KEY" : "PROPOSAL_STUDIO_TEST_KEY";
-  const key = process.env[secret];
+  const { key, why } = testKey(ai);
   if (!key) {
-    console.error(`BLOCKED: the ${secret} secret is not set, so ${AIS[ai].name} was not asked.`);
-    return 2;
-  }
-  // A key only ever goes to the company it belongs to.
-  if (!AIS[ai].isKey.test(key)) {
-    console.error(`BLOCKED: the ${secret} secret doesn't hold a key from ${AIS[ai].name}, so nothing was sent.`);
+    console.error(`BLOCKED: ${why}`);
     return 2;
   }
   const accepts = ai === "openai" ? openai(key) : claude(key);
