@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { AlertTriangle, Check, ChevronDown, GitCompareArrows, RotateCcw, Scale, ShieldCheck, Square } from "lucide-react";
 import { Card } from "@/components/ui";
 import { providerLabel } from "@/lib/ai/meta";
+import { madeBy } from "@/lib/ai/who";
 import type { ComposeStep, PreparedAttachment } from "@/lib/composer/run";
 import type { ChatTurn } from "@/lib/types";
 
@@ -65,7 +66,7 @@ export function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo, onCompare
   const [text, revealed] = useReveal(t.text, fresh, hold);
   const time = new Date(t.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return (
-    <AssistantShell label={t.mode === "manual" ? "YOUR EDIT" : t.mode === "offline" ? "OFFLINE ENGINE" : "CLAUDE"} time={time}>
+    <AssistantShell label={t.mode === "manual" ? "YOUR EDIT" : t.mode === "offline" ? "OFFLINE ENGINE" : madeBy(t.source?.model).name.toUpperCase()} time={time}>
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
         {text}
         {!revealed && <span className="hud-blink ml-0.5 text-red">▌</span>}

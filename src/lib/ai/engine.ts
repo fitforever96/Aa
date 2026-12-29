@@ -54,6 +54,9 @@ export interface Ask {
   effort?: "low" | "medium" | "high";
 }
 
+/** Some answers with status 400 are about the account, not about the request. */
+const ABOUT_ACCOUNT = /credit balance|usage limit|must be verified/i;
+
 /** How a structured call is sent; later modes are simpler fallbacks when the API rejects a request shape. */
 export type Mode = "structured+fallback" | "structured" | "plain";
 
@@ -83,9 +86,9 @@ export async function callJSON<T>(ctx: AICtx, opts: Ask & { schema: z.ZodType<T>
       if (data == null) throw new AIHttpError(502, "The answer was not valid JSON.", "invalid", ctx.calls?.at(-1)?.requestId);
       return conform(opts.schema, sanitize(data, raw, raw));
     } catch (e) {
-      const status = (e as { status?: number }).status;
+      const { status, message = "" } = e as { status?: number; message?: string };
       // Only a rejected request shape is worth another form; anything else (key, credit, rate, refusal) is reported as is.
-      if (status !== 400 || mode === "plain") {
+      if (status !== 400 || mode === "plain" || ABOUT_ACCOUNT.test(message)) {
         if (!attempts.length) throw e;
         throw new AIHttpError(status ?? 502, `${attempts.join(" Then: ")} Then: ${describeError(e)}`);
       }

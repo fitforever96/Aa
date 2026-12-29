@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { classify } from "@/lib/ai/classify";
 import { callJSON } from "@/lib/ai/engine";
 
 function sse(text: string, stop = "end_turn", extra: Record<string, unknown> = {}) {
@@ -49,6 +50,13 @@ describe("Claude call recovers from rejected request shapes", () => {
     const { ctx } = client([() => reject(400, "first problem", "req_a"), () => reject(400, "second problem", "req_b"), () => reject(400, "third problem", "req_c")]);
     const err = await callJSON(ctx, opts).catch((e: Error) => e.message);
     expect(err).toMatch(/first problem.*req_a.*second problem.*req_b.*third problem.*req_c/s);
+  });
+
+  it("does not send a request again in another form when the account is the problem", async () => {
+    const { ctx, bodies } = client([() => reject(400, "Your credit balance is too low to access the Anthropic API.", "req_c")]);
+    const e = await callJSON(ctx, opts).catch((x: unknown) => x);
+    expect(bodies).toHaveLength(1);
+    expect(classify(e).kind).toBe("billing");
   });
 
   it("does not retry a bad key", async () => {

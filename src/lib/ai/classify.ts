@@ -24,8 +24,11 @@ export function classify(e: unknown, ai: AIName = "claude", sdk: Kinds = Anthrop
   if (e instanceof sdk.APIConnectionError || droppedFetch(e)) return say("network", "", null);
   if (e instanceof sdk.APIError) {
     const text = [x.message, x.code, x.type].filter(Boolean).join(" ");
+    if (/usage limit/i.test(text)) return say("billing", describeError(e));
     if (/credit balance|billing|payment|insufficient_quota|exceeded your current quota/i.test(text)) return say("billing");
     if (/country, region|unsupported_country/i.test(text)) return say("other", describeError(e));
+    // OpenAI opens some models only to accounts that have proved who they are. Its own words say where to do that.
+    if (/must be verified/i.test(text)) return say("model", describeError(e));
     if (x.status === 404 || x.status === 403 || /model_not_found|missing scopes|insufficient permissions/i.test(text)) return say("model");
     if (x.status === 401 || x.code === "invalid_api_key") return say("auth");
     if (x.status === 429 || /rate_limit/i.test(text)) return say("rate");

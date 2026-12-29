@@ -372,7 +372,7 @@ function Composer() {
         )}
 
         {proposal && chat.length === 0 && !busy && (
-          <AssistantShell label="CLAUDE">
+          <AssistantShell label={AI.toUpperCase()}>
             <p className="text-[15px] leading-relaxed">
               Loaded <span className="font-semibold">{proposal.title}</span>. Tell me what to change: prices, frequency, findings, scope, tone or length. I’ll update the proposal and the PDF.
             </p>

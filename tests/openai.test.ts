@@ -163,6 +163,7 @@ describe("What goes wrong is said in plain words, about the right AI", () => {
   it.each([
     ["auth", /^OpenAI doesn’t accept the API key/, () => refuse(401, "invalid_api_key", "Incorrect API key provided.")],
     ["model", /can't use the model/, () => refuse(404, "model_not_found", "The model does not exist or you do not have access to it.")],
+    ["model", /can't use the model.*must be verified/s, () => refuse(400, "unsupported_value", "Your organization must be verified to stream this model.")],
     ["refused", /^OpenAI declined/, () => reply({ output: [{ type: "message", id: "m", role: "assistant", status: "completed", content: [{ type: "refusal", refusal: "No." }] }] })],
     ["truncated", /cut off/, () => reply({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }, "response.incomplete")],
     ["refused", /^OpenAI declined/, () => reply({ status: "incomplete", incomplete_details: { reason: "content_filter" } }, "response.incomplete")],
