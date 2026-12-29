@@ -287,9 +287,10 @@ export function checkStory(p, text) {
   // "Schedule" above a list with a title of its own has its content: the list.
   const orphans = [...alone(heads, heads), ...alone(labels, [...labels, ...heads])];
   add(out, "story_titles", "No title without content under it", !orphans.length, orphans.join(", ") || "none");
-  // The same point twice inside a card.
+  // The same point twice inside a card. The same step for traps and for fly lights is two points.
+  const device = (s) => (s.toLowerCase().match(/fly light|station|trap|glue board|tin cat|drain/g) ?? []).sort().join();
   const words = (s) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2));
-  const double = cards.flatMap((c) => c.bullets.flatMap((a, i) => c.bullets.slice(0, i).filter((b) => { const x = words(a), y = words(b); return [...x].filter((w) => y.has(w)).length / Math.min(x.size, y.size) > 0.8; }).map(() => a)));
+  const double = cards.flatMap((c) => c.bullets.flatMap((a, i) => c.bullets.slice(0, i).filter((b) => { const x = words(a), y = words(b); return device(a) === device(b) && [...x].filter((w) => y.has(w)).length / Math.min(x.size, y.size) > 0.8; }).map(() => a)));
   // Every amount stands in the price list, with its unit. In a line about the work it would be said twice.
   const priced = cards.flatMap((c) => c.bullets).filter((b) => /\$\s?\d/.test(b));
   add(out, "story_prices", "No price inside a line about the work", !priced.length, priced[0] ?? "none");

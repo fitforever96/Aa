@@ -30,7 +30,7 @@ function sound(h, got, { sources = true } = {}) {
     h.pass("reply", "The question was answered", t.text.length > 120, t.text),
     h.pass("by", `The card says that ${h.ai} wrote it`, shown.toUpperCase().includes(h.ai.toUpperCase()) && h.model.test(shown), shown.slice(-160)),
     ...(sources ? [h.pass("sources", "It names web pages as its sources", t.searched && t.sources.length > 0 && t.sources.every((x) => /^https?:\/\//.test(x.url)), t.sources.map((x) => x.url).join(" "))] : []),
-    h.pass("tidy", "No web address, mark-up or working note is left in the text", !/https?:|\]\(|PROPOSAL NOTE|^#|\|---/im.test(t.text) && !shown.includes("**"), t.text),
+    h.pass("tidy", "No web address, mark-up or working note is left in the text", !/https?:|\]\(|PROPOSAL NOTE|^#|\|---/im.test(t.text) && !shown.includes("*"), t.text),
     h.pass("no_price", "It names no price and promises no result", !/\$\s?\d|guarantee[sd]? (?:that|to)|\b100 ?%/i.test(t.text), t.text.match(/.{0,40}(?:\$\s?\d|guarantee|100 ?%).{0,40}/i)?.[0] ?? ""),
   ];
 }

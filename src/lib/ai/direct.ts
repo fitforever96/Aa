@@ -60,6 +60,17 @@ async function sorted(e: unknown, ai: AIName): Promise<DirectFault> {
   return new DirectFault(ai === "openai" ? classify(e, ai, await import("openai")) : classify(e, ai));
 }
 
+/**
+ * OpenAI refuses a key without the header that lets a browser read the answer, so it looks like a lost
+ * connection. Asked for its model, it does say why.
+ */
+async function reason(e: unknown, ai: AIName, apiKey: string, signal?: AbortSignal): Promise<DirectFault> {
+  const f = await sorted(e, ai);
+  if (ai !== "openai" || f.fault.kind !== "network" || signal?.aborted || (typeof navigator !== "undefined" && navigator.onLine === false)) return f;
+  const why = await ping(ai, apiKey, { maxRetries: 0, timeout: 8_000 }).then(() => null, (x) => (x instanceof DirectFault ? x : null));
+  return why && !["network", "timeout"].includes(why.fault.kind) ? why : f;
+}
+
 export class DirectFault extends Error {
   constructor(public fault: Fault) {
     super(`${fault.message} ${fault.action}`.trim());
@@ -82,15 +93,14 @@ export async function runDirect<T>(path: string, body: unknown, settings: Settin
     const data = (await task.run(c, parsed.data as any)) as T;
     return { data, calls: c.calls };
   } catch (e) {
-    throw await sorted(e, ai);
+    throw await reason(e, ai, keyFor(settings, ai), signal);
   }
 }
 
 /** Is the key still accepted, and may it use the app's model? Free: no text is written. */
-export async function ping(ai: AIName, apiKey: string): Promise<void> {
+export async function ping(ai: AIName, apiKey: string, quick = { maxRetries: 1, timeout: 20_000 }): Promise<void> {
   try {
     const c = await ctx(ai, apiKey);
-    const quick = { maxRetries: 1, timeout: 20_000 };
     if (c.ai === "openai") await c.client.models.retrieve(c.model, quick);
     else await c.client.models.retrieve(c.model, {}, quick);
   } catch (e) {
@@ -114,7 +124,7 @@ export async function testKey(ai: AIName, apiKey: string): Promise<{ text: strin
     const meta = c.calls!.at(-1)!;
     return { text: `Verified with ${meta.model}.`, meta };
   } catch (e) {
-    throw await sorted(e, ai);
+    throw await reason(e, ai, apiKey);
   }
 }
 const INCOMPLETE = "The connection test did not receive a complete reply. Try again.";

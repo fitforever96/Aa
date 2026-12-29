@@ -62,11 +62,20 @@ export function stepsFor(p: Proposal): { title: string; items: SectionItem[] } |
   };
 }
 
+const LED = /^(?:(?:twice|four times)[ -])?(?:weekly|biweekly|monthly|quarterly|seasonal|annual)\s+(?=\S)/i;
+/** "Why three visits a month"; next to other services "Why Fly Light Service is monthly", without saying the schedule twice. */
+function whyTitle(p: Proposal, pr: ServiceProgram, timing: string): string {
+  const phrase = lower(cadencePhrase(pr));
+  if (p.programs.length < 2) return `Why ${phrase}`;
+  const name = pr.name.replace(LED, "");
+  return /visits/.test(phrase) ? `Why ${name} has ${phrase}` : `Why ${name} is ${lower(timing.replace(/ for \d+ months$/, ""))}`;
+}
+
 /** Why this schedule and coverage fit. Null for a one-time job: the steps already explain it. */
 export function reasonFor(p: Proposal, pr: ServiceProgram): { title: string; text: string; emphasis: string } | null {
   const s = scopeOf(p, pr);
-  const title = p.programs.length > 1 ? `Why ${pr.name} is ${lower(s.timing.replace(/ for \d+ months$/, ""))}` : `Why ${lower(s.timing.replace(/ for \d+ months$/, ""))} service`;
   if (s.once) return null;
+  const title = whyTitle(p, pr, s.timing);
   const deviceOnly = pr.services.every((x) => DEVICE_SERVICES.includes(x)) && s.routes.length > 0;
   if (!deviceOnly) {
     const text = frequencyRationale(p.property, pr);

@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const flat = async (l) => (await l.innerText()).replace(/\s+/g, " ").trim();
 const TITLE = { keep: "Keep current terms", accept: "Accept the request", counter: "Counteroffer" };
 /** Words that may only appear on internal screens. */
-const PRIVATE = /\b(?:margins?|profit\w*|commissions?|mark-?up|labor (?:cost|hours?)|hourly (?:cost|rate)|our costs?|target|floor price|walk[- ]away|concession|worksheet|negotiat\w+)\b/i;
+const PRIVATE = /\b(?:margins?|profit\w*|commissions?|mark-?up|labor (?:cost|hours?)|hourly (?:cost|rate)|our costs?|(?<!non-)target|floor price|walk[- ]away|concession|worksheet|negotiat\w+)\b/i;
 const PROMISES = /\b(?:guarantee\w*|same[- ]day|within \d+ (?:hours?|days?)|24[- ]?hour|eradicat\w+|eliminat\w+|pest[- ]free)\b/i;
 
 /** Waits until something on screen has settled into the expected state, and returns what it says. */

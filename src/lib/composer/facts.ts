@@ -623,6 +623,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const lines = deviceLines(base ? p : { ...p, programs: [] });
   const statedDevices = src.all.some((l) => l.origin === "now" && read(l.text).some((x) => x.kind === "devices" || (x.kind === "coverage" && (x.count || x.of)))) || f.devices.some((d) => src.locate(d.quote));
   const suggested: string[] = [];
+  /** Equipment with a price has a count the rep knows. A guess would promise the customer something else. */
+  const priced = f.prices.some((x) => x.amount > 0 && (x.kind === "equipment_once" || x.kind === "equipment_each"));
   // "4 fly lights, plus three new ones" may come back as 3 and 1. With words of its own each part stays; if a part
   // has none, the count the rep gave is the one that goes into the job.
   const onJob = (d: FactsT["devices"][number]) => lines.some((l) => l.id === d.id);
@@ -670,13 +672,14 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         const line = ensureLine(p, pr, tag, d, d.quantity, deps.catalog);
         if (line && d.status !== "not_stated") line.status = d.status;
         assumptions.push(`${d.quantity.toLocaleString()} ${name} read from your attachment. Check the count.`);
-      } else if (!was && !base && !statedDevices && !termsOf(p).some((t) => t.kind === "new_equipment" || (t.kind === "interior" && d.location === "interior"))) {
+      } else if (!was && !base && !statedDevices && !priced && !termsOf(p).some((t) => t.kind === "new_equipment" || (t.kind === "interior" && d.location === "interior"))) {
         // A vague request: a labeled suggestion the rep can change with one tap.
         ensureLine(p, pr, tag, d, d.quantity, deps.catalog);
         suggested.push(`${d.quantity.toLocaleString()} ${name}`);
         continue;
       } else {
-        if (d.quote || base) note(was ? `I couldn't find “${d.quantity.toLocaleString()} ${name}” in your message, so the count is still ${was.quantity.toLocaleString()}.` : `${d.quantity.toLocaleString()} ${name}: not in your message, so I left them out.`);
+        if (priced && !was && !d.quote && !statedDevices) note("You gave a price for the equipment but not how many devices it covers, so the proposal names no count. Tell me how many and I’ll add them.");
+        else if (d.quote || base) note(was ? `I couldn't find “${d.quantity.toLocaleString()} ${name}” in your message, so the count is still ${was.quantity.toLocaleString()}.` : `${d.quantity.toLocaleString()} ${name}: not in your message, so I left them out.`);
         if (!was) continue;
       }
     }

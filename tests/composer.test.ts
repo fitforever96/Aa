@@ -43,6 +43,7 @@ import { AIError } from "@/lib/client";
 import { composeTurn, refreshWording, REFRESH, rewriteBlock, TurnError, type TurnRequest } from "@/lib/composer/run";
 import { startRefresh, stopRefresh, postponeRefresh } from "@/lib/composer/refresh";
 import { applyPath } from "@/lib/negotiation/apply";
+import { reasonFor } from "@/lib/writer/plan";
 import { isLeftOut, writeBlock } from "@/lib/composer/edit";
 import { blockPages, design } from "@/lib/design";
 import { designFonts } from "@/lib/design/fonts";
@@ -467,6 +468,40 @@ describe("one section at a time", () => {
     const { proposal: q } = await revise(saved, "Rewrite everything in a warmer tone", nothing("Rewrote it.", { wording: "all" }), words([paragraph("A different opening about the loading docks."), { kind: "callout", id: target.id!, priority: 1, title: "Changed", text: "Changed.", emphasis: "" }]));
     expect(q.story!.blocks.find((b) => b.id === target.id)).toEqual(target);
     await expect(rewriteBlock({ proposalId: q.id, blockId: target.id!, title: "x", instruction: "Shorter" })).rejects.toThrow(/locked/);
+  });
+});
+
+describe("the heading over the reason for a schedule", () => {
+  const why = (p: Proposal) => p.programs.map((pr) => reasonFor(p, pr)?.title);
+
+  it("names the schedule once, in words a person would use", async () => {
+    expect(why(await build(D, factsD, wordsA))).toEqual(["Why three visits a month"]);
+    const p = await build(C, factsC, wordsC);
+    expect(why(p)).toEqual(["Why Rodent Service has four visits a month", "Why Fly Light Service is monthly", "Why Drain Service is monthly"]);
+    p.programs[1].name = "Monthly Exterior Pest Control";
+    expect(why(p)[1]).toBe("Why Exterior Pest Control is monthly");
+  });
+});
+
+describe("a count nobody gave", () => {
+  const guess = [stations({ quantity: 20, perVisit: 0, quote: "", perVisitQuote: "" })];
+
+  it("is not guessed for equipment the rep has already priced, and the rep is asked for it", async () => {
+    const { proposal: p, turn } = await (async () => {
+      queue.push({ ...factsC, devices: guess }, wordsC);
+      return ask(C);
+    })();
+    expect(p.programs.flatMap((x) => x.equipment)).toEqual([]);
+    expect(turn.guards?.join(" ")).toMatch(/not how many devices it covers/);
+    expect(JSON.stringify(p.story)).not.toMatch(/\b20\b/);
+  });
+
+  it("is a labeled suggestion for a bare request", async () => {
+    const vague = "Rodent proposal for Maple Row Foods in Toledo, OH. Mice near receiving. $285 per month.";
+    queue.push(facts({ details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH")], findings: ["Mice near receiving."], programs: [program({ frequency: "monthly", quote: "" })], devices: guess, prices: [price("per_month", 285, "$285 per month")] }), wordsA);
+    const { proposal: p, turn } = await ask(vague);
+    expect(p.programs.flatMap((x) => x.equipment.map((e) => e.quantity))).toEqual([20]);
+    expect(turn.assumptions?.join(" ")).toMatch(/Suggested devices, not stated by you: 20/);
   });
 });
 

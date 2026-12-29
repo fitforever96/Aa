@@ -101,7 +101,7 @@ const SYSTEM = `You read requests for an account manager (the rep) who builds co
 
 NEW PROPOSAL
 - List everything the request, the attachments and the lookup notes establish.
-- A vague request is fine. When no schedule was given, propose a sensible one. When it is rodent work and no devices or scope were given, propose device counts. Give proposed values the quote "" and name them in "assumptions".
+- A vague request is fine. When no schedule was given, propose a sensible one. When it is rodent work and no devices or scope were given, propose device counts. Give proposed values the quote "" and name them in "assumptions". But when the rep gave a price for the equipment without a count, the rep knows how many it covers: propose none, leave "devices" empty and ask how many of which device it covers.
 - When the rep was specific about scope, add nothing to it: no extra devices, areas, services or fees.
 
 REVISION (when CURRENT PROPOSAL is given)
