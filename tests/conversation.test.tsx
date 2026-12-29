@@ -572,6 +572,18 @@ describe("a message that changes the deal and the wording at once", () => {
     expect(money(r.proposal)).not.toContainEqual([35500, "visit"]);
   });
 
+  it("a price row that is printed next to the device table isn't read as another count", async () => {
+    const p = await start();
+    const row = chargesOf(p).find((c) => c.phase === "equipment")!;
+    expect(row.label).toBe("3 new fly lights");
+    // A table has no full stops, so its count and the next column's price row are read as one sentence.
+    const text = `Equipment on this program 28 Interior traps Inside · all at each visit 4 Fly lights Inside · all at each visit Investment ${row.label} $620 each, one-time charge $1,860`;
+    const wrong = (t: string) => matchReport(p, { pdfText: t, pages: [t] }).findings.filter((f) => /count|coverage/i.test(f.title)).map((f) => f.consequence);
+    expect(wrong(text)).toEqual([]);
+    // A sentence with a wrong count is still caught.
+    expect(wrong(`${text}. We check all 9 fly lights at every visit.`)).toHaveLength(1);
+  });
+
   it("a sentence that only asks for an explanation changes no price", async () => {
     const p = await start();
     const r = await say(p, "Explain why the interior service costs $390 per visit.", nothing("Explained the price.", { wording: "some", prices: [price("per_visit", 390, "Explain why the interior service costs $390 per visit", { id: "p0_recurring" })] }), words([paragraph("We start at the dock door and read every trap there first.")]));

@@ -153,6 +153,7 @@ const MISSING = /\b(?:cop(?:y|ies)|licen[sc]es?|certificates?|certifications?|fo
 class Checker {
   readonly removed: string[] = [];
   private said: string[];
+  private inCards: string[] = [];
   private excluded: string[];
   constructor(
     private q: QuoteFacts,
@@ -237,6 +238,18 @@ class Checker {
       return "";
     }
     return kept.join(" ");
+  };
+
+  /** Two services may be done the same way. Each card says so itself, or the second one would stand there empty. */
+  card = (bullets: string[]): string[] => {
+    const before = this.said;
+    this.said = before.filter((s) => !this.inCards.includes(s));
+    const from = this.said.length;
+    const kept = bullets.map(this.text).filter(Boolean);
+    const mine = this.said.slice(from);
+    this.inCards.push(...mine);
+    this.said = [...before, ...mine];
+    return kept;
   };
 
   /** The words above and below the site name. The tagline is a row of short phrases, so one can go without the others. */
@@ -343,7 +356,7 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
   const setCards = (b: Extract<BlockOutT, { kind: "scope" }>) =>
     b.cards.forEach((c, i) => {
       const pr = programOf(c.program, i);
-      if (pr) cards.set(pr.id, { title: check.line(c.title) || pr.name, extra: c.bullets.map(check.text).filter(Boolean) });
+      if (pr) cards.set(pr.id, { title: check.line(c.title) || pr.name, extra: check.card(c.bullets) });
     });
 
   if (opt.mode === "section" && opt.prev) {
@@ -467,7 +480,7 @@ export function reconcileStory(story: Story, p: Proposal, sections: ProposalSect
   const emptied = new Set<StoryBlock>();
   const all = story.blocks.map((b): StoryBlock => {
     if (b.locked) return b;
-    if (b.kind === "scope") return { ...b, cards: b.cards.filter((c) => !c.programId || p.programs.some((x) => x.id === c.programId)).map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: (c.extra ?? []).map(check.text).filter(Boolean) })) };
+    if (b.kind === "scope") return { ...b, cards: b.cards.filter((c) => !c.programId || p.programs.some((x) => x.id === c.programId)).map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: check.card(c.extra ?? []) })) };
     const out = isAppBlock(b) ? null : toOut(b, p);
     if (!out) return b;
     const next = check.block(out);

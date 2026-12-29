@@ -362,10 +362,12 @@ async function claudeTurn(t: ClaudeTurn) {
     }
   }
   p.story = withoutPictures(p.story, p, pictures) ?? p.story;
-  // A picture the rep asked for is in the document, also when the text left it out.
+  // A picture the rep asked for, or had a spot circled in just now, is in the document, also when the text left it out.
   const wanted = p.document.options.show?.pictures;
+  const known = new Set((base?.terms ?? []).map((x) => x.id));
+  const ringed = new Set((p.terms ?? []).flatMap((x) => (x.show === "picture_mark" && x.state !== "excluded" && !known.has(x.id) ? [x.assetId] : [])));
   for (const a of pictures) {
-    const asked = wanted?.cover === a.id ? isPlan(a) : wanted?.use?.includes(a.id);
+    const asked = wanted?.cover === a.id ? isPlan(a) : wanted?.use?.includes(a.id) || ringed.has(a.id);
     if (asked && p.story && mayPrint(p, a) && !p.story.blocks.some((b) => b.kind === "photo" && b.assetId === a.id)) p.story = withPhoto(p.story, { kind: "photo", id: uid("blk"), priority: 1, assetId: a.id, caption: captionOf(a), finding: "" });
   }
   // The pages: arranged by Claude for this job, and again when the rep asks for another look.

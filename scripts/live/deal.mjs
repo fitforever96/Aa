@@ -123,6 +123,8 @@ const again = async (box) => {
   if (await edit.isVisible().catch(() => false)) await edit.click();
 };
 
+/** The reason there is no comparison. A notice about the wording of a reply is not one, and without Claude one is always there. */
+const stopped = (box) => box.getByRole("alert").filter({ hasNotText: "Use the standard reply" }).first();
 /** Types the request and waits for the comparison, for a question, or for the reason there is neither. */
 async function ask(s, box, turn, h) {
   await again(box);
@@ -137,7 +139,7 @@ async function ask(s, box, turn, h) {
     await box.getByRole("button", { name: h.usesClaude ? "Compare the options" : "Read it on this device instead" }).click();
   }
   return until(
-    async () => ((await box.getByTestId("lead").isVisible().catch(() => false)) ? "compared" : (await box.getByText("One question first").isVisible().catch(() => false)) ? "question" : (await box.getByRole("alert").first().isVisible().catch(() => false)) ? `stopped: ${await flat(box.getByRole("alert").first())}` : ""),
+    async () => ((await box.getByTestId("lead").isVisible().catch(() => false)) ? "compared" : (await box.getByText("One question first").isVisible().catch(() => false)) ? "question" : h.usesClaude && (await stopped(box).isVisible().catch(() => false)) ? `stopped: ${await flat(stopped(box))}` : ""),
     Boolean,
     h.WAIT,
   );

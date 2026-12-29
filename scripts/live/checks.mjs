@@ -271,7 +271,9 @@ export function checkStory(p, text) {
   add(out, "story_printed", "Every service description is printed", !gone.length, gone.map((c) => c.title).join(", ") || "all");
   // A title with nothing under it: the next words on the page are another title.
   const heads = blocks.filter((b) => b.kind === "heading").map((b) => squash(b.title + b.accent)), labels = blocks.filter((b) => b.kind === "label").map((b) => squash(b.text));
-  const alone = (titles, others) => titles.filter((h) => { const at = printed.indexOf(h); return at >= 0 && others.some((o) => o !== h && o.length > 5 && printed.startsWith(o, at + h.length)); });
+  // "Schedule" also stands inside "Service schedule": a title is alone only when it is alone everywhere.
+  const places = (h) => { const out = []; for (let at = printed.indexOf(h); at >= 0; at = printed.indexOf(h, at + 1)) out.push(at); return out; };
+  const alone = (titles, others) => titles.filter((h) => { const at = places(h); return at.length && at.every((i) => others.some((o) => o !== h && o.length > 5 && printed.startsWith(o, i + h.length))); });
   // "Schedule" above a list with a title of its own has its content: the list.
   const orphans = [...alone(heads, heads), ...alone(labels, [...labels, ...heads])];
   add(out, "story_titles", "No title without content under it", !orphans.length, orphans.join(", ") || "none");

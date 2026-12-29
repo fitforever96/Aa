@@ -35,8 +35,9 @@ export function scopeCards(p: Proposal, text: Map<ID, CardText> = new Map()): Sc
     const s = scopeOf(p, pr);
     const own = text.get(pr.id);
     const lines = s.lines.map((l) => l.text);
-    // The app's own lines come first; a bullet that only says them again is left out.
-    const extra = distinct((own?.extra ?? []).map(asSentence).filter((x) => x.trim() && !lines.some((l) => similarity(l, x) >= 0.55) && saidIn(x, lines) < 0.7), 0.7);
+    // The app's own lines come first; a bullet that only says them again, or one of them in other words, is left out.
+    const again = (x: string) => saidIn(x, lines) >= 0.7 || lines.some((l) => similarity(l, x) >= 0.55 || (saidIn(l, [x]) >= 0.7 && saidIn(x, lines) >= 0.4));
+    const extra = distinct((own?.extra ?? []).map(asSentence).filter((x) => x.trim() && !again(x)), 0.7);
     return { programId: pr.id, eyebrow: s.timing, title: own?.title?.trim() || pr.name, price: null, priceSuffix: "", bullets: [...lines, ...extra], extra };
   });
 }

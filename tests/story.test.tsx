@@ -7,7 +7,7 @@ import { registerPdfFonts } from "@/lib/pdf/ProposalDocument";
 import { StoryDocument } from "@/lib/pdf/StoryDocument";
 import { buildStoryModel } from "@/lib/story/resolve";
 import { composeStory } from "@/lib/story/compose";
-import { finalizeAIStory, storyFacts } from "@/lib/story/ai";
+import { finalizeAIStory, reconcileStory, storyFacts } from "@/lib/story/ai";
 import { fitStory } from "@/lib/story/fit";
 import { analyzePdf, type PdfjsLike } from "@/lib/pdf/qa";
 import { runQC } from "@/lib/qc";
@@ -101,6 +101,37 @@ describe("Claude-written story safety", () => {
     expect(JSON.stringify(scope)).toMatch(/50 /);
     expect(story.blocks.some((b) => b.kind === "twoLists")).toBe(true);
     expect(story.source).toBe("ai");
+  });
+
+  const cardsOf = (p: Proposal, ...bullets: string[][]) => {
+    const out = draft();
+    out.blocks[2] = { kind: "scope", id: "", priority: 1, cards: bullets.map((b, i) => ({ program: `p${i}`, title: `Service ${i + 1}`, bullets: b })) };
+    const scope = finalize(p, out).story.blocks.find((b) => b.kind === "scope");
+    return scope?.kind === "scope" ? scope.cards : [];
+  };
+
+  it("two services done the same way each keep their own description", () => {
+    const p = warehouse();
+    p.programs = [p.programs[0], { ...structuredClone(p.programs[0]), id: "prg_second", name: "Second building" }];
+    const same = ["Doors, corners and storage edges are checked for new activity.", "Findings go to your site contact before the technician leaves the building."];
+    const [first, second] = cardsOf(p, same, same);
+    expect(first.extra).toEqual(same);
+    expect(second.extra).toEqual(same);
+    // The same when the text is carried over into the next revision.
+    const story = { ...finalize(p, draft()).story };
+    story.blocks = story.blocks.map((b) => (b.kind === "scope" ? { ...b, cards: [first, second] } : b));
+    const next = reconcileStory(story, p, p.document.sections).story.blocks.find((b) => b.kind === "scope");
+    expect(next?.kind === "scope" && next.cards.map((c) => c.extra)).toEqual([same, same]);
+    // Said twice for one service, it still stands there once.
+    expect(cardsOf(warehouse(), [...same, same[0]])[0].extra).toEqual(same);
+  });
+
+  it("a line of the quote isn't said again in other words", () => {
+    const p = warehouse();
+    const line = cardsOf(p, [])[0].bullets.find((b) => /\d/.test(b))!;
+    const again = `${line.replace(/\.$/, "")}, so that nothing is missed.`;
+    const more = "Droppings, gnawing and rub marks near the dock doors are noted with their location.";
+    expect(cardsOf(p, [again, more])[0].extra).toEqual([more]);
   });
 
   it("a reason under its own heading takes that heading instead of a second one", () => {

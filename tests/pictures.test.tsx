@@ -222,6 +222,18 @@ describe("pictures in a conversation", () => {
     expect(r.document.options.show?.pictures?.marks?.ast_turn_1_0).toMatchObject({ x: 0.7, y: 0.6 });
   });
 
+  it("a picture with a spot to circle comes into the document, and stays out when the rep says so", async () => {
+    looks = [[sees(1, "problem", "Daylight is visible under the door at dock 4.")]];
+    const { proposal: p } = await say(null, REQUEST, [file("dock.jpg", DOCK)], warehouse, open(""));
+    expect(await printed(p)).toEqual([]);
+    looks = [[sees(1, "problem", "", { spot: true, spotX: 40, spotY: 80, spotSize: 20 })]];
+    const { proposal: q } = await say(p, "Circle the gap in picture 1.", [], nothing("Circled it.", { terms: [term("picture_mark", "Circle the gap in picture 1", { value: 1, text: "the gap" })] }));
+    expect(q.story!.blocks.filter((b) => b.kind === "photo")).toHaveLength(1);
+    expect(await printed(q)).toEqual(["64x48"]);
+    const r = await choosePicture(q.id, "ast_turn_1_0", "Picture 1", "out");
+    expect(await printed(r)).toEqual([]);
+  });
+
   it("an old draft with a product on the cover: get rid of the food pics", async () => {
     looks = [[sees(1, "site", "The dock side of the building.")]];
     const { proposal: old } = await say(null, REQUEST, [file("dock.jpg", DOCK)], warehouse, open("ast_turn_1_0"));

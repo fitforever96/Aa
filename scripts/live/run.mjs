@@ -532,8 +532,8 @@ async function doTurn(s, sc, turn, memo) {
     }
     if (turn.sameStory) r.checks.push(pass("same_story", "Only the presentation changed: every word Claude wrote is the same", !changedPieces(before, memo.job).ids.length, `${changedPieces(before, memo.job).ids.length} pieces of text changed`));
     if (turn.pageTwo) {
-      const moved = changedPieces(before, memo.job, memo.pageOne);
-      r.checks.push(pass("page_two", "Something on page two changed and page one is word for word the same", moved.ids.length > 0 && !moved.first.length, `${moved.ids.length} pieces changed, ${moved.first.length} of them on page one`));
+      const moved = changedPieces(before, memo.job, memo.pageOne ?? "");
+      r.checks.push(pass("page_two", "Something on page two changed and page one is word for word the same", moved.ids.length > 0 && memo.pageOne != null && !moved.first.length, memo.pageOne == null ? "The step before had no PDF, so its page one is unknown." : `${moved.ids.length} pieces changed, ${moved.first.length} of them on page one`));
     }
     if (expect.strip) {
       const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
@@ -551,11 +551,14 @@ async function doTurn(s, sc, turn, memo) {
     const verdict = (await page.locator("button", { hasText: "Matches your instructions" }).innerText().catch(() => "")).replace(/\s+/g, " ");
     if (!pdf.blocked) r.checks.push(pass("match", "The app's own check against the instructions passes", /instructions? (?:are|is) in the document|worth a look/i.test(verdict), verdict));
     await shot(s, `${name}-chat`);
-    if (pdf.blocked) r.checks.push(pass("pdf", "The customer PDF can be downloaded", false, pdf.blocked));
-    else {
+    if (pdf.blocked) {
+      r.checks.push(pass("pdf", "The customer PDF can be downloaded", false, pdf.blocked));
+      memo.pageOne = null; // the next step has no page to compare with
+    } else {
       r.pdf = pdf.file;
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
-      r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...checkStory(memo.job, pdf.text));
+      // The engine on the device composes its text while drawing; there is no saved story to compare with.
+      r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...(usesClaude ? checkStory(memo.job, pdf.text) : []));
       if (turn.names) r.checks.push(...checkNames(memo.job, pdf, turn.names));
       if (turn.paper) r.checks.push(...checkAgreement(pdf, await readPdf(turn.paper)));
       if (sc.memory && usesClaude) r.checks.push(pass("memory_apart", "Nothing from the memory's earlier job is in this proposal", !EARLIER_JOB.test(pdf.text.replace(/\s+/g, " ")), pdf.text.replace(/\s+/g, " ").match(EARLIER_JOB)?.[0] ?? "none"));
@@ -565,7 +568,7 @@ async function doTurn(s, sc, turn, memo) {
         r.checks.push(pass("only_amount", "The price is the only word in the document that changed", want === flat(pdf.text), at < 0 ? "" : `“${a.slice(at, at + 8).join(" ")}” became “${b.slice(at, at + 8).join(" ")}”`));
       }
       if (turn.pictures) r.checks.push(...checkPictures(memo.job, (await table(page, "assets")).filter((a) => a.proposalId === memo.job.id && a.kind !== "agreement"), pdf, turn.pictures));
-      writeFileSync(join(OUT, `${name}.story.json`), JSON.stringify(memo.job.story, null, 1));
+      writeFileSync(join(OUT, `${name}.story.json`), JSON.stringify(memo.job.story ?? null, null, 1));
       const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
       r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));
       if (turn.changesText && usesClaude) r.checks.push(pass("text_changed", "The wording really changed", pdf.text !== memo.text));

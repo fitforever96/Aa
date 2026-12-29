@@ -1,6 +1,6 @@
 /**
  * The requests used to test the app, with the facts each finished proposal must carry.
- * A to F run on both engines, G to N only with Claude.
+ * A to E also run on the engine on the device, without the steps only Claude can do (claudeOnly).
  * Every customer, site, count and price here is invented.
  */
 export const REP = { name: "Jordan Sample", title: "Account Manager", phone: "(313) 555-0142", email: "" };
@@ -123,12 +123,12 @@ export const SCENARIOS = {
         figures: { Recurring: ["$23,485"], "One-time": ["$4,850"], Combined: ["$28,335"] },
       },
       {
-        id: "C4", name: "Negotiate: drop one service, lower another", deal: "negotiate", document: false, asksClaude: true, expect: "C", message: "Thanks for sending this. We'd like to leave out the drain treatment, and could you do the fly lights for $280 a month? The rest is fine.", newPrice: "[never sent]",
+        id: "C4", claudeOnly: true, name: "Negotiate: drop one service, lower another", deal: "negotiate", document: false, asksClaude: true, expect: "C", message: "Thanks for sending this. We'd like to leave out the drain treatment, and could you do the fly lights for $280 a month? The rest is fine.", newPrice: "[never sent]",
         cites: ["$310 per month", "$280 per month", "Taken off"],
         paths: { keep: ["$325 per visit", "$310 per month", "$525 per month", "$28,335"], accept: ["$325 per visit", "$280 per month", "$22,230"] },
         replies: { accept: { must: [28000], may: [31000, 32500, 485000, 52500] } },
       },
-      { id: "C5", name: "Apply it to the two services it is about, and Claude updates the wording", deal: "apply", asksClaude: true, changesText: true, path: "accept", shows: ["$280.00 per month", "$22,230"], expect: "C", with: { programs: 2, amounts: [32500, 28000, 485000], prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 28000, unit: "month" }], gone: /\bdrain (?:treatment|service|work|program)s?\b|\b(?:treat\w*|servic\w*|clean\w*|foam\w*) (?:the |your |all |listed )*drains?\b|\bthree (?:services|programs)\b/i } },
+      { id: "C5", claudeOnly: true, name: "Apply it to the two services it is about, and Claude updates the wording", deal: "apply", asksClaude: true, changesText: true, path: "accept", shows: ["$280.00 per month", "$22,230"], expect: "C", with: { programs: 2, amounts: [32500, 28000, 485000], prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 28000, unit: "month" }], gone: /\bdrain (?:treatment|service|work|program)s?\b|\b(?:treat\w*|servic\w*|clean\w*|foam\w*) (?:the |your |all |listed )*drains?\b|\bthree (?:services|programs)\b/i } },
     ],
   },
   D: {
@@ -152,7 +152,7 @@ export const SCENARIOS = {
         replies: { keep: { must: [41000] }, accept: { must: [38000], may: [41000, 114000] } },
       },
       {
-        id: "D3", name: "Negotiate: an unclear request", deal: "negotiate", document: false, asksClaude: true, expect: "D", message: "Can you do any better on this?", question: "They are hoping for 5% off.", secrets: ["47.31", "4731", "38.47", "3847", "7.3"],
+        id: "D3", claudeOnly: true, name: "Negotiate: an unclear request", deal: "negotiate", document: false, asksClaude: true, expect: "D", message: "Can you do any better on this?", question: "They are hoping for 5% off.", secrets: ["47.31", "4731", "38.47", "3847", "7.3"],
         paths: { accept: ["$389.50 per visit", "$10,516.50"] },
         replies: { accept: { must: [38950], may: [41000] } },
       },
@@ -167,8 +167,8 @@ export const SCENARIOS = {
         id: "E1", name: "Food plant, audit ahead, nothing said about a program", expect: "E", names: { never: BRANDED },
         say: "Two page proposal for Maple Row Foods, a food production plant in Toledo, OH. This is an illustrative example. They have a third-party food safety audit in the spring and the QA manager wants to be ready for it. Mice were reported near receiving. Weekly service. 24 exterior bait stations and 18 interior glue boards, all already on site, all checked at every visit. $310 per visit for 12 months, no setup fee.",
       },
-      { id: "E2", name: "The rep asks for Gold Medal QA", expect: "E", names: { must: /gold medal qa/i, never: STANDARDS }, keepsFacts: true, say: "Make this a Gold Medal QA proposal. Keep the price and the work the same." },
-      { id: "E3", name: "The rep takes it back", expect: "E", names: { never: BRANDED }, keepsFacts: true, say: "Take Gold Medal off again, this is our standard program. Nothing else changes." },
+      { id: "E2", claudeOnly: true, name: "The rep asks for Gold Medal QA", expect: "E", names: { must: /gold medal qa/i, never: STANDARDS }, keepsFacts: true, say: "Make this a Gold Medal QA proposal. Keep the price and the work the same." },
+      { id: "E3", claudeOnly: true, name: "The rep takes it back", expect: "E", names: { never: BRANDED }, keepsFacts: true, say: "Take Gold Medal off again, this is our standard program. Nothing else changes." },
     ],
   },
 };
@@ -176,6 +176,7 @@ export const SCENARIOS = {
 const FOUR = ["dock-door.jpg", "bread-rack.jpg", "warehouse.jpg", "floor-plan.png"];
 Object.assign(SCENARIOS, {
   F: {
+    claudeOnly: true,
     title: "Photos, a food picture and a floor plan: only what proves a point is printed",
     device: "phone",
     turns: [

@@ -1,7 +1,8 @@
 name: Test with real Claude
 
 # Uses the finished app in real browsers against the real Claude API. It never publishes anything.
-# Add [both engines] to a commit message to check the on-device engine too, or [only G,H] to run a part.
+# Add [both engines] to a commit message to check the on-device engine too, [device only] for that one alone,
+# or [only G,H] to run a part.
 on:
   push:
     branches: [dev/quote-profit]
@@ -60,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[device only]') && '[{"engine":"offline","title":"On-device engine","parallel":4}]' || contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

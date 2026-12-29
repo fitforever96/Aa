@@ -5,7 +5,7 @@ import { fmtNum } from "../engine/money";
 import { allocationFromCatalog, newProgram, newProposal } from "../factories";
 import { parseIntake } from "../commands/parse";
 import { sheetKey } from "../private";
-import { adoptEdits, deviceNoun, deviceTag } from "../quote/ledger";
+import { adoptEdits, assumeNoSetup, deviceNoun, deviceTag } from "../quote/ledger";
 import type { AssumptionVersion, Cents, EquipmentItem, FrequencySpec, Proposal, ServiceProgram, Settings } from "../types";
 import { PER_LABEL, pct, usd } from "./format";
 import { loadSheet, updateSheet } from "./sheet";
@@ -124,7 +124,12 @@ export async function proposalFromQuick(q: Quick, from: Proposal, items: Equipme
   const p = structuredClone(before);
   const pr = p.programs[0];
   pr.frequency = { kind: q.every };
-  if (q.cents != null) priceIt(pr, q);
+  if (q.cents != null) {
+    priceIt(pr, q);
+    // The estimate says nothing about a setup fee, so the proposal keeps that open.
+    pr.pricing.initialOverride = null;
+    assumeNoSetup(p);
+  }
   // The price covers the devices. Nothing here says that they are charged separately.
   for (const e of pr.equipment) Object.assign(e, { status: q.existing ? "existing" : "new", billable: false });
   adoptEdits(before, p);

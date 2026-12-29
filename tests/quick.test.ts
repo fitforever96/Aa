@@ -5,6 +5,7 @@ import { profitOf, type Costs } from "@/lib/engine/profit";
 import { chargesOf } from "@/lib/quote/charges";
 import { priceProposal } from "@/lib/engine/pricing";
 import { NEW_QUICK, QUICK, loadQuick, mapCosts, proposalFromQuick, quickProposal, saveQuick, useCosts, type Quick } from "@/lib/profit/quick";
+import { understood } from "@/lib/quote/understood";
 import { loadSheet, updateSheet } from "@/lib/profit/sheet";
 import { SEED_EQUIPMENT } from "@/lib/seed";
 import { deviceProgram, proposalWith, settings, version } from "./helpers";
@@ -107,6 +108,8 @@ describe("what stays on this device", () => {
       // Nothing about the quote is asked again. New devices still need their own cost.
       expect(f.missing.map((m) => m.field)).toEqual(existing ? [] : ["equipment", "equipment"]);
       expect(f.sums.combined.revenue).toBe(540000);
+      // The estimate never mentions a setup fee, so the proposal doesn't promise that there is none.
+      expect(understood(p).flatMap((g) => g.items).filter((x) => x.kind === "initial_fee").map((x) => [x.label, x.state])).toEqual([["Setup fee not mentioned", "unknown"]]);
       // The stored proposal is the same one.
       expect((await db().proposals.get(p.id))!.programs[0].equipment.every((e) => e.billable === false)).toBe(true);
     }

@@ -359,6 +359,18 @@ export function documentSentences(p: Proposal): string[] {
 }
 
 /** The text of a finished PDF as statements. Bullets and headings are separate; wrapped lines are joined. */
+/**
+ * A table has no full stops, so the app's own price rows would be read together with whatever is printed
+ * next to them: "all at each visit" from a device list and "3 new fly lights" from a price. They are taken
+ * out here. They come straight from the quote, and their presence is checked separately.
+ */
+export function withoutPriceRows(text: string, p: Proposal): string {
+  const rows = storyOf(p).blocks.flatMap((b) => (b.role === "prices" && b.kind === "priceStrip" ? b.items.map((i) => i.label.trim()) : [])).filter(Boolean);
+  return rows
+    .sort((a, b) => b.length - a.length)
+    .reduce((t, row) => t.replace(new RegExp(row.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "gi"), " • "), text);
+}
+
 export function pdfSentences(text: string): string[] {
   return unique(
     text
@@ -653,7 +665,7 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
   const theirs = new Set(storyOf(p).blocks.flatMap((b) => (b.kind === "twoLists" ? b.left.items.flatMap(splitSentences) : [])).concat(p.document.sections.filter((s) => s.type === "customer_responsibilities").flatMap((s) => splitSentences(s.body))));
   for (const name of [p.title, ...p.programs.map((pr) => pr.name)]) check(name, "all");
   documentSentences(p).forEach((s) => theirs.has(s) && q.leftOut.some((x) => x.named(s)) ? undefined : check(s, "all"));
-  if (opts.pdfText?.trim()) pdfSentences(opts.pdfText).forEach((s) => check(s, "strict"));
+  if (opts.pdfText?.trim()) pdfSentences(withoutPriceRows(opts.pdfText, p)).forEach((s) => check(s, "strict"));
 
   // Nothing that carries the deal may be left out of the finished pages, whatever the page count.
   if (text && (p.document.options.layout ?? "story") !== "classic") {
