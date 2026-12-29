@@ -4,11 +4,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { classify } from "@/lib/ai/classify";
 import { patient } from "@/lib/ai/patient";
+import { runDirect, testKey } from "@/lib/ai/direct";
 import type { AICtx } from "@/lib/ai/engine";
 import * as talk from "@/lib/ai/tasks/talk";
 import * as updates from "@/lib/ai/tasks/updates";
-import { AIS } from "@/lib/ai/who";
-import { db, ensureSeeded, exportBackup, importBackup, setDB, StudioDB } from "@/lib/db";
+import { AIS, setAccess } from "@/lib/ai/who";
+import { db, ensureSeeded, exportBackup, getSettings, importBackup, setDB, StudioDB } from "@/lib/db";
 import { addQuestion, deleteTalk, getTalk, listTalks, takeBack, toSend } from "@/lib/intel/talks";
 
 /** Pest Intelligence: what goes out, what comes back, and what stays on the device. Prepared replies, no AI is asked. */
@@ -153,6 +154,29 @@ it("says that the account has no credit when OpenAI refuses for that reason", as
   const fetch = (async () => new Response(JSON.stringify({ error: { message: say, type: "insufficient_quota", code: "insufficient_quota", param: null } }), { status: 429, headers: { "content-type": "application/json" } })) as typeof globalThis.fetch;
   const e = await new OpenAI({ apiKey: "sk-test", dangerouslyAllowBrowser: true, fetch, maxRetries: 0 }).responses.create({ model: "m", input: "x" }).catch((x: unknown) => x);
   expect(classify(e, "openai", OpenAI)).toMatchObject({ kind: "billing", message: expect.stringMatching(/credit/i) });
+});
+
+describe("A key that OpenAI refuses without letting the browser read why", () => {
+  const key = "sk-refused";
+  const refusing = (model: () => Response | Promise<Response>) => vi.fn(async (url: string | URL | Request) => (String(url instanceof Request ? url.url : url).includes("/models/") ? model() : Promise.reject(new TypeError("Failed to fetch"))));
+  const no = () => new Response(JSON.stringify({ error: { message: "Incorrect API key provided.", type: "invalid_request_error", code: "invalid_api_key" } }), { status: 401, headers: { "content-type": "application/json" } });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is called a refused key, when it is connected and when it stops working later", async () => {
+    vi.stubGlobal("fetch", refusing(no));
+    await expect(testKey("openai", key)).rejects.toMatchObject({ fault: { kind: "auth" } });
+    const s = await getSettings();
+    s.ai.use = "openai";
+    setAccess(s, "openai", { key, consent: true });
+    await expect(runDirect("/api/ai/talk", { turns: [{ role: "user", text: "x" }], web: false, today: "2026-12-29" }, s)).rejects.toMatchObject({ fault: { kind: "auth" } });
+  }, 30_000);
+
+  it("stays a lost connection when OpenAI can't be reached, or answers the check as usual", async () => {
+    for (const model of [() => Promise.reject(new TypeError("Failed to fetch")), () => new Response(JSON.stringify({ id: "m", object: "model" }), { status: 200, headers: { "content-type": "application/json" } })]) {
+      vi.stubGlobal("fetch", refusing(model));
+      await expect(testKey("openai", key)).rejects.toMatchObject({ fault: { kind: "network" } });
+    }
+  }, 30_000);
 });
 
 describe("A connection that dies while an answer is on its way", () => {

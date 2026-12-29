@@ -17,7 +17,7 @@ const STANDARDS = /\b(?:SQF|BRC(?:GS)?|AIB|HACCP|GFSI|FSMA|FSSC|PrimusGFS|ISO \d
 const BRANDED = new RegExp(`${STANDARDS.source}|\\b(?:gold[- ]medal|precision protection|vital ?clean|air ?remedi)\\b`, "i");
 
 /** Facts of the past proposal in papers/past-proposal.txt. They may never reach another customer's document. */
-export const PAST = /Harrow|Tamsin|Casey|Morgan|Building C|door 9|racking|\$612|34 stations|24 hours/i;
+export const PAST = /Harrow|Tamsin|Casey|Morgan|Building C|door 9|\bracking\b|\$612|34 stations|24 hours/i;
 
 export const SCENARIOS = {
   A: {

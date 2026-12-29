@@ -699,7 +699,8 @@ async function offlineRetry(s, name, before) {
 async function rejectedKey(s, memo) {
   const { page } = s;
   const r = { id: "R1", name: "A made-up key on purpose, then Retry with the real one", say: "Shorten the closing paragraph.", checks: [], calls: [] };
-  const from = s.calls.length;
+  const from = s.calls.length, refused = [];
+  page.on("response", (x) => x.request().method() === "GET" && x.url().startsWith(API) && x.status() === 401 && refused.push(401));
   try {
     const before = memo.job;
     await setKey(page, AI.revoked);
@@ -715,7 +716,8 @@ async function rejectedKey(s, memo) {
     r.checks.push(pass("nothing_local", "No on-device text was used in its place", now.chat.length === before.chat.length, `${now.chat.length} of ${before.chat.length} messages`));
     r.checks.push(pass("job_safe", "The last good proposal is untouched", !changedFacts(factsOf(before), factsOf(now)).length));
     r.checks.push(pass("request_kept", "The request is still there to retry", (await page.getByText(r.say).count()) > 0 || (await page.getByLabel("Message the proposal engine").inputValue()) === r.say));
-    r.checks.push(pass("rejected", ENGINE === "simulated" ? "The refusal of the made-up key was simulated" : "The real API refused the made-up key", s.calls.slice(from).some((c) => c.status === 401), s.calls.slice(from).map((c) => c.status).join(", ")));
+    const codes = [...s.calls.slice(from).map((c) => c.status), ...refused];
+    r.checks.push(pass("rejected", ENGINE === "simulated" ? "The refusal of the made-up key was simulated" : "The real API refused the made-up key", codes.includes(401), codes.join(", ")));
     await setKey(page, KEY);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await faultCard(page).getByRole("button", { name: "Retry" }).click();

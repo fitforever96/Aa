@@ -470,6 +470,28 @@ describe("one section at a time", () => {
   });
 });
 
+describe("a count nobody gave", () => {
+  const guess = [stations({ quantity: 20, perVisit: 0, quote: "", perVisitQuote: "" })];
+
+  it("is not guessed for equipment the rep has already priced, and the rep is asked for it", async () => {
+    const { proposal: p, turn } = await (async () => {
+      queue.push({ ...factsC, devices: guess }, wordsC);
+      return ask(C);
+    })();
+    expect(p.programs.flatMap((x) => x.equipment)).toEqual([]);
+    expect(turn.guards?.join(" ")).toMatch(/not how many devices it covers/);
+    expect(JSON.stringify(p.story)).not.toMatch(/\b20\b/);
+  });
+
+  it("is a labeled suggestion for a bare request", async () => {
+    const vague = "Rodent proposal for Maple Row Foods in Toledo, OH. Mice near receiving. $285 per month.";
+    queue.push(facts({ details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH")], findings: ["Mice near receiving."], programs: [program({ frequency: "monthly", quote: "" })], devices: guess, prices: [price("per_month", 285, "$285 per month")] }), wordsA);
+    const { proposal: p, turn } = await ask(vague);
+    expect(p.programs.flatMap((x) => x.equipment.map((e) => e.quantity))).toEqual([20]);
+    expect(turn.assumptions?.join(" ")).toMatch(/Suggested devices, not stated by you: 20/);
+  });
+});
+
 describe("devices keep the rep's words from the request to the quote", () => {
   const E = "Two page proposal for Maple Row Foods, a food production plant in Toledo, OH. Mice were reported near receiving. Weekly service. 24 exterior bait stations and 18 interior glue boards, all already on site, all checked at every visit. $310 per visit for 12 months, no setup fee.";
   /** The exact list real Claude gave for this request. */

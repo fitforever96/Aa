@@ -247,7 +247,8 @@ export async function simulate(page: Page, api: string) {
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*", [openai ? "x-request-id" : "request-id"]: `req_simulated_${++n}` };
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     const sent = req.headers();
-    if ((sent["x-api-key"] ?? sent.authorization?.replace(/^Bearer /, "") ?? "") !== GOOD[openai ? 1 : 0]) return route.fulfill({ status: 401, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
+    // OpenAI refuses a key without the header that would let a page read the answer; only its model check has it.
+    if ((sent["x-api-key"] ?? sent.authorization?.replace(/^Bearer /, "") ?? "") !== GOOD[openai ? 1 : 0]) return route.fulfill({ status: 401, headers: { ...(openai && req.method() === "POST" ? {} : cors), "content-type": "application/json" }, body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }) });
     if (req.method() === "GET") return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ type: "model", id: "simulated", display_name: "Simulated", created_at: "2026-01-01T00:00:00Z" }) });
     const body = JSON.parse(req.postData() ?? "{}");
     const last = body.messages?.at(-1)?.content ?? (typeof body.input === "string" ? body.input : body.input?.at(-1)?.content) ?? "";
