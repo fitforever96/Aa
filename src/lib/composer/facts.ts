@@ -1,4 +1,4 @@
-import type { Address, BillUnit, DeviceStatus, DisplayTopic, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, TermOrigin, TermState } from "../types";
+import type { Address, BillUnit, DeviceStatus, DisplayTopic, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, SpecialtyItem, TermOrigin, TermState } from "../types";
 import type { CurrentFacts, FactsT } from "../ai/tasks/compose";
 import type { BuildDeps } from "../quick/brief";
 import { detectServices, normalizeNumberWords } from "../commands/parse";
@@ -10,7 +10,7 @@ import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZo
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
 import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
-import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, writeTerms } from "../quote/ledger";
+import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import { autoProgramName, autoTitle } from "../quote/naming";
 import { addDisplay, displayAsked, totalTopics } from "../quote/display";
 import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
@@ -91,6 +91,8 @@ interface Slot {
   line?: LineItem;
   /** Devices with a price for each piece. */
   piece?: EquipmentAllocation;
+  /** Work the customer may add or leave. */
+  option?: SpecialtyItem;
 }
 
 /** Every price that somebody set, with the handle Claude knows it by. */
@@ -109,6 +111,7 @@ function slotsOf(p: Proposal): Slot[] {
     pr.pricing.additionalInitial.forEach((line, j) => out.push({ id: `p${i}_add_initial_${j}`, program: pr, kind: line.kind === "equipment" ? "equipment_once" : "extra_once", cents: line.amountCents, label: line.label, line }));
     if (!once) pr.pricing.additionalRecurring.forEach((line, j) => out.push({ id: `p${i}_add_recurring_${j}`, program: pr, kind: line.basis === "month" ? "extra_per_month" : "extra_per_visit", cents: line.amountCents, label: line.label, line }));
   });
+  if (p.programs.length) p.specialtyItems.filter((s) => s.approved && s.name.trim()).forEach((option, j) => out.push({ id: `option_${j}`, program: p.programs[0], kind: "option", cents: option.priceCents ?? 0, label: option.name, option }));
   return out;
 }
 
@@ -215,6 +218,12 @@ const EDIT = /\b(?:change|make (?:it|that|this|the)|switch|set|update|lower|rais
 const WORDING = /\b(?:re-?writ\w*|re-?word\w*|re-?phras\w*|explain\w*|mention\w*|justif\w*|describ\w*|emphasi[sz]\w*|highlight\w*|compare|shorter|longer|tone|wording|paragraph|sentence|headline|sound|polish|tighten|simplif\w*|clarif\w*|persuasive|formal|friendl\w*)\b/i;
 
 /**
+ * Is the sentence only about the text? "Make interior service $370 per visit and keep the explanation
+ * shorter" is both: the part that states something of its own still counts.
+ */
+const onlyWording = (s: string) => WORDING.test(s) && !EDIT.test(s) && !s.split(/,(?!\d{3})|;|\b(?:and|but|with)\b/i).some((part) => !WORDING.test(part) && read(part).length > 0);
+
+/**
  * Does this sentence ask for something nobody has agreed to? "Can you make it monthly" is a direction
  * to the app; "Can you check all of them for the same price?" is not. In a first request, "the
  * customer wants monthly service" describes the sale; once there is a quote it asks to change it.
@@ -241,7 +250,7 @@ export class Sources {
   ) {
     const split = splitEvidence(said.request);
     const line = (origin: Origin) => (text: string): Line => ({ text, origin });
-    const direct = splitSentences(split.directions).map((text): Line => ({ text, origin: isAsk(text, revision) ? "asked" : revision && WORDING.test(text) && !EDIT.test(text) ? "wording" : "now" }));
+    const direct = splitSentences(split.directions).map((text): Line => ({ text, origin: isAsk(text, revision) ? "asked" : revision && onlyWording(text) ? "wording" : "now" }));
     this.now = direct.filter((l) => l.origin === "now");
     this.evidence = [...splitSentences(split.evidence).map(line("evidence")), ...said.earlier.flatMap((m) => splitSentences(splitEvidence(m).evidence)).map(line("evidence"))];
     const groups = [direct, this.evidence, ...said.earlier.map((m, i) => splitSentences(splitEvidence(m).directions).map((text): Line => ({ text, origin: isAsk(text, i > 0) ? "evidence" : "earlier" }))).reverse(), ...said.files.map((f) => splitSentences(f.text).map(line("file"))), splitSentences(said.lookup ?? "").map(line("lookup"))];
@@ -340,6 +349,7 @@ const PRICE: Record<FactsT["prices"][number]["kind"], { phase: NonNullable<Quote
   extra_once: { phase: "charge", unit: "once" },
   extra_per_visit: { phase: "charge", unit: "visit" },
   extra_per_month: { phase: "charge", unit: "month" },
+  option: { phase: "charge", unit: "once" },
 };
 const WHY_NOT: Partial<Record<FactOf<"price">["role"], string>> = { was: "is an earlier price that was replaced", ask: "is what the customer asked for or offered", discount: "is an amount taken off, not a price", labor: "is an hourly rate" };
 const TIME_WORD = /\b(?:day|daily|week|month|quarter|year|annual|season|once|twice|times?|visits?|service)\w*\b/i;
@@ -674,6 +684,28 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     if (slot && slot.cents === cents && (slot.kind === x.kind || (slot.piece && x.kind === "equipment_once")) && (!pr || slot.program === pr)) continue;
     if (!slot && shown?.prices.some((o) => o.id === x.id && o.amount === x.amount && o.kind === x.kind)) continue;
     const at = src.locate(x.quote);
+    // Work the customer may add or leave has its own list. Nothing about it reaches the scope or a total.
+    if (x.kind === "option") {
+      const found = src.all.flatMap((l) => (["lookup", "wording", "asked", "evidence"].includes(l.origin) ? [] : factsOf(read(l.text), "price").map((fact) => ({ fact, l })))).filter((c) => c.fact.cents === cents).sort((a, b) => Number(b.l === at?.lines[0]) - Number(a.l === at?.lines[0]))[0];
+      const named = at && !["asked", "evidence"].includes(at.origin);
+      if (cents && !found) note(`${usd(cents)} for “${clip(x.label)}” was not in your messages, so I didn't use it.`, cents);
+      else if (cents || named || slot?.option) {
+        if (found) used.set(found.fact, { program: p.programs[0], phase: "charge" });
+        const free = !cents && !!at && /\$\s?0\b|\bfree\b|\bno charge\b|\bcomplimentary\b/i.test(at.text);
+        addOption(p, { id: slot?.option?.id, name: cleanName(x.label) || slot?.label || "Optional work", cents: cents || free ? cents : slot?.option && !named ? slot.option.priceCents : null, unit: found?.fact.unit });
+      }
+      continue;
+    }
+    if (slot?.option) {
+      // The customer takes it: now it is part of the deal.
+      if (!at || at.origin !== "now") continue;
+      const target = pr ?? p.programs[0];
+      const { option } = slot;
+      p.specialtyItems = p.specialtyItems.filter((s) => s !== option);
+      const basis = /month/.test(option.basis) ? "month" : /visit/.test(option.basis) ? "visit" : "once";
+      if (option.priceCents != null || cents) addTerm(p, { kind: "price", state: "confirmed", origin: "request", source: at.text, cents: option.priceCents ?? cents, phase: "charge", unit: isOneTimeJob(p, target) ? "once" : basis, text: option.name.replace(/^(?:optional|(?:add )?alternate(?: (?:no\.? ?)?\w)?)\s*:?\s*/i, "").replace(/^./, (c) => c.toUpperCase()), programId: target.id });
+      continue;
+    }
     const { phase, unit } = PRICE[x.kind];
     const subject = pr && p.programs.length > 1 ? ` for ${pr.name}` : "";
 
@@ -798,7 +830,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       pricing.additionalInitial = pricing.additionalInitial.filter((l) => l !== price.line);
       pricing.additionalRecurring = pricing.additionalRecurring.filter((l) => l !== price.line);
       dropTerms(p, (t) => t.refId === price.line!.id);
-    } else if (price?.piece) {
+    } else if (price?.option) p.specialtyItems = p.specialtyItems.filter((s) => s !== price.option);
+    else if (price?.piece) {
       const { piece, program: owner } = price;
       dropTerms(p, (t) => t.kind === "price" && t.text === "each" && t.programId === owner.id && t.device === deviceTag(piece));
       Object.assign(piece, { billable: false, unitPriceCents: null, priceSource: "not_set" });
@@ -825,6 +858,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         case "price": {
           // A clearly billed amount fills a price Claude missed. Anything less clear becomes a question below.
           if (chargesOf(p).some((c) => c.cents === x.cents) || termsOf(p).some((t) => t.kind === "price" && t.cents === x.cents) || used.has(x) || byPiece.has(x.cents)) return false;
+          if (x.role === "option") return change && !p.specialtyItems.some((s) => s.priceCents === x.cents);
           if (x.unit === "each") return x.role === "equipment" && !!deviceIn(x.pieces?.what ?? x.label);
           if (x.role === "initial") return !fresh("price", pr, (t) => t.phase === "initial");
           if (x.role === "equipment") return !fresh("price", pr, (t) => t.phase === "equipment") && (SEPARATELY.test(x.quote) || !equipmentInside());

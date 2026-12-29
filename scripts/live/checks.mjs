@@ -48,7 +48,26 @@ export function changedFacts(before, after) {
 export function checkJob(p, x) {
   const out = [];
   const f = factsOf(p);
-  add(out, "job_customer", "Customer name", f.customer.includes(x.customer), f.customer);
+  if (x.customer) add(out, "job_customer", "Customer name", f.customer.includes(x.customer), f.customer);
+  if (x.charges) {
+    // Every charge the job holds, whatever Claude called the service it belongs to.
+    const all = p.programs ?? [], line = (l) => l.amountCents ?? 0, list = (a) => a.slice().sort().map((v) => (typeof v === "number" ? usd(v) : v)).join(", ") || "none";
+    const per = all.map((q) => [q.pricing?.recurringOverride?.cents ?? 0, q.billing?.method === "fixed_monthly" ? "month" : "visit"]).filter(([c]) => c > 0).map(([c, u]) => `${usd(c)} per ${u}`);
+    const once = all.flatMap((q) => [...(q.pricing?.initialOverride?.cents ? [q.pricing.initialOverride.cents] : []), ...(q.pricing?.additionalInitial ?? []).filter((l) => l.approved).map(line)]).filter((c) => c > 0);
+    const options = (p.specialtyItems ?? []).map((o) => o.priceCents ?? 0);
+    const same = (id, label, got, want) => add(out, id, `${label}: ${list(want)}`, list(got) === list(want), list(got));
+    same("job_recurring", "Recurring prices", per, x.charges.recurring ?? []);
+    same("job_one_time", "One-time charges", once, x.charges.once ?? []);
+    same("job_options", "Optional work, kept apart from the job", options, x.charges.options ?? []);
+  }
+  if (x.schedules) {
+    const got = f.programs.map((q) => (q.every ? `${q.every > 12 ? q.every / 12 : q.every} a month` : q.frequency));
+    add(out, "job_schedules", `Schedules: ${x.schedules.join(", ")}`, got.slice().sort().join() === x.schedules.slice().sort().join(), got.join(", "));
+  }
+  for (const [place, want] of Object.entries(x.counts ?? {})) {
+    const got = f.programs.flatMap((q) => q.devices).filter((r) => r[0] === place).reduce((s, r) => s + r[1], 0);
+    add(out, `job_${place}`, `${want} ${place} devices`, got === want, `${got} found`);
+  }
   if (x.programs) add(out, "job_programs", `${x.programs} separate services`, f.programs.length === x.programs, `${f.programs.length} found`);
   else if (!x.anyPrograms) add(out, "job_programs", "One service, nothing added", f.programs.length === 1, `${f.programs.length} found`);
   const one = f.programs[0] ?? {};
@@ -60,7 +79,7 @@ export function checkJob(p, x) {
     add(out, "job_price", `Project price ${usd(x.project)}`, one.initial === x.project, one.initial == null ? "none" : usd(one.initial));
   } else if (x.recurring) {
     add(out, "job_price", `Price ${usd(x.recurring)} per ${x.unit}`, one.price === x.recurring && one.billing === (x.unit === "visit" ? "per_visit" : "fixed_monthly"), `${one.price == null ? "none" : usd(one.price)} ${one.billing}`);
-    add(out, "job_setup", "No setup charge", one.initial === 0, one.initial == null ? "calculated, not zero" : usd(one.initial));
+    if (x.setup === false) add(out, "job_setup", "No setup charge", one.initial === 0, one.initial == null ? "calculated, not zero" : usd(one.initial));
   }
   for (const w of x.prices ?? []) {
     const q = (p.programs ?? []).find((r) => w.match.test(r.name));
@@ -77,7 +96,7 @@ export function checkJob(p, x) {
     const per = rows.filter((r) => r[0] === "exterior").reduce((s, r) => s + r[2], 0);
     add(out, "job_devices", `${x.devices.total} exterior stations`, ext === x.devices.total, `${ext} found`);
     if (x.devices.perVisit) add(out, "job_per_visit", `${x.devices.perVisit} stations per visit`, per === x.devices.perVisit, `${per} found`);
-    add(out, "job_interior", "No interior devices", !rows.some((r) => r[0] === "interior"), rows.filter((r) => r[0] === "interior").map((r) => `${r[1]} interior`).join(", ") || "none");
+    if (!x.counts?.interior) add(out, "job_interior", "No interior devices", !rows.some((r) => r[0] === "interior"), rows.filter((r) => r[0] === "interior").map((r) => `${r[1]} interior`).join(", ") || "none");
   }
   if (x.squareFeet === false) add(out, "job_size", "No assumed building size", f.squareFeet == null, f.squareFeet ?? "none");
   return out;
@@ -90,7 +109,7 @@ export function checkPdf(text, pages, x) {
   add(out, "pdf_pages", least === most ? `${most} page${most === 1 ? "" : "s"}` : `${least} to ${most} pages`, pages.length >= least && pages.length <= most, `${pages.length} page(s)`);
   add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q) => q.words >= 60 && q.fill >= 0.45), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
   add(out, "pdf_clip", "Nothing runs off the page", pages.every((q) => q.clipped === 0), pages.map((q) => q.clipped).join(", "));
-  add(out, "pdf_customer", "Customer name in the PDF", t.toLowerCase().includes(x.customer.toLowerCase()), x.customer);
+  if (x.customer) add(out, "pdf_customer", "Customer name in the PDF", t.toLowerCase().includes(x.customer.toLowerCase()), x.customer);
   const found = uniq(amountsIn(t)).sort((a, b) => a - b), want = [...x.amounts].sort((a, b) => a - b);
   add(out, "pdf_amounts", `Only the stated prices: ${want.map(usd).join(", ")}`, JSON.stringify(found) === JSON.stringify(want), found.map(usd).join(", ") || "none");
   if (x.once) {
@@ -107,7 +126,7 @@ export function checkPdf(text, pages, x) {
   if (x.perMonth === 3) add(out, "pdf_schedule", "Three visits a month is stated", /\b(?:three|3) (?:service |scheduled )?(?:visits?|times) (?:per|each|a|every) month\b/i.test(t), "");
   if (x.rotation) {
     const [part, all] = x.rotation;
-    const words = { 28: "twenty-eight", 60: "sixty" }[part];
+    const words = { 28: "twenty-eight", 52: "fifty-two", 54: "fifty-four", 60: "sixty" }[part];
     const partRe = new RegExp(`\\b(?:${part}|${words})\\b`, "i");
     add(out, "pdf_rotation", `${part} of ${all} per visit is explained`, sentences(t).some((s) => partRe.test(s) && /\b(?:visit|rotat|alternat|group|remaining|other)\w*/i.test(s)) && new RegExp(`\\b${all}\\b`).test(t), "");
     const wrong = promised(t, new RegExp(`\\ball ${all}\\b[^.]{0,60}\\b(?:each|every|per) visit\\b|(?<!of )(?<!of the )\\b${all} (?:exterior |existing |rodent |bait )*stations (?:each|every|per) visit`, "i"));
@@ -135,6 +154,22 @@ export function checkPdf(text, pages, x) {
   if (x.squareFeet === false) add(out, "pdf_size", "No building size is stated", !/\b[\d,]+\s*(?:sq\.?\s*f(?:ee)?t|square (?:feet|foot))/i.test(t), "");
   if (x.concern) add(out, "pdf_concern", "The reported concern is there", x.concern.test(t), "");
   (x.duties ?? []).forEach((re, i) => add(out, `pdf_duty_${i}`, `Mentions ${re.source}`, re.test(t), ""));
+  if (x.totals === false) add(out, "pdf_totals", "No total that nobody asked for", !/\b(?:sub)?totals?\b/i.test(t), t.match(/.{0,40}\b(?:sub)?totals?\b.{0,40}/i)?.[0] ?? "none");
+  if (x.priceLater) add(out, "pdf_price_later", "No price on page one, and none is lost", !/\$\s?\d/.test(pages[0].text) && /\$\s?\d/.test(pages.slice(1).map((q) => q.text).join(" ")), pages.map((q, i) => `page ${i + 1}: ${amountsIn(q.text).map(usd).join(", ") || "no price"}`).join("; "));
+  if (x.white) add(out, "pdf_white", "White pages", pages.every((q) => q.white >= 0.6), pages.map((q, i) => `page ${i + 1}: ${Math.round(q.white * 100)}% white`).join("; "));
+  (x.never ?? []).forEach((re, i) => add(out, `pdf_never_${i}`, `Nothing about ${re.source.replace(/\\b|\\/g, "").slice(0, 60)}`, !re.test(t), t.match(re)?.[0] ?? "none"));
+  if (x.order) {
+    // Short lines that start with a capital and don't end like a sentence are the headings.
+    const heads = text.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => /^[A-Z]/.test(l) && !/[.,;:]$/.test(l) && l.split(" ").length <= 6 && !/\$/.test(l));
+    // Each one is looked for after the one before it, so a label on the cover doesn't count as the part itself.
+    let from = -1;
+    const at = x.order.map((re) => {
+      const n = heads.findIndex((h, i) => i > from && re.test(h));
+      if (n >= 0) from = n;
+      return n;
+    });
+    add(out, "pdf_order", "The order the customer asked for", at.every((n) => n >= 0), x.order.map((re, i) => `${re.source}: ${at[i] < 0 ? "no heading after the one before it" : `“${heads[at[i]]}”, number ${at[i] + 1}`}`).join("; "));
+  }
   // Things no customer document may contain.
   const secret = t.match(/\b(?:profit|margin|commission|labor rate|hourly cost|technician[- ](?:hours|minutes)|person[- ]hours|walk[- ]away|floor price|negotiat\w+|worksheet)\b/i);
   add(out, "pdf_private", "No internal costs, margins or strategy", !secret, secret?.[0] ?? "none");
@@ -191,6 +226,33 @@ export function checkPictures(p, assets, pdf, want) {
   }
   add(out, "pic_kept", "Every original is still saved", assets.length === want.saved, `${assets.length} of ${want.saved}`);
   return out;
+}
+
+/** The attached agreement stands at the end, page for page as it was supplied. */
+export function checkAgreement(pdf, paper) {
+  const out = [], flat = (g) => g.text.replace(/\s+/g, " ").trim();
+  const n = paper.pages.length, tail = pdf.pages.slice(-n), rest = pdf.pages.slice(0, -n);
+  add(out, "paper_last", "The agreement is at the end, unchanged", tail.length === n && tail.every((g, i) => flat(g) === flat(paper.pages[i]) && g.size.join() === paper.pages[i].size.join()), tail.map((g) => `${g.size.join(" × ")}: ${flat(g).slice(0, 60)}`).join(" | "));
+  add(out, "paper_once", "Nothing of it was copied into the proposal", !rest.some((g) => flat(g).includes(flat(paper.pages[0]).slice(0, 26))), `${rest.length} pages of proposal, then ${n} pages of agreement`);
+  return out;
+}
+
+/** What Claude wrote, piece by piece. The lines the app writes itself carry a role and stay out of it. */
+const APP_LINES = new Set(["scope", "options", "schedules", "guarantee", "terms", "prices", "next", "sources"]);
+export const written = (p) => (p.story?.blocks ?? []).filter((b) => !APP_LINES.has(b.role)).map(({ locked, ...b }) => b);
+const wordsIn = (v) => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(wordsIn) : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => (["id", "kind", "role", "priority", "photo", "program"].includes(k) ? [] : wordsIn(x))) : []);
+/** Which pieces changed between two versions, and what stood on page one before. */
+export function changedPieces(before, after, pageOne = "") {
+  const a = Object.fromEntries(written(before).map((b) => [b.id, b])), b = Object.fromEntries(written(after).map((x) => [x.id, x]));
+  const ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  const top = squash(pageOne);
+  return { ids, first: ids.filter((k) => a[k] && wordsIn(a[k]).some((w) => w.length > 20 && top.includes(squash(w)))) };
+}
+/** Sentences of nine words or more that two documents share. The app's own lines don't count. */
+export function sharedSentences(p, q) {
+  const all = (x) => [...written(x), x.story?.hero ?? {}].flatMap(wordsIn).flatMap(sentences).filter((s) => s.split(" ").length >= 9).map((s) => s.toLowerCase());
+  const other = new Set(all(q));
+  return all(p).filter((s) => other.has(s));
 }
 
 const squash = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");

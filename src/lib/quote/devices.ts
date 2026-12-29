@@ -26,7 +26,7 @@ const INSIDE = "(?:interior|indoor|inside)\\s+(?:(?:existing|new|current|rodent|
 
 const FAMILY: Record<DeviceKey, Family> = {
   tin_cat: { words: "tin[\\s-]*cats?(?:\\s+(?:interior\\s+)?(?:rodent\\s+)?traps?)?|multi(?:ple)?[- ]catch(?:\\s+(?:mouse\\s+)?traps?)?", noun: ["interior Tin Cat trap", "interior Tin Cat traps"], short: "Tin Cats", like: CONFIRMED_DEVICE_IDS.tinCat, item: true },
-  fly_light: { words: "insect\\s+light\\s+traps?|fly\\s+lights?|light\\s+traps?", noun: ["insect light trap", "insect light traps"], short: "light traps", like: "eq_fly_light", item: true },
+  fly_light: { words: "insect\\s+light\\s+traps?|fly\\s+lights?|light\\s+traps?|ilts?", noun: ["fly light", "fly lights"], short: "fly lights", like: "eq_fly_light", item: true },
   glue_board: { words: "glue\\s*boards?|sticky\\s+boards?", noun: ["interior glue board", "interior glue boards"], short: "glue boards", like: "eq_glue_board" },
   insect_monitor: { words: "insect\\s+monitors?", noun: ["insect monitor", "insect monitors"], short: "monitors", like: "eq_glue_board", item: true },
   snap_trap: { words: "snap\\s*traps?", noun: ["snap trap", "snap traps"], short: "snap traps", like: "eq_snap_trap_station" },

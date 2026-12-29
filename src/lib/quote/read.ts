@@ -42,7 +42,14 @@ type Body =
   /** "10% off", "$25 more per visit": the app works out the new price from the current one. */
   | { kind: "adjust"; sign: 1 | -1; percent?: number; cents?: Cents; phase: "initial" | "recurring" | null };
 
+/** A sentence that is only about an option. */
+const OPTION_FIRST = /^\W*(?:\d+[.)]\s*)?(?:an? |the )?(?:optional|option\b(?! to)|add[- ]ons?\b|(?:bid |add |deduct )?alternates?\b)/i;
+/** Work the customer decides about later: "optional door sweep", "alternate 1", "$185 if they want it". */
+export const OPTIONAL = /\boptional(?:ly)?\b|\b(?:as an?|the) option\b|\badd[- ]ons?\b|\balternates?\s*(?:no\.?\s*)?(?:#?\d+|[a-c]\b)|\b(?:bid|add|deduct)\s+alternates?\b|\bif (?:they|the customer|the client|he|she|ownership) (?:(?:do|does|would|wants?|decides?|choose|chooses|likes?|approves?|agrees?|go(?:es)? for)\b)/i;
+
 export type PriceRole =
+  /** Something the customer may add or leave. */
+  | "option"
   | "recurring"
   | "initial"
   | "equipment"
@@ -138,6 +145,8 @@ const ANY = ANY_DEVICE;
 const DEVICES = DEVICE_WORDS;
 const VISIT = "(?:scheduled\\s+|service\\s+)?(?:visits?|services?|trips?|stops?|rounds?)";
 const EACH = "(?:per|each|every|a)";
+/** What happens to a device at a visit. */
+const DONE = "(?:inspected|serviced|checked|covered|reached|visited|opened|seen|read|looked at)";
 
 const deviceOf = deviceIn;
 
@@ -163,7 +172,7 @@ const SHARE: [RegExp, number][] = [
 ];
 
 /** "54 every visit with some overlap", "4 of them get checked twice": the visits add up to more than the site on purpose. */
-const OVERLAP = /\b(?:with|some|allow|allowing|small|slight|a little|an|the|will|can|to)\s+(?:\w+\s+)?overlap\w*\b|\boverlap\w*\s+(?:is|of|by|a few|some|\d)|\b(?:of (?:them|those|the stations|the devices)|some|a few|\d+(?:\s+stations?)?)\s+(?:(?:is|are|get|gets|will be|being)\s+)?(?:inspected|serviced|checked|covered|done)?\s*(?:twice|2x|2 times)\b(?!\s*(?:a|per|each|every)\b)/;
+const OVERLAP = /\b(?:with|some|allow|allowing|small|slight|a little|an|the|will|can|to)\s+(?:\w+\s+)?overlap\w*\b|\boverlap\w*\s+(?:is|of|by|a few|some|\d)|\b(?:of (?:them|those|the stations|the devices)|some|a few|\d+(?:\s+stations?)?)\s+(?:(?:is|are|get|gets|will be|being)\s+)?(?:${DONE}|done)?\s*(?:twice|2x|2 times)\b(?!\s*(?:a|per|each|every)\b)/;
 
 function readCoverage(r: Reader): Body[] {
   const overlap = OVERLAP.test(r.s);
@@ -179,16 +188,16 @@ function readRoute(r: Reader): Body[] {
   // "all 120 stations are inspected once per month"
   const unit = "(visit|week|month|quarter|year)";
   const whole =
-    r.take(new RegExp(`\\b(?:all|every(?:\\s+(?:one|1)\\b(?:\\s+of)?)?|each|the full|the entire)\\s+(?:of\\s+)?(?:the\\s+|them\\s+)?(?:${N}\\s*)?(?:${ANY}\\s*)?(?:(?:is|are|get|gets|will be|to be|being)\\s+)?(?:still\\s+)?(?:inspected|serviced|checked|covered|reached|visited|done)?\\s*(?:at least\\s+)?(?:once|1x|1 time)\\s+${EACH}\\s+(?:(\\d+)\\s+)?(?:calendar\\s+)?${unit}s?\\b`)) ??
+    r.take(new RegExp(`\\b(?:all|every(?:\\s+(?:one|1)\\b(?:\\s+of)?)?|each|the full|the entire)\\s+(?:of\\s+)?(?:the\\s+|them\\s+)?(?:${N}\\s*)?(?:${ANY}\\s*)?(?:(?:is|are|get|gets|will be|to be|being)\\s+)?(?:still\\s+)?(?:${DONE}|done)?\\s*(?:at least\\s+)?(?:once|1x|1 time)\\s+${EACH}\\s+(?:(\\d+)\\s+)?(?:calendar\\s+)?${unit}s?\\b`)) ??
     r.take(new RegExp(`\\b(?:cover|inspect|service|check|reach)(?:s|ing|ed)?\\s+(?:all|every)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:${ANY}\\s*)?(?:once|1x|1 time)\\s+${EACH}\\s+(?:(\\d+)\\s+)?(?:calendar\\s+)?${unit}s?\\b`)) ??
-    r.take(new RegExp(`\\b${N}\\s*${ANY}\\s+(?:(?:is|are|get|gets|will be|to be|being)\\s+)?(?:still\\s+)?(?:inspected|serviced|checked|covered|reached)\\s+(?:at least\\s+)?(?:once|1x|1 time)\\s+${EACH}\\s+(?:(\\d+)\\s+)?(?:calendar\\s+)?${unit}s?\\b`));
+    r.take(new RegExp(`\\b${N}\\s*${ANY}\\s+(?:(?:is|are|get|gets|will be|to be|being)\\s+)?(?:still\\s+)?${DONE}\\s+(?:at least\\s+)?(?:once|1x|1 time)\\s+${EACH}\\s+(?:(\\d+)\\s+)?(?:calendar\\s+)?${unit}s?\\b`));
   if (whole) out.push({ kind: "cover_all", count: whole[1] ? int(whole[1]) : undefined, every: { n: whole[2] ? int(whole[2]) : 1, unit: whole[3] as "month" } });
-  const overVisits = r.take(new RegExp(`\\b(?:all|every(?:\\s+(?:one|1)\\b)?)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:${ANY}\\s*)?(?:is|are|will be)?\\s*(?:inspected|serviced|checked|covered|reached)\\s+(?:every|over|across|in)\\s+(\\d+)\\s+(visit|week|month)s?\\b`));
+  const overVisits = r.take(new RegExp(`\\b(?:all|every(?:\\s+(?:one|1)\\b)?)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:${ANY}\\s*)?(?:is|are|will be)?\\s*${DONE}\\s+(?:every|over|across|in)\\s+(\\d+)\\s+(visit|week|month)s?\\b`));
   if (overVisits) out.push({ kind: "cover_all", count: overVisits[1] ? int(overVisits[1]) : undefined, every: { n: int(overVisits[2]), unit: overVisits[3] as "visit" } });
 
   // "half of the 80 stations each visit", "rotate a third at a time". Read before plain counts so the total is not mistaken for the share.
   for (const [re, share] of SHARE) {
-    const m = r.take(new RegExp(`${re.source}\\s+(?:of\\s+)?(?:the\\s+|all\\s+|those\\s+|them\\s*)*(?:${N}\\s+)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be)\\s+)?(?:inspected|serviced|checked|covered)?\\s*(?:(?:on|at|during|in)\\s+)?(?:(?:each|every|per|a|the first|the 1st)\\s+${VISIT}|at a time)\\b`));
+    const m = r.take(new RegExp(`${re.source}\\s+(?:of\\s+)?(?:the\\s+|all\\s+|those\\s+|them\\s*)*(?:${N}\\s+)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:(?:each|every|per|a|the first|the 1st)\\s+${VISIT}|at a time)\\b`));
     if (!m) continue;
     out.push({ kind: "coverage", share, of: m[1] ? int(m[1]) : undefined, device });
     break;
@@ -196,7 +205,7 @@ function readRoute(r: Reader): Body[] {
 
   // "all 120 stations at every visit", "every station each visit", "all 120 on both visits"
   const all =
-    r.take(new RegExp(`\\b(?:all|every|the full|the entire)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:of\\s+(?:the\\s+|them\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?(?:inspected|serviced|checked|covered|visited)?\\s*(?:(?:on|at|during|in)\\s+)?(?:each|every|both|per|all)\\s+(?:of the\\s+)?(?:\\d+\\s+)?${VISIT}\\b`)) ??
+    r.take(new RegExp(`\\b(?:all|every|the full|the entire)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:of\\s+(?:the\\s+|them\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:each|every|both|per|all)\\s+(?:of the\\s+)?(?:\\d+\\s+)?${VISIT}\\b`)) ??
     r.take(new RegExp(`\\b(?:at|on|during)\\s+(?:each|every|both)\\s+${VISIT},?\\s+(?:we\\s+(?:will\\s+)?|inspect\\s+|check\\s+|service\\s+)*(?:all|every)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:${ANY})?\\b`));
   if (all) out.push({ kind: "coverage", all: true, count: all[1] ? int(all[1]) : undefined, device });
 
@@ -218,7 +227,7 @@ function readRoute(r: Reader): Body[] {
 
   // "60 per visit", "60 of the 120 stations at each visit"
   if (!first && !out.some((f) => f.kind === "coverage")) {
-    const per = r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?(?:inspected|serviced|checked|covered)?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
+    const per = r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
     if (per && !/^\s*[12]\s*$/.test(per[1])) out.push({ kind: "coverage", count: int(per[1]), of: per[2] ? int(per[2]) : undefined, device });
     else if (!per) {
       // "at each visit, inspect 60 stations"
@@ -577,6 +586,7 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
     else if (/^\s*(?:off|discount|less|credit|savings?|reduction|cheaper|lower)\b/.test(after) || /\b(?:discount(?:ed)?(?:\s+\w+){0,3}\s+by|save|saving|credit of|discount of|reduce(?:d)?(?:\s+\w+){0,3}\s+by|less|minus|take off|knock(?:ed)? off|lower(?:ed)?(?:\s+\w+){0,3}\s+by)\s*$/.test(before)) role = "discount";
     else if (/\b(?:budget|wants? (?:it |to pay )?(?:for|at)?|asked (?:for|about)|asking (?:for)?|offered|hoping for|looking for|willing to pay|competitor(?:'s)?(?:\s+\w+){0,3}|can(?:'t| not|not)? (?:pay|afford)(?:\s+\w+){0,2})\s*(?:is|of|at|around|about)?\s*$/.test(before)) role = "ask";
     else if (/\b(?:instead of|rather than|not|down from|was|were|used to be|previously|normally|regular(?:ly)?|usual(?:ly)?|originally|standard|list price(?: of| is)?|reject(?:ed)?|declined)\s*(?:priced at|at|is)?\s*$/.test(before)) role = "was";
+    else if (OPTIONAL.test(before) || OPTIONAL.test(after.split(/;|,(?!\s*(?:if|only if|optional)\b)/)[0])) role = "option";
     else if (/\bfrom\s*$/.test(before) && spots[i + 1] && /^\s*(?:\w+\s+){0,3}(?:to|down to)\s*$/.test(after)) role = "was";
     else if (lowered) role = unit === "visit" || unit === "month" ? "recurring" : "open";
     else if (/\b(?:initial|set[ -]?up|start[ -]?up|first (?:service|visit|month))\b/.test(near) || /^\s*(?:for (?:the )?)?(?:initial|set[ -]?up|start[ -]?up)\b/.test(after)) role = "initial";
@@ -610,9 +620,12 @@ export function readFacts(text: string): Fact[] {
     const t = normalizeNumberWords(raw).toLowerCase();
     const push = (b: Body | null) => b && out.push({ ...b, quote: raw, index } as Fact);
     const r = new Reader(t);
-    readCoverage(r).forEach(push);
+    // An option has its own devices and schedule. Here only its price counts.
+    const option = OPTION_FIRST.test(t);
+    if (!option) readCoverage(r).forEach(push);
     const rest = r.s;
     readPrices(raw, t, rest).forEach(push);
+    if (option) return;
     readFees(new Reader(t)).forEach(push);
     readExclusions(t).forEach(push);
     if (/\binstall(?:ation)?\s+only\b|\bonly\s+(?:the\s+)?install(?:ation)?\b/.test(t)) push({ kind: "installation", state: "only" });

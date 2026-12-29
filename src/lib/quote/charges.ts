@@ -77,7 +77,7 @@ export function chargesOf(p: Proposal, prices: ProgramPricingResult[] = pricePro
   out.sort((a, b) => Number(!!a.shared) - Number(!!b.shared));
   p.specialtyItems
     .filter((s) => s.approved && s.priceCents != null)
-    .forEach((s, j) => out.push({ id: `specialty:${s.id}`, key: `specialty_${j}`, programId: null, phase: "option", label: s.name, cents: s.priceCents!, unit: "once", basis: s.basis, ref: { specialty: s.name }, confirmed: true }));
+    .forEach((s, j) => out.push({ id: `specialty:${s.id}`, key: `specialty_${j}`, programId: null, phase: "option", label: s.name, cents: s.priceCents!, unit: /month/.test(s.basis) ? "month" : /visit/.test(s.basis) ? "visit" : "once", basis: s.basis, ref: { specialty: s.name }, confirmed: true }));
   return out;
 }
 

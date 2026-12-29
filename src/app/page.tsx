@@ -18,6 +18,7 @@ import { frequencyLabel } from "@/lib/engine/frequency";
 import { useToast } from "@/components/shell/Toast";
 import { openWithTransition } from "@/lib/motion";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
+import { MemoryStatus } from "@/components/MemoryStatus";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { playBuildStart, prepareBuildSounds } from "@/lib/chime";
 
@@ -221,7 +222,10 @@ function CommandBar() {
         </button>
       </form>
       <div className="mt-2 flex items-center justify-between px-1">
-        <ClaudeStatus engine={engine} className="hud-mono min-h-[32px] text-[10px] uppercase text-ink3" />
+        <div className="hud-mono flex min-h-[32px] flex-wrap items-center gap-x-3 text-[10px] uppercase text-ink3">
+          <ClaudeStatus engine={engine} />
+          <MemoryStatus />
+        </div>
         <Link href="/compose" className="text-[12.5px] font-medium text-red">
           Attach photos or files
         </Link>

@@ -2,7 +2,7 @@ import type { ID, Proposal, ProposalSection, ScopeCard, Story, StoryBlock } from
 import { firstSentences } from "../pdf/condense";
 import { captionOf, chargesOf, includedOf, type Charge } from "../quote/charges";
 import { shownTotals } from "../quote/totals";
-import { feesNote, nextStepFor, saleExclusions, scopeOf } from "../writer/scope";
+import { accessLine, feesNote, nextStepFor, saleExclusions, scopeOf } from "../writer/scope";
 import { responsibilitiesFor } from "../writer/plan";
 import { distinct, saidIn, similarity } from "../writer/text";
 import { heroStats } from "./hero";
@@ -73,8 +73,8 @@ export function priceBlock(p: Proposal): StoryBlock | null {
 /** Optional services, quoted on their own. */
 function optionBlocks(p: Proposal): StoryBlock[] {
   return p.specialtyItems
-    .filter((s) => s.approved && s.priceCents != null)
-    .map((s) => ({ id: `option-${s.id}`, role: "options", kind: "charge", priority: 1, title: s.name, price: { specialty: s.name }, priceLabel: s.basis && !p.document.options.show?.noPrices ? ` / ${s.basis.replace(/^per /, "")}` : "", text: s.description }));
+    .filter((s) => s.approved && s.name.trim())
+    .map((s) => ({ id: `option-${s.id}`, role: "options", kind: "charge", priority: 1, title: s.name, price: { specialty: s.name }, priceLabel: s.basis && s.priceCents != null && !p.document.options.show?.noPrices ? ` ${s.basis === "each" ? "each" : `/ ${s.basis.replace(/^per /, "")}`}` : "", text: s.description }));
 }
 
 function guaranteeBlock(sections: ProposalSection[]): StoryBlock | null {
@@ -95,7 +95,7 @@ function termsBlock(p: Proposal, sections: ProposalSection[]): StoryBlock {
     role: "terms",
     kind: "twoLists",
     priority: 1,
-    left: { title: "Customer responsibilities", items: distinct((left.length ? left : ["Provide access to scheduled service areas and a point of contact for each visit."]).map(fit)) },
+    left: { title: "Customer responsibilities", items: distinct((left.length ? left : [accessLine(p)]).map(fit)) },
     right: { title: "Not included", items: distinct([...saleExclusions(p), ...from(excl)], 0.75) },
   };
 }

@@ -9,6 +9,7 @@ import type { LookWireT } from "../../src/lib/ai/tasks/look";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
+import { industry } from "../../tests/industries";
 import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, pagesFor, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
 
 /** The part of a browser page this file uses, so the app does not depend on the test browser. */
@@ -67,6 +68,8 @@ function lookFor(text: string): LookWireT {
 function factsFor(text: string): FactsT {
   const now = after(text, "REQUEST NOW:\n");
   const who = customer(text);
+  const job = who ? null : industry(text);
+  if (job) return /CURRENT PROPOSAL: none/.test(text) ? job.facts : (job.edits.find((e) => e.say.test(now))?.facts(text) ?? nothing("Rewrote the wording.", { wording: "some" }));
   if (/CURRENT PROPOSAL: none/.test(text)) {
     if (who === "Lakeside") return factsB;
     if (who === "Cedar Falls") return { ...factsC, programs: factsC.programs.map((p) => ({ ...p, quote: p.id === "p2" ? "Drain treatment monthly" : p.quote })), prices: [price("per_visit", 325, "at $325 per visit"), price("per_month", 310, "at $310 per month", { program: "p1" }), price("per_month", 525, "at $525 per month", { program: "p2" }), price("equipment_once", 4850, "Equipment is $4,850, billed once and separately", { label: "Equipment" }), price("extra_once", 0, "No other initial charge")], terms: [term("agreement_months", "11 month agreement", { value: 11 })] };
@@ -125,6 +128,13 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
   const now = after(text, "REQUEST NOW:\n");
   const wire = (s: StoryOutput) => ({ reply: s.reply, hero: s.hero, blocks: s.blocks.map(blockToWire) });
   const given = /CURRENT TEXT:\n([\s\S]*?)\n\n(?:CONVERSATION SO FAR|LENGTH):/.exec(text)?.[1];
+  const job = customer(text) ? null : industry(text);
+  if (job) {
+    if (!given) return wire(job.words);
+    const old = JSON.parse(given) as { hero: StoryOutput["hero"]; blocks: (BlockWireT & { locked: boolean })[] };
+    const edit = job.edits.find((e) => e.say.test(now))?.words;
+    if (edit) return { reply: "Changed the wording.", hero: edit([old.hero] as never)[0] as never, blocks: edit(old.blocks.map(({ locked: _, ...b }) => b)) };
+  }
   if (!given) {
     const who = customer(text);
     if (who === "Lakeside") return wire(wordsB);
@@ -160,6 +170,8 @@ function readingFor(text: string): NegotiationReadT {
   if (off) changes.push({ ...blank, program: "", kind: "discount", words: off[0].trim(), percent: Number(off[1]) });
   const add = /[^.?!]*\badd (\d+)[^.?!]*stations[^.?!]*/i.exec(said);
   if (add) changes.push({ ...blank, kind: "device_count", words: add[0].trim(), device: "exterior_bait_station", devicesAdded: Number(add[1]) });
+  const often = /[^.?!]*\btwice a month\b[^.?!]*/i.exec(said);
+  if (often) changes.push({ ...blank, kind: "visit_frequency", words: often[0].trim(), schedule: "twice_monthly" });
   const vague = !changes.length && /budget is \$(\d+)/i.exec(said);
   if (vague) changes.push({ ...blank, kind: "price", words: vague[0], amount: Number(vague[1]) });
   if (/leave out the drain treatment/i.test(said)) changes.push({ ...blank, program: "p2", kind: "remove_work", words: "We'd like to leave out the drain treatment" }, { ...blank, program: "p1", kind: "price", words: "could you do the fly lights for $280 a month", amount: 280, amountPer: "month" });
@@ -191,7 +203,7 @@ function designFor(text: string) {
   return pagesFor(pieces, {}, { most: Number(/PAGE LIMIT: at most (\d+)/.exec(text)?.[1]) || null, priceLater: /no price on the first page/.test(text) });
 }
 
-const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
+export const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
   if (has("pictures")) return lookFor(text);
   if (has("samePrice")) return readingFor(text);

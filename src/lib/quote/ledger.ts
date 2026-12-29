@@ -1,4 +1,4 @@
-import type { EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, TermOrigin, TermState } from "../types";
+import type { BillUnit, Cents, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, SpecialtyItem, TermOrigin, TermState } from "../types";
 import { countWord, devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { formatMoney, roundCents } from "../engine/money";
@@ -168,6 +168,22 @@ export function leftOut(p: Proposal): LeftOut[] {
 
 /** The one service a sentence names, or null when it names none or could mean two. */
 export const programNamed = (p: Proposal, quote: string): ServiceProgram | null => mentioned(p, { quote } as Fact);
+
+/**
+ * Work the customer may add or leave: an optional service, an add-on, an alternate in a bid. It has its
+ * own price, is never part of the scope or of a total, and no cost is planned for it.
+ */
+export function addOption(p: Proposal, o: { id?: ID; name: string; cents: Cents | null; unit?: BillUnit | "each" | "term" | "hour" | null; description?: string }): SpecialtyItem {
+  const basis = o.unit === "visit" ? "per visit" : o.unit === "month" ? "per month" : o.unit === "each" ? "each" : "";
+  const old = p.specialtyItems.find((s) => s.id === o.id) ?? p.specialtyItems.find((s) => itemKey(s.name) === itemKey(o.name));
+  if (old) {
+    Object.assign(old, { name: o.name || old.name, priceCents: o.cents, approved: true, ...(basis || o.unit ? { basis } : {}) });
+    return old;
+  }
+  const item: SpecialtyItem = { id: uid("spc"), name: o.name, description: o.description ?? "", priceCents: o.cents, priceHighCents: null, basis, qualifier: "", source: "manual", approved: true };
+  p.specialtyItems.push(item);
+  return item;
+}
 
 export function dropTerms(p: Proposal, match: (t: QuoteTerm) => boolean) {
   if (p.terms) p.terms = p.terms.filter((t) => !match(t));
@@ -386,7 +402,8 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
     else add(f, { kind: "extra_fees", state: "zero", cents: 0, programId: null });
   }
   const equipmentIncluded = fees.some((f) => f.fee === "equipment" && f.state !== "zero");
-  const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor"].includes(f.role));
+  const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor", "option"].includes(f.role));
+  for (const f of factsOf(facts, "price")) if (f.role === "option" && !p.specialtyItems.some((s) => s.priceCents === f.cents)) addOption(p, { name: f.subject.replace(/^./, (c) => c.toUpperCase()) || "Optional work", cents: f.cents, unit: f.unit });
 
   const known = new Set(p.programs.flatMap((pr) => pr.equipment.map(deviceTag)));
   const taken = new Set<ID>();

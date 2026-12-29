@@ -4,6 +4,7 @@ import { diffPrices } from "./commands/ops";
 import { formatMoney } from "./engine/money";
 import { overpromises, promisesResponseTime } from "./writer/promises";
 import { rotationCheck } from "./writer/rationale";
+import { chargesOf } from "./quote/charges";
 import { commercialKey } from "./quote/key";
 import { termsOf } from "./quote/ledger";
 import { blockTexts, matchReport, mentionedAmounts, type Finding } from "./quote/match";
@@ -121,7 +122,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   if (p.specialtyItems.length) add({ id: "fin_spec", group: "financial", label: "Specialty prices approved", status: unapprovedSpec.length ? "warn" : "pass", detail: unapprovedSpec.length ? `Not yet approved: ${unapprovedSpec.map((s) => s.name).join(", ")}` : "All specialty prices approved." });
 
   // An amount the rep gave for comparison ("discounted from $188") may appear; anything else must be on the quote.
-  const allowed = new Set([...Object.values(prices), ...mentionedAmounts(p)]);
+  const allowed = new Set([...Object.values(prices), ...chargesOf(p).flatMap((c) => (c.each == null ? [] : [c.each])), ...mentionedAmounts(p)]);
   const strays: string[] = [];
   for (const { s, text } of texts) {
     for (const m of text.matchAll(/\$\s?([\d,]+(?:\.\d{2})?)/g)) {
@@ -129,13 +130,13 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
       if (!allowed.has(cents)) strays.push(`${m[0]} in “${s.headline || s.type}”`);
     }
   }
-  add({ id: "fin_text_prices", group: "financial", label: "Prices in narrative match approved pricing", status: strays.length ? "fail" : "pass", detail: strays.length ? `Unmatched amounts: ${strays.slice(0, 6).join("; ")}` : "No unapproved dollar amounts appear in proposal text." });
+  add({ id: "fin_text_prices", group: "financial", label: "Prices in the text match the quote", status: strays.length ? "fail" : "pass", detail: strays.length ? `Not on the quote: ${strays.slice(0, 6).join("; ")}` : "No unapproved dollar amounts appear in proposal text." });
 
   // ───── Internal-information leakage ─────
   const leaks: string[] = [];
   const leakRe = /(\$\s?\d[\d,]*(?:\.\d\d)?\s*(?:\/|per|an)\s*(?:hour|hr)\b)|technician[-\s]minutes?|per[-\s]technician[-\s]minute|labor rate|hourly yield|per[-\s]door|\bmargin\b|\d+\s*min(ute)?s?\s*(per|\/)\s*(tin cat|station|device)/i;
   for (const { s, text } of texts) if (leakRe.test(text)) leaks.push(s.headline || s.type);
-  add({ id: "doc_internal_leak", group: "document", label: "No internal estimating details in customer proposal", status: leaks.length ? "fail" : "pass", detail: leaks.length ? `Internal labor/rate language found in: ${leaks.join(", ")}` : "Labor rate, device minutes, per-door math and yield are excluded." });
+  add({ id: "doc_internal_leak", group: "document", label: "Your own costs stay out of the customer’s copy", status: leaks.length ? "fail" : "pass", detail: leaks.length ? `Your own labor or rate details are in: ${leaks.join(", ")}` : "Labor rate, device minutes, per-door math and yield are excluded." });
 
   // ───── Operational ─────
   for (const pr of p.programs) {

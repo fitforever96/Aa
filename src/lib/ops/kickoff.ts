@@ -145,13 +145,15 @@ export function kickoffOf(p: Proposal): Kickoff {
   const lists = storyOf(p).blocks.find((b) => b.kind === "twoLists");
   const own = (topic: "access" | "timing" | "promise") => termsOf(p).filter((t) => t.kind === "instruction" && t.topic === topic && t.text).map((t) => asSentence(t.text!));
   const access = [...own("access"), ...own("timing"), ...(said("access") ? [asSentence(said("access"))] : [])];
+  // An option that was offered and not taken is not sold.
+  const offered = p.specialtyItems.filter((x) => x.approved && x.name.trim()).map((o) => `Not ordered: ${o.name.replace(/^optional\s*:?\s*/i, "").replace(/^./, (x) => x.toUpperCase())}. It was offered as an option.`);
   const records = termsOf(p).filter((t) => t.kind === "record" && t.text).map((t) => asSentence(t.text!));
   const shared: KickoffList[] = [
     firstVisit(p, c.contactName),
     { key: "access", title: "Access", items: access.length ? access : ["Not in the quote. See the open questions."] },
     { key: "reporting", title: "Reporting", items: records.length ? records : ["The quote promises no particular report."] },
     { key: "customer", title: "What the customer takes care of", items: lists?.kind === "twoLists" ? lists.left.items : [] },
-    { key: "exclusions", title: "Not included", items: lists?.kind === "twoLists" ? distinct([...saleExclusions(p), ...lists.right.items], 0.85) : saleExclusions(p) },
+    { key: "exclusions", title: "Not included", items: [...(lists?.kind === "twoLists" ? distinct([...saleExclusions(p), ...lists.right.items], 0.85) : saleExclusions(p)), ...offered] },
   ];
   const services = p.programs.map((pr) => service(p, pr));
   const a = p.property.address;

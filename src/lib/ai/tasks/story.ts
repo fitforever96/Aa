@@ -192,6 +192,7 @@ export const Body = z
 const RULES = `RULES
 - Use only the facts provided. Never invent inspection findings, activity levels, counts, dimensions, product names, case studies, statistics, certifications, response times, start dates or guarantees. Explaining what a method is and why it works is welcome when it is accurate and general.
 - Never describe work, areas, devices, visits or fees that are not in the facts. What is not included has its own list in the document, so leave it out of your text.
+- optionalServices are offers the customer may take later. They are not part of this job: never describe one as work we do, include or recommend as decided. The app prints each with its price under "Optional services", so at most mention that an option is listed there.
 - Never add a commitment the facts do not contain: no walk-throughs, meetings, training, maps, extra visits, free replacements or reports beyond the documentation in the facts. Never say there will be no disruption or no activity.
 - Existing devices are inspected and serviced, never installed. New devices are installed.
 - A one-time job has no schedule, no monthly or follow-up wording and no ongoing program.

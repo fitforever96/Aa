@@ -19,7 +19,7 @@ export const SERVICES = ["general_pest", "rodent", "german_cockroach", "american
 export const FREQS = ["one_time", "weekly", "biweekly", "twice_monthly", "monthly", "bimonthly", "quarterly", "semiannual", "annual", "five_day_weekly", "visits_per_month", "visits_per_year"] as const;
 export const LENGTHS = ["auto", "one_page", "two_page", "short", "full"] as const;
 export const DEVICE_KINDS = ["tin_cat", "exterior_bait_station", "insect_light_trap", "insect_monitor", "other"] as const;
-export const PRICE_KINDS = ["per_visit", "per_month", "first_service", "whole_job", "equipment_once", "equipment_each", "extra_once", "extra_per_visit", "extra_per_month"] as const;
+export const PRICE_KINDS = ["per_visit", "per_month", "first_service", "whole_job", "equipment_once", "equipment_each", "extra_once", "extra_per_visit", "extra_per_month", "option"] as const;
 export const TERM_KINDS = ["agreement_months", "no_interior", "no_recurring_service", "no_monthly_charge", "no_new_equipment", "no_installation", "no_site_size", "equipment_included", "installation_included", "reporting", "access", "timing", "promise", "no_totals", "show_totals", "price_after_page_one", "no_prices", "no_photos", "agreement_last", "look", "picture_out", "picture_use", "picture_cover", "picture_mark"] as const;
 export const DETAILS = ["customer", "contact_name", "contact_title", "site_name", "street", "city", "state", "zip", "property_type", "square_feet", "buildings", "floors", "apartments", "activity_level", "audience"] as const;
 
@@ -137,6 +137,7 @@ PRICES
 - When a price includes something ("$12,000 including equipment and installation"), it is the whole amount: one price, plus equipment_included and installation_included in "terms". Never list the included item as its own price.
 - equipment_once and the extra kinds are only for amounts billed on top of the main price. Every item with its own amount is its own entry with its own label: "equipment $900 and a sconce for $150" is two entries. "Add a fly light for $290" is one new entry; the equipment price that is there stays.
 - equipment_each is the price of one device when the rep gave a price for each of several: "three fly lights at $290" is equipment_each 290. Never multiply it; the app does.
+- option is for work the customer may add or leave: optional work, an add-on, an alternate in a bid. One entry for each, with its short name in "label" ("Door sweep for the back door", "Alternate 1: 12 interior traps") and amount 0 when it has no price yet. Its work, devices and schedule go in the label and nowhere else: not in programs, devices, terms or findings. When the customer takes an option, return it with its id, its amount and the kind it now has (extra_once, extra_per_visit or extra_per_month).
 - A service that is included in another price and has its own schedule is its own program with a per_visit price of 0, and the quote is the words that say so ("exterior once a month included").
 - Two visits a month and one bare amount ("two visits a month, $500") can mean a visit or the month. Pick the likelier kind and ask.
 - For "10% off" or "$25 less", list no price: the app works out the new one. An old price, a budget, something the customer offered and an hourly labor rate are not prices of this proposal.

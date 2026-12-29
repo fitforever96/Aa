@@ -10,6 +10,7 @@ import { storyFacts } from "../story/ai";
 import { design, materialOf, planAsLaid, type Material } from ".";
 import { designFonts } from "./fonts";
 import { layout, loadsOf, measure, type Laid } from "./layout";
+import { inOrder, orderAsked, orderProblems } from "./order";
 import { adoptPlan, planProblems } from "./plan";
 import type { Fonts } from "./type";
 import { summaryOf } from "./units";
@@ -76,6 +77,26 @@ function pageProblems(plan: DesignPlan, laid: Laid, x: Material, fonts: Fonts): 
 /** Lower is better: how far the finished pages are from full, legible and within the limit. */
 const strain = (laid: Laid, x: Material) => laid.pages.reduce((n, g, i) => n + Math.max(0, (i === laid.pages.length - 1 ? 0.5 : 0.8) - g.fill) + g.holes.reduce((s, h) => s + h.area * 1.3, 0), 0) + Math.abs(laid.scale - 1) * 2 + (laid.over ? 10 : 0) + (x.limits.most && laid.pages.length > x.limits.most ? 10 : 0);
 
+/**
+ * The last gaps, closed by the app: a page that stays half empty takes what follows it, as long as
+ * the document gets better by it. A cover that was planned as a page of its own is left alone.
+ */
+export function tighten(plan: DesignPlan, x: Material, fonts: Fonts, fine: (plan: DesignPlan) => boolean = () => true): DesignPlan {
+  const image = (id: ID) => x.pictures.get(id) ?? null;
+  const rate = (q: DesignPlan) => strain(layout(x.m, x.units, q, { fonts, ...x.limits, image }), x);
+  let best = plan;
+  let cost = rate(plan);
+  for (let i = plan.pages[0]?.bands.length === 1 ? 1 : 0; i < best.pages.length - 1; ) {
+    const load = loadsOf(x.m, x.units, best, { fonts, ...x.limits, image })[i] ?? 1;
+    const [page, next] = [best.pages[i], best.pages[i + 1]];
+    const moved: DesignPlan = { ...best, pages: [...best.pages.slice(0, i), { ...page, bands: [...page.bands, next.bands[0]] }, ...(next.bands.length > 1 ? [{ ...next, bands: next.bands.slice(1) }] : []), ...best.pages.slice(i + 2)] };
+    const now = load < 0.72 && fine(moved) ? rate(moved) : Infinity;
+    if (now < cost - 0.03) [best, cost] = [moved, now];
+    else i++;
+  }
+  return best;
+}
+
 export async function askDesign(o: { p: Proposal; assets: Asset[]; request: string; wishes: string[]; recent?: string[]; settings: Settings; signal?: AbortSignal; fonts?: Fonts }): Promise<{ design: ProposalDesign; calls: AIMeta[] }> {
   const { p, assets, settings, signal } = o;
   const fonts = o.fonts ?? (await designFonts());
@@ -86,6 +107,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
   const inText = new Set(x.units.flatMap((u) => u.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : []))));
   const free = [...x.pictures.values()].filter((i) => !i.whole && mayChoose(p, i.asset)).slice(-24);
   const calls: AIMeta[] = [];
+  const order = orderAsked([...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), o.request]);
   const ask = async (problems: string[], current: DesignPlan | null) => {
     const r = await aiCall<DesignWireT>(
       "/api/ai/design",
@@ -112,8 +134,9 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
     const withCover = raw.coverPhoto ? materialOf(p, assets, raw) : x;
     const plan = adoptPlan(raw, x.units, x.limits);
     const laid = layout(withCover.m, withCover.units, plan, { fonts, ...x.limits, image });
-    const problemsNow = [...planProblems(raw, x.units, x.limits), ...pageProblems(plan, laid, withCover, fonts)].map((t) => t.slice(0, 500)).slice(0, 20);
-    return { raw, plan, laid, reason: r.data.reason.trim().slice(0, 400), problems: problemsNow, strain: strain(laid, withCover) + planProblems(raw, x.units, x.limits).length * 0.4 };
+    const wrong = [...planProblems(raw, x.units, x.limits), ...orderProblems(plan, withCover.units, order)];
+    const problemsNow = [...wrong, ...pageProblems(plan, laid, withCover, fonts)].map((t) => t.slice(0, 500)).slice(0, 20);
+    return { raw, plan, material: withCover, reason: r.data.reason.trim().slice(0, 400), problems: problemsNow, strain: strain(laid, withCover) + wrong.length * 0.4 };
   };
   // The design as it is now, with the pages the rep sees.
   let best = await ask([], now && planAsLaid(now));
@@ -126,5 +149,8 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
       if (signal?.aborted) throw e;
     }
   }
-  return { design: { plan: best.plan, source: "ai", reason: best.reason, at: nowISO() }, calls };
+  const allowed = (q: DesignPlan) => !orderProblems(q, best.material.units, order).length && planProblems(q, best.material.units, x.limits).length <= planProblems(best.plan, best.material.units, x.limits).length;
+  const sorted = orderProblems(best.plan, best.material.units, order).length ? inOrder(best.plan, best.material.units, order) : best.plan;
+  const plan = tighten(allowed(sorted) ? sorted : best.plan, best.material, fonts, (q) => !order.length || allowed(q));
+  return { design: { plan, source: "ai", reason: best.reason, at: nowISO() }, calls };
 }

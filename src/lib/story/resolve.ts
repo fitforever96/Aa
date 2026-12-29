@@ -57,7 +57,7 @@ export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | n
     }
     if ("specialty" in ref) {
       const s = p.specialtyItems.find((x) => x.name === ref.specialty && x.approved);
-      return s?.priceCents != null ? `${s.qualifier ? `${s.qualifier} ` : ""}${storyMoney(s.priceCents)}${s.priceHighCents ? `–${storyMoney(s.priceHighCents)}` : ""}` : null;
+      return s && s.priceCents == null ? "On request" : s?.priceCents != null ? `${s.qualifier ? `${s.qualifier} ` : ""}${storyMoney(s.priceCents)}${s.priceHighCents ? `–${storyMoney(s.priceHighCents)}` : ""}` : null;
     }
     if ("included" in ref) return "Included";
     const pr = ref.programId ? p.programs.find((x) => x.id === ref.programId) : p.programs[ref.program];

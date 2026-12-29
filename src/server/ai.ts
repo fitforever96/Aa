@@ -24,10 +24,11 @@ export { AIHttpError as HttpError } from "@/lib/ai/engine";
 import { AIHttpError as HttpError, type AICtx } from "@/lib/ai/engine";
 import { classify } from "@/lib/ai/classify";
 import { AI_META_HEADER, fault, type AIMeta, type Fault, type FaultKind } from "@/lib/ai/meta";
+import { GENERIC_STANDARD } from "@/lib/ai/standard";
 import { MASTER_MEMORY } from "./masterMemory";
 
 export function serverCtx(signal?: AbortSignal): AICtx & { calls: AIMeta[] } {
-  return { client: client(), model: MODEL, memory: MASTER_MEMORY, memoryKind: "master", provider: "server", calls: [], signal };
+  return { client: client(), model: MODEL, memory: MASTER_MEMORY, memoryKind: MASTER_MEMORY === GENERIC_STANDARD ? "generic" : "master", provider: "server", calls: [], signal };
 }
 
 /** One route: check access, validate, run the task, and say which model answered. */

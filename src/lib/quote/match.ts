@@ -171,6 +171,17 @@ const visitsInPeriod = (f: FrequencySpec, every: FactOf<"cover_all">["every"]): 
 
 const sameCadence = (a: FrequencySpec, b: FrequencySpec) => (a.kind === "one_time") === (b.kind === "one_time") && Math.abs(visitsPerYear(a) - visitsPerYear(b)) < 0.51 && !(a.kind !== b.kind && [a.kind, b.kind].includes("weekly") && [a.kind, b.kind].includes("custom"));
 
+const OPTION_FILLER = new Set(["optional", "option", "alternate", "alternative", "service", "add", "the", "for", "and", "with", "new", "one"]);
+/** Is this sentence about optional work? It has to name it, not only share a word with it. */
+function offersOption(p: Proposal, s: string): boolean {
+  const words = (t: string) => t.toLowerCase().match(/[a-z]{3,}|\d+/g)?.map((w) => w.replace(/s$/, "")) ?? [];
+  const said = new Set(words(s));
+  return p.specialtyItems.some((o) => {
+    const name = o.approved ? words(o.name).filter((w) => !OPTION_FILLER.has(w)) : [];
+    return name.length > 0 && name.filter((w) => said.has(w)).length / name.length > 0.6;
+  });
+}
+
 /** Does this sentence promise something the quote doesn't? Null when it agrees or says nothing about the deal. */
 export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" | "strict" = "all"): Conflict | null {
   const s = sentence.trim();
@@ -208,6 +219,9 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
     const f = scope === "strict" ? printed : of("price").find((x) => x.cents === cents);
     if (f && (f.unit === "visit" || f.unit === "month") && hits.every((c) => c.unit !== f.unit)) return { kind: "unit", title: "Wrong billing unit", source: q.source("price"), consequence: `The quote charges ${formatMoney(cents)} ${UNIT_LABEL[hits[0].unit]}, not per ${f.unit}.`, fixes: ["wording"], programId: hits[0].programId };
   }
+
+  // Work the customer may add has its own devices, schedule and words. Only its price has to be right.
+  if (offersOption(q.p, s)) return null;
 
   if (q.noSize && SIZE.test(s)) return { kind: "size", title: "Building size is shown", source: q.source("site_size"), consequence: "You asked to leave the size out.", fixes: ["wording"] };
   if (q.noInterior && !negative && INTERIOR.test(s)) return { kind: "interior", title: "Interior work is described", source: q.source("interior"), consequence: "The quote has no interior service, so this would be done without being paid for.", fixes: ["wording", "expand"], scope: {} };

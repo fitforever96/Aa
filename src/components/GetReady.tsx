@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { ArrowRight } from "lucide-react";
@@ -11,21 +11,28 @@ import { ClaudeKeySetup, KeysLink } from "@/components/ClaudeKeySetup";
 import { claudeNeedsSetup } from "@/components/ClaudeStatus";
 import { saveProfile } from "@/lib/actions";
 import { updateSettings } from "@/lib/db";
+import { UnlockPrivateData } from "@/components/UnlockPrivateData";
+import { useMasterMemory } from "@/lib/memory";
 import { useEngine, useSettings } from "@/lib/client";
 import type { Settings } from "@/lib/types";
 
-/** What has to be there before the first proposal: who sends it, and Claude. One step at a time, and gone once both are done. */
+/** What has to be there before the first proposal: who sends it, Claude, and the rep's master memory. One step at a time, and gone once all are done. */
 export function GetReady({ className, first = "Let’s get you ready" }: { className?: string; first?: string }) {
   const settings = useSettings();
   const engine = useEngine();
-  // Both steps are counted from where this person started.
-  const [two, setTwo] = useState(false);
+  const memory = useMasterMemory();
+  // The steps are counted from where this person started.
+  const most = useRef(0);
   const here = useKeyHere("auth");
-  if (!settings || !engine.known) return null;
+  if (!settings || !engine.known || !memory.state) return null;
   const nameless = !settings.profile.name.trim();
   // A key that Claude refuses is replaced the same way as the first one was added.
   const refused = here && engine.ready && engine.link === "down" && engine.problem?.kind === "auth";
   const keyless = engine.blocked === "key" || refused;
+  const waiting = memory.state === "locked" && !memory.later;
+  const left = Number(nameless) + Number(keyless) + Number(waiting);
+  most.current = Math.max(most.current, left);
+  const step = most.current > 1 ? `${first} · Step ${most.current - left + 1} of ${most.current}` : null;
   const box = (step: string | null, title: ReactNode, children: ReactNode) => (
     <Card hud className={clsx("border-red/40", className)}>
       {step && <div className="hud-eyebrow mb-1.5">{step}</div>}
@@ -34,10 +41,10 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
     </Card>
   );
 
-  if (nameless) return box(keyless ? `${first} · Step 1 of 2` : null, "Who sends your proposals?", <Sender profile={settings.profile} more={keyless} onSaved={() => setTwo(keyless)} />);
+  if (nameless) return box(step, "Who sends your proposals?", <Sender profile={settings.profile} more={left > 1} />);
   if (keyless)
     return box(
-      two ? `${first} · Step 2 of 2` : null,
+      step,
       refused ? "Claude needs a new key" : "Connect Claude",
       <>
         <p className="mt-1 text-[13.5px] leading-snug text-ink2">{refused ? "The key saved on this device was probably deleted, turned off or replaced. Your proposals are safe." : "Claude writes every proposal and every change. You do this once."}</p>
@@ -57,6 +64,18 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
         </ol>
         <ClaudeKeySetup settings={settings} short />
         <p className="mt-2.5 text-[12px] leading-snug text-ink3">The key stays on this device. What you type or attach goes to Anthropic, the company behind Claude, when you press send.</p>
+      </>,
+    );
+  if (waiting)
+    return box(
+      step,
+      "Load your master memory",
+      <>
+        <p className="mb-3 mt-1 text-[13.5px] leading-snug text-ink2">It teaches Claude how you sell: what you know about Orkin, your rules and the way you write. It is encrypted, so enter your passcode once on this device.</p>
+        <UnlockPrivateData compact />
+        <button className="btn-ghost btn-sm mt-1.5 !px-0" onClick={() => void memory.ask(true)}>
+          I’ll do it later
+        </button>
       </>,
     );
   if (engine.blocked === "consent")
@@ -85,7 +104,7 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
 }
 
 /** Name, title, phone and email, as they are printed on every proposal. */
-function Sender({ profile, more, onSaved }: { profile: Settings["profile"]; more: boolean; onSaved: () => void }) {
+function Sender({ profile, more }: { profile: Settings["profile"]; more: boolean }) {
   const toast = useToast();
   const [me, setMe] = useState({ name: profile.name, title: profile.title, phone: profile.phone, email: profile.email });
   const [busy, setBusy] = useState(false);
@@ -95,7 +114,6 @@ function Sender({ profile, more, onSaved }: { profile: Settings["profile"]; more
     setBusy(true);
     try {
       await saveProfile(me);
-      onSaved();
     } catch (e) {
       toast(e instanceof Error ? e.message : "That couldn’t be saved. Try again.", "error");
       setBusy(false);

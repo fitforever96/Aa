@@ -2,6 +2,7 @@ import type { Asset, Proposal, Settings } from "../types";
 import type { AIMeta, FaultKind } from "../ai/meta";
 import { AIError } from "../client";
 import { termsOf } from "../quote/ledger";
+import { splitSentences } from "../quote/read";
 import { wishesOf } from "../quote/display";
 import { design, isDesigned, limitsOf } from "../design";
 import { askDesign, lookOf } from "../design/ask";
@@ -14,6 +15,25 @@ import type { Laid } from "../design/layout";
  * After that the design stays: a price or a sentence changes in place. Claude is asked again only when
  * the rep asked for something about the look or the length, or when the pages no longer hold the text.
  */
+
+const NTH: Record<string, number> = { one: 1, first: 1, two: 2, second: 2, three: 3, third: 3, four: 4, fourth: 4, five: 5, fifth: 5, six: 6, sixth: 6 };
+const PAGE = /\bpages?\s+(one|two|three|four|five|six|\d{1,2})\b|\b(first|second|third|fourth|fifth|sixth|last)\s+page\b/gi;
+const ABOUT_TEXT = /\b(?:short\w*|cut|trim\w*|tighten\w*|condens\w*|re-?writ\w*|re-?word\w*|re-?phras\w*|simplif\w*|clean\w*|expand\w*|longer|tone|sound\w*|reads?|explain\w*|improve\w*|polish\w*|fix\w*|chang\w*|less|more|add|remove|drop|mention\w*|half)\b/i;
+
+/**
+ * "Make page two shorter": the only pages whose text may change. Null when the message asks for
+ * anything else about the text, because then it may concern the whole document.
+ */
+export function pagesNamed(request: string, last: number): Set<number> | null {
+  const about = splitSentences(request).filter((s) => ABOUT_TEXT.test(s));
+  const out = new Set<number>();
+  for (const s of about) {
+    const named = [...s.matchAll(PAGE)].map((m) => (m[2]?.toLowerCase() === "last" ? last : (NTH[(m[1] ?? m[2]).toLowerCase()] ?? Number(m[1]))));
+    if (!named.length || named.some((n) => n < 1 || n > last)) return null;
+    named.forEach((n) => out.add(n));
+  }
+  return out.size ? out : null;
+}
 
 /** Each wish counts, also when the same words come a second time. */
 export const looksOf = (p: Proposal) => termsOf(p).filter((t) => t.kind === "display" && t.show === "look").map((t) => t.id).join();

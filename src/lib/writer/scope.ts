@@ -127,6 +127,10 @@ export function saleExclusions(p: Proposal): string[] {
   return out;
 }
 
+/** What the customer always provides. A job that is done once has no "each visit". */
+export const accessLine = (p: Proposal): string =>
+  p.programs.length > 0 && p.programs.every((pr) => pr.chargeType === "one_time") ? "Provide access to the work areas and a point of contact on the day of the work." : "Provide access to scheduled service areas and a point of contact for each visit.";
+
 /** One thing to do next. */
 export function nextStepFor(p: Proposal): string {
   const scopes = p.programs.map((pr) => scopeOf(p, pr));

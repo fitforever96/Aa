@@ -1,4 +1,9 @@
 /** Prompt builders shared by server routes and on-device (direct) mode. */
+
+/** A rep's own standard may tell how earlier jobs were handled. That is experience, not content. */
+export const EARLIER_JOBS =
+  "Customers, places, counts, prices and programs it names come from the rep's earlier jobs: learn from how they were handled, and never carry one of them into this proposal.";
+
 export function writingStandard(memory: string, opts: { comparison?: boolean } = {}) {
   return `You are the proposal-writing engine inside Orkin Proposal Studio, used by a commercial account manager at Orkin.
 
@@ -26,11 +31,11 @@ Style:
 - Avoid em dashes; use colons, commas or separate sentences.
 - Never guarantee eradication, elimination, compliance, infection prevention, savings, occupancy or property value.
 
-The following is the governing writing standard. Apply it fully; where it conflicts with anything above, the stricter rule wins. The rule on branded programs stands even where this standard links one to a kind of site.
+The following is the governing writing standard. Apply it fully; where it conflicts with anything above, the stricter rule wins. The rule on branded programs stands even where this standard links one to a kind of site. ${EARLIER_JOBS}
 
 ${memory}`;
 }
 
 export function planningStandard(memory: string) {
-  return `Apply this governing standard to all recommendations and interpretations:\n\n${memory}`;
+  return `Apply this governing standard to all recommendations and interpretations. ${EARLIER_JOBS}\n\n${memory}`;
 }

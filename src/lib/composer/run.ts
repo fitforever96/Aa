@@ -25,7 +25,7 @@ import { applyFacts, customerAsk, numbersIn, toFacts, type Said } from "./facts"
 import { compareQuotes, coreCheck, diff } from "./changes";
 import { lengthAsked, sameLength, setLength } from "./length";
 import { localNew, localRevision, settleText } from "./local";
-import { arrangePages, looksOf } from "./pages";
+import { arrangePages, looksOf, pagesNamed } from "./pages";
 import { lookAt, pictureLines, withoutPictures, withPhoto, type Looked } from "./pictures";
 import { addDisplay, writeDisplay } from "../quote/display";
 import { captionOf, isPlan, markOn, mayChoose, mayPrint, picturesIn, whyNot } from "../pictures";
@@ -191,8 +191,8 @@ export async function composeTurn(opts: TurnRequest): Promise<TurnResult> {
   if (papers.say) reply.text = [reply.text, papers.say].filter(Boolean).join(" ");
   reply.at = nowISO();
   if (base) reply.changes = diff(base, proposal);
-  // One question at a time: the tap-to-answer one under What I understood comes first.
-  reply.questions = openQuestion(proposal) ? [] : (reply.questions ?? []).slice(0, 1);
+  // One question at a time. A price or schedule that needs an answer comes first; what the app would only like to know waits for Claude's.
+  reply.questions = openQuestion(proposal)?.blocking ? [] : (reply.questions ?? []).slice(0, 1);
   const saved = await commit(base, proposal, [userTurn, reply], request);
   for (const a of [...photos, ...(papers.asset ? [papers.asset] : [])]) await db().assets.add({ ...a, proposalId: saved.id });
   for (const a of mine) if (a.seen) await db().assets.update(a.id, { seen: a.seen });
@@ -342,12 +342,14 @@ async function claudeTurn(t: ClaudeTurn) {
     const photos = pictures.flatMap((a, i) => (mayChoose(p, a) ? [{ key: a.id, name: `Picture ${i + 1}${isPlan(a) ? ", a floor plan or map" : ""}${chosen.has(a.id) ? ", the rep wants it in the document" : ""}${markOn(p, a.id) ? ", with a ring around the spot that matters" : ""}`, caption: captionOf(a).slice(0, 400) }] : [])).slice(-24);
     // "Page two" is the second page the rep is looking at.
     const pages = base && isDesigned(base) ? blockPages(design(base, t.saved, await designFonts())) : undefined;
+    const named = pages && !dealChanged && !lengthChanged ? pagesNamed(request, Math.max(1, ...pages.values())) : null;
+    const only = pages && named ? { ids: new Set([...pages].filter(([, n]) => named.has(n)).map(([id]) => id)), cover: named.has(1) } : undefined;
     try {
       const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages, library: deps.capabilities });
       const r = await aiCall<StoryOutput>("/api/ai/story", body, settings, signal);
       if (r.meta) calls.push(r.meta);
       const known = [request, ...said.earlier, ...said.files.map((f) => f.text), work.lookup ?? "", JSON.stringify(body.facts), ...addedLines(p, sections)];
-      const f = finalizeAIStory(r.data, p, sections, { mode: prev ? "revise" : "new", request, prev, lengthChanged, mentioned: comparableAmounts(p, words), numbers: said.unreadable ? undefined : new Set(known.flatMap(numbersIn)), photos: new Set(photos.map((x) => x.key)) });
+      const f = finalizeAIStory(r.data, p, sections, { mode: prev ? "revise" : "new", request, prev, lengthChanged, only, mentioned: comparableAmounts(p, words), numbers: said.unreadable ? undefined : new Set(known.flatMap(numbersIn)), photos: new Set(photos.map((x) => x.key)) });
       p.story = withoutPictures(f.story, p, pictures);
       dropped.push(...f.removed);
       text = dealChanged ? work.facts.reply : r.data.reply;

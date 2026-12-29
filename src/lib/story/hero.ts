@@ -50,6 +50,9 @@ export function heroStats(p: Proposal): { value: string; label: string }[] {
   return out.slice(0, 4);
 }
 
+/** Stands in the earlier layouts where nobody named the customer or the site. */
+export const NO_SITE = "Your property";
+
 export function heroFor(p: Proposal): Story["hero"] {
   const svc = [...new Set(p.programs.flatMap((x) => x.services))];
   const pest = pestNoun(svc);
@@ -66,7 +69,7 @@ export function heroFor(p: Proposal): Story["hero"] {
   methods.push(scopes.length && scopes.every((s) => s.install) ? "Placement record" : "Documented service");
   return {
     eyebrow: `Commercial ${pest} control`.toUpperCase(),
-    title: p.property.name || p.customer.name || "Your property",
+    title: p.property.name || p.customer.name || NO_SITE,
     subtitle: p.title.replace(/^\w/, (c) => c.toUpperCase()),
     tagline: [...new Set(methods)].slice(0, 4).join("  |  "),
     stats: heroStats(p),

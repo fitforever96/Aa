@@ -2,7 +2,7 @@ import type { Proposal, ProposalKind, ProposalSection, SectionType, ServiceCateg
 import { MODEL_CONTEXT, SERVICE_COPY } from "./library";
 import { DEFAULT_EXCLUSIONS, SEED_CAPABILITIES, specialtyLine } from "../seed";
 import { goalsFor, isDeviceJob, isStationJob, reasonFor, responsibilitiesFor, stepsFor, summaryFor } from "./plan";
-import { concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf } from "./scope";
+import { accessLine, concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf } from "./scope";
 import { newSection } from "../commands/ops";
 import { frequencyLabel } from "../engine/frequency";
 import { SERVICE_LABELS } from "../engine/assumptions";
@@ -358,7 +358,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
     case "portfolio_schedules":
       return s({ eyebrow: "Property Schedules", headline: "Property-specific rates.", body: "Each schedule identifies the community, service frequency, rotation minimum, apartments per visit and per-visit pricing.", contractual: true });
     case "customer_responsibilities": {
-      const resp = new Set<string>(["Provide access to scheduled service areas and a point of contact for each visit."]);
+      const resp = new Set<string>([accessLine(p)]);
       svc.forEach((x) => SERVICE_COPY[x].responsibilities.forEach((r) => resp.add(r)));
       return s({ eyebrow: "Customer Responsibilities", headline: "A shared program.", headlineAccent: "Shared accountability.", body: [...resp].slice(0, 8).map((r) => `- ${r}`).join("\n"), contractual: true });
     }

@@ -1,10 +1,14 @@
 import type { StoryBlock } from "../types";
+import { NO_SITE } from "../story/hero";
 import type { StoryModel } from "../story/resolve";
 import { contrast, type Palette } from "./color";
 import { aim, imageRatio } from "./image";
 import { Column, shift, type Box, type Op } from "./ops";
 import type { Fonts, TypeStyle } from "./type";
 import type { Unit } from "./units";
+
+/** The site under the customer, unless it says the same or nobody named one. */
+const siteOf = (c: Pick<Ctx, "m">) => (c.m.site !== c.m.customer && c.m.site !== NO_SITE ? c.m.site : "");
 
 /** One drawing for each kind of unit, at any width. Everything is measured, nothing is guessed. */
 export interface Ctx {
@@ -494,7 +498,8 @@ function cycle(u: Unit, w: number, c: Ctx): Piece {
 /** Every type of device with its count, where it stands and how often it is checked. */
 function devices(u: Unit, w: number, c: Ctx): Piece {
   const s = styles(c);
-  const state = (r: NonNullable<Unit["routes"]>[number]) => [r.existing && (r.existing === r.total ? "On site today" : `${r.existing} on site`), r.added && (r.added === r.total ? "New" : `${r.added} new`), r.replaced && `${r.replaced} replaced`].filter(Boolean).join(", ");
+  // Whether devices are new is printed only when somebody said so.
+  const state = (r: NonNullable<Unit["routes"]>[number]) => r.lines.every((e) => e.status) && [r.existing && (r.existing === r.total ? "On site today" : `${r.existing} on site`), r.added && (r.added === r.total ? "New" : `${r.added} new`), r.replaced && `${r.replaced} replaced`].filter(Boolean).join(", ");
   const rows = u.routes!.map((r) => {
     const x = col(c, w);
     x.rule(c.pal.rule, 0.8).gap(7 * c.u);
@@ -641,7 +646,7 @@ export function coverPage(c: Ctx, W: number, H: number, margin: number): Op[] {
   ops.push(...shift(x.ops, margin, top));
   const y = new Column(c.f, room, c.pal.bg);
   y.text(c.m.customer, { ...s.item, size: 16 * c.u });
-  y.text([c.m.site !== c.m.customer ? c.m.site : "", c.m.address].filter(Boolean).join(", "), s.dim);
+  y.text([siteOf(c), c.m.address].filter(Boolean).join(", "), s.dim);
   const rep = c.m.preparedBy[0];
   y.gap(9 * c.u).text([rep && `Prepared by ${rep.name}`, rep?.title].filter(Boolean).join(", "), s.dim);
   y.text(c.m.dateLabel, s.dim);
@@ -691,7 +696,7 @@ export function masthead(c: Ctx, W: number, margin: number, filled: boolean): Bo
   x.text(words.label, s.label, { x: 24 * c.u });
   x.gap(6 * c.u).text(words.headline, s.masthead, { w: Math.min(room, s.masthead.size * 17), balance: true });
   x.gap(7 * c.u).text(c.m.customer, { ...s.lead, weight: 700, fill: c.pal.ink });
-  x.text([words.program, c.m.site !== c.m.customer ? c.m.site : "", c.m.address].filter(Boolean).join("  ·  "), s.dim);
+  x.text([words.program, siteOf(c), c.m.address].filter(Boolean).join("  ·  "), s.dim);
   if (img) x.text(lines.join("  ·  "), s.dim);
   if (c.m.hero.stats.length > 1 && c.dense !== 2) {
     x.gap(13 * c.u);

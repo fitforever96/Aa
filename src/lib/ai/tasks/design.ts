@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { callJSON, type AICtx } from "../engine";
+import { EARLIER_JOBS } from "../prompts";
 
 /**
  * Step three of a proposal: the finished pieces → what stands where, and how it looks.
@@ -119,5 +120,7 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Desig
   ]
     .filter(Boolean)
     .join("\n\n");
-  return callJSON(ctx, { system: SYSTEM, content: text, schema: DesignWire, effort: "medium", maxTokens: 12000 });
+  // The rep's master memory says how their documents should look. The general standard has no design rules.
+  const system = ctx.memoryKind === "master" ? `${SYSTEM}\n\nTHE REP'S OWN STANDARD follows. Use what it says about brand, design, images and length. The rules above and the rep's wishes win over it. ${EARLIER_JOBS}\n\n${ctx.memory}` : SYSTEM;
+  return callJSON(ctx, { system, content: text, schema: DesignWire, effort: "medium", maxTokens: 12000 });
 }

@@ -163,8 +163,8 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
     shared: [...charges.filter((c) => c.shared).map((c) => card(c, "")), ...totals.map((t): PdfCharge => ({ kind: "extra", label: t.label, value: formatMoney(t.cents), sub: t.caption.toLowerCase() }))],
     deal: [termNote(p), feesNote(p)].filter(Boolean).join(" "),
     specialty: p.specialtyItems
-      .filter((s) => s.approved && s.priceCents != null)
-      .map((s) => ({ name: s.name, description: s.description, price: noPrices ? "" : `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
+      .filter((s) => s.approved && s.name.trim())
+      .map((s) => ({ name: s.name, description: s.description, price: noPrices ? "" : s.priceCents == null ? "On request" : `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
     schedules: p.portfolioSchedules.map((s) => ({
       code: s.code,
       title: s.title,

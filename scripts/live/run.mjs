@@ -13,8 +13,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { changedFacts, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf } from "./checks.mjs";
+import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf, sharedSentences } from "./checks.mjs";
 import { DEAL } from "./deal.mjs";
+import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
 import { writeReport } from "./report.mjs";
@@ -24,7 +25,8 @@ const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}
 const ENGINE = arg("engine", "claude");
 const PORT = Number(arg("port", "3200"));
 const OUT = resolve(arg("out", `live-report/${ENGINE}`));
-const ONLY = arg("only", "").split(",").filter(Boolean);
+// A commit message can name the scenarios: [only G,H]. A part is quicker and cheaper while fixing one thing, and the report says that it is a part.
+const ONLY = (arg("only", "") || (process.env.COMMIT_MESSAGE?.match(/\[only ([A-Z, ]+)\]/)?.[1] ?? "")).split(/[\s,]+/).filter(Boolean);
 const PARALLEL = Math.max(1, Number(arg("parallel", "2")));
 const BASE = `http://localhost:${PORT}/Aa/`;
 const API = "https://api.anthropic.com/";
@@ -42,6 +44,7 @@ const report = {
   startedAt: new Date().toISOString(),
   commit: process.env.GITHUB_SHA ?? execFileSync("git", ["rev-parse", "HEAD"]).toString().trim(),
   build: JSON.parse(readFileSync("out/build.json", "utf8")).build,
+  only: ONLY.length ? ONLY : undefined,
   browsers: {},
   scenarios: [],
   problems: [],
@@ -60,7 +63,10 @@ const log = (s) => console.log(`${new Date().toISOString().slice(11, 19)}  ${cle
 
 // ─────────────────────────── Browser ───────────────────────────
 
-const server = spawn("node", ["scripts/serve-pages.cjs", String(PORT)], { stdio: "ignore" });
+// The released app comes with an encrypted private file. Here it holds a made-up memory with a made-up passcode.
+const PACK = join(OUT, "sample-pack.json");
+writeFileSync(PACK, JSON.stringify(await samplePack()));
+const server = spawn("node", ["scripts/serve-pages.cjs", String(PORT)], { stdio: "ignore", env: { ...process.env, PRIVATE_PACK: PACK } });
 const browsers = {};
 async function browserFor(device) {
   // An iPhone uses Safari's engine, so phone tests use WebKit wherever it is installed.
@@ -89,6 +95,8 @@ async function open(device) {
   // Safari's engine reports a page preload that was cut off by moving to another page as an access error.
   // Those files are requested again at the end: only one that really can't be opened is an error.
   const problem = (text) => {
+    // The same goes for the short question whether Claude can be reached. The next page asks it again.
+    if (/\/v1\/models\/\S* due to access control checks/.test(text)) return;
     const cut = text.match(/\/(localhost:\d+\/Aa\/\S*) due to access control checks/)?.[1];
     if (cut) s.preloads.add(`http://${cut}`);
     else s.errors.push(clean(text).slice(0, 300));
@@ -127,6 +135,9 @@ async function recordCall(s, r) {
     // Only the words of the request, to check that nothing private is in them.
     const parts = (sent.messages ?? []).flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text").map((b) => b.text)));
     Object.defineProperty(call, "sent", { value: parts.join("\n"), enumerable: false });
+    const has = Object.keys(sent.output_config?.format?.schema?.properties ?? {});
+    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages" }).find(([k]) => has.includes(k))?.[1] ?? "other";
+    call.memory = JSON.stringify(sent.system ?? "").includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
   } catch { /* not JSON */ }
   try {
     const tls = await r.securityDetails();
@@ -148,7 +159,14 @@ async function recordCall(s, r) {
 
 const settled = (page) => page.waitForFunction(() => !document.querySelector(".intro") && document.readyState === "complete", null, { timeout: 40_000 });
 async function go(s, path) {
-  await s.page.goto(BASE + path, { waitUntil: "load" });
+  const open = () => s.page.goto(BASE + path, { waitUntil: "load" });
+  await open().catch(async (e) => {
+    // The test browser itself gave up before the page came. That says nothing about the app, so it is tried once more.
+    if (!/WebKit encountered an internal error/.test(e.message)) throw e;
+    await sleep(1500);
+    s.errors = s.errors.filter((x) => !/WebKit encountered an internal error/.test(x));
+    await open();
+  });
   await sleep(300);
   await settled(s.page);
 }
@@ -218,6 +236,49 @@ async function connect(s, name) {
   const text = ok ? await done.innerText() : (await refused.first().innerText().catch(() => "")) || "No answer to the key test.";
   await shot(s, `${name}-connected`, false);
   return { id: "connect", label: "The key test in Settings passes", status: ok ? "pass" : "fail", detail: text };
+}
+
+/** The start card asks for the passcode of the master memory. A rep who has none can go on without it. */
+async function masterMemory(s, key, load) {
+  const { page } = s, out = [], card = page.locator(".card", { hasText: "Load your master memory" }).first(), line = page.getByTestId("memory-status").first();
+  await card.waitFor({ timeout: 20_000 });
+  if (!load) {
+    await card.getByRole("button", { name: "I’ll do it later" }).click();
+    await card.waitFor({ state: "hidden", timeout: 10_000 });
+    return [pass("memory_later", "Going on without a master memory is possible, and the screen says so", /no memory/i.test(await line.innerText()), await line.innerText())];
+  }
+  await shot(s, `${key}-memory`, false);
+  const field = card.getByLabel("Private data passcode"), unlock = card.getByRole("button", { name: "Unlock" });
+  await field.fill("WRON-GPAS-SCOD-E000");
+  await unlock.click();
+  const refused = await card.getByRole("alert").innerText({ timeout: 30_000 }).catch(() => "");
+  out.push(pass("memory_wrong", "A wrong passcode is refused in plain words", /passcode/i.test(refused), refused));
+  await field.fill(PASSCODE);
+  await unlock.click();
+  await page.waitForFunction(() => /memory loaded/i.test(document.querySelector('[data-testid="memory-status"]')?.textContent ?? ""), null, { timeout: 60_000 }).catch(() => {});
+  out.push(pass("memory_loaded", "The passcode loads the master memory, and the home screen says so", /memory loaded/i.test(await line.innerText().catch(() => "")), await line.innerText().catch(() => "nothing shown")));
+  return out;
+}
+
+/** The check a rep can run with one tap in Settings: a made-up job through Claude, the PDF and the Negotiation Assistant. */
+async function trialRun(s, name, memory) {
+  const { page } = s, out = [], before = (await table(page, "proposals")).length;
+  await go(s, "settings#ai");
+  const start = page.getByRole("button", { name: /^(?:Run the check|Check again)$/ });
+  // It waits behind a line of its own, so that Settings stays short.
+  if (!(await start.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Check that everything works/ }).click();
+  await start.click();
+  const end = page.getByText(/^(?:Everything works\.|Something needs a look)/).first();
+  await page.getByRole("button", { name: "Check again" }).waitFor({ timeout: WAIT * 2 });
+  await end.waitFor({ timeout: 5000 }).catch(() => {});
+  const lines = (await page.getByTestId("check-lines").innerText()).replace(/\s+/g, " ");
+  await page.getByTestId("check-lines").scrollIntoViewIfNeeded().catch(() => {});
+  await shot(s, `${name}-check`, false);
+  out.push(pass("trial", "The one-tap check passes: write, change, PDF and a customer's request", await page.getByText("Everything works.").isVisible().catch(() => false), lines));
+  out.push(pass("trial_memory", "It says which memory was used", (memory ? /written with your master memory/i : /isn’t loaded/i).test(lines), lines));
+  out.push(pass("trial_clean", "Its sample proposal is gone afterwards", (await table(page, "proposals")).length === before));
+  await go(s, `compose?id=${s.job}`);
+  return out;
 }
 
 /** What the app says about its connection, on the home screen. */
@@ -334,7 +395,7 @@ async function doTurn(s, sc, turn, memo) {
       const count = before?.chat?.filter((t) => t.role === "assistant").length ?? 0;
       if (turn.attach) {
         await page.locator('input[type="file"][multiple]').first().setInputFiles(turn.attach.map((f) => join("scripts/live/pictures", f)));
-        for (const f of turn.attach) await page.getByText(f).first().waitFor({ timeout: 20_000 });
+        for (const f of turn.attach) await page.getByText(f.split("/").pop()).first().waitFor({ timeout: 20_000 });
       }
       await page.getByLabel("Message the proposal engine").fill(turn.say);
       await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -355,6 +416,11 @@ async function doTurn(s, sc, turn, memo) {
       if (usesClaude) r.checks.push(pass("provider", "Written by Claude, and labeled with the model that answered", last.mode === "ai" && /claude-/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
       else r.checks.push(pass("provider", "Labeled as the offline engine", last.mode === "offline" && /offline engine/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
       if (turn.changesText && !usesClaude) r.checks.push(pass("honest", "Says that rewording needs Claude", /needs claude/i.test(last.text), last.text));
+      if (turn.asks) {
+        // The reply, its questions and the card with what was understood: wherever the rep would see it.
+        const seen = [last.text, ...(last.questions ?? []), ...(last.assumptions ?? []), await page.getByRole("region", { name: "What I understood" }).innerText().catch(() => "")].join(" ").replace(/\s+/g, " ");
+        r.checks.push(pass("asks", `The rep is told about it: ${turn.asks.source}`, turn.asks.test(seen), seen));
+      }
       if (turn.customerAsk) {
         const offered = await page.getByRole("button", { name: "Compare the options" }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
         r.checks.push(pass("ask", "The customer's request is offered as a decision, not applied", !!last.ask && offered, last.ask ?? "no comparison offered"));
@@ -365,9 +431,31 @@ async function doTurn(s, sc, turn, memo) {
       await sleep(800);
       memo.job = await jobOf(page);
       r.checks.push(pass("undo", "Undo brings back the earlier price and terms", !changedFacts(memo.beforeEdit, factsOf(memo.job)).length, changedFacts(memo.beforeEdit, factsOf(memo.job)).join("; ")));
+      if (turn.undoesText) r.checks.push(pass("undo_text", "Undo brings back the earlier wording, word for word", !changedPieces(memo.beforeJob, memo.job).ids.length, `${changedPieces(memo.beforeJob, memo.job).ids.length} pieces differ`));
+    } else if (turn.tap) {
+      const card = page.getByRole("region", { name: "What I understood" }), choice = card.getByRole("button", { name: turn.tap });
+      await choice.click();
+      await choice.waitFor({ state: "hidden", timeout: 30_000 });
+      await sleep(1200);
+      memo.job = await jobOf(page);
+      r.checks.push(pass("tap", "One tap settles the question", !(await card.getByRole("group", { name: "Question" }).isVisible().catch(() => false)), memo.job.chat.at(-1).text));
+    } else if (turn.compare) {
+      await page.getByRole("button", { name: "Compare changes" }).last().click();
+      const sheet = page.getByRole("dialog", { name: "Compare changes" });
+      await sheet.waitFor({ timeout: 15_000 });
+      await sleep(600);
+      const text = (await sheet.innerText()).replace(/\s+/g, " ");
+      await shot(s, `${name}-compare`, false);
+      r.checks.push(pass("compare", "The change can be compared, and no price or term is in it", text.length > 80 && !/\$\d+[^$]{0,30}→/.test(text), text));
+      await sheet.getByRole("button", { name: "Close" }).first().click();
+      await sheet.waitFor({ state: "hidden" });
+    } else if (turn.trial) {
+      s.job = memo.job.id;
+      r.checks.push(...(await trialRun(s, name, !!sc.memory)));
     } else if (turn.reopen) {
       await go(s, "library");
-      await page.getByRole("link", { name: new RegExp(expect.customer) }).first().click();
+      // By its own address: rough notes don't always name a customer.
+      await page.locator(`a[href*="id=${memo.job.id}"]`).first().click();
       await page.getByRole("link", { name: /proposal engine chat/i }).click();
       await page.getByLabel("Message the proposal engine").waitFor({ timeout: 30_000 });
       memo.job = await jobOf(page);
@@ -390,6 +478,11 @@ async function doTurn(s, sc, turn, memo) {
       const moved = changedFacts(factsOf(before), factsOf(memo.job)).filter((c) => !allowed.some((a) => c.split(":")[0].endsWith(a)));
       r.checks.push(pass("kept", allowed.length ? `Only the ${allowed.join(" and ")} changed` : "Every price, count, schedule and term stayed the same", !moved.length, moved.join("; ")));
     }
+    if (turn.sameStory) r.checks.push(pass("same_story", "Only the presentation changed: every word Claude wrote is the same", !changedPieces(before, memo.job).ids.length, `${changedPieces(before, memo.job).ids.length} pieces of text changed`));
+    if (turn.pageTwo) {
+      const moved = changedPieces(before, memo.job, memo.pageOne);
+      r.checks.push(pass("page_two", "Something on page two changed and page one is word for word the same", moved.ids.length > 0 && !moved.first.length, `${moved.ids.length} pieces changed, ${moved.first.length} of them on page one`));
+    }
     if (expect.strip) {
       const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
       r.checks.push(pass("strip", "“What I understood” is right", strip.includes(expect.strip), strip));
@@ -397,6 +490,12 @@ async function doTurn(s, sc, turn, memo) {
     r.checks.push(...(await settleLocked(s)));
     memo.job = await jobOf(page);
     const pdf = await getPdf(s, name);
+    if (turn.held) {
+      const seen = `${memo.job.chat.at(-1).text} ${await page.getByRole("region", { name: "What I understood" }).innerText().catch(() => "")}`.replace(/\s+/g, " ");
+      await shot(s, `${name}-chat`);
+      r.checks.push(pass("held", "The app asks, and holds the PDF until it is answered", !!pdf.blocked && turn.held.test(seen), pdf.blocked ? seen : "The PDF could be downloaded."));
+      return r;
+    }
     const verdict = (await page.locator("button", { hasText: "Matches your instructions" }).innerText().catch(() => "")).replace(/\s+/g, " ");
     if (!pdf.blocked) r.checks.push(pass("match", "The app's own check against the instructions passes", /instructions? (?:are|is) in the document|worth a look/i.test(verdict), verdict));
     await shot(s, `${name}-chat`);
@@ -406,15 +505,23 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
       r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...checkStory(memo.job, pdf.text));
       if (turn.names) r.checks.push(...checkNames(memo.job, pdf, turn.names));
+      if (turn.paper) r.checks.push(...checkAgreement(pdf, await readPdf(turn.paper)));
+      if (sc.memory && usesClaude) r.checks.push(pass("memory_apart", "Nothing from the memory's earlier job is in this proposal", !EARLIER_JOB.test(pdf.text.replace(/\s+/g, " ")), pdf.text.replace(/\s+/g, " ").match(EARLIER_JOB)?.[0] ?? "none"));
+      if (turn.onlyAmount) {
+        const flat = (t) => t.replace(/\s+/g, " ").trim(), want = flat(memo.text).replaceAll(...turn.onlyAmount);
+        const a = want.split(" "), b = flat(pdf.text).split(" "), at = a.findIndex((w, i) => w !== b[i]);
+        r.checks.push(pass("only_amount", "The price is the only word in the document that changed", want === flat(pdf.text), at < 0 ? "" : `“${a.slice(at, at + 8).join(" ")}” became “${b.slice(at, at + 8).join(" ")}”`));
+      }
       if (turn.pictures) r.checks.push(...checkPictures(memo.job, (await table(page, "assets")).filter((a) => a.proposalId === memo.job.id && a.kind !== "agreement"), pdf, turn.pictures));
       writeFileSync(join(OUT, `${name}.story.json`), JSON.stringify(memo.job.story, null, 1));
       const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
       r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));
       if (turn.changesText && usesClaude) r.checks.push(pass("text_changed", "The wording really changed", pdf.text !== memo.text));
       memo.text = pdf.text;
+      memo.pageOne = pdf.pages[0].text;
       writeFileSync(join(OUT, `${name}.txt`), pdf.text);
     }
-    if (turn.say && before) memo.beforeEdit = factsOf(before);
+    if (turn.say && before) [memo.beforeEdit, memo.beforeJob] = [factsOf(before), before];
   } catch (e) {
     r.checks.push(pass("step", "The step finished", false, e.message.split("\n")[0]));
     await shot(s, `${name}-stopped`);
@@ -426,6 +533,8 @@ async function doTurn(s, sc, turn, memo) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : "Claude answered: HTTP 200 with a request ID", good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
+    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message/.test(c.task ?? "") && c.task !== "other");
+    if (wrote.length) r.checks.push(pass("memory_sent", sc.memory ? "Every request that reads notes, designs or writes carried the master memory" : "Without a master memory the general writing rules were used", wrote.every((c) => c.memory === !!sc.memory), wrote.map((c) => `${c.task}: ${c.memory ? "with" : "without"}`).join(", ")));
     if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0 && !s.pings.length, `${r.calls.length} calls`));
   }
   return r;
@@ -499,7 +608,7 @@ async function offlineRetry(s, name, before) {
 /** A key that stops working after it was saved. The API really rejects it; nothing here is faked. */
 async function rejectedKey(s, memo) {
   const { page } = s;
-  const r = { id: "K1", name: "A made-up key on purpose, then Retry with the real one", say: "Shorten the closing paragraph.", checks: [], calls: [] };
+  const r = { id: "R1", name: "A made-up key on purpose, then Retry with the real one", say: "Shorten the closing paragraph.", checks: [], calls: [] };
   const from = s.calls.length;
   try {
     const before = memo.job;
@@ -510,7 +619,7 @@ async function rejectedKey(s, memo) {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await faultCard(page).waitFor({ timeout: 120_000 });
     const card = clean(await faultCard(page).innerText());
-    await shot(s, "K1-fault");
+    await shot(s, "R1-fault");
     const now = await jobOf(page);
     r.checks.push(pass("says_why", "The app says that the made-up key was refused, and what to do", /key/i.test(card), card.replace(/\s+/g, " ")));
     r.checks.push(pass("nothing_local", "No on-device text was used in its place", now.chat.length === before.chat.length, `${now.chat.length} of ${before.chat.length} messages`));
@@ -526,15 +635,18 @@ async function rejectedKey(s, memo) {
       r.checks.push(pass("once", "Retry made one revision, not two", got.job.chat.length === before.chat.length + 2, `${got.job.chat.length - before.chat.length} new messages`));
       memo.job = got.job;
     }
-    await shot(s, "K1-retry");
+    await shot(s, "R1-retry");
   } catch (e) {
     r.checks.push(pass("step", "The step finished", false, e.message.split("\n")[0]));
-    await shot(s, "K1-stopped");
+    await shot(s, "R1-stopped");
   }
   await Promise.allSettled(s.pending);
   r.calls = s.calls.slice(from);
   return r;
 }
+
+/** The first proposal of each scenario, to compare unrelated jobs with each other. */
+const jobs = {};
 
 async function scenario(key) {
   const sc = SCENARIOS[key];
@@ -552,6 +664,7 @@ async function scenario(key) {
       const says = await status(s, /connected/i);
       out.turns[0].checks.push(pass("status", "The home screen shows Claude connected", /^claude connected$/i.test(says), says));
       out.turns[0].checks.push(pass("ping", "The connection check was answered", s.pings.some((p) => p.status === 200), s.pings.map((p) => `${p.status} ${p.path}`).join(", ") || "no check was made"));
+      out.turns[0].checks.push(...(await masterMemory(s, key, !!sc.memory)));
     } else out.turns.push({ id: `${key}0`, name: "Not connected", checks: await refusesWithoutClaude(s, sc.turns[0].say), calls: s.calls.slice() });
     await go(s, "compose");
     const memo = { job: null, text: "", beforeEdit: null };
@@ -564,8 +677,10 @@ async function scenario(key) {
       log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}${sc.device === "phone" && report.phoneMemory ? `, pages up to ${report.phoneMemory} MB so far` : ""}`);
       for (const c of bad) log(`     ✗ ${c.label}: ${c.detail}`);
       if (!memo.job) break;
+      memo.first ??= memo.job;
     }
     if (usesClaude && sc.rejectedKey && memo.job) out.turns.push(await rejectedKey(s, memo));
+    jobs[key] = memo.first;
   } catch (e) {
     out.turns.push({ id: `${key}!`, name: "Setup", checks: [pass("setup", "The scenario could start", false, e.message.split("\n")[0])], calls: [] });
     await shot(s, `${key}-stopped`, false);
@@ -604,6 +719,13 @@ try {
   for (const b of Object.values(browsers)) await b.close();
   server.kill();
 }
+// Two food producers with mice at the dock are still two customers.
+const pairs = [["E", "K"], ["G", "K"], ["E", "G"], ["F", "I"]].filter(([a, b]) => jobs[a] && jobs[b]);
+if (usesClaude && pairs.length)
+  report.scenarios.push({
+    key: "Z", title: "Unrelated jobs next to each other", device: "none", errors: [],
+    turns: [{ id: "Z1", name: "No text carried over from one customer to another", calls: [], checks: pairs.map(([a, b]) => { const both = sharedSentences(jobs[a], jobs[b]); return pass(`shared_${a}${b}`, `Scenarios ${a} and ${b} share no sentence that Claude wrote`, !both.length, both[0] ?? "none"); }) }],
+  });
 report.scenarios.sort((a, b) => a.key.localeCompare(b.key));
 report.finishedAt = new Date().toISOString();
 const ok = writeReport(report, OUT);

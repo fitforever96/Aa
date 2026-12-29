@@ -22,7 +22,9 @@ export function UnderstoodCard({ proposal, busy, onAnswer, onSay }: { proposal: 
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const groups = useMemo(() => understood(proposal), [proposal]);
-  const question = useMemo(() => openQuestion(proposal), [proposal]);
+  // Only one question stands open: while Claude waits for an answer, one that can wait does.
+  const asked = !!proposal.chat?.at(-1)?.questions?.length;
+  const question = useMemo(() => [openQuestion(proposal)].find((q) => q && (q.blocking || !asked)) ?? null, [proposal, asked]);
   const services = groups.filter((g) => g.programId);
   const frame = useMemo(() => stripFrame(groups), [groups]);
   const site = frame.filter((i) => i.kind === "site");

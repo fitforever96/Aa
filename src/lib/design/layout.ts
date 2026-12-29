@@ -451,7 +451,7 @@ function furniture(ops: Op[], c: Ctx, F: Format, p: { label: string; header: boo
     ops.push({ t: "mark", x: F.side, y: F.head, w: F.mark });
     const mid = F.head + (F.mark * MARK_RATIO) / 2;
     const t = { ...s.label, size: 6.7 * c.u };
-    ops.push({ t: "rect", x: F.side + F.mark + 10 * c.u, y: mid - 5.5 * c.u, w: 0.7, h: 11 * c.u, fill: c.pal.rule });
+    if (c.m.customer) ops.push({ t: "rect", x: F.side + F.mark + 10 * c.u, y: mid - 5.5 * c.u, w: 0.7, h: 11 * c.u, fill: c.pal.rule });
     const x = new Column(c.f, W, c.pal.bg);
     x.text(c.m.customer, { ...t, fill: c.pal.ink }, { x: F.mark + 20 * c.u, w: W * 0.6 });
     x.y = 0;

@@ -14,6 +14,7 @@ export function writeReport(r, dir) {
   r.totals = { checks: checks.length, failed, calls: calls.length, answered: calls.filter((c) => c.status === 200).length };
   const md = [`# ${r.result === "passed" ? "Passed" : r.result === "blocked" ? "Blocked" : "Failed"}: ${NAMES[r.engine]}`, ""];
   md.push(`Build \`${r.build}\` · commit \`${r.commit.slice(0, 7)}\` · ${r.startedAt}`, "");
+  if (r.only) md.push(`**Part of the tests only:** ${r.only.join(", ")}. This run does not decide about a release.`, "");
   if (r.blocked) md.push(r.blocked, "");
   else {
     md.push(`${checks.length - failed} of ${checks.length} checks passed.${calls.length ? ` ${r.totals.answered} of ${calls.length} calls to Claude were answered.` : ""}`, "");
@@ -25,8 +26,8 @@ export function writeReport(r, dir) {
       md.push(`| ${t.id} | ${cell(t.name)} | ${s.device} | ${bad.length ? `**Fail** (${bad.length} of ${t.checks.length})` : `Pass (${t.checks.length})`} | ${bad.map((c) => `${cell(c.label)}: ${cell(c.detail)}`).join("<br>") || ""} |`);
     }
     if (calls.length) {
-      md.push("", "## Calls to Claude", "", "| Time (UTC) | HTTP | Model | Tokens in | Tokens out | Stop | Request ID |", "|---|---|---|---|---|---|---|");
-      for (const c of calls) md.push(`| ${c.at.slice(11, 19)} | ${c.status || "failed"} | ${cell(c.model)} | ${c.inputTokens ?? ""} | ${c.outputTokens ?? ""} | ${cell(c.stop)} | ${cell(c.requestId ?? c.error)} |`);
+      md.push("", "## Calls to Claude", "", "| Time (UTC) | HTTP | Model | What for | Master memory | Tokens in | Tokens out | Stop | Request ID |", "|---|---|---|---|---|---|---|---|---|");
+      for (const c of calls) md.push(`| ${c.at.slice(11, 19)} | ${c.status || "failed"} | ${cell(c.model)} | ${cell(c.task)} | ${c.memory ? "sample" : "none"} | ${c.inputTokens ?? ""} | ${c.outputTokens ?? ""} | ${cell(c.stop)} | ${cell(c.requestId ?? c.error)} |`);
       const cert = calls.find((c) => c.certificate)?.certificate;
       if (cert) md.push("", `Server certificate: ${cell(cert)}`);
     }

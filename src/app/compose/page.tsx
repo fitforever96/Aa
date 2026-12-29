@@ -12,7 +12,8 @@ import { CompareSheet } from "@/components/chat/CompareSheet";
 import { DocPanel } from "@/components/chat/DocPanel";
 import { ClaudeStatus } from "@/components/ClaudeStatus";
 import { GetReady } from "@/components/GetReady";
-import { UnlockPrivateData } from "@/components/UnlockPrivateData";
+import { MemoryStatus } from "@/components/MemoryStatus";
+import { useMasterMemory } from "@/lib/memory";
 import { EngineMenu, engineWord } from "@/components/chat/EngineMenu";
 import { FaultCard } from "@/components/chat/FaultCard";
 import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
@@ -41,7 +42,6 @@ import type { Finding } from "@/lib/quote/match";
 import type { ChatTurn, DocLength, ProposalDocument } from "@/lib/types";
 
 /** Same id the on-device AI uses for the governing proposal standard. */
-const MASTER_MEMORY_ID = "doc_master_memory";
 
 export default function ComposePage() {
   return (
@@ -62,8 +62,7 @@ function Composer() {
   // undefined while loading, null when there is no such proposal.
   const loaded = useLiveQuery(async () => (id ? ((await db().proposals.get(id)) ?? null) : null), [id]);
   const proposal = loaded ?? undefined;
-  const memory = useLiveQuery(() => db().knowledge.get(MASTER_MEMORY_ID), []);
-  const memoryWords = memory?.text ? memory.text.trim().split(/\s+/).length : 0;
+  const { words: memoryWords } = useMasterMemory();
 
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<PreparedAttachment[]>([]);
@@ -319,7 +318,15 @@ function Composer() {
       <PageHeader
         vtTarget
         title={title}
-        eyebrow={engine.ready || engine.required ? <ClaudeStatus engine={engine} /> : engineWord(engine)}
+        eyebrow={
+          engine.ready || engine.required ? (
+            <span className="flex flex-wrap items-center gap-x-3">
+              <ClaudeStatus engine={engine} /> <MemoryStatus />
+            </span>
+          ) : (
+            engineWord(engine)
+          )
+        }
         back="/"
         actions={
           <>
@@ -471,12 +478,10 @@ function EmptyHero({ memoryWords, onPick }: { memoryWords: number; onPick: (t: s
           </button>
         ))}
       </div>
-      {memoryWords ? (
+      {memoryWords > 0 && (
         <p className="mt-4 flex items-center justify-center gap-1.5 text-[12.5px] text-ink3">
-          <Check size={14} className="text-ok" /> Your master memory is loaded and used for every proposal.
+          <Check size={14} className="text-ok" /> Your master memory is loaded. Claude uses it for every proposal.
         </p>
-      ) : (
-        <UnlockPrivateData className="mt-3" />
       )}
     </div>
   );

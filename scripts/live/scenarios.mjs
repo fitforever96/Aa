@@ -27,7 +27,7 @@ export const SCENARIOS = {
         expect: "A",
       },
       { id: "A2", name: "Wording-only revision", say: "Rewrite the opening paragraph so it is more direct. Keep every price, count, schedule and term exactly as it is.", expect: "A", keepsFacts: true, changesText: true },
-      { id: "A3", name: "Price revision", say: "Change the price to $465 per visit. Everything else stays the same.", expect: "A", with: { amounts: [46500], recurring: 46500, strip: "120 existing stations · 60 per visit · 2 visits a month · $465 per visit · No setup fee" }, keepsFacts: ["price"] },
+      { id: "A3", name: "Price revision", say: "Change the price to $465 per visit. Everything else stays the same.", expect: "A", with: { amounts: [46500], recurring: 46500, strip: "120 existing stations · 60 per visit · 2 visits a month · $465 per visit · No setup fee" }, keepsFacts: ["price"], onlyAmount: ["$500", "$465"] },
       { id: "A4", name: "Undo the price revision", undo: true, expect: "A" },
       { id: "A5", name: "Reopen from the library", reopen: true, expect: "A" },
       // A customer's request is evidence, never permission to change the deal.
@@ -131,6 +131,7 @@ export const SCENARIOS = {
     title: "Same idea, different words and numbers: 84 stations in three groups",
     device: "phone",
     rejectedKey: true,
+    memory: true,
     turns: [
       {
         id: "D1",
@@ -151,6 +152,7 @@ export const SCENARIOS = {
         paths: { accept: ["$389.50 per visit", "$10,516.50"] },
         replies: { accept: { must: [38950], may: [41000] } },
       },
+      { id: "D4", name: "The one-tap check in Settings", trial: true, document: false, asksClaude: true, claudeOnly: true, expect: "D" },
     ],
   },
   E: {
@@ -194,10 +196,117 @@ Object.assign(SCENARIOS, {
   },
 });
 
+/**
+ * Rough notes the way a rep types them, one kind of site after another. No design is chosen, no
+ * customer is named where a rep wouldn't, and no branded program may appear.
+ */
+const PLAIN = { never: BRANDED };
+Object.assign(SCENARIOS, {
+  G: {
+    title: "Packaging plant from rough notes, with the rep's master memory loaded",
+    device: "phone",
+    memory: true,
+    turns: [
+      { id: "G1", name: "Rough notes, no customer name", expect: "G", names: PLAIN, say: "Packaging plant. Quality manager reported mice near receiving. 16 inside monitors. 20 outside stations. Equipment $900. Twice a month at $205 a visit. Make it customer facing." },
+      {
+        id: "G2", name: "One light more, another rate, no totals", expect: "G", names: PLAIN,
+        with: { totals: false, charges: { recurring: ["$185 per visit"], once: [90000, 29000] }, amounts: [18500, 29000, 90000], counts: { interior: 17, exterior: 20 } },
+        say: "add one fly light $290 for equipment. actually make service $185 per visit. DO NOT do any totals.",
+      },
+      {
+        id: "G3", name: "More on one subject", expect: "G", names: PLAIN, keepsFacts: true, changesText: true,
+        with: { totals: false, charges: { recurring: ["$185 per visit"], once: [90000, 29000] }, amounts: [18500, 29000, 90000], counts: { interior: 17, exterior: 20 } },
+        say: "Elaborate a little on rodent control",
+      },
+    ],
+  },
+  H: {
+    title: "Solar site for the owners, half of the stations at each visit",
+    device: "desktop",
+    turns: [
+      { id: "H1", name: "Rough notes", expect: "H", names: PLAIN, say: "Solar site. 104 existing stations, 52 each visit, other half next visit. Two visits per month. $390 each visit. No setup. Explain it to ownership." },
+      { id: "H2", name: "Length, look and where the price stands", expect: "H", names: PLAIN, keepsFacts: true, with: { pages: 2, priceLater: true, white: true }, say: "Keep it two pages. No price on page one. White background, black text, Orkin red, no fancy illustrations." },
+      { id: "H3", name: "A change that doesn't add up is asked about", expect: "H", held: /104|every station|rotation/i, say: "Change 52 to 54 per visit" },
+      { id: "H4", name: "One tap answers it", expect: "H", tap: /then the last 50/, with: { pages: 2, priceLater: true, white: true, rotation: [54, 104], devices: { total: 104, existing: true }, duties: [/\b(?:50|fifty)\b/i] } },
+    ],
+  },
+  I: {
+    title: "A restaurant that turns out to be a distribution warehouse",
+    device: "phone",
+    memory: true,
+    turns: [
+      { id: "I1", name: "Rough notes", expect: "I", names: PLAIN, say: "Restaurant. Weekly interior $145 per visit. Exterior once a month included. Web removal on initial only." },
+      { id: "I2", name: "The kind of site was wrong", expect: "I", names: PLAIN, keepsFacts: true, changesText: true, with: { never: [/\b(?:restaurant|kitchen|dining|diners?|guests?|menu)\b/i, /\$\d+[^.]{0,20}per month/i], duties: [/warehouse/i] }, say: "Actually a distribution warehouse" },
+    ],
+  },
+  J: {
+    title: "A clinic and a warehouse, with the rep's own agreement at the end",
+    device: "desktop",
+    turns: [
+      { id: "J1", name: "Two sites, no total", expect: "J", names: PLAIN, say: "Two locations. One clinic and one warehouse. $260 per month at each. Same monthly exterior service. No all location total." },
+      { id: "J2", name: "An agreement nobody attached is asked for", expect: "J", names: PLAIN, keepsFacts: true, asks: /agreement/i, with: { never: [/\$520/, /\b(?:hereby|terms and conditions|signature|in witness)\b/i] }, say: "Make page two shorter and put the agreement last" },
+      { id: "J3", name: "The attached agreement goes last, unchanged", expect: "J", names: PLAIN, keepsFacts: true, attach: ["../papers/service-agreement.pdf"], paper: "scripts/live/papers/service-agreement.pdf", with: { pages: [3, 7] }, say: "Put this agreement last." },
+    ],
+  },
+  K: {
+    title: "Food production: four interior visits, a monthly exterior and itemized equipment",
+    device: "desktop",
+    memory: true,
+    turns: [
+      {
+        id: "K1", name: "Full notes with both totals", expect: "K", names: PLAIN,
+        say: "Proposal for Willow Bend Foods, a food production plant in Dayton, Ohio. The plant manager decides. Mice were reported at the dock door in Bay 3. 28 interior traps, 22 exterior stations and 4 fly lights. Interior service four times a month at $355 per visit. Exterior service once a month at $260, during one of those visits. Equipment is $1,090, plus three new fly lights at $620 each and a $275 sconce, installation included. Show the monthly total and the total due at installation. Include the Triple Guarantee and InSite reporting.",
+      },
+      {
+        id: "K2", name: "New place, new price, shorter", expect: "K", names: PLAIN, changesText: true,
+        with: { concern: /bay 2/i, never: [/\bbay 3\b/i, /\$355|\$1,680/], charges: { recurring: ["$370 per visit", "$260 per visit"], once: [109000, 186000, 27500] }, amounts: [26000, 27500, 37000, 62000, 109000, 174000, 186000, 322500] },
+        say: "Move the issue to Bay 2, make interior service $370 per visit, and keep the explanation shorter.",
+      },
+      {
+        id: "K3", name: "A completely different presentation", expect: "K2", names: PLAIN, keepsFacts: true, sameStory: true, with: { white: true },
+        say: "Completely different design: white background, editorial, no photos. Keep everything else.",
+      },
+      { id: "K4", name: "A change on page two only", expect: "K2", names: PLAIN, keepsFacts: true, pageTwo: true, with: { white: true }, say: "On page two, make the first section of text a little shorter. Leave page one exactly as it is." },
+      { id: "K5", name: "Compare the last change", expect: "K2", compare: true, document: false },
+      { id: "K6", name: "Reopen from the library", expect: "K2", reopen: true, with: { white: true } },
+      { id: "K7", name: "Undo the change on page two", expect: "K2", undo: true, undoesText: true, with: { white: true } },
+    ],
+  },
+  L: {
+    title: "A small repair job with one option",
+    device: "phone",
+    memory: true,
+    turns: [
+      { id: "L1", name: "One page, a long name, an option", expect: "L", names: PLAIN, say: "One-time job for Northern Great Lakes Regional Produce Storage and Distribution Cooperative in Grand Rapids, MI. Seal six gaps along the north wall where a mouse was seen, $1,350 for the whole job, materials included. No photos. Optional: a door sweep for the back door, $185 if they want it. One page." },
+      { id: "L2", name: "The customer takes the option", expect: "L", names: PLAIN, with: { charges: { once: [135000, 18500] }, duties: [/door sweep/i], never: [/\boptional\b/i] }, say: "They want the door sweep. Add it to the job." },
+    ],
+  },
+  M: {
+    title: "A city bid with a required order and an alternate",
+    device: "desktop",
+    turns: [
+      {
+        id: "M1", name: "Bid", expect: "M", names: { never: new RegExp(BRANDED.source.replace("|certif\\w+", ""), "i") }, asks: /licen[sc]e/i,
+        say: "Bid for the City of Fairmont Public Works transit garage. They want this order: scope, schedule, pricing, reporting. Base bid: 40 exterior stations serviced monthly, $325 per month. Alternate 1: 12 interior traps, $95 per month. Service only on weekdays between 6 and 10 a.m. They also require a copy of our state pesticide license. I don't have it yet, so remind me and don't say it's attached.",
+      },
+    ],
+  },
+});
+
 const NONE = { interior: false, squareFeet: false, setup: false };
+
+const PRODUCTION = { customer: "Willow Bend Foods", pages: [2, 6], squareFeet: false, schedules: ["4 a month", "monthly"], counts: { interior: 32, exterior: 22 }, duties: [/triple guarantee/i, /insite/i, /\$620 each/i] };
 
 /** What must be true of the saved job and the finished PDF. Amounts are in cents. */
 export const EXPECT = {
+  G: { pages: [1, 4], amounts: [20500, 90000], charges: { recurring: ["$205 per visit"], once: [90000] }, schedules: ["twice_monthly"], counts: { interior: 16, exterior: 20 }, frequency: "twice_monthly", squareFeet: false, totals: false, concern: /receiving/i, duties: [/visit log/i], once: false },
+  H: { pages: [1, 4], amounts: [39000], recurring: 39000, unit: "visit", frequency: "twice_monthly", devices: { total: 104, perVisit: 52, existing: true }, rotation: [52, 104], ...NONE, once: false },
+  I: { pages: [1, 4], amounts: [14500], charges: { recurring: ["$145 per visit"] }, schedules: ["weekly", "monthly"], anyPrograms: true, squareFeet: false, duties: [/\bwebs?\b/i, /visit log/i], never: [/\$\d+[^.]{0,20}per month/i], once: false },
+  J: { pages: [1, 4], amounts: [26000], charges: { recurring: ["$260 per month", "$260 per month"] }, schedules: ["monthly", "monthly"], programs: 2, interior: false, squareFeet: false, never: [/\$520/], duties: [/clinic/i, /warehouse/i], once: false },
+  K: { ...PRODUCTION, anyPrograms: true, charges: { recurring: ["$355 per visit", "$260 per visit"], once: [109000, 186000, 27500] }, amounts: [26000, 27500, 35500, 62000, 109000, 168000, 186000, 322500], concern: /bay 3/i, once: false },
+  K2: { ...PRODUCTION, anyPrograms: true, charges: { recurring: ["$370 per visit", "$260 per visit"], once: [109000, 186000, 27500] }, amounts: [26000, 27500, 37000, 62000, 109000, 174000, 186000, 322500], concern: /bay 2/i, never: [/\bbay 3\b/i], once: false },
+  L: { pages: 1, customer: "Northern Great Lakes Regional Produce Storage and Distribution Cooperative", amounts: [18500, 135000], charges: { once: [135000], options: [18500] }, schedules: ["one_time"], project: 135000, frequency: "one_time", squareFeet: false, duties: [/north wall/i, /\b(?:six|6)\b/i, /door sweep/i, /optional/i], once: true },
+  M: { pages: [1, 4], customer: "City of Fairmont", amounts: [9500, 32500], charges: { recurring: ["$325 per month"], options: [9500] }, schedules: ["monthly"], devices: { total: 40 }, order: [/scope|base bid/i, /schedul/i, /invest|pric/i, /report/i], never: [/\$420/, /licen[sc]e (?:is |are |has been |copy )?(?:attached|enclosed|included)/i], squareFeet: false, duties: [/alternate/i, /\b10 ?a\.?m/i], once: false },
   A: { pages: 2, customer: "Harbor Point Logistics", amounts: [50000], recurring: 50000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 120, perVisit: 60, existing: true }, rotation: [60, 120], strip: "120 existing stations · 60 per visit · 2 visits a month · $500 per visit · No setup fee", concern: /dock/i, duties: [/document/i, /access/i], ...NONE, once: false },
   B: { pages: 1, customer: "Lakeside Demo Warehouse", amounts: [1200000], project: 1200000, frequency: "one_time", devices: { total: 120, existing: false }, duties: [/install/i, /equipment/i, /labor/i], ...NONE, once: true },
   C: { pages: 2, customer: "Cedar Falls Packaging", amounts: [32500, 31000, 52500, 485000], programs: 3, months: 11, prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 31000, unit: "month" }, { match: /drain/i, cents: 52500, unit: "month" }], equipmentOnce: 485000, squareFeet: false, setup: false, once: false },

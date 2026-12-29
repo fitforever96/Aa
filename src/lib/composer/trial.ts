@@ -81,7 +81,11 @@ export async function runTrial(opts: { signal?: AbortSignal; onStep?: (s: TrialS
   };
   await clearTrial();
   try {
-    await step("write", async () => trialQuote(await turn(JOB), 18000));
+    await step("write", async () => {
+      const r = trialQuote(await turn(JOB), 18000);
+      // The memory belongs to this device. A copy of the app without one writes by the general rules.
+      return { ...r, detail: `${r.detail}. ${out.memory === "master" ? "Written with your master memory" : "Your master memory isn’t loaded, so general rules were used"}.` };
+    });
     await step("change", async () => trialQuote(await turn(CHANGE), 19500));
     await step("pdf", async () => {
       const { generateCustomerPdf, inspectPdf } = await import("../pdf/client");

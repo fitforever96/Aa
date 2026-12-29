@@ -10,6 +10,8 @@ import { contrast, legible, palette } from "@/lib/design/color";
 import { weakText } from "@/lib/design/draw";
 import { designFonts } from "@/lib/design/fonts";
 import type { Fonts } from "@/lib/design/type";
+import { tighten } from "@/lib/design/ask";
+import { inOrder, orderAsked, orderProblems } from "@/lib/design/order";
 import { adoptPlan, planProblems } from "@/lib/design/plan";
 import { localNew, localRevision, settleText } from "@/lib/composer/local";
 import { blockers, matchReport } from "@/lib/quote/match";
@@ -258,5 +260,42 @@ describe("the guarantee", () => {
     expect(blockers(matchReport(p))).toEqual([]);
     const { qa } = await file(d);
     expect(qa.pages.flatMap((g) => g.issues)).toEqual([]);
+  });
+});
+
+describe("the order a bid asks for", () => {
+  it("is read from ordinary sentences, and nothing else is mistaken for one", () => {
+    expect(orderAsked(["They want this order: scope, schedule, pricing, reporting."])).toEqual(["scope", "schedule", "pricing", "reporting"]);
+    expect(orderAsked(["Pricing, scope, then exclusions, in that order please."])).toEqual(["pricing", "scope", "exclusions"]);
+    expect(orderAsked(["In order to keep the price, change the scope and the schedule."])).toEqual([]);
+    expect(orderAsked(["They will send a work order. Scope, schedule and pricing are the same."])).toEqual([]);
+  });
+
+  it("is checked on the page plan and put right without moving anything else", () => {
+    const x = materialOf(quote(A), []);
+    const [scope, prices] = ["scope", "prices"].map((k) => x.units.find((u) => u.kind === k)!.id);
+    const rest = x.units.filter((u) => u.kind !== "cover" && ![scope, prices].includes(u.id)).map((u) => u.id);
+    const band = (id: string) => [{ width: 100, tone: "plain" as const, ids: [id] }];
+    const plan: DesignPlan = { orientation: "portrait", backdrop: "#FFFFFF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", face: "Lato", titleScale: 1, coverPhoto: "", leftOut: [], pages: [{ label: "", inverse: false, bands: [band("cover"), band(prices)] }, { label: "", inverse: false, bands: [...rest.map(band), band(scope)] }] };
+    expect(orderProblems(plan, x.units, ["scope", "pricing"])[0]).toContain("must come before");
+    const fixed = inOrder(plan, x.units, ["scope", "pricing"]);
+    expect(orderProblems(fixed, x.units, ["scope", "pricing"])).toEqual([]);
+    expect(placed(fixed)).toEqual(["cover", scope, ...rest, prices]);
+  });
+});
+
+describe("pages that would stay half empty", () => {
+  it("take what follows them, and a cover of its own stays alone", () => {
+    const x = materialOf(quote(C), []);
+    const ids = x.units.filter((u) => u.kind !== "cover").map((u) => u.id);
+    const band = (id: string) => [{ width: 100, tone: "plain" as const, ids: [id] }];
+    const page = (...list: string[]) => ({ label: "", inverse: false, bands: list.map(band) });
+    const base: Omit<DesignPlan, "pages"> = { orientation: "portrait", backdrop: "#FFFFFF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", face: "Lato", titleScale: 1, coverPhoto: "", leftOut: [] };
+    const loose = { ...base, pages: [page("cover", ids[0]), page(...ids.slice(1))] };
+    const tight = tighten(loose, x, fonts);
+    expect(tight.pages[0].bands.length).toBeGreaterThan(2);
+    expect(placed(tight)).toEqual(placed(loose));
+    const own = tighten({ ...base, pages: [page("cover"), page(ids[0]), page(...ids.slice(1))] }, x, fonts);
+    expect(own.pages[0].bands).toHaveLength(1);
   });
 });

@@ -126,6 +126,8 @@ export interface Finalize {
   prev: Story | null;
   section?: string | null;
   lengthChanged?: boolean;
+  /** The rep named a page: only these blocks may change, and the cover only with page one. */
+  only?: { ids: Set<ID>; cover: boolean };
   /** Amounts the rep gave, which a comparison may repeat. */
   mentioned?: Set<number>;
   /** Every number the rep, the files or the lookup gave. Undefined = don't check. */
@@ -340,19 +342,20 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
 
   let body: (StoryBlock | "scope")[] = [];
   const used = new Set<string>();
+  const elsewhere = (b: StoryBlock | undefined) => !!opt.only && !!b?.id && !opt.only.ids.has(b.id);
   /** New blocks with nothing usable in them. They hold their place until it is clear which labels go with them. */
   const empty = new Set<StoryBlock>();
   // Asked for by the rep, a second set of figures stays.
   const wantsFigures = /\b(?:at a glance|stats|figures|numbers)\b/i.test(opt.request);
   for (const raw of out.blocks) {
     if (raw.kind === "scope" || (raw.kind === "keep" && raw.id === "scope")) {
-      if (raw.kind === "scope" && !oldScope?.locked) setCards(raw);
+      if (raw.kind === "scope" && !oldScope?.locked && !elsewhere(oldScope)) setCards(raw);
       if (!body.includes("scope")) body.push("scope");
       continue;
     }
     const was = raw.id ? byId.get(raw.id) : undefined;
     if (was && used.has(was.id!)) continue;
-    if (raw.kind === "keep" || was?.locked) {
+    if (raw.kind === "keep" || was?.locked || elsewhere(was)) {
       if (was) {
         body.push(was);
         used.add(was.id!);
@@ -377,7 +380,7 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
   if (opt.mode === "revise") {
     const may = opt.lengthChanged || REMOVES.test(opt.request);
     old.forEach((b, i) => {
-      if (!b.id || used.has(b.id) || body.includes(b) || (may && !b.locked)) return;
+      if (!b.id || used.has(b.id) || body.includes(b) || (may && !b.locked && !elsewhere(b))) return;
       const before = old.slice(0, i).reverse().map((x) => body.findIndex((y) => y !== "scope" && y.id === x.id)).find((n) => n >= 0);
       body.splice(before != null ? before + 1 : 0, 0, b);
       used.add(b.id);
@@ -402,7 +405,7 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
 
   return {
     story: {
-      hero: check.hero(out.hero, heroFor(p)),
+      hero: opt.only && !opt.only.cover && opt.prev ? opt.prev.hero : check.hero(out.hero, heroFor(p)),
       blocks: withoutBlocks([...blocks, ...closingBlocks(p, sections)]),
       source: "ai",
       updatedAt: new Date().toISOString(),

@@ -54,6 +54,8 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
   const toast = useToast();
   const [viewer, setViewer] = useState<number | null>(null);
   const pages = doc.pdf?.previews ?? [];
+  // What contradicts the quote is listed under Matches your instructions. Any other reason is said here.
+  const held = doc.blocking.filter((c) => !c.id.startsWith("terms_"));
   const { length = "full", layout } = proposal.document.options;
   const fit = doc.current ? doc.pdf?.fit : null;
   const over = fit && !fit.fits ? (layout === "designed" ? "auto" : NEXT_LENGTH[length]) : undefined;
@@ -120,7 +122,16 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
           <Maximize2 size={17} />
         </button>
       </div>
-      {doc.current && doc.blocking.length > 0 && <p className="border-t hairline px-4 py-2.5 text-[12.5px] leading-snug text-warn">You can read the draft, but it can’t be sent until the points {settle} are settled.</p>}
+      {doc.current && doc.blocking.length > 0 && (
+        <div role="status" data-testid="held" className="space-y-1 border-t hairline px-4 py-2.5 text-[12.5px] leading-snug">
+          <p className="text-warn">You can read the draft, but it can’t be sent until {held.length === doc.blocking.length ? (held.length === 1 ? "this is settled:" : "these are settled:") : `the points ${settle} are settled.`}</p>
+          {held.map((c) => (
+            <p key={c.id} className="text-ink2">
+              {c.label}. {c.detail}
+            </p>
+          ))}
+        </div>
+      )}
       {viewer != null && pages.length > 0 && <PageViewer pages={pages} start={viewer} title={proposal.customer.name || proposal.title} onClose={() => setViewer(null)} />}
     </Card>
   );
