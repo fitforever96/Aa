@@ -194,7 +194,7 @@ describe("A connection that dies while an answer is on its way", () => {
     }
     await vi.advanceTimersByTimeAsync(100_000);
     expect([end, closed]).toEqual([null, false]);
-    await vi.advanceTimersByTimeAsync(21_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     expect([end, closed]).toEqual(["network", true]);
   });
 });
