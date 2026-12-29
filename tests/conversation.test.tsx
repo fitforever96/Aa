@@ -141,6 +141,30 @@ describe("a packaging plant in shorthand", () => {
   });
 });
 
+describe("the finished PDF, read back", () => {
+  const read = facts({
+    details: [detail("customer", "Willow Bend Foods"), detail("city", "Dayton"), detail("state", "Ohio"), detail("property_type", "Food production plant", "a food production plant")],
+    programs: [program({ id: "p0", name: "Interior Rodent and Fly Light Service", services: ["rodent", "interior_trapping", "fly"], frequency: "visits_per_month", visits: 4, quote: "Interior service four times a month" }), program({ id: "p1", name: "Exterior Rodent Station Service", services: ["rodent", "exterior_baiting"], frequency: "monthly", quote: "Exterior service once a month" })],
+    devices: [stations({ kind: "tin_cat", name: "Interior traps", location: "interior", quantity: 26, quote: "26 interior traps" }), stations({ program: "p1", name: "Exterior stations", quantity: 24, quote: "24 exterior stations" }), stations({ kind: "insect_light_trap", name: "Fly lights", location: "interior", quantity: 5, quote: "5 fly lights" })],
+    prices: [price("per_visit", 345, "$345 per visit"), price("per_visit", 250, "$250 per visit", { program: "p1" })],
+  });
+  const text = words([
+    paragraph("We service the interior traps and fly lights four times a month and the exterior stations once a month."),
+    { kind: "heading", id: "", priority: 1, title: "Exterior stations", accent: "", lead: "" },
+    paragraph("Each station stands where rodents run along the wall."),
+    { kind: "heading", id: "", priority: 1, title: "Traps, fly lights and exterior stations", accent: "", lead: "" },
+    { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior Rodent and Fly Light Service", bullets: ["Each trap is checked, cleaned and reset, with captures recorded by location."] }, { program: "p1", title: "Exterior Rodent Station Service", bullets: ["Each station is opened, inspected, cleaned and rebaited as needed."] }] },
+  ]);
+  it("a heading that names several devices is not read into the line below it, and a wrong count is still found", async () => {
+    const { proposal: p } = await say(null, "Proposal for Willow Bend Foods, a food production plant in Dayton, Ohio. 26 interior traps, 24 exterior stations and 5 fly lights. Interior service four times a month at $345 per visit. Exterior service once a month at $250 per visit.", read, text);
+    const f = await pdf(p);
+    expect(f.text.replace(/\s+/g, " ")).toMatch(/Traps, fly lights and exterior stations .{0,80}all 26 interior traps at every visit/i);
+    expect(f.problems).toEqual([]);
+    const wrong = matchReport(p, { pdfText: `${f.text} Orkin will check all 40 exterior stations at every visit.` });
+    expect(blockers(wrong).map((x) => x.found).join()).toContain("40 exterior stations");
+  });
+});
+
 describe("a little more on one subject", () => {
   // The pieces and their lengths are those of a real conversation that went from three pages to six.
   const read = facts({

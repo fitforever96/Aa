@@ -47,6 +47,13 @@ export function routesOf(pr: Pick<ServiceProgram, "equipment" | "frequency">): R
   });
 }
 
+/** Where a type of device stands and how often it is checked, as the table in the document says it. */
+export function routeNote(r: Route): string {
+  // Whether devices are new is printed only when somebody said so.
+  const state = r.lines.every((e) => e.status) && [r.existing && (r.existing === r.total ? "On site today" : `${r.existing} on site`), r.added && (r.added === r.total ? "New" : `${r.added} new`), r.replaced && `${r.replaced} replaced`].filter(Boolean).join(", ");
+  return [r.location === "interior" ? "Inside" : "Outside", state, r.coverage.rotates ? `${Math.round(r.coverage.perVisit)} at each visit` : "all at each visit"].filter(Boolean).join(" · ");
+}
+
 // ───────────────────────── What I understood ─────────────────────────
 
 export type EditKind = "count" | "perVisit" | "status" | "cadence" | "months" | "money" | "setup" | "site" | "audience" | "drop" | "none";

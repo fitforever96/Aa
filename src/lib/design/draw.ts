@@ -1,4 +1,5 @@
 import type { StoryBlock } from "../types";
+import { routeNote } from "../quote/understood";
 import { NO_SITE } from "../story/hero";
 import type { StoryModel } from "../story/resolve";
 import { contrast, type Palette } from "./color";
@@ -506,8 +507,6 @@ function cycle(u: Unit, w: number, c: Ctx): Piece {
 /** Every type of device with its count, where it stands and how often it is checked. */
 function devices(u: Unit, w: number, c: Ctx): Piece {
   const s = styles(c);
-  // Whether devices are new is printed only when somebody said so.
-  const state = (r: NonNullable<Unit["routes"]>[number]) => r.lines.every((e) => e.status) && [r.existing && (r.existing === r.total ? "On site today" : `${r.existing} on site`), r.added && (r.added === r.total ? "New" : `${r.added} new`), r.replaced && `${r.replaced} replaced`].filter(Boolean).join(", ");
   const rows = u.routes!.map((r) => {
     const x = col(c, w);
     x.rule(c.pal.rule, 0.8).gap(7 * c.u);
@@ -517,7 +516,7 @@ function devices(u: Unit, w: number, c: Ctx): Piece {
     const deep = x.y;
     x.y = top + 3 * c.u;
     x.text(r.noun.replace(/^./, (l) => l.toUpperCase()), s.item, { x: 52 * c.u });
-    x.text([r.location === "interior" ? "Inside" : "Outside", state(r), r.coverage.rotates ? `${Math.round(r.coverage.perVisit)} at each visit` : "all at each visit"].filter(Boolean).join(" · "), s.dim, { x: 52 * c.u });
+    x.text(routeNote(r), s.dim, { x: 52 * c.u });
     x.y = Math.max(x.y, deep);
     return x.gap(6 * c.u).box();
   });
