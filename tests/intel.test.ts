@@ -1,8 +1,9 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { classify } from "@/lib/ai/classify";
+import { patient } from "@/lib/ai/patient";
 import type { AICtx } from "@/lib/ai/engine";
 import * as talk from "@/lib/ai/tasks/talk";
 import * as updates from "@/lib/ai/tasks/updates";
@@ -152,4 +153,48 @@ it("says that the account has no credit when OpenAI refuses for that reason", as
   const fetch = (async () => new Response(JSON.stringify({ error: { message: say, type: "insufficient_quota", code: "insufficient_quota", param: null } }), { status: 429, headers: { "content-type": "application/json" } })) as typeof globalThis.fetch;
   const e = await new OpenAI({ apiKey: "sk-test", dangerouslyAllowBrowser: true, fetch, maxRetries: 0 }).responses.create({ model: "m", input: "x" }).catch((x: unknown) => x);
   expect(classify(e, "openai", OpenAI)).toMatchObject({ kind: "billing", message: expect.stringMatching(/credit/i) });
+});
+
+describe("A connection that dies while an answer is on its way", () => {
+  const enc = new TextEncoder();
+  const first = {
+    claude: `event: message_start\ndata: {"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"m","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}}\n\n`,
+    openai: `event: response.created\ndata: {"type":"response.created","response":{"id":"r"}}\n\n`,
+  };
+  const ask = async (ai: "claude" | "openai", fetch: typeof globalThis.fetch) => {
+    const rest = { apiKey: "test", dangerouslyAllowBrowser: true, maxRetries: 0, fetch };
+    try {
+      if (ai === "claude") await new Anthropic(rest).messages.stream({ model: "m", max_tokens: 5, messages: [{ role: "user", content: "x" }] }).finalMessage();
+      else for await (const e of await new OpenAI(rest).responses.create({ model: "m", input: "x", stream: true })) void e;
+    } catch (e) {
+      return classify(e, ai, ai === "claude" ? Anthropic : OpenAI).kind;
+    }
+    return "answered";
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["claude", "openai"] as const)("counts as dropped, so %s is asked again", async (ai) => {
+    const broken = (async () => new Response(new ReadableStream({ start: (c) => (c.enqueue(enc.encode(first[ai])), void setTimeout(() => c.error(new TypeError("Load failed")), 5)) }), { headers: { "content-type": "text/event-stream" } })) as typeof fetch;
+    expect(await ask(ai, broken)).toBe("network");
+  });
+
+  it.each(["claude", "openai"] as const)("is given up after two silent minutes with %s, and not while there are signs of life", async (ai) => {
+    vi.useFakeTimers();
+    let to!: ReadableStreamDefaultController<Uint8Array>;
+    let closed = false;
+    vi.stubGlobal("fetch", async () => new Response(new ReadableStream<Uint8Array>({ start: (c) => void (to = c).enqueue(enc.encode(first[ai])), cancel: () => void (closed = true) }), { headers: { "content-type": "text/event-stream" } }));
+    let end: string | null = null;
+    void ask(ai, patient).then((k) => (end = k));
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(100_000);
+      to.enqueue(enc.encode(`event: ping\ndata: {"type":"ping"}\n\n`));
+    }
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect([end, closed]).toEqual([null, false]);
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect([end, closed]).toEqual(["network", true]);
+  });
 });

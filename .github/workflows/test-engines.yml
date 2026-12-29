@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((contains(github.event.head_commit.message, '[openai]') || inputs.ai == 'openai') && '[{"engine":"openai","title":"Real OpenAI","parallel":2}]' || (contains(github.event.head_commit.message, '[both AIs]') || inputs.ai == 'both') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"openai","title":"Real OpenAI","parallel":2}]' || contains(github.event.head_commit.message, '[device only]') && '[{"engine":"offline","title":"On-device engine","parallel":4}]' || contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
+        include: ${{ fromJSON((contains(github.event.head_commit.message, '[openai]') || inputs.ai == 'openai') && '[{"engine":"openai","title":"Real OpenAI","parallel":3}]' || (contains(github.event.head_commit.message, '[both AIs]') || inputs.ai == 'both') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"openai","title":"Real OpenAI","parallel":3}]' || contains(github.event.head_commit.message, '[device only]') && '[{"engine":"offline","title":"On-device engine","parallel":4}]' || contains(github.event.head_commit.message, '[both engines]') && '[{"engine":"claude","title":"Real Claude","parallel":4},{"engine":"offline","title":"On-device engine","parallel":4}]' || '[{"engine":"claude","title":"Real Claude","parallel":4}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

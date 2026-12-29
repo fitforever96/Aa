@@ -6,6 +6,7 @@ import { GENERIC_STANDARD } from "./standard";
 import { record, type AICtx } from "./engine";
 import { fault, type AIMeta, type Fault } from "./meta";
 import { AIS, keyFor, picked, type AIName } from "./who";
+import { patient } from "./patient";
 
 /**
  * On-device ("direct") mode: the app calls the chosen AI from this phone with the rep's own
@@ -44,7 +45,7 @@ async function ctx(ai: AIName, apiKey: string, signal?: AbortSignal): Promise<AI
   const asking = { model: AIS[ai].model, memory: m.text, memoryKind: m.kind, provider: "direct" as const, calls: [] as AIMeta[], signal };
   // Both packages repeat a request only when no answer has started (busy, 5xx, no connection), so an
   // answer that was already being written is never paid for twice behind the rep's back.
-  const connection = { apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 600_000 };
+  const connection = { apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 180_000, fetch: patient };
   if (ai === "openai") {
     const { default: OpenAI } = await import("openai");
     return { ...asking, ai, client: new OpenAI(connection) };

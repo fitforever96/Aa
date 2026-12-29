@@ -3,8 +3,8 @@ import { AIHttpError, describeError } from "./engine";
 import { fault, type Fault, type FaultKind } from "./meta";
 import type { AIName } from "./who";
 
-/** Safari reports a dropped fetch as "Load failed"; other browsers as "Failed to fetch" or a network error. */
-const droppedFetch = (e: unknown) => e instanceof TypeError && /load failed|failed to fetch|network/i.test(e.message);
+/** Safari reports a dropped fetch as "Load failed"; other browsers as "Failed to fetch" or a network error. In the middle of an answer Claude's package wraps it. */
+const droppedFetch = (e: unknown): boolean => (e instanceof TypeError && /load failed|failed to fetch|network/i.test(e.message)) || (e instanceof Error && !!e.cause && droppedFetch(e.cause));
 
 /** The errors both packages have, under the same names. */
 type Kinds = Record<"APIError" | "APIConnectionError" | "APIConnectionTimeoutError" | "APIUserAbortError", abstract new (...args: never[]) => Error>;
