@@ -515,6 +515,14 @@ describe("pages arranged by Claude", () => {
     const { proposal: q, turn } = await say(p, "Completely different design", nothing("Here is a different design.", { terms: [term("look", "Completely different design", { text: "Completely different design" })] }), other);
     expect(calls.map((c) => c.path.split("/").pop())).toEqual(["compose", "design"]);
     expect(asked("design")[0].body).toMatchObject({ mode: "revise", wishes: ["Completely different design"] });
+    // Only the look changed, so every word stays, also where two pieces say something alike.
+    const twin = structuredClone(q);
+    const at = twin.story!.blocks.findIndex((b) => b.kind === "paragraph" && !b.role);
+    const text = twin.story!.blocks.flatMap((b) => (b.kind === "paragraph" && !b.role ? [b.text] : []))[0];
+    twin.story!.blocks.splice(at + 1, 0, { id: "blk_twin", priority: 2, kind: "callout", title: "Said again", text: `A shorter gap between visits. ${text}`, emphasis: "" });
+    await db().proposals.put(twin);
+    const { proposal: r } = await say(twin, "Another design please, on white", nothing("Another design.", { terms: [term("look", "Another design please, on white")] }));
+    expect(r.story!.blocks.find((b) => b.id === "blk_twin")).toMatchObject({ text: `A shorter gap between visits. ${text}` });
     expect((asked("design")[0].body as { current: object }).current).toBeTruthy();
     expect(q.story).toEqual(p.story);
     expect(commercialKey(q)).toBe(commercialKey(p));

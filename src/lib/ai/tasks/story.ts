@@ -212,7 +212,7 @@ const REVISIONS = `REVISIONS (when CURRENT TEXT is given)
 - When the length changes, add or cut blocks to fit the new length and keep the strongest existing text.
 - SECTION REWRITE: return only that one block, rewritten, with its id. Everything else stays.`;
 
-const REPLY = `REPLY: one to four plain sentences to the rep: what you wrote or changed. No marketing language. Never say a price, count or term changed; the app reports those.`;
+const REPLY = `REPLY: one to four plain sentences to the rep: what you wrote or changed. No marketing language. Never say a price, count or term changed; the app reports those. Use a colleague's plain words: nothing about an art director, blocks, placeholders or how the app works. If the rep also asked for another look, it is being made right now: don't explain who does it.`;
 
 export const STORY_SYSTEM = `You write commercial pest-management proposals for an Orkin commercial account manager (the rep). Your output is a structured "story" that the app renders as a dense, portrait, designed PDF for the rep's customer. The facts you are given were checked by the app. They are the deal.
 

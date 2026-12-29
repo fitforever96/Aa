@@ -5,7 +5,8 @@ import { factsOf, readFacts } from "../quote/read";
 import { addTerm, adoptEdits, applyDirections, assumeNoSetup, deviceTag, programNamed, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import { buildQuickProposal, parseBrief, type BuildDeps } from "../quick/brief";
 import { autoProgramName, autoTitle } from "../quote/naming";
-import { reconcileStory, upgradeStory } from "../story/ai";
+import { reconcileStory, storyFacts, upgradeStory } from "../story/ai";
+import { refreshStory } from "../story/blocks";
 import { refreshDocument } from "../writer/generate";
 import { quoteFacts, sentenceConflict } from "../quote/match";
 import { movesOf, withPlaces } from "../quote/moved";
@@ -126,7 +127,14 @@ export function settleText(base: Proposal, p: Proposal, deps: BuildDeps, guarant
   }
   if (!p.story) return [];
   const sections = p.document.sections.filter((s) => s.enabled);
-  const r = reconcileStory(upgradeStory(p.story, p, sections), p, sections, mentioned);
+  const story = upgradeStory(p.story, p, sections);
+  // Nothing about the job changed, only how it is shown: the text stays word for word.
+  const facts = (x: Proposal) => JSON.stringify(storyFacts(x, sections));
+  if (story === p.story && base.story && facts(base) === facts(p) && !compareQuotes(base, p).some((c) => c.group !== "format")) {
+    p.story = refreshStory(story, p, sections);
+    return [];
+  }
+  const r = reconcileStory(story, p, sections, mentioned);
   p.story = r.story;
   return r.removed;
 }

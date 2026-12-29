@@ -191,12 +191,13 @@ Object.assign(SCENARIOS, {
         say: "Put the floor plan in as well, use the third picture on the cover, and circle the gap under the mesh gate in picture 1.",
       },
       {
-        id: "F3", name: "One picture out, and a completely different design", expect: "F", keepsFacts: true,
+        // "More white space" may cost a page or two.
+        id: "F3", name: "One picture out, and a completely different design", expect: "F", with: { pages: [1, 6] }, keepsFacts: true,
         pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg"], saved: 4 },
         say: "Leave picture 1 out and make it completely different: white background, editorial, more white space. Keep my price.",
       },
-      { id: "F4", name: "No photos keeps the plan that was asked for", expect: "F", keepsFacts: true, pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg", "warehouse.jpg"], saved: 4 }, say: "No photos." },
-      { id: "F5", name: "Reopen from the library", reopen: true, expect: "F", pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg", "warehouse.jpg"], saved: 4 } },
+      { id: "F4", name: "No photos keeps the plan that was asked for", expect: "F", with: { pages: [1, 6] }, keepsFacts: true, pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg", "warehouse.jpg"], saved: 4 }, say: "No photos." },
+      { id: "F5", name: "Reopen from the library", reopen: true, expect: "F", with: { pages: [1, 6] }, pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg", "warehouse.jpg"], saved: 4 } },
     ],
   },
 });

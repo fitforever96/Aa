@@ -561,7 +561,8 @@ async function doTurn(s, sc, turn, memo) {
       r.pdf = pdf.file;
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
       // The engine on the device composes its text while drawing; there is no saved story to compare with.
-      r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...(usesClaude ? checkStory(memo.job, pdf.text) : []));
+      const services = (memo.job?.story?.blocks ?? []).filter((b) => b.kind === "scope").flatMap((b) => b.cards.map((c) => c.bullets));
+      r.checks.push(...checkPdf(pdf.text, pdf.pages, { ...expect, services }), ...(usesClaude ? checkStory(memo.job, pdf.text) : []));
       if (turn.names) r.checks.push(...checkNames(memo.job, pdf, turn.names));
       if (turn.paper) r.checks.push(...checkAgreement(pdf, await readPdf(turn.paper)));
       if (sc.memory && usesClaude) r.checks.push(pass("memory_apart", "Nothing from the memory's earlier job is in this proposal", !EARLIER_JOB.test(pdf.text.replace(/\s+/g, " ")), pdf.text.replace(/\s+/g, " ").match(EARLIER_JOB)?.[0] ?? "none"));

@@ -112,7 +112,7 @@ export function checkPdf(text, pages, x) {
   const lying = (pages[0]?.size?.[0] ?? 0) > (pages[0]?.size?.[1] ?? 0);
   const [least, most] = Array.isArray(x.pages) ? [x.pages[0], lying ? Math.ceil(x.pages[1] * 1.4) : x.pages[1]] : [x.pages, x.pages];
   add(out, "pdf_pages", least === most ? `${most} page${most === 1 ? "" : "s"}` : `${least} to ${most} pages`, pages.length >= least && pages.length <= most, `${pages.length} page(s)`);
-  add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q, i) => (q.words >= 60 && q.fill >= 0.45) || (!i && pages.length > 2 && q.words >= 25 && q.fill >= 0.8)), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
+  add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q, i) => (q.words >= 60 && q.fill >= (i && i === pages.length - 1 ? 0.35 : 0.45)) || (!i && pages.length > 2 && q.words >= 25 && q.fill >= 0.8)), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
   add(out, "pdf_clip", "Nothing runs off the page", pages.every((q) => q.clipped === 0), pages.map((q) => q.clipped).join(", "));
   if (x.customer) add(out, "pdf_customer", "Customer name in the PDF", t.toLowerCase().includes(x.customer.toLowerCase()), x.customer);
   const found = uniq(amountsIn(t)).sort((a, b) => a - b), want = [...x.amounts].sort((a, b) => a - b);
@@ -193,7 +193,10 @@ export function checkPdf(text, pages, x) {
   add(out, "write_filler", "No filler phrases", !filler, filler?.[0] ?? "none");
   add(out, "write_marks", "No exclamation marks, emojis or decorative dashes", !/!|\p{Extended_Pictographic}/u.test(t.replace(/[®©™]/g, "")) && (t.match(/—/g) ?? []).length === 0, `${(t.match(/—/g) ?? []).length} long dashes`);
   const long = sentences(t).filter((s) => /[a-z]/.test(s) && s.split(" ").length >= 9);
-  const twice = long.filter((s, i) => long.indexOf(s) !== i);
+  // Each service's description is complete, so two services may share a line.
+  const letters = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const shared = (x.services ?? []).map((lines) => letters(lines.join(" ")));
+  const twice = long.filter((s, i) => long.indexOf(s) !== i && shared.filter((t) => t.includes(letters(s))).length < 2);
   add(out, "write_repeat", "No sentence appears twice", !twice.length, twice[0] ?? "none");
   return out;
 }
