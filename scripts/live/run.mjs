@@ -481,7 +481,7 @@ async function doTurn(s, sc, turn, memo) {
       await shown.waitFor({ timeout: 15_000 }).catch(() => {});
       r.shownAs = await shown.innerText().catch(() => "");
       r.checks.push(pass("reply", "The request was answered", true, `${r.seconds} s`));
-      if (usesClaude) r.checks.push(pass("provider", `Written by ${AI.name}, and labeled with the model that answered`, last.mode === "ai" && AI.model.test(r.shownAs) && r.shownAs.includes(AI.name), `${last.mode} · ${r.shownAs}`));
+      if (usesClaude) r.checks.push(pass("provider", `Written by ${AI.name}, and labeled with the model that answered`, last.mode === "ai" && AI.model.test(r.shownAs) && new RegExp(AI.name, "i").test(r.shownAs), `${last.mode} · ${r.shownAs}`));
       else r.checks.push(pass("provider", "Labeled as the offline engine", last.mode === "offline" && /offline engine/i.test(r.shownAs), `${last.mode} · ${r.shownAs}`));
       if (turn.changesText && !usesClaude) r.checks.push(pass("honest", "Says that rewording needs Claude", /needs claude/i.test(last.text), last.text));
       if (turn.asks) {
