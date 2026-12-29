@@ -1,0 +1,75 @@
+name: Test both engines
+
+# Runs the finished app in real browsers. It never publishes anything.
+on:
+  push:
+    branches: [dev/quote-profit]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engines
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Type check, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: bash scripts/build-pages.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: out
+          include-hidden-files: true
+          retention-days: 5
+
+  engine:
+    name: ${{ matrix.title }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: offline, title: "On-device engine", parallel: 4 }
+          - { engine: claude, title: "Real Claude", parallel: 2 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: out
+      - name: Install Chromium and Safari's engine
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium webkit
+          command -v pdftoppm || sudo apt-get install -y -q poppler-utils
+      - name: Use the app
+        run: node scripts/live/run.mjs --engine=${{ matrix.engine }} --parallel=${{ matrix.parallel }} --out=report
+        env:
+          # Only the real run gets the key. Without it that run stops and fails; it never falls back to a stand-in.
+          PROPOSAL_STUDIO_TEST_KEY: ${{ matrix.engine == 'claude' && secrets.PROPOSAL_STUDIO_TEST_KEY || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.engine }}
+          path: report
+          retention-days: 30

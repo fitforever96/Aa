@@ -1,0 +1,248 @@
+import type { EquipmentItem, HistoricalPrice, Settings, VerifiedCapability } from "./types";
+import { CONFIRMED_DEVICE_IDS } from "./engine/catalogIds";
+
+const SEED_DATE = "2026-10-28";
+
+/** Equipment catalog. No sales price is pre-approved: prices must be set by Anthony. */
+export const SEED_EQUIPMENT: EquipmentItem[] = [
+  {
+    id: CONFIRMED_DEVICE_IDS.tinCat,
+    name: "Tin Cat interior rodent trap",
+    category: "Rodent — interior",
+    description: "Low-profile multiple-catch mouse trap for interior monitoring and capture.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 3,
+    installSource: "estimate",
+    serviceMinutes: 1,
+    serviceSource: "confirmed",
+    defaultLocation: "interior",
+    pests: ["House mouse"],
+    defaultUsage: "Interior wall lines, entry doors, utility penetrations, docks and break areas.",
+    notes: "Service time 1 min/device confirmed by Anthony. Customer-specific historical prices live in the Historical library and are never applied automatically.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "approved_active",
+    priceHistory: [],
+  },
+  {
+    id: CONFIRMED_DEVICE_IDS.baitStation,
+    name: "Exterior rodent bait station",
+    category: "Rodent — exterior",
+    description: "Tamper-resistant exterior rodent station for perimeter monitoring and baiting.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 5,
+    installSource: "estimate",
+    serviceMinutes: 2,
+    serviceSource: "confirmed",
+    defaultLocation: "exterior",
+    pests: ["Norway rat", "Roof rat", "House mouse"],
+    defaultUsage: "Exterior perimeter at regular intervals, both sides of doors, docks and dumpster areas.",
+    notes: "Service time 2 min/station confirmed by Anthony. Customer-specific historical prices live in the Historical library and are never applied automatically.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "approved_active",
+    priceHistory: [],
+  },
+  {
+    id: "eq_snap_trap_station",
+    name: "Snap trap in protective station",
+    category: "Rodent — interior",
+    description: "Snap trap housed in a tamper-resistant station.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 2,
+    installSource: "estimate",
+    serviceMinutes: 1.5,
+    serviceSource: "estimate",
+    defaultLocation: "interior",
+    pests: ["House mouse", "Norway rat"],
+    defaultUsage: "Targeted capture where activity is confirmed.",
+    notes: "Service time is an app-generated estimate. Not an approved standard.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "draft",
+    priceHistory: [],
+  },
+  {
+    id: "eq_glue_board",
+    name: "Glue board / insect monitor",
+    category: "Monitoring",
+    description: "Monitoring board for crawling-insect and light rodent activity.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 0.5,
+    installSource: "estimate",
+    serviceMinutes: 0.5,
+    serviceSource: "estimate",
+    defaultLocation: "interior",
+    pests: ["Cockroaches", "Spiders", "House mouse"],
+    defaultUsage: "Kitchens, utility rooms, under sinks, storage.",
+    notes: "Service time is an app-generated estimate.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "draft",
+    priceHistory: [],
+  },
+  {
+    id: "eq_fly_light",
+    name: "Insect light trap (fly light)",
+    category: "Fly management",
+    description: "Glue-board insect light trap for flying-insect capture and monitoring.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 15,
+    installSource: "estimate",
+    serviceMinutes: 4,
+    serviceSource: "estimate",
+    defaultLocation: "interior",
+    pests: ["House fly", "Small flies"],
+    defaultUsage: "Back-of-house entries, receiving, dish and waste areas; away from food exposure.",
+    notes: "Service and install times are app-generated estimates.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "draft",
+    priceHistory: [],
+  },
+  {
+    id: "eq_pheromone_monitor",
+    name: "Pheromone monitor (stored product)",
+    category: "Monitoring",
+    description: "Species-specific pheromone monitor for stored-product insects.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 1,
+    installSource: "estimate",
+    serviceMinutes: 1,
+    serviceSource: "estimate",
+    defaultLocation: "interior",
+    pests: ["Stored-product insects"],
+    defaultUsage: "Warehouses, food storage, ingredient rooms.",
+    notes: "Times are app-generated estimates.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "draft",
+    priceHistory: [],
+  },
+  {
+    id: "eq_rat_station_large",
+    name: "Large exterior rat bait station",
+    category: "Rodent — exterior",
+    description: "Larger-capacity exterior station for rat programs.",
+    unitPriceCents: null,
+    purchaseCostCents: null,
+    installMinutes: 6,
+    installSource: "estimate",
+    serviceMinutes: 2.5,
+    serviceSource: "estimate",
+    defaultLocation: "exterior",
+    pests: ["Norway rat", "Roof rat"],
+    defaultUsage: "Rat-pressure perimeters and dumpster enclosures.",
+    notes: "Times are app-generated estimates; differs from the confirmed 2-minute standard station.",
+    effectiveDate: SEED_DATE,
+    approvalStatus: "draft",
+    priceHistory: [],
+  },
+];
+
+const h = (p: Omit<HistoricalPrice, "id" | "tags" | "metrics" | "priceHighCents" | "effectiveDate" | "version"> & Partial<HistoricalPrice>, id: string): HistoricalPrice => ({
+  id,
+  tags: [],
+  metrics: {},
+  priceHighCents: null,
+  effectiveDate: null,
+  version: "",
+  ...p,
+});
+
+/**
+ * Historical proposal pricing and precedents are customer-confidential and are NOT
+ * shipped in the public source. They are loaded from Anthony's private data pack
+ * (Settings › Restore › Merge). The `h()` helper documents the record shape.
+ */
+export const SEED_HISTORICAL: HistoricalPrice[] = [];
+void h;
+
+/** Service terms the writer may use. Each entry stays "needs verification" until the user checks it against current published wording. */
+export const SEED_CAPABILITIES: VerifiedCapability[] = [
+  {
+    id: "cap_triple_guarantee",
+    name: "Orkin Commercial Triple Guarantee",
+    kind: "guarantee",
+    customerFacingText:
+      "Orkin commercial guarantee protections may be available to eligible customers. All response commitments, reimbursement provisions, remedies, exclusions and eligibility requirements are governed exclusively by the executed Orkin service agreement.",
+    internalNotes:
+      "Check the current published wording before each use. Do not add response times, refunds, fine coverage or results that the signed agreement does not state.",
+    sourceUrl: "https://www.orkin.com/commercial",
+    status: "needs_verification",
+    lastVerified: null,
+  },
+  {
+    id: "cap_aim",
+    name: "Orkin A.I.M.® (Assess. Implement. Monitor.)",
+    kind: "methodology",
+    customerFacingText:
+      "Orkin’s A.I.M.® Integrated Pest Management process combines three ongoing activities: Assess, Implement and Monitor. The objective is effective control with thoughtful prevention, appropriate treatments and documented follow-through.",
+    internalNotes: "Check against current published wording.",
+    sourceUrl: "https://www.orkin.com/commercial",
+    status: "needs_verification",
+    lastVerified: null,
+  },
+  {
+    id: "cap_insite",
+    name: "Orkin InSite® reporting",
+    kind: "reporting",
+    customerFacingText:
+      "Orkin’s online reporting options, including Orkin InSite®, help customers review completed service, field observations and trends from their digital workspace. Platform eligibility, locations, user permissions and reporting configuration are confirmed with the servicing branch.",
+    internalNotes: "Do not promise specific dashboards, alerts or multi-site features without branch confirmation.",
+    sourceUrl: "https://www.orkin.com/commercial",
+    status: "needs_verification",
+    lastVerified: null,
+  },
+  {
+    id: "cap_training",
+    name: "Orkin Pro training",
+    kind: "credential",
+    customerFacingText: "New Orkin Pros receive structured first-year training and field instruction.",
+    internalNotes: "Check current figures before quoting any number.",
+    sourceUrl: "https://www.orkin.com/commercial",
+    status: "needs_verification",
+    lastVerified: null,
+  },
+  {
+    id: "cap_mpp",
+    name: "Orkin Multifamily Precision Protection®",
+    kind: "terminology",
+    customerFacingText: "Orkin Multifamily Precision Protection® brings industry-specific Integrated Pest Management to a property-by-property plan.",
+    internalNotes: "Use only for multifamily programs.",
+    sourceUrl: "https://www.orkin.com/commercial",
+    status: "needs_verification",
+    lastVerified: null,
+  },
+];
+
+export const DEFAULT_EXCLUSIONS = [
+  "Bed bugs, intensive cockroach cleanouts, exclusion work, wildlife services and other specialty treatments are not included in the recurring service charge and require separate written authorization.",
+  "Structural repairs, sanitation corrections and building maintenance recommended by Orkin remain the responsibility of the customer.",
+  "Termites and other wood-destroying organisms are excluded unless covered by a separate agreement.",
+  "Areas that are inaccessible at the time of service cannot be inspected or treated; service may be rescheduled where access is required.",
+];
+
+export function defaultSettings(assumptionsVersionId: string): Settings {
+  return {
+    id: "settings",
+    profile: {
+      name: "Anthony Acosta",
+      title: "Senior Account Manager",
+      phone: "479-322-9032",
+      email: "",
+      company: "Orkin Commercial Services",
+      branch: "Detroit Commercial · Branch 693",
+      coAuthors: [],
+    },
+    theme: "dark",
+    currency: "USD",
+    defaults: { coverStyle: "executive_charcoal", billingMethod: "per_visit", technicians: 1, pageOrientation: "landscape" },
+    activeAssumptionsVersionId: assumptionsVersionId,
+    defaultExclusions: DEFAULT_EXCLUSIONS,
+    guarantee: { includeByDefault: false },
+    ai: { consent: false, accessToken: "", researchEnabled: true },
+    recentTemplates: [],
+    updatedAt: new Date().toISOString(),
+  };
+}

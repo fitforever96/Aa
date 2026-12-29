@@ -1,0 +1,387 @@
+/**
+ * Tests the finished app the way a person uses it: opens the built site in a browser, types requests,
+ * downloads the PDFs and checks what is in them.
+ *
+ *   node scripts/live/run.mjs --engine=claude      the real Claude API. Needs PROPOSAL_STUDIO_TEST_KEY.
+ *   node scripts/live/run.mjs --engine=offline     the on-device engine. No key, no calls to Claude.
+ *   node scripts/live/run.mjs --engine=simulated   canned replies, to test this script. Never counts as a live test.
+ *
+ * Options: --only=A,B  --out=folder  --port=3200  --parallel=2
+ * Build the site first with scripts/build-pages.sh.
+ */
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { changedFacts, checkJob, checkPdf, factsOf } from "./checks.mjs";
+import { readPdf } from "./pdf.mjs";
+import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
+import { writeReport } from "./report.mjs";
+
+const { chromium, webkit, devices } = createRequire(import.meta.url)("playwright");
+const arg = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const ENGINE = arg("engine", "claude");
+const PORT = Number(arg("port", "3200"));
+const OUT = resolve(arg("out", `live-report/${ENGINE}`));
+const ONLY = arg("only", "").split(",").filter(Boolean);
+const PARALLEL = Math.max(1, Number(arg("parallel", "2")));
+const BASE = `http://localhost:${PORT}/Aa/`;
+const API = "https://api.anthropic.com/";
+const KEY = process.env.PROPOSAL_STUDIO_TEST_KEY?.trim() ?? "";
+const usesClaude = ENGINE !== "offline";
+const WAIT = ENGINE === "claude" ? 9 * 60_000 : 90_000;
+
+if (!["claude", "offline", "simulated"].includes(ENGINE)) throw new Error(`Unknown engine "${ENGINE}".`);
+if (!existsSync("out/build.json")) throw new Error("Build the site first: bash scripts/build-pages.sh");
+mkdirSync(OUT, { recursive: true });
+
+const report = {
+  engine: ENGINE,
+  live: ENGINE === "claude",
+  startedAt: new Date().toISOString(),
+  commit: process.env.GITHUB_SHA ?? execFileSync("git", ["rev-parse", "HEAD"]).toString().trim(),
+  build: JSON.parse(readFileSync("out/build.json", "utf8")).build,
+  browsers: {},
+  scenarios: [],
+  problems: [],
+};
+
+if (ENGINE === "claude" && !KEY) {
+  report.blocked = "No test key. Add a repository secret named PROPOSAL_STUDIO_TEST_KEY, then run this again. Nothing was tested against Claude.";
+  writeReport(report, OUT);
+  console.error(`BLOCKED: ${report.blocked}`);
+  process.exit(2);
+}
+
+const clean = (s) => String(s).replace(/sk-ant-[\w-]+/g, "[key]");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (s) => console.log(`${new Date().toISOString().slice(11, 19)}  ${clean(s)}`);
+
+// ─────────────────────────── Browser ───────────────────────────
+
+const server = spawn("node", ["scripts/serve-pages.cjs", String(PORT)], { stdio: "ignore" });
+const browsers = {};
+async function browserFor(device) {
+  // An iPhone uses Safari's engine, so phone tests use WebKit wherever it is installed.
+  const phone = device === "phone";
+  const hasWebkit = existsSync(webkit.executablePath());
+  const name = phone && hasWebkit ? "webkit" : "chromium";
+  browsers[name] ??= await (name === "webkit" ? webkit : chromium).launch();
+  report.browsers[device] = `${name === "webkit" ? "WebKit" : "Chromium"} ${browsers[name].version()}${phone ? " as an iPhone 14 (emulated, not a physical phone)" : " at 1440 by 900"}`;
+  return browsers[name];
+}
+
+/** Opens the app in a fresh profile and records every call it makes to Claude. */
+async function open(device) {
+  const browser = await browserFor(device);
+  const ctx = await browser.newContext({ ...(device === "phone" ? devices["iPhone 14"] : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }), acceptDownloads: true });
+  const page = await ctx.newPage();
+  const s = { ctx, page, calls: [], errors: [], pending: [] };
+  page.on("dialog", (d) => void d.accept());
+  page.on("pageerror", (e) => s.errors.push(clean(e.message).slice(0, 300)));
+  page.on("console", (m) => m.type() === "error" && !/status of 401/.test(m.text()) && s.errors.push(clean(m.text()).slice(0, 300)));
+  page.on("response", (r) => {
+    if (r.url().startsWith(API) && r.request().method() !== "OPTIONS") s.pending.push(recordCall(s, r));
+  });
+  page.on("requestfailed", (r) => r.url().startsWith(API) && s.calls.push({ at: new Date().toISOString(), status: 0, error: r.failure()?.errorText ?? "failed" }));
+  if (ENGINE === "simulated") await (await import("./simulate.mjs")).simulate(page, API);
+  return s;
+}
+
+/** Evidence that a real reply came back: who answered, its request ID, model and token counts. Never the content. */
+async function recordCall(s, r) {
+  const call = { at: new Date().toISOString(), path: new URL(r.url()).pathname, status: r.status(), requestId: r.headers()["request-id"] ?? null };
+  s.calls.push(call);
+  try { call.model = JSON.parse(r.request().postData() ?? "{}").model; } catch { /* not JSON */ }
+  try {
+    const tls = await r.securityDetails();
+    if (tls) call.certificate = `${tls.subjectName ?? ""} issued by ${tls.issuer ?? ""}`.trim();
+  } catch { /* not offered by this browser */ }
+  try {
+    const body = await r.text();
+    const num = (k) => Math.max(0, ...[...body.matchAll(new RegExp(`"${k}":\\s*(\\d+)`, "g"))].map((m) => Number(m[1])));
+    call.model = body.match(/"model":\s*"([^"]+)"/)?.[1] ?? call.model;
+    call.messageId = body.match(/"id":\s*"(msg_[^"]+)"/)?.[1] ?? null;
+    call.stop = [...body.matchAll(/"stop_reason":\s*"([^"]+)"/g)].at(-1)?.[1] ?? null;
+    call.inputTokens = num("input_tokens") + num("cache_read_input_tokens") + num("cache_creation_input_tokens");
+    call.outputTokens = num("output_tokens");
+    if (call.status >= 400) call.error = clean(body.match(/"message":\s*"([^"]+)"/)?.[1] ?? "").slice(0, 200);
+  } catch { /* some browsers drop a streamed body once the page has read it */ }
+}
+
+const settled = (page) => page.waitForFunction(() => !document.querySelector(".intro") && document.readyState === "complete", null, { timeout: 40_000 });
+async function go(s, path) {
+  await s.page.goto(BASE + path, { waitUntil: "load" });
+  await sleep(300);
+  await settled(s.page);
+}
+const table = (page, name) =>
+  page.evaluate(
+    (store) =>
+      new Promise((ok, no) => {
+        const r = indexedDB.open("orkin-proposal-studio");
+        r.onerror = () => no(r.error);
+        r.onsuccess = () => {
+          const q = r.result.transaction(store).objectStore(store).getAll();
+          q.onsuccess = () => (r.result.close(), ok(q.result));
+          q.onerror = () => no(q.error);
+        };
+      }),
+    name,
+  );
+/** Changes one saved setting directly, to recreate a key that was revoked after it was saved. */
+const setKey = (page, key) =>
+  page.evaluate(
+    (k) =>
+      new Promise((ok, no) => {
+        const r = indexedDB.open("orkin-proposal-studio");
+        r.onsuccess = () => {
+          const t = r.result.transaction("settings", "readwrite"), st = t.objectStore("settings"), g = st.get("settings");
+          g.onsuccess = () => ((g.result.ai.apiKey = k), st.put(g.result));
+          t.oncomplete = () => (r.result.close(), ok());
+          t.onerror = () => no(t.error);
+        };
+      }),
+    key,
+  );
+const jobOf = async (page) => {
+  const id = new URL(page.url()).searchParams.get("id");
+  return id ? (await table(page, "proposals")).find((p) => p.id === id) ?? null : null;
+};
+const shot = (s, name, full = true) => s.page.screenshot({ path: join(OUT, `${name}.png`), fullPage: full }).catch((e) => s.errors.push(`screenshot ${name}: ${e.message.slice(0, 80)}`));
+
+// ─────────────────────────── Steps ───────────────────────────
+
+/** A sample rep, so no real person's details end up in a test document. */
+async function setup(s) {
+  await go(s, "settings");
+  const { page } = s;
+  await page.getByLabel("Name", { exact: true }).fill(REP.name);
+  await page.getByLabel("Professional title").fill(REP.title);
+  await page.getByLabel("Phone", { exact: true }).fill(REP.phone);
+  await page.getByLabel("Email (shown on proposals)").fill(REP.email);
+  await sleep(600);
+  const saved = (await table(page, "settings"))[0]?.profile;
+  if (saved?.name !== REP.name || saved?.phone !== REP.phone) throw new Error("The sample rep was not saved, so the run stopped before making any document.");
+}
+
+async function connect(s, name) {
+  const { page } = s;
+  const field = page.getByLabel("Claude API key");
+  await field.scrollIntoViewIfNeeded();
+  await field.fill(ENGINE === "simulated" ? ["sk", "ant", "api03", "simulated"].join("-") : KEY);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const done = page.getByText(/^Verified with /), refused = page.locator("div.text-red").filter({ hasText: /\w{3}/ });
+  for (const until = Date.now() + 90_000; Date.now() < until && !(await done.isVisible()) && !(await refused.count()); ) await sleep(300);
+  const ok = await done.isVisible();
+  const text = ok ? await done.innerText() : (await refused.first().innerText().catch(() => "")) || "No answer to the key test.";
+  await shot(s, `${name}-connected`, false);
+  return { id: "connect", label: "The key test in Settings passes", status: ok ? "pass" : "fail", detail: text };
+}
+
+/** Waits for the reply to be saved, or for the app to say it failed. */
+async function reply(page, before) {
+  const until = Date.now() + WAIT;
+  while (Date.now() < until) {
+    const p = await jobOf(page);
+    const turns = p?.chat?.filter((t) => t.role === "assistant").length ?? 0;
+    if (turns > before) return { job: p };
+    const fault = page.getByText("ENGINE · FAULT");
+    if (await fault.isVisible().catch(() => false)) return { fault: clean(await fault.locator("xpath=ancestor::*[contains(@class,'card')][1]").innerText()) };
+    await sleep(700);
+  }
+  return { fault: `No answer after ${Math.round(WAIT / 1000)} seconds.` };
+}
+
+/** Downloads the PDF exactly as a rep would, then reads it back. */
+async function getPdf(s, name) {
+  const { page } = s;
+  const button = page.getByRole("button", { name: "Download PDF" });
+  const until = Date.now() + 90_000;
+  while (Date.now() < until) {
+    if (await button.isEnabled().catch(() => false)) break;
+    const alert = page.getByRole("alert").filter({ hasText: /resolve|before/i });
+    if ((await alert.count()) && !(await page.getByText("Rendering").isVisible().catch(() => false))) {
+      await sleep(1500);
+      if (await button.isEnabled().catch(() => false)) break;
+      return { blocked: (await alert.first().innerText()).replace(/\s+/g, " ") };
+    }
+    await sleep(400);
+  }
+  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), button.click()]);
+  const file = join(OUT, `${name}.pdf`);
+  await d.saveAs(file);
+  const pdf = await readPdf(file);
+  try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
+  return { file: `${name}.pdf`, suggested: d.suggestedFilename(), ...pdf };
+}
+
+const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
+
+async function doTurn(s, sc, turn, memo) {
+  const { page } = s;
+  const name = turn.id;
+  const r = { id: turn.id, name: turn.name, say: turn.say ?? null, checks: [], calls: [] };
+  const from = s.calls.length, started = Date.now();
+  const expect = { ...EXPECT[turn.expect], ...(turn.with ?? {}) };
+  const before = memo.job;
+  try {
+    if (turn.say) {
+      const count = before?.chat?.filter((t) => t.role === "assistant").length ?? 0;
+      await page.getByLabel("Message the proposal engine").fill(turn.say);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      const got = await reply(page, count);
+      r.seconds = Math.round((Date.now() - started) / 1000);
+      if (got.fault) {
+        r.checks.push(pass("reply", "The request was answered", false, got.fault));
+        await shot(s, `${name}-chat`);
+        return r;
+      }
+      memo.job = got.job;
+      const last = got.job.chat.filter((t) => t.role === "assistant").at(-1);
+      r.reply = last.text;
+      r.shownAs = await page.getByText(/^ENGINE · (?!READY)/).last().innerText().catch(() => "");
+      r.checks.push(pass("reply", "The request was answered", true, `${r.seconds} s`));
+      if (usesClaude) r.checks.push(pass("provider", "Written by Claude, not by the on-device engine", last.mode === "ai", `${last.mode} · ${r.shownAs}`));
+      else r.checks.push(pass("provider", "Labeled as the on-device engine", last.mode === "offline", `${last.mode} · ${r.shownAs}`));
+    } else if (turn.undo) {
+      await page.getByRole("button", { name: /undo this change/i }).last().click();
+      await page.waitForFunction((n) => document.body.innerText.includes(n), "Undone", { timeout: 20_000 });
+      await sleep(800);
+      memo.job = await jobOf(page);
+      r.checks.push(pass("undo", "Undo brings back the earlier price and terms", !changedFacts(memo.beforeEdit, factsOf(memo.job)).length, changedFacts(memo.beforeEdit, factsOf(memo.job)).join("; ")));
+    } else if (turn.reopen) {
+      await go(s, "library");
+      await page.getByRole("link", { name: new RegExp(expect.customer) }).first().click();
+      await page.getByRole("link", { name: /proposal engine chat/i }).click();
+      await page.getByLabel("Message the proposal engine").waitFor({ timeout: 30_000 });
+      memo.job = await jobOf(page);
+      r.checks.push(pass("reopen", "The saved job is unchanged after reopening", !changedFacts(factsOf(before), factsOf(memo.job)).length, changedFacts(factsOf(before), factsOf(memo.job)).join("; ")));
+      r.checks.push(pass("history", "The conversation is still there", memo.job.chat.length === before.chat.length, `${memo.job.chat.length} of ${before.chat.length} messages`));
+    }
+    r.checks.push(...checkJob(memo.job, expect));
+    if (turn.keepsFacts) {
+      const allowed = Array.isArray(turn.keepsFacts) ? turn.keepsFacts : [];
+      const moved = changedFacts(factsOf(before), factsOf(memo.job)).filter((c) => !allowed.some((a) => c.split(":")[0].endsWith(a)));
+      r.checks.push(pass("kept", allowed.length ? `Only the ${allowed.join(" and ")} changed` : "Every price, count, schedule and term stayed the same", !moved.length, moved.join("; ")));
+    }
+    const pdf = await getPdf(s, name);
+    await shot(s, `${name}-chat`);
+    if (pdf.blocked) r.checks.push(pass("pdf", "The customer PDF can be downloaded", false, pdf.blocked));
+    else {
+      r.pdf = pdf.file;
+      r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
+      r.checks.push(...checkPdf(pdf.text, pdf.pages, expect));
+      const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
+      r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));
+      if (turn.changesText) r.checks.push(pass("text_changed", "The wording really changed", pdf.text !== memo.text));
+      memo.text = pdf.text;
+      writeFileSync(join(OUT, `${name}.txt`), pdf.text);
+    }
+    if (turn.say && before) memo.beforeEdit = factsOf(before);
+  } catch (e) {
+    r.checks.push(pass("step", "The step finished", false, e.message.split("\n")[0]));
+    await shot(s, `${name}-stopped`);
+  } finally {
+    await Promise.allSettled(s.pending);
+    r.calls = s.calls.slice(from);
+    if (turn.say && usesClaude) {
+      const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
+      r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : "Claude answered: HTTP 200 with a request ID", good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
+    }
+    if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0, `${r.calls.length} calls`));
+  }
+  return r;
+}
+
+/** A key that stops working after it was saved. The API really rejects it; nothing here is faked. */
+async function rejectedKey(s, memo) {
+  const { page } = s;
+  const r = { id: "K1", name: "Rejected key, then Retry", say: "Shorten the closing paragraph.", checks: [], calls: [] };
+  const from = s.calls.length;
+  try {
+    const before = memo.job;
+    await setKey(page, ["sk", "ant", "api03", "revoked", "for", "testing"].join("-"));
+    await page.reload();
+    await settled(page);
+    await page.getByLabel("Message the proposal engine").fill(r.say);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByText("ENGINE · FAULT").waitFor({ timeout: 120_000 });
+    const card = clean(await page.getByText("ENGINE · FAULT").locator("xpath=ancestor::*[contains(@class,'card')][1]").innerText());
+    await shot(s, "K1-fault");
+    const now = await jobOf(page);
+    r.checks.push(pass("says_why", "The message says the key was rejected and what to do", /key/i.test(card), card.replace(/\s+/g, " ")));
+    r.checks.push(pass("nothing_local", "No on-device text was used in its place", now.chat.length === before.chat.length, `${now.chat.length} of ${before.chat.length} messages`));
+    r.checks.push(pass("job_safe", "The last good proposal is untouched", !changedFacts(factsOf(before), factsOf(now)).length));
+    r.checks.push(pass("request_kept", "The request is still there to retry", (await page.getByText(r.say).count()) > 0 || (await page.getByLabel("Message the proposal engine").inputValue()) === r.say));
+    r.checks.push(pass("rejected", ENGINE === "simulated" ? "The rejection was simulated" : "The rejection came from the real API", s.calls.slice(from).some((c) => c.status === 401), s.calls.slice(from).map((c) => c.status).join(", ")));
+    await setKey(page, ENGINE === "simulated" ? ["sk", "ant", "api03", "simulated"].join("-") : KEY);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const retry = page.getByRole("button", { name: /try again|retry/i });
+    await retry.click();
+    const got = await reply(page, before.chat.filter((t) => t.role === "assistant").length);
+    r.checks.push(pass("retry", "Retry works once the key is good again", !!got.job, got.fault ?? ""));
+    if (got.job) {
+      r.checks.push(pass("once", "Retry made one revision, not two", got.job.chat.length === before.chat.length + 2, `${got.job.chat.length - before.chat.length} new messages`));
+      memo.job = got.job;
+    }
+    await shot(s, "K1-retry");
+  } catch (e) {
+    r.checks.push(pass("step", "The step finished", false, e.message.split("\n")[0]));
+    await shot(s, "K1-stopped");
+  }
+  await Promise.allSettled(s.pending);
+  r.calls = s.calls.slice(from);
+  return r;
+}
+
+async function scenario(key) {
+  const sc = SCENARIOS[key];
+  const out = { key, title: sc.title, device: sc.device, turns: [], errors: [] };
+  report.scenarios.push(out);
+  const s = await open(sc.device);
+  try {
+    await setup(s);
+    if (usesClaude) {
+      const c = await connect(s, key);
+      await Promise.allSettled(s.pending);
+      out.turns.push({ id: `${key}0`, name: "Connect", checks: [c], calls: s.calls.slice() });
+      // Without a working connection there is nothing real to test, so stop here instead of testing something else.
+      if (c.status === "fail") throw new Error(`Claude is not connected: ${c.detail}`);
+    }
+    await go(s, "compose");
+    const memo = { job: null, text: "", beforeEdit: null };
+    for (const turn of sc.turns) {
+      log(`${turn.id} ${turn.name}: started`);
+      const r = await doTurn(s, sc, turn, memo);
+      out.turns.push(r);
+      const bad = r.checks.filter((c) => c.status === "fail");
+      log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}`);
+      for (const c of bad) log(`     ✗ ${c.label}: ${c.detail}`);
+      if (!memo.job) break;
+    }
+    if (usesClaude && sc.rejectedKey && memo.job) out.turns.push(await rejectedKey(s, memo));
+  } catch (e) {
+    out.turns.push({ id: `${key}!`, name: "Setup", checks: [pass("setup", "The scenario could start", false, e.message.split("\n")[0])], calls: [] });
+    await shot(s, `${key}-stopped`);
+  } finally {
+    out.errors = [...new Set(s.errors)];
+    out.turns.push({ id: `${key}9`, name: "Browser console", checks: [pass("console", "No errors in the browser console", !out.errors.length, out.errors.join(" | "))], calls: [] });
+    await s.ctx.close();
+  }
+}
+
+// ─────────────────────────── Run ───────────────────────────
+
+try {
+  for (let i = 0; i < 50 && !(await fetch(BASE).then((r) => r.ok).catch(() => false)); i++) await sleep(200);
+  const queue = Object.keys(SCENARIOS).filter((k) => !ONLY.length || ONLY.includes(k));
+  await Promise.all(Array.from({ length: PARALLEL }, async () => { for (let k; (k = queue.shift()); ) await scenario(k); }));
+} finally {
+  for (const b of Object.values(browsers)) await b.close();
+  server.kill();
+}
+report.scenarios.sort((a, b) => a.key.localeCompare(b.key));
+report.finishedAt = new Date().toISOString();
+const ok = writeReport(report, OUT);
+process.exit(ok ? 0 : 1);
