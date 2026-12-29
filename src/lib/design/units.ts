@@ -15,7 +15,7 @@ export interface Unit {
   /** The heading written above it. */
   title: { text: string; accent: string; lead: string } | null;
   label: string;
-  /** The deal, and whatever the rep locked. Never left out to save space. */
+  /** The deal, whatever the rep locked and the pictures they asked for. Never left out to save space. */
   must: boolean;
   priority: 1 | 2 | 3;
   blocks: StoryBlock[];
@@ -30,6 +30,7 @@ const rotating = (p: Proposal) => p.programs.flatMap((pr) => routesOf(pr)).filte
 
 export function unitsOf(p: Proposal, m: StoryModel): Unit[] {
   const out: Unit[] = [{ id: COVER, kind: "cover", title: null, label: "", must: true, priority: 1, blocks: [] }];
+  const asked = new Set(p.document.options.show?.pictures?.use);
   let title: Unit["title"] = null;
   let label = "";
   m.blocks.forEach((b, i) => {
@@ -38,7 +39,7 @@ export function unitsOf(p: Proposal, m: StoryModel): Unit[] {
     const last = out.at(-1)!;
     if (b.kind === "charge" && last.kind === "options") return void last.blocks.push(b);
     const kind = b.role === "guarantee" ? "guarantee" : b.role === "next" ? "next" : KIND[b.kind]!;
-    out.push({ id: b.kind === "charge" ? "options" : (b.id ?? `b${i}`), kind, title, label, must: b.priority === 1 || !!b.locked || (!!b.role && !["why", "summary", "sources"].includes(b.role)), priority: b.priority, blocks: [b] });
+    out.push({ id: b.kind === "charge" ? "options" : (b.id ?? `b${i}`), kind, title, label, must: b.priority === 1 || !!b.locked || (!!b.role && !["why", "summary", "sources"].includes(b.role)) || (b.kind === "photo" && asked.has(b.assetId)), priority: b.priority, blocks: [b] });
     title = null;
     label = "";
   });

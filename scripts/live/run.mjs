@@ -65,9 +65,9 @@ const browsers = {};
 async function browserFor(device) {
   // An iPhone uses Safari's engine, so phone tests use WebKit wherever it is installed.
   const phone = device === "phone";
-  const hasWebkit = existsSync(webkit.executablePath());
+  const safari = process.env.WEBKIT || webkit.executablePath(), hasWebkit = existsSync(safari);
   const name = phone && hasWebkit ? "webkit" : "chromium";
-  browsers[name] ??= await (name === "webkit" ? webkit : chromium).launch();
+  browsers[name] ??= await (name === "webkit" ? webkit.launch({ executablePath: safari }) : chromium.launch());
   report.browsers[device] = `${name === "webkit" ? "WebKit" : "Chromium"} ${browsers[name].version()}${phone ? " as an iPhone 14 (emulated, not a physical phone)" : " at 1440 by 900"}`;
   return browsers[name];
 }
@@ -75,7 +75,8 @@ async function browserFor(device) {
 /** Opens the app in a fresh profile and records every call it makes to Claude. */
 async function open(device) {
   const browser = await browserFor(device);
-  const ctx = await browser.newContext({ ...(device === "phone" ? devices["iPhone 14"] : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }), acceptDownloads: true });
+  // In Safari's engine a page's service worker would send prepared requests to the real service.
+  const ctx = await browser.newContext({ ...(device === "phone" ? devices["iPhone 14"] : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }), acceptDownloads: true, ...(ENGINE === "simulated" ? { serviceWorkers: "block" } : {}) });
   const page = await ctx.newPage();
   await ctx.addInitScript(() => {
     sessionStorage.setItem("ops-intro-seen", "1");
@@ -560,7 +561,7 @@ async function scenario(key) {
       const r = await doTurn(s, sc, turn, memo);
       out.turns.push(r);
       const bad = r.checks.filter((c) => c.status === "fail");
-      log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}`);
+      log(`${turn.id} ${turn.name}: ${bad.length ? `${bad.length} of ${r.checks.length} checks FAILED` : `${r.checks.length} checks passed`}${r.seconds ? ` (${r.seconds} s)` : ""}${sc.device === "phone" && report.phoneMemory ? `, pages up to ${report.phoneMemory} MB so far` : ""}`);
       for (const c of bad) log(`     ✗ ${c.label}: ${c.detail}`);
       if (!memo.job) break;
     }
@@ -581,11 +582,25 @@ async function scenario(key) {
 
 // ─────────────────────────── Run ───────────────────────────
 
+/** The largest page of Safari's engine in MB. An iPhone ends a page that keeps growing, so every run records it. */
+const pageMemory = () => {
+  try {
+    return Math.round(Math.max(0, ...execFileSync("ps", ["-eo", "rss=,comm="]).toString().split("\n").filter((l) => /WebProcess$/.test(l)).map((l) => parseInt(l, 10))) / 1024);
+  } catch {
+    return 0;
+  }
+};
+const watch = setInterval(() => {
+  const mb = pageMemory();
+  if (mb > (report.phoneMemory ?? 0)) report.phoneMemory = mb;
+}, 2000);
+
 try {
   for (let i = 0; i < 50 && !(await fetch(BASE).then((r) => r.ok).catch(() => false)); i++) await sleep(200);
   const queue = Object.keys(SCENARIOS).filter((k) => !ONLY.length || ONLY.includes(k));
   await Promise.all(Array.from({ length: PARALLEL }, async () => { for (let k; (k = queue.shift()); ) await scenario(k); }));
 } finally {
+  clearInterval(watch);
   for (const b of Object.values(browsers)) await b.close();
   server.kill();
 }

@@ -200,7 +200,8 @@ export function checkStory(p, text) {
   const blocks = p.story?.blocks ?? [], printed = squash(text);
   const cards = blocks.flatMap((b) => (b.kind === "scope" ? b.cards : []));
   add(out, "story_services", "Every service has its description", cards.length === (p.programs ?? []).length && cards.every((c) => c.bullets.length > 0), `${cards.length} of ${(p.programs ?? []).length}`);
-  const gone = cards.filter((c) => !printed.includes(squash(c.title)) || !c.bullets.slice(0, 2).every((b) => printed.includes(squash(b))));
+  // On a page that is asked to hold everything, the app may leave out details the first lines already cover.
+  const gone = cards.filter((c) => !printed.includes(squash(c.title)) || !c.bullets.filter((b) => !c.extra?.includes(b)).every((b) => printed.includes(squash(b))));
   add(out, "story_printed", "Every service description is printed", !gone.length, gone.map((c) => c.title).join(", ") || "all");
   // A title with nothing under it: the next words on the page are another title.
   const named = blocks.filter((b) => ["checks", "steps"].includes(b.kind) && b.title).map((b) => squash(b.title));

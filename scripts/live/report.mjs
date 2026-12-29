@@ -18,6 +18,7 @@ export function writeReport(r, dir) {
   else {
     md.push(`${checks.length - failed} of ${checks.length} checks passed.${calls.length ? ` ${r.totals.answered} of ${calls.length} calls to Claude were answered.` : ""}`, "");
     for (const [d, b] of Object.entries(r.browsers)) md.push(`- ${d}: ${b}`);
+    if (r.phoneMemory) md.push(`- memory of the largest phone page: ${r.phoneMemory} MB`);
     md.push("", "| Test | Step | Device | Result | What failed |", "|---|---|---|---|---|");
     for (const { s, t } of turns) {
       const bad = t.checks.filter((c) => c.status === "fail");

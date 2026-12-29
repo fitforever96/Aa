@@ -22,11 +22,18 @@ export async function imageFileToDataUrl(file: File, maxDim = 1800): Promise<str
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.86);
+    return jpeg(c, 0.86);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
+
+/** The canvas gives its memory back at once: iPhones limit what all of them may hold together. */
+const jpeg = (c: HTMLCanvasElement, quality: number) => {
+  const url = c.toDataURL("image/jpeg", quality);
+  c.width = c.height = 0;
+  return url;
+};
 
 const loaded = (src: string) =>
   new Promise<HTMLImageElement>((res, rej) => {
@@ -52,5 +59,5 @@ export async function withRing(dataUrl: string, m: PictureMark): Promise<string>
     g.strokeStyle = color;
     g.stroke();
   }
-  return c.toDataURL("image/jpeg", 0.9);
+  return jpeg(c, 0.9);
 }

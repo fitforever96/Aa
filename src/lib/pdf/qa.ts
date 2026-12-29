@@ -17,8 +17,12 @@ interface TextItemLike {
 }
 // Minimal structural typing for pdfjs so the analyzer runs with the browser or Node build.
 export interface PdfjsLike {
-  getDocument: (src: { data: Uint8Array; isEvalSupported?: boolean; useSystemFonts?: boolean; disableFontFace?: boolean }) => { promise: Promise<{ numPages: number; getPage: (n: number) => Promise<PageLike> }> };
+  getDocument: (src: { data: Uint8Array; isEvalSupported?: boolean; useSystemFonts?: boolean; disableFontFace?: boolean }) => { promise: Promise<DocLike>; destroy(): Promise<void> };
   OPS: Record<string, number>;
+}
+interface DocLike {
+  numPages: number;
+  getPage: (n: number) => Promise<PageLike>;
 }
 interface PageLike {
   view: number[];
@@ -35,8 +39,18 @@ interface Box {
   size: number;
 }
 
-export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike, known: { plans?: number; weak?: string[] } = {}): Promise<PdfQAResult> {
-  const doc = await pdfjs.getDocument({ data: data.slice(), isEvalSupported: false, disableFontFace: true }).promise;
+type Known = { plans?: number; weak?: string[] };
+export async function analyzePdf(data: Uint8Array, pdfjs: PdfjsLike, known: Known = {}): Promise<PdfQAResult> {
+  const task = pdfjs.getDocument({ data: data.slice(), isEvalSupported: false, disableFontFace: true });
+  try {
+    return await inspect(await task.promise, pdfjs, known);
+  } finally {
+    // Every open file keeps its own worker.
+    await task.destroy().catch(() => undefined);
+  }
+}
+
+async function inspect(doc: DocLike, pdfjs: PdfjsLike, known: Known): Promise<PdfQAResult> {
   const pages: PdfQAResult["pages"] = [];
   const pageText: string[] = [];
   const clipped: string[] = [];

@@ -8,6 +8,7 @@ import { buildInternalModel } from "./internalModel";
 import { withBase } from "../base";
 import { agreementGoesLast, appendAgreement, pdfBytes } from "../agreement";
 import { renderToFit, type Fitted } from "./fit";
+import { loadPdfjs, pageImage, withPdf } from "./reader";
 
 /** Client-side PDF generation (works offline). Heavy libraries load on demand. */
 
@@ -98,17 +99,6 @@ export async function generateInternalPdf(p: Proposal, historical: HistoricalPri
   return r.pdf(el as any).toBlob();
 }
 
-/** The compatibility build: the standard one needs JavaScript features that older iPhones don't have. */
-let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
-export function loadPdfjs() {
-  if (!pdfjsPromise)
-    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((m) => {
-      m.GlobalWorkerOptions.workerSrc = withBase("/pdf.worker.min.mjs");
-      return m;
-    });
-  return pdfjsPromise;
-}
-
 export async function inspectPdf(blob: Blob & FileFacts): Promise<PdfQAResult> {
   const pdfjs = await loadPdfjs();
   const { analyzePdf } = await import("./qa");
@@ -118,21 +108,14 @@ export async function inspectPdf(blob: Blob & FileFacts): Promise<PdfQAResult> {
 
 /** Render pages to images for an in-app preview (iOS Safari can't reliably show multi-page PDFs inline). */
 export async function renderPreviews(blob: Blob, width = 900): Promise<string[]> {
-  const pdfjs = await loadPdfjs();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-  const out: string[] = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const page = await doc.getPage(n);
-    const base = page.getViewport({ scale: 1 });
-    const scale = (width / base.width) * Math.min(2, window.devicePixelRatio || 1);
-    const vp = page.getViewport({ scale });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.floor(vp.width);
-    canvas.height = Math.floor(vp.height);
-    await page.render({ canvas, viewport: vp }).promise;
-    out.push(canvas.toDataURL("image/jpeg", 0.85));
-  }
-  return out;
+  return withPdf(new Uint8Array(await blob.arrayBuffer()), async (doc) => {
+    const out: string[] = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      out.push(await pageImage(page, (width / page.getViewport({ scale: 1 }).width) * Math.min(2, window.devicePixelRatio || 1)));
+    }
+    return out;
+  });
 }
 
 /**

@@ -11,6 +11,7 @@ import { fault, type AIMeta } from "@/lib/ai/meta";
 import { db, ensureSeeded, setDB, StudioDB } from "@/lib/db";
 import { design, materialOf } from "@/lib/design";
 import { designFonts } from "@/lib/design/fonts";
+import { adoptPlan } from "@/lib/design/plan";
 import { aim } from "@/lib/design/image";
 import { DesignedDocument } from "@/lib/pdf/DesignedDocument";
 import { buildPdfModel } from "@/lib/pdf/model";
@@ -190,6 +191,18 @@ describe("pictures in a conversation", () => {
     expect(stripFrame(understood(s)).map((i) => i.label).join()).not.toContain("Picture");
     // The original stays with the proposal.
     expect(await assetsOf(s)).toHaveLength(3);
+  });
+
+  it("a picture the rep asked for stays, also when a new design would leave it out", async () => {
+    const { proposal: p } = await three();
+    const { proposal: q } = await say(p, "Put the floor plan in too.", [], nothing("The plan is in.", { terms: [term("picture_use", "Put the floor plan in too", { value: 3 })] }));
+    const { units, limits } = materialOf(q, await assetsOf(q));
+    const plan = units.find((u) => u.blocks.some((b) => b.kind === "photo" && b.assetId === "ast_turn_1_2"))!;
+    expect(plan.must).toBe(true);
+    const dropped = { ...q.design!.plan, pages: q.design!.plan.pages.map((g) => ({ ...g, bands: g.bands.map((b) => b.map((c) => ({ ...c, ids: c.ids.filter((id) => id !== plan.id) })).filter((c) => c.ids.length)).filter((b) => b.length) })), leftOut: [plan.id] };
+    const kept = adoptPlan(dropped, units, limits);
+    expect(kept.leftOut).not.toContain(plan.id);
+    expect(await printed({ ...q, design: { ...q.design!, plan: kept } })).toEqual(["64x48", "90x60"]);
   });
 
   it("circles the spot the rep marked, or finds the one that is named", async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import React from "react";
+import fs from "node:fs";
 import path from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -118,6 +119,30 @@ describe("PDF length options", () => {
     expect(fit.fits).toBe(false);
     expect(fit.pages).toBeGreaterThan(2);
   }, 120000);
+});
+
+describe("memory", () => {
+  it("every file that is opened for the checks is closed again, also when reading it fails", async () => {
+    let open = 0;
+    const counting = {
+      OPS: pdfjs.OPS,
+      getDocument: (src: Parameters<typeof pdfjs.getDocument>[0]) => {
+        const task = pdfjs.getDocument(src);
+        open++;
+        return { promise: task.promise, destroy: () => (open--, task.destroy()) };
+      },
+    } as unknown as PdfjsLike;
+    await analyzePdf(new Uint8Array(await renderToBuffer(<ProposalDocument m={buildPdfModel(warehouse(), [])} />)), counting);
+    expect(open).toBe(0);
+    await expect(analyzePdf(new TextEncoder().encode("not a PDF"), counting)).rejects.toThrow();
+    expect(open).toBe(0);
+  }, 60000);
+
+  it("the app opens PDFs only in the two places that close them", () => {
+    const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(path.join(dir, f.name)) : [path.join(dir, f.name)]));
+    const opening = files(path.resolve("src")).filter((f) => /\.tsx?$/.test(f) && /getDocument\(/.test(fs.readFileSync(f, "utf8")));
+    expect(opening.map((f) => path.basename(f)).sort()).toEqual(["qa.ts", "reader.ts"]);
+  });
 });
 
 describe("condensing", () => {
