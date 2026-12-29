@@ -62,6 +62,11 @@ async function main() {
     console.error(`BLOCKED: the ${secret} secret is not set, so ${AIS[ai].name} was not asked.`);
     return 2;
   }
+  // A key only ever goes to the company it belongs to.
+  if (!AIS[ai].isKey.test(key)) {
+    console.error(`BLOCKED: the ${secret} secret doesn't hold a key from ${AIS[ai].name}, so nothing was sent.`);
+    return 2;
+  }
   const accepts = ai === "openai" ? openai(key) : claude(key);
   const rows = await Promise.all(
     formats.map(async ({ name, schema }) => {
@@ -71,7 +76,7 @@ async function main() {
         Object.assign(row, { accepted: true, ...(await accepts(schema)) });
       } catch (e) {
         const x = e as { status?: number; requestID?: string; message?: string; error?: { error?: { message?: string } } };
-        Object.assign(row, { requestId: x.requestID ?? null, detail: `${x.status ?? ""} ${x.error?.error?.message ?? x.message}`.trim().slice(0, 300) });
+        Object.assign(row, { requestId: x.requestID ?? null, detail: `${x.status ?? ""} ${x.error?.error?.message ?? x.message}`.replace(/sk-[\w*-]{6,}/g, "[key]").trim().slice(0, 300) });
       }
       row.ms = Date.now() - started;
       console.log(`${row.accepted ? "accepted" : "REFUSED "}  ${String(row.ms).padStart(6)} ms  ${String(row.bytes).padStart(6)} bytes  ${name}${row.accepted ? "" : `: ${row.detail}`}`);

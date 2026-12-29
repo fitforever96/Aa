@@ -35,8 +35,8 @@ const BASE = SITE || `http://localhost:${PORT}/Aa/`;
 // The AI the app is told to use. Everything that differs between the two is here.
 const AI =
   ENGINE === "openai" || arg("ai", "") === "openai"
-    ? { id: "openai", name: "OpenAI", api: "https://api.openai.com/", secret: "PROPOSAL_STUDIO_OPENAI_KEY", model: /gpt-/i, requestId: "x-request-id", answerId: /"id":\s*"(resp_[^"]+)"/, made: ["sk", "proj", "simulated"].join("-"), revoked: ["sk", "proj", "revoked", "for", "testing"].join("-") }
-    : { id: "claude", name: "Claude", api: "https://api.anthropic.com/", secret: "PROPOSAL_STUDIO_TEST_KEY", model: /claude-/i, requestId: "request-id", answerId: /"id":\s*"(msg_[^"]+)"/, made: ["sk", "ant", "api03", "simulated"].join("-"), revoked: ["sk", "ant", "api03", "revoked", "for", "testing"].join("-") };
+    ? { id: "openai", name: "OpenAI", api: "https://api.openai.com/", secret: "PROPOSAL_STUDIO_OPENAI_KEY", model: /gpt-/i, requestId: "x-request-id", answerId: /"id":\s*"(resp_[^"]+)"/, isKey: /^sk-(?!ant-)/, made: ["sk", "proj", "simulated"].join("-"), revoked: ["sk", "proj", "revoked", "for", "testing"].join("-") }
+    : { id: "claude", name: "Claude", api: "https://api.anthropic.com/", secret: "PROPOSAL_STUDIO_TEST_KEY", model: /claude-/i, requestId: "request-id", answerId: /"id":\s*"(msg_[^"]+)"/, isKey: /^sk-ant-/, made: ["sk", "ant", "api03", "simulated"].join("-"), revoked: ["sk", "ant", "api03", "revoked", "for", "testing"].join("-") };
 const API = AI.api;
 const LIVE = ENGINE === "claude" || ENGINE === "openai";
 const KEY = LIVE ? (process.env[AI.secret]?.trim() ?? "") : AI.made;
@@ -61,8 +61,9 @@ const report = {
   problems: [],
 };
 
-if (LIVE && !KEY) {
-  report.blocked = `No test key. Add a repository secret named ${AI.secret}, then run this again. Nothing was tested against ${AI.name}.`;
+// A key only ever goes to the company it belongs to.
+if (LIVE && !AI.isKey.test(KEY)) {
+  report.blocked = `${KEY ? `The secret ${AI.secret} holds a key from another company` : "No test key"}. Put a key from ${AI.name} in the repository secret ${AI.secret}, then run this again. Nothing was sent, and nothing was tested against ${AI.name}.`;
   writeReport(report, OUT);
   console.error(`BLOCKED: ${report.blocked}`);
   process.exit(2);
