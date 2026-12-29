@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { ArrowUpRight, Copy, FilePlus2 } from "lucide-react";
@@ -10,7 +10,9 @@ import { providerLabel } from "@/lib/ai/meta";
 import { madeBy } from "@/lib/ai/who";
 import type { TalkTurn } from "@/lib/intel/talks";
 
-const bold = (s: string) => s.split("**").map((p, i) => (i % 2 ? <strong key={i} className="font-semibold text-white">{p}</strong> : p));
+/** "*Supella longipalpa*": names of species come in italics. */
+const italic = (s: string) => s.split(/\*([^*\s](?:[^*\n]*[^*\s])?)\*/).map((p, i) => (i % 2 ? <em key={i}>{p}</em> : p));
+const bold = (s: string) => s.split("**").map((p, i) => (i % 2 ? <strong key={i} className="font-semibold text-white">{italic(p)}</strong> : <Fragment key={i}>{italic(p)}</Fragment>));
 
 /** Paragraphs, lists and bold words. Everything else stays the plain text it is. */
 export function RichText({ text }: { text: string }) {
@@ -71,7 +73,7 @@ export function Answer({ t, fresh }: { t: TalkTurn; fresh: boolean }) {
   const [all, setAll] = useState(false);
   const sources = t.sources ?? [];
   const copy = () =>
-    void navigator.clipboard?.writeText([t.text.replaceAll("**", ""), sources.length ? `Sources:\n${sources.map((s) => s.url).join("\n")}` : ""].filter(Boolean).join("\n\n")).then(
+    void navigator.clipboard?.writeText([t.text.replace(/\*{1,2}([^*\n]+)\*{1,2}/g, "$1"), sources.length ? `Sources:\n${sources.map((s) => s.url).join("\n")}` : ""].filter(Boolean).join("\n\n")).then(
       () => toast("Copied", "ok"),
       () => toast("Couldn't copy. Select the text instead.", "warn"),
     );
