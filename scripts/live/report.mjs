@@ -14,6 +14,7 @@ export function writeReport(r, dir) {
   r.totals = { checks: checks.length, failed, calls: calls.length, answered: calls.filter((c) => c.status === 200).length };
   const md = [`# ${r.result === "passed" ? "Passed" : r.result === "blocked" ? "Blocked" : "Failed"}: ${NAMES[r.engine]}`, ""];
   md.push(`Build \`${r.build}\` · commit \`${r.commit.slice(0, 7)}\` · ${r.startedAt}`, "");
+  if (r.site) md.push(`**Tested on the published app:** ${r.site}`, "");
   if (r.only) md.push(`**Part of the tests only:** ${r.only.join(", ")}. This run does not decide about a release.`, "");
   if (r.blocked) md.push(r.blocked, "");
   else {

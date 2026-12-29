@@ -7,6 +7,7 @@
  *   npx tsx scripts/live/run.mjs --engine=simulated   prepared replies, to test this script. Never counts as a live test.
  *
  * Options: --only=A,B  --out=folder  --port=3200  --parallel=2
+ *          --site=https://…/Aa/   the published app instead of a local copy, without the parts that need the made-up memory
  * Build the site first with scripts/build-pages.sh.
  */
 import { execFileSync, spawn } from "node:child_process";
@@ -28,14 +29,15 @@ const OUT = resolve(arg("out", `live-report/${ENGINE}`));
 // A commit message can name the scenarios: [only G,H]. A part is quicker and cheaper while fixing one thing, and the report says that it is a part.
 const ONLY = (arg("only", "") || (process.env.COMMIT_MESSAGE?.match(/\[only ([A-Z, ]+)\]/)?.[1] ?? "")).split(/[\s,]+/).filter(Boolean);
 const PARALLEL = Math.max(1, Number(arg("parallel", "2")));
-const BASE = `http://localhost:${PORT}/Aa/`;
+const SITE = arg("site", "");
+const BASE = SITE || `http://localhost:${PORT}/Aa/`;
 const API = "https://api.anthropic.com/";
 const KEY = process.env.PROPOSAL_STUDIO_TEST_KEY?.trim() ?? "";
 const usesClaude = ENGINE !== "offline";
 const WAIT = ENGINE === "claude" ? 9 * 60_000 : 90_000;
 
 if (!["claude", "offline", "simulated"].includes(ENGINE)) throw new Error(`Unknown engine "${ENGINE}".`);
-if (!existsSync("out/build.json")) throw new Error("Build the site first: bash scripts/build-pages.sh");
+if (!SITE && !existsSync("out/build.json")) throw new Error("Build the site first: bash scripts/build-pages.sh");
 mkdirSync(OUT, { recursive: true });
 
 const report = {
@@ -43,7 +45,8 @@ const report = {
   live: ENGINE === "claude",
   startedAt: new Date().toISOString(),
   commit: process.env.GITHUB_SHA ?? execFileSync("git", ["rev-parse", "HEAD"]).toString().trim(),
-  build: JSON.parse(readFileSync("out/build.json", "utf8")).build,
+  build: SITE ? (await (await fetch(`${SITE}build.json?t=${Date.now()}`)).json()).build : JSON.parse(readFileSync("out/build.json", "utf8")).build,
+  site: SITE || undefined,
   only: ONLY.length ? ONLY : undefined,
   browsers: {},
   scenarios: [],
@@ -66,7 +69,7 @@ const log = (s) => console.log(`${new Date().toISOString().slice(11, 19)}  ${cle
 // The released app comes with an encrypted private file. Here it holds a made-up memory with a made-up passcode.
 const PACK = join(OUT, "sample-pack.json");
 writeFileSync(PACK, JSON.stringify(await samplePack()));
-const server = spawn("node", ["scripts/serve-pages.cjs", String(PORT)], { stdio: "ignore", env: { ...process.env, PRIVATE_PACK: PACK } });
+const server = SITE ? null : spawn("node", ["scripts/serve-pages.cjs", String(PORT)], { stdio: "ignore", env: { ...process.env, PRIVATE_PACK: PACK } });
 const browsers = {};
 async function browserFor(device) {
   // An iPhone uses Safari's engine, so phone tests use WebKit wherever it is installed.
@@ -767,12 +770,12 @@ const watch = setInterval(() => {
 
 try {
   for (let i = 0; i < 50 && !(await fetch(BASE).then((r) => r.ok).catch(() => false)); i++) await sleep(200);
-  const queue = Object.keys(SCENARIOS).filter((k) => (usesClaude || !SCENARIOS[k].claudeOnly) && (!ONLY.length || ONLY.includes(k)));
+  const queue = Object.keys(SCENARIOS).filter((k) => (usesClaude || !SCENARIOS[k].claudeOnly) && (!SITE || !SCENARIOS[k].memory) && (!ONLY.length || ONLY.includes(k)));
   await Promise.all(Array.from({ length: PARALLEL }, async () => { for (let k; (k = queue.shift()); ) await scenario(k); }));
 } finally {
   clearInterval(watch);
   for (const b of Object.values(browsers)) await b.close();
-  server.kill();
+  server?.kill();
 }
 // Two food producers with mice at the dock are still two customers.
 const pairs = [["E", "K"], ["G", "K"], ["E", "G"], ["F", "I"]].filter(([a, b]) => jobs[a] && jobs[b]);

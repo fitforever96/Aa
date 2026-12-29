@@ -2,7 +2,7 @@ name: Test with real Claude
 
 # Uses the finished app in real browsers against the real Claude API. It never publishes anything.
 # Add [both engines] to a commit message to check the on-device engine too, [device only] for that one alone,
-# or [only G,H] to run a part.
+# or [only G,H] to run a part. [live site] uses the published app instead of this build.
 on:
   push:
     branches: [dev/quote-profit]
@@ -79,7 +79,7 @@ jobs:
           npx playwright install --with-deps chromium webkit
           command -v pdftoppm || sudo apt-get install -y -q poppler-utils
       - name: Use the app
-        run: node scripts/live/run.mjs --engine=${{ matrix.engine }} --parallel=${{ matrix.parallel }} --out=report
+        run: node scripts/live/run.mjs --engine=${{ matrix.engine }} --parallel=${{ matrix.parallel }} --out=report ${{ contains(github.event.head_commit.message, '[live site]') && '--site=https://fitforever96.github.io/Aa/' || '' }}
         env:
           # Only the real run gets the key. Without it that run stops and fails; it never falls back to a stand-in.
           PROPOSAL_STUDIO_TEST_KEY: ${{ matrix.engine == 'claude' && secrets.PROPOSAL_STUDIO_TEST_KEY || '' }}
