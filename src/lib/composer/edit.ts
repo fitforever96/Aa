@@ -54,7 +54,13 @@ const reply = (text: string, guards: string[] = []): ChatTurn => ({ id: uid("tur
  * revision. The text follows the same way it does in a chat turn, a version is kept, and Undo works.
  */
 export async function editQuote(id: ID, change: (p: Proposal, catalog: EquipmentItem[]) => void, opts: EditOptions): Promise<EditResult> {
-  const base = await current(id, opts.stamp);
+  const { before, after, removed } = await previewQuote(id, change, opts.stamp);
+  return save(before, after, reply(opts.say, removed), opts);
+}
+
+/** The same steps as editQuote without saving anything, to show what a change would do. */
+export async function previewQuote(id: ID, change: (p: Proposal, catalog: EquipmentItem[]) => void, stamp?: string): Promise<{ before: Proposal; after: Proposal; removed: string[] }> {
+  const base = await current(id, stamp);
   const settings = await getSettings();
   const [version, catalog, capabilities] = await Promise.all([activeAssumptionVersion(), db().equipment.toArray(), db().capabilities.toArray()]);
   const p = structuredClone(base);
@@ -65,8 +71,8 @@ export async function editQuote(id: ID, change: (p: Proposal, catalog: Equipment
     if (was && was.name === autoProgramName(base, was)) pr.name = autoProgramName(p, pr);
   }
   if (base.title === autoTitle(base)) p.title = autoTitle(p);
-  const removed = settleText(base, p, { settings, version, catalog, capabilities }, "keep", mentionedAmounts(base));
-  return save(base, p, reply(opts.say, removed), opts);
+  const removed = settleText(base, p, { settings, version, catalog, capabilities }, "keep", mentionedAmounts(p));
+  return { before: base, after: p, removed };
 }
 
 const enabled = (p: Proposal) => p.document.sections.filter((s) => s.enabled);

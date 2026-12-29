@@ -4,6 +4,7 @@ import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion
 import { newProposal } from "./factories";
 import { STARTER_TEMPLATES, applyIntake, applyTemplate } from "./templates";
 import { privateKeys } from "./private";
+import { refuseConflicts } from "./qc";
 import { commercialKey } from "./quote/key";
 import type { IntakeExtraction } from "./commands/parse";
 import type { Proposal, ProposalStatus } from "./types";
@@ -59,6 +60,17 @@ export function withStatus(p: Proposal, status: ProposalStatus): Proposal {
   const next = { ...p, status };
   if (status === "approved" && approvalState(p) !== "current") next.approvedSnapshot = { approvedAt: nowISO(), version: p.quote?.version ?? 1, key: commercialKey(p), prices: customerPriceMap(p) };
   if (status === "draft" || status === "in_review") next.approvedSnapshot = null;
+  return next;
+}
+
+/** Someone relies on these, so a deal that contradicts itself never gets there. */
+const RELIED_ON: ProposalStatus[] = ["awaiting_approval", "approved", "sent"];
+export async function changeStatus(id: string, status: ProposalStatus): Promise<Proposal> {
+  const p = await db().proposals.get(id);
+  if (!p) throw new Error("Proposal not found");
+  if (RELIED_ON.includes(status)) refuseConflicts(p);
+  const next = await saveProposal(withStatus(p, status));
+  await snapshotVersion(next, `Status: ${STATUS_LABEL[status]}`);
   return next;
 }
 

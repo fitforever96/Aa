@@ -291,7 +291,10 @@ export function readCadence(sentence: string): FrequencySpec | null {
     // Billing words are not a schedule.
     .replace(/\b(?:monthly|weekly|annual|yearly)\s+(?:price|charge|fee|rate|billing|bill|invoice|payment|cost|amount|total|report\w*|summary)\b/g, " ")
     .replace(/\bbilled\s+(?:monthly|quarterly|annually|once)\b/g, " ")
-    .replace(/\bmonth[- ]to[- ]month\b/g, " ");
+    .replace(/\bmonth[- ]to[- ]month\b/g, " ")
+    // "Both monthly visits" are two a month, and "the second monthly visit" doesn't say how many there are.
+    .replace(/\b(both|[2-5])\s+(?:of\s+(?:the|your|our)\s+)?(?:scheduled\s+|regular\s+)?(month|week)ly\s+(?:service\s+)?visits\b/g, (_m, n: string, unit: string) => `${n === "both" ? 2 : n} visits per ${unit}`)
+    .replace(/\b(?:first|second|third|fourth|last|other)\s+(?:monthly|weekly)\s+(?:service\s+)?visits?\b/g, " visit ");
   const season = seasonIn(t);
   const base = baseCadence(t);
   // A range of months is a schedule when service is what happens in it: "activity rose from June to August" is not.

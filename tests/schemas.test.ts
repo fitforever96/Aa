@@ -6,7 +6,7 @@ import * as compose from "@/lib/ai/tasks/compose";
 import * as extract from "@/lib/ai/tasks/extract";
 import * as negotiate from "@/lib/ai/tasks/negotiate";
 import * as recommend from "@/lib/ai/tasks/recommend";
-import * as review from "@/lib/ai/tasks/scope-review";
+import * as reply from "@/lib/ai/tasks/reply";
 import * as story from "@/lib/ai/tasks/story";
 import * as write from "@/lib/ai/tasks/write";
 import { conform, requestSchema, sanitize } from "@/lib/ai/engine";
@@ -40,7 +40,7 @@ function sent(s: z.ZodType) {
 }
 
 /** Exactly what each task sends to the API. */
-const OUTPUTS: Record<string, z.ZodType> = { command: command.Wire, "proposal facts": compose.Facts, "proposal wording": story.StoryWire, extract: extract.Out, negotiate: negotiate.Out, recommend: recommend.Out, "scope review": review.Out, write: write.Out };
+const OUTPUTS: Record<string, z.ZodType> = { command: command.Wire, "proposal facts": compose.Facts, "proposal wording": story.StoryWire, extract: extract.Out, negotiate: negotiate.Out, reply: reply.Out, recommend: recommend.Out, write: write.Out };
 
 /** A union of object shapes is what made the first request format too large for the API. */
 function shapeUnions(schema: unknown): number {

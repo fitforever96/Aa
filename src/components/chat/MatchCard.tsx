@@ -18,7 +18,7 @@ const STEP: Record<Finding["where"], number> = { job: 3, estimate: 5, document: 
  * Matches your instructions: what was asked, compared with the job, the estimate and the words of
  * the finished PDF. Separate from the completeness check. Nothing is narrowed without a decision.
  */
-export function MatchCard({ proposal, report, checking, busy, onAnswer, onModel }: { proposal: Proposal; report: MatchReport; checking: boolean; busy?: boolean; onAnswer: () => void; onModel: (f: Finding) => void }) {
+export function MatchCard({ proposal, report, checking, busy, commit, onAnswer, onModel }: { proposal: Proposal; report: MatchReport; checking: boolean; busy?: boolean; /** Saves the screen's own edits first and shows the result there. */ commit?: (run: () => Promise<Proposal>) => Promise<Proposal>; onAnswer: () => void; onModel: (f: Finding) => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [fixing, setFixing] = useState<string | null>(null);
@@ -39,8 +39,8 @@ export function MatchCard({ proposal, report, checking, busy, onAnswer, onModel 
   const fix = async (f: Finding, kind: FixKind) => {
     setFixing(f.id);
     try {
-      if (kind === "wording" && f.sentence) await dropSentence(proposal.id, f.sentence);
-      else await editQuote(proposal.id, () => {}, { say: "Brought the document up to date with the quote.", stamp: proposal.updatedAt });
+      const run = async () => (kind === "wording" && f.sentence ? await dropSentence(proposal.id, f.sentence) : await editQuote(proposal.id, () => {}, { say: "Brought the document up to date with the quote.", stamp: commit ? undefined : proposal.updatedAt })).proposal;
+      await (commit ? commit(run) : run());
       toast(kind === "wording" ? "Wording corrected. The PDF is being checked again." : "The document is being checked again.", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "That couldn't be corrected here.", "error");

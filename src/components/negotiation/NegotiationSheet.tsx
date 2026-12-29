@@ -1,0 +1,349 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, Check, Copy, RotateCcw, Sparkles, X } from "lucide-react";
+import { Badge, Callout, Card, SectionTitle, Sheet, Spinner } from "@/components/ui";
+import { useToast } from "@/components/shell/Toast";
+import { Answer, askKey, askOf } from "@/components/profit/Answer";
+import { useSheet } from "@/components/profit/useSheet";
+import type { Costs } from "@/lib/engine/profit";
+import { PATH_TITLE } from "@/lib/negotiation/options";
+import { newTalk } from "@/lib/negotiation/store";
+import type { Proposal } from "@/lib/types";
+import { CounterControls, PathCards } from "./Options";
+import { ReplyPanel } from "./ReplyPanel";
+import { RequestForm } from "./RequestForm";
+import { ReviewChange } from "./ReviewChange";
+import { WhatChanged } from "./WhatChanged";
+import { pathOf, typedMove, useNegotiation, type Negotiation, type Start } from "./useNegotiation";
+
+interface Props {
+  proposal: Proposal;
+  start?: Start;
+  onClose: () => void;
+  /** The proposal as it is now stored, after a change was applied or undone here. */
+  onStored?: (p: Proposal) => void;
+  onWorksheet?: () => void;
+  /** Hand the wording to Claude after the deal changed. */
+  onRewrite?: () => void;
+}
+
+/**
+ * Negotiation Assistant. A request is read, compared three ways and answered before anything in the
+ * proposal changes. The analysis stays here; only the reply is for the customer.
+ */
+export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onRewrite }: Props) {
+  const toast = useToast();
+  const sheet = useSheet(proposal);
+  const n = useNegotiation(proposal, sheet, start, onStored);
+  const [editing, setEditing] = useState(false);
+  const [sure, setSure] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  const t = n.talk;
+  const view = !t ? "loading" : n.done ? "done" : n.preview ? "review" : !t.reading || editing ? "ask" : "compare";
+  useEffect(() => {
+    top.current?.scrollIntoView({ block: "start" });
+    setSure(false);
+  }, [view]);
+  // A new reading always opens on the comparison.
+  useEffect(() => setEditing(false), [n.readings]);
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copied. Nothing was sent and nothing changed.", "ok");
+    } catch {
+      toast("Couldn’t copy. Select the text and copy it by hand.", "warn");
+    }
+  };
+  const again = () => {
+    n.update((x) => Object.assign(x, newTalk()));
+    setEditing(false);
+  };
+
+  const ready = !!t && (t.way === "discount" ? !!typedMove(proposal, t.off) : !!t.message.trim() && !n.leak && !n.engine.blocked);
+  const x = n.comparison && pathOf(n.comparison, n.chosen);
+  const footer =
+    view === "ask" ? (
+      <div className="flex gap-2">
+        {editing && (
+          <button className="btn-secondary" onClick={() => setEditing(false)}>
+            Back
+          </button>
+        )}
+        <button className="btn-primary flex-1 !px-3" disabled={!ready || n.reading} onClick={() => void n.read()}>
+          {n.reading ? <Spinner size={16} /> : null} {n.reading ? "Reading" : "Compare the options"}
+        </button>
+      </div>
+    ) : view === "compare" && n.comparison && x ? (
+      <div className="flex gap-2">
+        <button className={`${n.chosen === "keep" ? "btn-primary" : "btn-secondary"} flex-1 !px-3`} disabled={!n.reply?.text || n.writing} onClick={() => void copy(n.reply!.text)}>
+          <Copy size={16} /> {n.reply?.problems.length ? "Copy anyway" : "Copy reply"}
+        </button>
+        {n.chosen !== "keep" && (
+          <button className="btn-primary flex-1 !px-3" disabled={n.saving} onClick={() => void n.review()}>
+            {n.saving && <Spinner size={16} />} Review change
+          </button>
+        )}
+      </div>
+    ) : view === "review" ? (
+      <div className="flex gap-2">
+        <button className="btn-secondary flex-1 !px-3" disabled={n.saving} onClick={n.leaveReview}>
+          Cancel
+        </button>
+        <button
+          className="btn-primary flex-1 !px-3"
+          disabled={!sure || n.saving}
+          onClick={async () => {
+            if (await n.apply()) toast("Applied. The proposal is updated.", "ok");
+          }}
+        >
+          {n.saving && <Spinner size={16} />} Apply revision
+        </button>
+      </div>
+    ) : view === "done" ? (
+      <div className="flex gap-2">
+        {t!.applied!.reply && (
+          <button className="btn-secondary flex-1 !px-3" onClick={() => void copy(t!.applied!.reply)}>
+            <Copy size={16} /> Copy reply
+          </button>
+        )}
+        <button className="btn-primary flex-1 !px-3" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    ) : undefined;
+
+  return (
+    <Sheet
+      open
+      side
+      wide
+      tall
+      onClose={onClose}
+      footer={footer}
+      title={
+        view === "review" ? (
+          <button className="-ml-2 flex min-h-[40px] items-center gap-2 rounded-full px-2 hover:bg-surface2" onClick={n.leaveReview}>
+            <ArrowLeft size={18} /> Review change
+          </button>
+        ) : (
+          <span className="flex items-center gap-2.5">
+            Negotiation Assistant <Badge className="max-[359px]:hidden">Internal</Badge>
+          </span>
+        )
+      }
+    >
+      <div ref={top} className="scroll-mt-4" />
+      {n.notice && (
+        <div role="alert" className="mb-4">
+          <Callout tone="warn">{n.notice}</Callout>
+        </div>
+      )}
+      {view === "loading" && (
+        <div className="flex min-h-[200px] items-center justify-center">
+          <Spinner size={20} />
+        </div>
+      )}
+      {view === "ask" && <RequestForm p={proposal} n={n} />}
+      {view === "compare" && <Compare p={proposal} n={n} sheet={sheet} onEdit={() => setEditing(true)} onAgain={again} onWorksheet={onWorksheet} />}
+      {view === "review" && n.preview && x && <ReviewChange v={n.preview} x={x} keep={n.comparison!.keep} sure={sure} onSure={setSure} />}
+      {view === "done" && <Done p={proposal} n={n} onAgain={again} onRewrite={onRewrite} />}
+    </Sheet>
+  );
+}
+
+function Compare({ p, n, sheet, onEdit, onAgain, onWorksheet }: { p: Proposal; n: Negotiation; sheet: ReturnType<typeof useSheet>; onEdit: () => void; onAgain: () => void; onWorksheet?: () => void }) {
+  const t = n.talk!;
+  const r = t.reading!;
+  const c = n.comparison;
+  const missing = c?.missing[0];
+  const ask = missing && askOf(missing);
+  // Time for work that is only being considered belongs to that change until it is applied.
+  const save = (fn: (c: Costs) => void) => {
+    if (ask?.field === "work" && r.moves.some((m) => m.id === ask.refId)) {
+      const tmp: Costs = {};
+      fn(tmp);
+      return n.update((x) => void (x.reading!.moves = x.reading!.moves.map((m) => (m.kind === "work" && m.id === ask.refId ? { ...m, minutes: tmp.work?.[m.id] ?? null } : m))));
+    }
+    void sheet.change((s) => fn(s.costs));
+  };
+  if (n.stale)
+    return (
+      <div className="space-y-4">
+        <Callout tone="warn" title="The quote changed after this was compared">
+          <p>The options were worked out for an earlier version, so they are no longer shown. The request is kept.</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <button className="btn-secondary !py-2.5 text-[13.5px]" disabled={n.reading} onClick={() => void n.read()}>
+              {n.reading ? <Spinner size={14} /> : <RotateCcw size={14} />} Compare again
+            </button>
+            <button className="btn-ghost !py-2.5 text-[13.5px]" onClick={onAgain}>
+              New request
+            </button>
+          </div>
+        </Callout>
+        {t.asked && <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink2">“{t.asked}”</p>}
+      </div>
+    );
+  return (
+    <div className="space-y-4">
+      <WhatChanged p={p} r={r} by={t.by} asked={t.way === "discount" ? "" : t.asked} fromCustomer={t.source === "customer"} c={c} onEdit={onEdit} onRemove={(id) => n.update((x) => void (x.reading!.moves = x.reading!.moves.filter((m) => m.id !== id)))} />
+      {n.question && <QuestionCard key={n.question.text} n={n} text={n.question.text} />}
+      {c && (
+        <>
+          <Card hud>
+            <div className="hud-eyebrow mb-1.5">The decision</div>
+            <p className="text-[16px] font-semibold leading-snug" aria-live="polite" data-testid="lead">
+              {c.lead.join(" ")}
+            </p>
+            <p className="mt-2 text-[12.5px] leading-snug text-ink3">
+              Every option covers the same {/one-time/i.test(c.period) ? "job" : c.period}. Profit and hours are estimates from your worksheet
+              {onWorksheet ? (
+                <>
+                  .{" "}
+                  <button className="font-medium text-red" onClick={onWorksheet}>
+                    Open the worksheet
+                  </button>
+                </>
+              ) : (
+                "."
+              )}
+            </p>
+          </Card>
+          {missing && (
+            <Card hud>
+              <div key={missing.id} className="msg-in" data-testid="profit-question">
+                <div className="hud-eyebrow mb-1.5">
+                  Needed first · {c.missing.length} {c.missing.length === 1 ? "answer" : "answers"} to go
+                </div>
+                <h3 className="text-[16px] font-semibold leading-snug">{missing.question}</h3>
+                <p className="mb-3 mt-1 text-[13px] leading-snug text-ink3">{missing.hint}</p>
+                {ask ? (
+                  <Answer key={askKey(ask)} ask={ask} costs={sheet.costs} profit={c.accept.profit} onSave={save} />
+                ) : (
+                  <Link className="btn-primary" href={`/proposal?id=${p.id}&step=5`}>
+                    Open Pricing
+                  </Link>
+                )}
+              </div>
+            </Card>
+          )}
+          <PathCards c={c} chosen={n.chosen} onChoose={n.choose} />
+          {(n.chosen === "counter" || !c.counter) && <CounterControls c={c} plan={t.plan} onPlan={(v) => n.update((x) => Object.assign(x.plan, v))} />}
+          <ReplyPanel n={n} />
+        </>
+      )}
+      {!c && !n.question && !sheet.ready && <Spinner />}
+    </div>
+  );
+}
+
+/** One focused question when the request can be read two ways. Nothing is compared until it is settled. */
+function QuestionCard({ n, text }: { n: Negotiation; text: string }) {
+  const [answer, setAnswer] = useState("");
+  const r = n.talk!.reading!;
+  const options = r.question!.options;
+  const send = () => void n.read({ text: `${n.talk!.asked}\n\nAnswer to “${text}”: ${answer.trim()}` });
+  return (
+    <Card hud>
+      <div className="hud-eyebrow mb-1.5">One question first</div>
+      <h3 className="text-[16px] font-semibold leading-snug">{text}</h3>
+      {options.length > 0 ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {options.map((o) => (
+            <button
+              key={o.label}
+              className="btn-secondary"
+              onClick={() =>
+                n.update((x) => {
+                  x.reading!.moves.push(...o.moves);
+                  x.reading!.question = null;
+                })
+              }
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <input className="input flex-1" aria-label="Your answer" value={answer} onChange={(e) => setAnswer(e.target.value)} onKeyDown={(e) => e.key === "Enter" && answer.trim() && send()} />
+          <button className="btn-primary" disabled={!answer.trim() || n.reading || !!n.engine.blocked} onClick={send}>
+            {n.reading && <Spinner size={15} />} Answer
+          </button>
+        </div>
+      )}
+      {n.problem && <p className="mt-2 text-[13px] leading-snug text-warn">{`${n.problem.message} ${n.problem.action}`}</p>}
+      {r.moves.length > 0 && (
+        <button className="mt-2 flex min-h-[40px] items-center gap-1.5 text-[13px] font-medium text-ink3 hover:text-ink" onClick={() => n.update((x) => void (x.reading!.question = null))}>
+          <X size={14} /> Leave this point out
+        </button>
+      )}
+    </Card>
+  );
+}
+
+function Done({ p, n, onAgain, onRewrite }: { p: Proposal; n: Negotiation; onAgain: () => void; onRewrite?: () => void }) {
+  const toast = useToast();
+  const a = n.talk!.applied!;
+  return (
+    <div className="space-y-4">
+      <Card hud>
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ok/15 text-ok">
+            <Check size={18} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[16px] font-semibold leading-snug">
+              {PATH_TITLE[a.path] === PATH_TITLE.counter ? "The counteroffer is in the proposal" : "The change is in the proposal"}
+            </p>
+            <p className="mt-1 text-[13.5px] leading-snug text-ink2">
+              This is version {p.quote?.version ?? a.version}. The version before it is kept in the history.
+              {a.removed.length ? " Some sentences no longer fit the deal and were taken out." : ""}
+            </p>
+          </div>
+        </div>
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          {onRewrite && (
+            <button className="btn-secondary !py-2.5 text-[13.5px]" onClick={onRewrite}>
+              <Sparkles size={15} /> Have Claude refresh the wording
+            </button>
+          )}
+          <button
+            className="btn-ghost !py-2.5 text-[13.5px]"
+            onClick={async () => {
+              try {
+                await n.undo();
+                toast("Undone. The proposal is back to how it was.", "ok");
+              } catch (e) {
+                toast(e instanceof Error ? e.message : "Couldn’t undo", "error");
+              }
+            }}
+          >
+            <RotateCcw size={14} /> Undo
+          </button>
+          <button className="btn-ghost !py-2.5 text-[13.5px]" onClick={onAgain}>
+            New request
+          </button>
+        </div>
+      </Card>
+      {a.removed.length > 0 && (
+        <Card>
+          <SectionTitle>Taken out of the document</SectionTitle>
+          <ul className="space-y-1.5 text-[13px] leading-snug text-ink2">
+            {a.removed.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {a.reply && (
+        <Card>
+          <SectionTitle>Reply to the customer</SectionTitle>
+          <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed">{a.reply}</p>
+        </Card>
+      )}
+    </div>
+  );
+}

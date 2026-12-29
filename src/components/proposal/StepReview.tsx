@@ -1,21 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { useLiveQuery } from "dexie-react-hooks";
-import { AlertTriangle, CheckCircle2, CircleDashed, Download, FileDown, History, RotateCcw, Save, Share, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, ClipboardList, Eye, FileDown, History, RotateCcw, Save, Scale, TrendingUp, XCircle } from "lucide-react";
+import { ActionRow } from "@/components/ActionRow";
+import { DocumentCard, DocumentStatus } from "@/components/DocumentCard";
+import { LengthPicker } from "@/components/LengthPicker";
+import { PageViewer } from "@/components/PageViewer";
+import { MatchCard } from "@/components/chat/MatchCard";
+import { HandoffSheet } from "@/components/ops/HandoffSheet";
+import { useSheet } from "@/components/profit/useSheet";
 import { Badge, Callout, Card, SectionTitle, Spinner, TextArea } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { exportConflicts, runQC, qcSummary, type PdfQAResult, type QCCheck, type QCGroup } from "@/lib/qc";
+import { qcSummary, type QCCheck, type QCGroup } from "@/lib/qc";
 import { db, restoreVersion, snapshotVersion } from "@/lib/db";
-import { STATUS_LABEL, withStatus } from "@/lib/actions";
-import { downloadBlob, relTime, safeFileName, shareOrDownload } from "@/lib/client";
+import { approvalState, changeStatus, STATUS_LABEL } from "@/lib/actions";
+import { relTime, safeFileName, shareOrDownload } from "@/lib/client";
+import { movesFromFinding } from "@/lib/negotiation/moves";
+import { handoffState, type HandoffState } from "@/lib/ops/store";
+import { openQuestion } from "@/lib/quote/understood";
 import type { ProposalStatus } from "@/lib/types";
-import type { Fitted } from "@/lib/pdf/fit";
-import { LengthPicker } from "@/components/LengthPicker";
+import { useCustomerPdf } from "@/lib/useCustomerPdf";
 import type { StepProps } from "./types";
 
 const GROUP_LABEL: Record<QCGroup, string> = { financial: "Financial", operational: "Operational", legal: "Legal & technical", document: "Document", visual: "Rendered PDF inspection" };
+const HANDOFF: Record<HandoffState, { text: string; tone: "neutral" | "info" | "warn" | "ok" }> = { preview: { text: "Preview", tone: "neutral" }, sold: { text: "Ready to release", tone: "info" }, amended: { text: "Changed", tone: "warn" }, released: { text: "Released", tone: "ok" } };
+/** The customer or an approver relies on the document from here on. */
+const RELIED_ON: ProposalStatus[] = ["awaiting_approval", "approved", "sent"];
 
 function StatusIcon({ s }: { s: QCCheck["status"] }) {
   if (s === "pass") return <CheckCircle2 size={16} className="shrink-0 text-ok" />;
@@ -25,64 +37,34 @@ function StatusIcon({ s }: { s: QCCheck["status"] }) {
 }
 
 export function StepReview(props: StepProps) {
-  const { proposal: p, replace, update, goStep } = props;
+  const { proposal: p, update, commit, goStep, negotiate } = props;
   const toast = useToast();
-  const [pdf, setPdf] = useState<{ blob: Blob; previews: string[]; qa: PdfQAResult; at: string; fit?: Fitted } | null>(null);
+  const doc = useCustomerPdf(p, { width: 820 });
+  const sheet = useSheet(p);
   const [busy, setBusy] = useState<string | null>(null);
   const [showPassed, setShowPassed] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [handoff, setHandoff] = useState<"sheet" | "sale" | null>(null);
   const versions = useLiveQuery(() => db().versions.where("proposalId").equals(p.id).reverse().sortBy("versionNumber"), [p.id]);
-  const stale = !!pdf && pdf.at !== JSON.stringify(p);
-  const checks = useMemo(() => runQC(p, stale ? null : pdf?.qa ?? null), [p, pdf, stale]);
-  const conflicts = exportConflicts(checks);
+  // Matches your instructions has its own card. This list is about completeness and quality.
+  const checks = useMemo(() => doc.checks.filter((c) => !c.id.startsWith("terms_")), [doc.checks]);
   const sum = qcSummary(checks);
-  const fileBase = safeFileName(`${p.customer.name || p.property.name} ${p.title}`);
-
-  const generate = async () => {
-    setBusy("generate");
-    try {
-      const { generateCustomerPdf, inspectPdf, renderPreviews } = await import("@/lib/pdf/client");
-      const assets = await db().assets.where("proposalId").equals(p.id).toArray();
-      const blob = await generateCustomerPdf(p, assets);
-      const [qa, previews] = await Promise.all([inspectPdf(blob), renderPreviews(blob, 820)]);
-      setPdf({ blob, previews, qa, at: JSON.stringify(p), fit: blob.fit });
-      const bad = qa.checks.filter((c) => c.status === "fail").length;
-      toast(bad ? `PDF generated — ${bad} layout issue(s) found` : `PDF generated (${qa.pageCount} ${qa.pageCount === 1 ? "page" : "pages"}) and inspected`, bad ? "warn" : "ok");
-    } catch (e) {
-      toast(e instanceof Error ? `PDF generation failed: ${e.message}` : "PDF generation failed", "error");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  // Changing the length re-renders an existing preview right away.
+  const conflicts = doc.blocking.filter((c) => !c.id.startsWith("terms_"));
+  const open = useMemo(() => openQuestion(p), [p]);
+  const approval = approvalState(p);
+  const version = p.quote?.version ?? 1;
   const length = p.document.options.length ?? "full";
-  const lastLength = useRef(length);
-  useEffect(() => {
-    if (lastLength.current === length) return;
-    lastLength.current = length;
-    if (pdf && !busy) void generate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [length]);
+  const needsText = p.document.options.layout === "classic" && !p.document.sections.length;
+  const held = doc.blocking.length ? "Settle the points in “Matches your instructions” first. Until then a sale or a release can’t be recorded." : !doc.current ? "The finished PDF is still being checked." : null;
 
-  const exportPdf = async (mode: "share" | "download") => {
-    if (conflicts.length) return toast("Resolve the highlighted conflicts before sharing.", "warn");
-    if (!pdf || stale) return toast("Regenerate the PDF first — the proposal changed.", "warn");
-    if (sum.fail && !confirm(`${sum.fail} quality check(s) failed. Export anyway?`)) return;
-    await snapshotVersion(p, "Exported customer PDF");
-    const name = `${fileBase}.pdf`;
-    if (mode === "download") downloadBlob(pdf.blob, name);
-    else {
-      const r = await shareOrDownload(pdf.blob, name, p.title);
-      if (r === "downloaded") toast("Sharing isn’t available here — the PDF was downloaded instead.", "info");
-    }
-  };
+  const mayGo = (what: string) => !sum.fail || confirm(`${sum.fail} quality ${sum.fail === 1 ? "check" : "checks"} failed. ${what} anyway?`);
 
   const internal = async () => {
     setBusy("internal");
     try {
       const { generateInternalPdf } = await import("@/lib/pdf/client");
       const blob = await generateInternalPdf(p, await db().historical.toArray());
-      await shareOrDownload(blob, `${fileBase}_INTERNAL_estimate.pdf`, "Internal estimate");
+      await shareOrDownload(blob, `${safeFileName(`${p.customer.name || p.property.name} ${p.title}`)}_INTERNAL_estimate.pdf`, "Internal estimate");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
     } finally {
@@ -91,25 +73,40 @@ export function StepReview(props: StepProps) {
   };
 
   const setStatus = async (s: ProposalStatus) => {
-    if ((s === "approved" || s === "sent") && conflicts.length) return toast("Resolve conflicting instructions first.", "warn");
-    if (s === "approved" && sum.fail && !confirm(`${sum.fail} quality check(s) failed. Approve anyway?`)) return;
-    const next = withStatus(p, s);
-    replace(next);
-    await snapshotVersion(next, `Status → ${STATUS_LABEL[s]}`);
-    toast(s === "approved" ? "Approved — prices are snapshotted and tracked by QC" : `Status: ${STATUS_LABEL[s]}`);
+    // An account is active because a version was sold, so that is what gets recorded.
+    if (s === "active" && !p.sold) return setHandoff("sale");
+    if (RELIED_ON.includes(s)) {
+      if (doc.blocking.length) return toast("Settle the points at the top of this step first.", "warn");
+      if (!doc.current) return toast(doc.error ? "The PDF couldn’t be made, so it can’t be approved or sent yet." : "The finished PDF is still being checked. Try again in a moment.", "warn");
+      if (s === "approved" && !mayGo("Approve")) return;
+    }
+    try {
+      await commit(() => changeStatus(p.id, s));
+      toast(s === "approved" ? `Version ${version} approved. Its prices are kept and compared from now on.` : `Status: ${STATUS_LABEL[s]}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "The status couldn’t be changed", "error");
+    }
   };
 
   const groups = (["financial", "operational", "legal", "document", "visual"] as QCGroup[]).map((g) => ({ g, items: checks.filter((c) => c.group === g) }));
+  const costs = sheet.review.state === "current" ? <Badge tone="ok">Reviewed</Badge> : sheet.review.state === "outdated" ? <Badge tone="warn">Review again</Badge> : sheet.review.state === "changes" ? <Badge tone="warn">Changes asked</Badge> : sheet.ready && sheet.profit.missing.length ? <Badge>{sheet.profit.missing.length} to answer</Badge> : null;
+  const stage = HANDOFF[handoffState(p)];
 
   return (
     <div className="space-y-5">
-      {conflicts.length > 0 && <Callout tone="warn" title="Resolve before sharing">
-        {conflicts.map(c => <p key={c.id}>{c.detail}</p>)}
-        <div className="mt-2 flex flex-wrap gap-3">
-          <button className="btn-secondary btn-sm" onClick={() => goStep(5)}>Review pricing</button>
-          <button className="btn-secondary btn-sm" onClick={() => goStep(3)}>Review devices</button>
-        </div>
-      </Callout>}
+      {doc.report && <MatchCard proposal={p} report={doc.report} checking={!doc.current && !doc.error} commit={commit} onAnswer={() => goStep(5)} onModel={(f) => negotiate({ moves: movesFromFinding(p, f) })} />}
+      {conflicts.length > 0 && (
+        <Callout tone="warn" title="Resolve before sharing">
+          {conflicts.map((c) => (
+            <p key={c.id}>{c.detail}</p>
+          ))}
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button className="btn-secondary btn-sm" onClick={() => goStep(5)}>Review pricing</button>
+            <button className="btn-secondary btn-sm" onClick={() => goStep(6)}>Edit document</button>
+          </div>
+        </Callout>
+      )}
+
       <div className="grid grid-cols-4 gap-2">
         {[
           ["Failed", sum.fail, "text-red"],
@@ -149,70 +146,91 @@ export function StepReview(props: StepProps) {
           })}
           {sum.fail + sum.warn === 0 && !showPassed && <Card className="text-[13px] text-ok">All executed checks passed.</Card>}
         </div>
-        <div className="mt-2 flex flex-wrap gap-2 text-[12px]">
-          <button className="text-red" onClick={() => goStep(0)}>Fix customer info</button>·<button className="text-red" onClick={() => goStep(5)}>Fix pricing</button>·<button className="text-red" onClick={() => goStep(8)}>Profitability</button>·<button className="text-red" onClick={() => goStep(6)}>Edit document</button>
+        <div className="mt-2 flex flex-wrap gap-x-4 text-[13px]">
+          <button className="min-h-[36px] font-medium text-red" onClick={() => goStep(0)}>Fix customer info</button>
+          <button className="min-h-[36px] font-medium text-red" onClick={() => goStep(5)}>Fix pricing</button>
+          <button className="min-h-[36px] font-medium text-red" onClick={() => goStep(6)}>Edit document</button>
         </div>
       </div>
 
       <div>
-        <SectionTitle>Customer proposal PDF</SectionTitle>
-        <Card className="space-y-3">
-          <LengthPicker value={length} onChange={(v) => update((d) => void (d.document.options.length = v))} />
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={!!busy || !p.document.sections.length} onClick={generate}>
-              {busy === "generate" ? <Spinner /> : <FileDown size={18} />} {pdf ? "Regenerate PDF" : "Generate PDF"}
-            </button>
-            <button className="btn-secondary" disabled={!pdf || stale || !!conflicts.length} onClick={() => exportPdf("share")}><Share size={16} /> Share / Save to Files</button>
-            <button className="btn-ghost" disabled={!pdf || stale || !!conflicts.length} onClick={() => exportPdf("download")}><Download size={16} /> Download</button>
+        <SectionTitle action={<DocumentStatus proposal={p} doc={doc} />}>Customer proposal</SectionTitle>
+        <DocumentCard proposal={p} doc={doc} onLength={(l) => update((d) => void (d.document.options.length = l))} mayExport={() => mayGo("Send it")} settle="at the top of this step">
+          <div className="border-b hairline p-3">
+            <LengthPicker value={length} onChange={(v) => update((d) => void (d.document.options.length = v))} />
           </div>
-          {!p.document.sections.length && <Callout tone="warn">Generate the document on the Document step first.</Callout>}
-          {stale && <Callout tone="warn">The proposal changed after this PDF was generated. Regenerate before exporting.</Callout>}
-          {pdf && (
-            <>
-              {pdf.fit && !pdf.fit.fits && (
-                <Callout tone="warn">
-                  This proposal needs {pdf.fit.pages} pages even at its tightest, so it can’t fit in {pdf.fit.target}. Nothing was left out. Long property schedules or a large scope take the extra room; choose a longer option or turn off a section on the Document step.
-                </Callout>
-              )}
-              <div className="text-[12.5px] text-ink3">{pdf.qa.pageCount} {pdf.qa.pageCount === 1 ? "page" : "pages"} · {(pdf.blob.size / 1024).toFixed(0)} KB · searchable text with embedded fonts · inspected {relTime(pdf.at)}</div>
-              <div className="scrollbar-none -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2">
-                {pdf.previews.map((src, i) => (
-                  <div key={i} className="w-[86%] shrink-0 snap-center sm:w-[60%] lg:w-[44%]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt={`Page ${i + 1}`} className="w-full rounded-lg border hairline bg-white shadow-lg" />
-                    <div className="mt-1 flex items-center justify-between text-[11.5px] text-ink3">
-                      <span>Page {i + 1}</span>
-                      {pdf.qa.pages[i]?.issues.length ? <span className="text-warn">{pdf.qa.pages[i].issues.join(", ")}</span> : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
+          {needsText && (
+            <div className="border-b hairline p-3">
+              <Callout tone="warn">
+                The landscape layout has no written sections yet.{" "}
+                <button className="font-semibold text-red" onClick={() => goStep(6)}>
+                  Write them on the Document step
+                </button>
+              </Callout>
+            </div>
           )}
-          <div className="border-t hairline pt-3">
-            <button className="btn-ghost btn-sm" disabled={!!busy} onClick={internal}>{busy === "internal" ? <Spinner size={14} /> : <FileDown size={14} />} Internal estimate PDF</button>
-            <p className="mt-1 text-[12px] text-ink3">Internal workbook with minutes, labor rate, yields, assumptions and historical comparisons. Clearly marked not for customer distribution.</p>
-          </div>
-        </Card>
+        </DocumentCard>
+        <nav className="card divide-hair mt-3 overflow-hidden" aria-label="Review">
+          <ActionRow icon={Eye} label="Customer preview" disabled={!doc.pdf} onClick={() => setPreview(true)} />
+          <ActionRow icon={TrendingUp} label="Profitability" state={costs} onClick={() => goStep(8)} />
+          {!open?.blocking && <ActionRow icon={Scale} label="Negotiate" onClick={() => negotiate()} />}
+          <ActionRow icon={ClipboardList} label="Operations handoff" state={<Badge tone={stage.tone}>{stage.text}</Badge>} onClick={() => setHandoff("sheet")} />
+          <ActionRow icon={FileDown} label="Internal estimate PDF" state={busy === "internal" ? <Spinner size={14} /> : <Badge>Internal</Badge>} disabled={!!busy} onClick={() => void internal()} />
+        </nav>
       </div>
 
       <div>
         <SectionTitle>Approval status</SectionTitle>
         <Card className="space-y-3">
+          {approval === "superseded" && (
+            <Callout tone="warn" title="The approval is for an earlier version">
+              <p>
+                Version {p.approvedSnapshot!.version ?? "1"} was approved on {new Date(p.approvedSnapshot!.approvedAt).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. The quote is now version {version}, so that approval no longer covers it.
+              </p>
+              <button className="btn-secondary mt-2.5 !py-2.5 text-[13.5px]" onClick={() => void setStatus("approved")}>
+                Approve version {version}
+              </button>
+            </Callout>
+          )}
           <div className="flex flex-wrap gap-2">
             {(["draft", "in_review", "awaiting_approval", "approved", "sent", "active", "archived"] as ProposalStatus[]).map((s) => (
-              <button key={s} className={clsx("chip", p.status === s && "chip-on")} onClick={() => setStatus(s)}>
+              <button key={s} aria-pressed={p.status === s} className={clsx("chip", p.status === s && "chip-on")} onClick={() => void setStatus(s)}>
                 {STATUS_LABEL[s]}
               </button>
             ))}
           </div>
-          {p.approvedSnapshot && <div className="text-[12.5px] text-ink3">Approved {new Date(p.approvedSnapshot.approvedAt).toLocaleString()} · {Object.keys(p.approvedSnapshot.prices).length} prices frozen for QC comparison.</div>}
+          {approval === "current" && (
+            <div className="text-[12.5px] leading-snug text-ink3">
+              Version {p.approvedSnapshot!.version ?? version} approved {new Date(p.approvedSnapshot!.approvedAt).toLocaleString()}. Its prices are kept for comparison. Recorded by you on this device; the app has no sign-in, so it is not a verified approval.
+            </div>
+          )}
+          {p.sold && (
+            <div className="text-[12.5px] leading-snug text-ink3">
+              Version {p.sold.version} sold {new Date(p.sold.at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.{version !== p.sold.version ? ` The quote is now version ${version}, an amendment.` : ""}
+            </div>
+          )}
           <TextArea label="Internal notes (never in customer PDF)" rows={3} value={p.internalNotes} onChange={(v) => update((d) => void (d.internalNotes = v))} />
         </Card>
       </div>
 
       <div>
-        <SectionTitle action={<button className="btn-secondary btn-sm" onClick={async () => { await snapshotVersion(p, "Manual save", prompt("Version label (optional)") ?? ""); toast("Version saved"); }}><Save size={14} /> Save version</button>}>Version history</SectionTitle>
+        <SectionTitle
+          action={
+            <button
+              className="btn-secondary btn-sm"
+              onClick={async () => {
+                const label = prompt("Version label (optional)");
+                if (label === null) return;
+                await snapshotVersion(p, "Manual save", label);
+                toast("Version saved");
+              }}
+            >
+              <Save size={14} /> Save version
+            </button>
+          }
+        >
+          Version history
+        </SectionTitle>
         <Card pad={false} className="divide-hair overflow-hidden">
           {!versions?.length && <div className="p-4 text-[13px] text-ink3">No versions yet. Versions are saved automatically on export, approval and before AI revisions.</div>}
           {versions?.map((v) => (
@@ -225,9 +243,7 @@ export function StepReview(props: StepProps) {
                 className="btn-ghost btn-sm shrink-0"
                 onClick={async () => {
                   if (!confirm(`Restore ${v.label}? The current state is saved as a new version first.`)) return;
-                  const r = await restoreVersion(v.id);
-                  replace(r);
-                  setPdf(null);
+                  await commit(() => restoreVersion(v.id));
                   toast(`Restored ${v.label}`);
                 }}
               >
@@ -237,6 +253,9 @@ export function StepReview(props: StepProps) {
           ))}
         </Card>
       </div>
+
+      {preview && doc.pdf && <PageViewer pages={doc.pdf.previews} title={p.customer.name || p.title} onClose={() => setPreview(false)} />}
+      {handoff && <HandoffSheet proposal={p} update={update} commit={commit} held={held} start={handoff} onClose={() => setHandoff(null)} />}
     </div>
   );
 }

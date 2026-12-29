@@ -15,11 +15,11 @@ import { Facts } from "../../src/lib/ai/tasks/compose";
 import { Out as Extract } from "../../src/lib/ai/tasks/extract";
 import { Out as Negotiate } from "../../src/lib/ai/tasks/negotiate";
 import { Out as Recommend } from "../../src/lib/ai/tasks/recommend";
-import { Out as ScopeReview } from "../../src/lib/ai/tasks/scope-review";
+import { Out as Reply } from "../../src/lib/ai/tasks/reply";
 import { StoryWire } from "../../src/lib/ai/tasks/story";
 import { Out as Write } from "../../src/lib/ai/tasks/write";
 
-const FORMATS: Record<string, z.ZodType> = { "compose (facts)": Facts, "story (wording)": StoryWire, negotiate: Negotiate, command: Command, extract: Extract, recommend: Recommend, "scope review": ScopeReview, write: Write };
+const FORMATS: Record<string, z.ZodType> = { "compose (facts)": Facts, "story (wording)": StoryWire, negotiate: Negotiate, reply: Reply, command: Command, extract: Extract, recommend: Recommend, write: Write };
 
 const schemaOf = (s: z.ZodType) => {
   const raw = z.toJSONSchema(s, { target: "draft-7" }) as Record<string, unknown>;

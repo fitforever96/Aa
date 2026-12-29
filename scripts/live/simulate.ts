@@ -5,6 +5,8 @@
  *   npx tsx scripts/live/run.mjs --engine=simulated
  */
 import type { FactsT } from "../../src/lib/ai/tasks/compose";
+import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
+import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
 import { factsA, factsB, factsC, factsD, id, nothing, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
 
@@ -68,8 +70,45 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
   return { reply: "Rewrote the wording you asked about.", hero: current.hero, blocks: [...current.blocks.map((b) => (b === target ? again(b) : { ...blockToWire({ kind: "keep", id: b.id }) })), ...extra] };
 }
 
+/** A customer's request, read the way the app expects it. */
+function readingFor(text: string): NegotiationReadT {
+  const said = /(?:MESSAGE FROM THE CUSTOMER|THE REP DESCRIBES THE REQUEST):\n"""\n([\s\S]*?)\n"""/.exec(text)?.[1] ?? "";
+  const blank = { program: "p0", currentTerm: "", device: "none", deviceStatus: "not_stated", everyDeviceEachVisit: false, devicesPerVisit: 0, deviceTotal: 0, devicesAdded: 0, devicesRemoved: 0, schedule: "none", visits: 0, months: 0, amount: 0, amountPer: "not_stated", percent: 0, waived: "none", work: "" } as const;
+  const changes: NegotiationReadT["changes"] = [];
+  const all = /[^.?!]*\ball (?:the |our )?(\d+)?[^.?!]*\b(?:every|each) (?:visit|time)[^.?!]*/i.exec(said);
+  if (all) changes.push({ ...blank, kind: "coverage", words: all[0].trim(), device: "exterior_bait_station", everyDeviceEachVisit: true });
+  const off = /[^.?!]*?(\d+)\s?% (?:off|less|discount)[^.?!]*/i.exec(said);
+  if (off) changes.push({ ...blank, program: "", kind: "discount", words: off[0].trim(), percent: Number(off[1]) });
+  const add = /[^.?!]*\badd (\d+)[^.?!]*stations[^.?!]*/i.exec(said);
+  if (add) changes.push({ ...blank, kind: "device_count", words: add[0].trim(), device: "exterior_bait_station", devicesAdded: Number(add[1]) });
+  const vague = !changes.length && /budget is \$(\d+)/i.exec(said);
+  if (vague) changes.push({ ...blank, kind: "price", words: vague[0], amount: Number(vague[1]) });
+  if (/leave out the drain treatment/i.test(said)) changes.push({ ...blank, program: "p2", kind: "remove_work", words: "We'd like to leave out the drain treatment" }, { ...blank, program: "p1", kind: "price", words: "could you do the fly lights for $280 a month", amount: 280, amountPer: "month" });
+  const whole = /could you do (?:the whole job|this) for \$([\d,]+)( a month)?/i.exec(said);
+  if (whole) changes.push({ ...blank, kind: "price", words: whole[0], amount: Number(whole[1].replace(/,/g, "")), amountPer: whole[2] ? "month" : "total" });
+  return { ask: said.slice(0, 200), changes, samePrice: /same price|no extra/i.test(said), question: changes.length ? "" : "How much of a discount is the customer asking for?" };
+}
+/** A reply for each option, using only the terms it was given. */
+function repliesFor(text: string): RepliesT {
+  const shorter = /THE REP WANTS THE WORDING CHANGED: .*short/i.test(text);
+  const options = [...text.matchAll(/OPTION (keep|accept|counter):\n((?:- .*\n?)+)/g)].map((m) => ({ path: m[1] as RepliesT["replies"][number]["path"], terms: m[2].split("\n").map((t) => t.replace(/^- /, "")) }));
+  const now = /CURRENT TERMS:\n((?:- .*\n?)+)/.exec(text)?.[1] ?? "";
+  const price = /\$[\d,.]+ (?:per (?:visit|month)|(?:in total )?for the (?:project|whole job|job))/.exec(now)?.[0] ?? /\$[\d,.]*\d/.exec(now)?.[0] ?? "the current price";
+  const work = (t: string[]) => (t.find((x) => /\b(?:inspect|install)/i.test(x) && /\.$/.test(x) && !/\$/.test(x)) ?? "The service stays as described.").replace(/^[^.:]*: /, "");
+  return {
+    replies: options.map((o) => {
+      const mine = o.terms.some((t) => t.includes("[PRICE]")) ? "[PRICE]" : price;
+      if (o.path === "keep") return { path: o.path, text: `Your current price is ${price}. ${work(o.terms)}${shorter ? "" : " We can continue on these terms if that works for your team."}` };
+      if (o.path === "accept") return { path: o.path, text: `Yes, we can do that for ${mine}. ${work(o.terms)}${shorter ? "" : " Everything else in the proposal stays the same."}` };
+      return { path: o.path, text: `We can do that for ${mine}. ${work(o.terms)} If you prefer the current arrangement, we can continue as we do today for ${price}. Which works better for your team?` };
+    }),
+  };
+}
+
 const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
+  if (has("samePrice")) return readingFor(text);
+  if (has("replies")) return repliesFor(text);
   if (has("prices")) return factsFor(text);
   if (has("blocks")) return storyFor(text);
   return null;

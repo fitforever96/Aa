@@ -112,6 +112,13 @@ export function checkPdf(text, pages, x) {
     const wrong = promised(t, new RegExp(`\\ball ${all}\\b[^.]{0,60}\\b(?:each|every|per) visit\\b|(?<!of )(?<!of the )\\b${all} (?:exterior |existing |rodent |bait )*stations (?:each|every|per) visit`, "i"));
     add(out, "pdf_rotation_right", `Never promises all ${all} at every visit`, !wrong.length, wrong[0] ?? "none");
   }
+  if (x.everyVisit) {
+    const all = sentences(t).some((s) => new RegExp(`\\ball ${x.everyVisit}\\b`, "i").test(s) && /\b(?:each|every|both|per)\b[^.]{0,20}\bvisits?\b/i.test(s));
+    add(out, "pdf_every_visit", `All ${x.everyVisit} at every visit is stated`, all, "");
+    const old = promised(t, x.notNow);
+    add(out, "pdf_old_terms", "Nothing is left of the earlier terms", !old.length, old[0] ?? "none");
+  }
+  if (x.gone) add(out, "pdf_gone", "The service that was taken off is gone", !promised(t, x.gone).length, promised(t, x.gone)[0] ?? "none");
   if (x.devices?.existing) {
     const inst = promised(t, /\binstall(?:ed|ing|ation|s)?\b/i).filter((s) => !/\b(?:already|previously|currently|existing)\b/i.test(s));
     add(out, "pdf_existing", "Existing stations are not sold as an installation", !inst.length, inst[0] ?? "none");

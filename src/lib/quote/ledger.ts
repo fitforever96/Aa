@@ -1,6 +1,6 @@
 import type { EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, TermOrigin, TermState } from "../types";
 import { CONFIRMED_DEVICE_IDS } from "../engine/catalogIds";
-import { devicesPerVisit, setCoverage, visitsPerCalendarMonth } from "../engine/coverage";
+import { devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { formatMoney, roundCents } from "../engine/money";
 import { allocationFromCatalog } from "../factories";
@@ -54,7 +54,7 @@ export const termsOf = (p: Pick<Proposal, "terms">): QuoteTerm[] => p.terms ?? [
 const sameSubject = (a: QuoteTerm, b: QuoteTerm) =>
   a.kind === b.kind &&
   a.programId === b.programId &&
-  (a.kind === "devices" ? a.device === b.device && (a.status ?? "") === (b.status ?? "") : a.kind === "coverage" || a.kind === "cover_all" ? !a.device || !b.device || a.device === b.device : a.kind === "price" ? a.phase === b.phase && (a.phase !== "charge" || same(a.text, b.text)) : a.kind === "record" || a.kind === "concern" || a.kind === "instruction" ? same(a.text, b.text) : true);
+  (a.kind === "devices" ? a.device === b.device && (a.status ?? "") === (b.status ?? "") : a.kind === "coverage" || a.kind === "cover_all" ? !a.device || !b.device || a.device === b.device : a.kind === "price" ? a.phase === b.phase && (a.phase !== "charge" || same(a.text, b.text)) : a.kind === "record" || a.kind === "concern" || a.kind === "instruction" || a.kind === "left_out" ? same(a.text, b.text) : true);
 const same = (a?: string, b?: string) => (a ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === (b ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Later directions replace the earlier ones they contradict. */
@@ -91,10 +91,32 @@ export function addTerm(p: Proposal, t: Omit<QuoteTerm, "id" | "at"> & { at?: st
   return term;
 }
 
-/** Take a service off the quote with everything that was agreed for it. */
-export function removeProgram(p: Proposal, id: ID): void {
-  p.programs = p.programs.filter((x) => x.id !== id);
+/** Take a service off the quote with everything that was agreed for it. It is remembered, so that no sentence goes on offering it. */
+export function removeProgram(p: Proposal, id: ID, by: { origin: TermOrigin; source: string } = { origin: "request", source: "" }): void {
+  const gone = p.programs.find((x) => x.id === id);
+  if (!gone) return;
+  p.programs = p.programs.filter((x) => x !== gone);
   dropTerms(p, (t) => t.programId === id);
+  addTerm(p, { ...by, kind: "left_out", programId: null, state: "excluded", text: gone.name });
+}
+
+export interface LeftOut {
+  term: QuoteTerm;
+  name: string;
+  /** Does this sentence speak of the service? */
+  named: (sentence: string) => boolean;
+}
+
+/** Services that were taken off and haven't come back. One that shares its subject with a service that stays can't be told apart. */
+export function leftOut(p: Proposal): LeftOut[] {
+  const kept = p.programs.flatMap((pr) => coreNames(pr.name));
+  return termsOf(p).flatMap((term) => {
+    if (term.kind !== "left_out") return [];
+    const own = coreNames(term.text ?? "").filter((n) => !kept.some((k) => k.includes(n)));
+    if (!own.length) return [];
+    const re = new RegExp(`\\b(?:${own.map((n) => `${n.replace(/s$/, "").replace(/ /g, "[\\s-]+")}(?:s|es)?`).join("|")})\\b`, "i");
+    return [{ term, name: term.text ?? "", named: (s: string) => re.test(s) }];
+  });
 }
 
 /** The one service a sentence names, or null when it names none or could mean two. */
@@ -107,6 +129,13 @@ export function dropTerms(p: Proposal, match: (t: QuoteTerm) => boolean) {
 // ───────────────────────── Which program is a sentence about ─────────────────────────
 
 const COMMON = new Set("service services program programs plan control management commercial pest pests treatment recurring monthly weekly annual the and for with".split(" "));
+/** What a service is about, without the words every service has: "Fly Light and Drain Service" is "fly light" and "drain". */
+const coreNames = (name: string): string[] =>
+  name
+    .toLowerCase()
+    .split(/\s+(?:and|with)\s+|[&+/,]/)
+    .map((part) => part.split(/[^a-z]+/).filter((w) => w && !COMMON.has(w) && !/^(?:treatments?|quarterly|biweekly|twice|general|visits?|exterior|interior|a|an|of|in|at)$/.test(w)).join(" "))
+    .filter((x) => x.length > 2);
 const nameWords = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !COMMON.has(w));
 
 function mentions(sentence: string, pr: ServiceProgram): number {
@@ -479,7 +508,7 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
         else if (lines.length === 1 && cover.groups) setCoverage(e, null, cover.groups);
         else {
           const each = lines.length === 1 && cover.count ? cover.count : e.quantity * share;
-          if (Number.isInteger(each)) setCoverage(e, each);
+          if (Number.isInteger(each)) setPerVisit(e, each, visitsPerCalendarMonth(pr.frequency));
           else {
             setCoverage(e, null);
             e.servicedFraction = share;
@@ -489,7 +518,7 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
     } else if (period?.every && total) {
       // "All 120 once per month" with two visits a month means 60 at each visit.
       const visits = visitsIn(pr.frequency, period.every);
-      if (visits && visits > 1 && Number.isInteger(visits)) for (const e of lines) setCoverage(e, Math.ceil(e.quantity / visits));
+      if (visits && visits > 1 && Number.isInteger(visits)) for (const e of lines) setPerVisit(e, Math.ceil(e.quantity / visits), visitsPerCalendarMonth(pr.frequency));
     }
   }
 
@@ -624,6 +653,7 @@ export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTe
     if (t) edited(t, { count: after.document.options.contractMonths }, `${before.document.options.contractMonths} months`);
   }
   if (before.property.squareFeet == null && after.property.squareFeet != null) after.terms = after.terms.filter((t) => t.kind !== "site_size");
+  for (const x of before.programs) if (after.programs.length && !after.programs.some((pr) => pr.id === x.id)) addTerm(after, { kind: "left_out", programId: null, state: "excluded", origin: "editor", source: "Taken off by you.", text: x.name });
   const ids = new Set(after.programs.map((x) => x.id));
   after.terms = after.terms.filter((t) => t.programId == null || ids.has(t.programId));
 }

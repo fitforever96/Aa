@@ -262,7 +262,8 @@ export type TermKind =
   | "site_size"
   | "record" // something the service must document or report
   | "instruction" // access, timing or another promise the branch has to keep
-  | "concern"; // activity someone reported, or a finding from an inspection
+  | "concern" // activity someone reported, or a finding from an inspection
+  | "left_out"; // a service that was taken off the quote
 
 export type BillUnit = "visit" | "month" | "project" | "once";
 
@@ -617,16 +618,18 @@ export interface SoldRecord extends QuoteStamp {
   versionId: ID;
 }
 
+/** The internal brief for the branch. Never part of a customer document or a request to Claude. */
 export interface HandoffRecord {
-  /** Quote version and fingerprint the brief was released for. */
-  version: number;
-  key: string;
-  releasedAt: ISODate | null;
-  /** Edits on top of what the quote says. */
-  notes: { access: string; contact: string; open: string[]; done: string[] };
-  /** The kickoff email when it was edited by hand. */
-  email: { subject: string; body: string } | null;
-  history: { version: number; at: ISODate; changes: string[] }[];
+  /** The last release, with the saved copy of the proposal it was made from. */
+  released: SoldRecord | null;
+  /** What the rep filled in, by question. */
+  answers: Record<string, string>;
+  /** Questions the rep added. */
+  extra: { id: ID; text: string }[];
+  /** The kickoff email when it was edited by hand, and what it was written for (emailKey). */
+  email: { subject: string; body: string; key: string } | null;
+  /** Each release, with what was different from the sheet the branch had before (version `since`). */
+  history: { version: number; at: ISODate; changes: string[]; since?: number }[];
 }
 
 export interface Proposal {

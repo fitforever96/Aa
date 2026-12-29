@@ -21,6 +21,9 @@ describe("everyday phrasing is read the same way", () => {
     expect(one("Mosquito treatment June through September.", "cadence")?.frequency).toMatchObject({ kind: "seasonal", seasonalMonths: [6, 7, 8, 9] });
     expect(one("Service every two weeks from May to September.", "cadence")?.frequency).toMatchObject({ kind: "seasonal", seasonalBase: "biweekly", seasonalMonths: [5, 6, 7, 8, 9] });
     expect(one("Activity rose from June to August.", "cadence")).toBeUndefined();
+    expect(one("We open every station on both monthly visits.", "cadence")?.frequency).toEqual({ kind: "twice_monthly" });
+    expect(one("The rest follow at the second monthly visit.", "cadence")).toBeUndefined();
+    expect(one("The agreement covers 12 monthly visits.", "cadence")?.frequency).toEqual({ kind: "monthly" });
     // A name or a plain adjective names no months.
     expect(one("Seasonal Perimeter Treatment", "cadence")).toBeUndefined();
   });

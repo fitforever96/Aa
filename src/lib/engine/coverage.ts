@@ -41,6 +41,17 @@ export function setCoverage(e: EquipmentAllocation, perVisit: number | null, gro
   e.servicedFraction = e.quantity > 0 ? perVisit / e.quantity : 1;
 }
 
+/**
+ * Cover this many at each visit. When the month's last visit takes a smaller rest (60, then the
+ * remaining 40), both sizes are kept, so the time on site matches the promise.
+ */
+export function setPerVisit(e: EquipmentAllocation, each: number, perMonth: number | null): void {
+  const visits = each > 0 ? Math.ceil(e.quantity / each) : 1;
+  const rest = e.quantity - each * (visits - 1);
+  if (perMonth && visits > 1 && visits === perMonth && rest !== each) setCoverage(e, null, [...Array<number>(visits - 1).fill(each), rest]);
+  else setCoverage(e, each);
+}
+
 /** Change how many devices are on site and keep a stated per-visit count (never silently more than the total). */
 export function setQuantity(e: EquipmentAllocation, quantity: number): void {
   e.quantity = quantity;

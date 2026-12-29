@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight, Cloud, CloudOff, MessageSquare, Sparkles } from "lucide-react";
 import { useProposal } from "@/lib/useProposal";
 import { Badge, EmptyState, Page, PageHeader, Spinner } from "@/components/ui";
-import { STATUS_LABEL, STATUS_TONE } from "@/lib/actions";
+import { approvalState, STATUS_LABEL, STATUS_TONE } from "@/lib/actions";
 import { StepCustomer } from "./StepCustomer";
 import { StepServices } from "./StepServices";
 import { StepConditions } from "./StepConditions";
@@ -17,6 +17,9 @@ import { StepPricing } from "./StepPricing";
 import { StepProfitability } from "./StepProfitability";
 import { StepDocument } from "./StepDocument";
 import { StepReview } from "./StepReview";
+import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
+import type { Start } from "@/components/negotiation/useNegotiation";
+import { REFRESH } from "@/lib/negotiation/apply";
 import { Assistant } from "./Assistant";
 import { LiveEstimateBar, LiveEstimatePanel } from "./LiveEstimate";
 import type { StepProps } from "./types";
@@ -31,10 +34,19 @@ export function Workspace() {
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
-  const { proposal, missing, update, replace, pricing, saveState } = useProposal(id);
+  const { proposal, missing, update, replace, adopt, flush, pricing, saveState } = useProposal(id);
   const [step, setStep] = useState(() => known(params.get("step")) ?? -1);
   const [programIdx, setProgramIdx] = useState(0);
   const [assistant, setAssistant] = useState(false);
+  const [talking, setTalking] = useState<{ start?: Start } | null>(null);
+  // The comparison works on the saved quote, so an edit still on its way to storage goes first.
+  const negotiate = (start?: Start) => void flush().then(() => setTalking({ start }));
+  const commit: StepProps["commit"] = async (run) => {
+    await flush();
+    const next = await run();
+    adopt(next);
+    return next;
+  };
   const pos = ORDER.indexOf(step);
   const dir = useRef<"next" | "prev">("next");
   // A checkmark pops in briefly each time an edit finishes saving.
@@ -88,7 +100,7 @@ export function Workspace() {
     );
 
   const pi = Math.min(programIdx, proposal.programs.length - 1);
-  const props: StepProps = { proposal, update, replace, pricing, programIdx: pi, setProgramIdx, goStep };
+  const props: StepProps = { proposal, update, replace, pricing, programIdx: pi, setProgramIdx, goStep, negotiate, commit };
   const r = pricing[pi];
   const showEstimate = step >= 1 && step <= 5;
   const View = [StepCustomer, StepServices, StepConditions, StepEquipment, StepLabor, StepPricing, StepDocument, StepReview, StepProfitability][step];
@@ -100,7 +112,7 @@ export function Workspace() {
         back="/library"
         eyebrow={
           <span className="flex items-center gap-2">
-            <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>
+            {["approved", "sent"].includes(proposal.status) && approvalState(proposal) === "superseded" ? <Badge tone="warn">Needs new approval</Badge> : <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>}
             <span className="flex items-center gap-1 normal-case tracking-normal">
               {saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
               {saveState === "saving" ? "Saving" : saveState === "error" ? "Save failed" : "Saved on device"}
@@ -154,6 +166,23 @@ export function Workspace() {
       </Page>
       {showEstimate && r && <LiveEstimateBar r={r} program={proposal.programs[pi]} />}
       <Assistant open={assistant} onClose={() => setAssistant(false)} {...props} />
+      {talking && (
+        <NegotiationSheet
+          proposal={proposal}
+          start={talking.start}
+          onClose={() => setTalking(null)}
+          onStored={adopt}
+          onWorksheet={
+            step === 8
+              ? undefined
+              : () => {
+                  setTalking(null);
+                  goStep(8);
+                }
+          }
+          onRewrite={() => router.push(`/compose?id=${proposal.id}&q=${encodeURIComponent(REFRESH)}`)}
+        />
+      )}
     </>
   );
 }

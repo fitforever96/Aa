@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { ChevronLeft, Minus, Plus, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Provenance } from "@/lib/types";
 import { dollarsToCents } from "@/lib/engine/money";
@@ -55,13 +55,23 @@ export function SectionTitle({ children, action, className }: { children: ReactN
   );
 }
 
+/** The hint under a field describes it to a screen reader; only the label is its name. */
+const Hint = createContext<string | undefined>(undefined);
+
 export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
+  const id = useId();
   return (
-    <label className={clsx("block", className)}>
-      <span className="field-label">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-[12px] text-ink3">{hint}</span>}
-    </label>
+    <div className={className}>
+      <label className="block">
+        <span className="field-label">{label}</span>
+        <Hint.Provider value={hint ? id : undefined}>{children}</Hint.Provider>
+      </label>
+      {hint && (
+        <span id={id} className="mt-1 block text-[12px] text-ink3">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -86,7 +96,7 @@ function useTyped(value: string, onChange: (v: string) => void) {
 }
 
 export function TypedInput({ value, onChange, className = "input", ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: string; onChange: (v: string) => void }) {
-  return <input {...rest} className={className} {...useTyped(value, onChange)} />;
+  return <input aria-describedby={useContext(Hint)} {...rest} className={className} {...useTyped(value, onChange)} />;
 }
 
 export function TextField({ label, value, onChange, placeholder, hint, type = "text", autoComplete, className, inputMode }: { label: ReactNode; value: string; onChange: (v: string) => void; placeholder?: string; hint?: ReactNode; type?: string; autoComplete?: string; className?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
@@ -112,6 +122,7 @@ export function TextArea({ label, value, onChange, rows = 4, placeholder, hint, 
 export function NumberField({ label, value, onChange, min = 0, max, step = 1, suffix, hint, allowNull, stepper, className, decimal }: { label?: ReactNode; value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; suffix?: string; hint?: ReactNode; allowNull?: boolean; stepper?: boolean; className?: string; decimal?: boolean }) {
   const [raw, setRaw] = useState(value == null ? "" : String(value));
   const focused = useRef(false);
+  const unit = useId();
   useEffect(() => {
     if (!focused.current) setRaw(value == null ? "" : String(value));
   }, [value]);
@@ -137,6 +148,7 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
       )}
       <input
         className={clsx("input num", stepper && "!rounded-none text-center", suffix && "pr-14")}
+        aria-describedby={suffix && !stepper ? unit : undefined}
         inputMode={decimal || step < 1 ? "decimal" : "numeric"}
         value={raw}
         onFocus={() => (focused.current = true)}
@@ -146,7 +158,11 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
         }}
         onChange={(e) => commit(e.target.value)}
       />
-      {suffix && !stepper && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-ink3">{suffix}</span>}
+      {suffix && !stepper && (
+        <span id={unit} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-ink3">
+          {suffix}
+        </span>
+      )}
       {stepper && (
         <button type="button" className="btn-secondary !rounded-l-none !px-3" onClick={() => bump(step)} aria-label="Increase">
           <Plus size={16} />
@@ -171,7 +187,9 @@ export function MoneyField({ label, cents, onChange, hint, placeholder, classNam
   }, [cents]);
   const el = (
     <div className="relative">
-      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3">$</span>
+      <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3">
+        $
+      </span>
       <input
         className="input num pl-7"
         inputMode="decimal"
@@ -240,7 +258,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
       {/* The highlight slides to the selected option. */}
       <span aria-hidden className="seg-thumb absolute bottom-1 left-1 top-1 rounded-lg bg-surface3 shadow-sm" style={{ width: `calc((100% - 8px) / ${options.length})`, transform: `translateX(${Math.max(0, options.findIndex((o) => o.value === value)) * 100}%)` }} />
       {options.map((o) => (
-        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)} className={clsx("relative flex-1 whitespace-nowrap rounded-lg font-semibold transition-colors", size === "sm" ? "px-2 py-1 text-[12px]" : "px-3 py-1.5 text-[13px]", value === o.value ? "text-ink" : "text-ink3 hover:text-ink2")}>
+        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)} className={clsx("relative flex-1 whitespace-nowrap rounded-lg font-semibold transition-colors", size === "sm" ? "px-1.5 py-1 text-[12px]" : "px-1.5 py-1.5 text-[13px]", value === o.value ? "text-ink" : "text-ink3 hover:text-ink2")}>
           {o.label}
         </button>
       ))}
@@ -269,7 +287,7 @@ export function Sheet({ open, onClose, title, children, footer, wide, side, tall
         aria-labelledby={titleId}
         tabIndex={-1}
         style={keyboard ? { marginBottom: keyboard, maxHeight: `calc(100dvh - ${keyboard}px - 8px)` } : undefined}
-        className={clsx("relative flex max-h-[92dvh] w-full animate-sheet flex-col rounded-t-3xl border hairline bg-surface outline-none sm:animate-rise sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg", tall && "h-[92dvh] sm:h-auto", side && "lg:h-full lg:max-h-none lg:max-w-[560px] lg:animate-side lg:rounded-none lg:rounded-l-3xl")}
+        className={clsx("relative flex max-h-[92dvh] w-full animate-sheet flex-col rounded-t-3xl border hairline bg-surface outline-none sm:animate-rise sm:rounded-3xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg", tall && "h-[92dvh] sm:h-auto", side && `lg:h-full lg:max-h-none lg:animate-side lg:rounded-none lg:rounded-l-3xl ${wide ? "lg:max-w-[880px]" : "lg:max-w-[560px]"}`)}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b hairline px-5 py-2.5">
           <div id={titleId} className="min-w-0 text-[16px] font-semibold">

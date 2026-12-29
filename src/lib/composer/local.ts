@@ -6,6 +6,7 @@ import { addTerm, adoptEdits, applyDirections, assumeNoSetup, deviceTag, program
 import { autoProgramName, autoTitle, buildQuickProposal, parseBrief, type BuildDeps } from "../quick/brief";
 import { reconcileStory, upgradeStory } from "../story/ai";
 import { refreshDocument } from "../writer/generate";
+import { quoteFacts, sentenceConflict } from "../quote/match";
 import { compareQuotes } from "./changes";
 import { customerAsk, Sources } from "./facts";
 
@@ -75,7 +76,7 @@ function relative(p: Proposal, lines: string[]): string[] {
     } else if (DROPS.test(line) && p.programs.length > 1 && !/\$|\b(?:charge|fee|price|stations?|traps?|devices?|section|page)\b/i.test(line)) {
       const pr = programNamed(p, line);
       if (!pr) continue;
-      removeProgram(p, pr.id);
+      removeProgram(p, pr.id, { origin: "request", source: line });
       used.push(line);
     }
   }
@@ -125,6 +126,10 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
 /** Standard sections and deal lines follow the quote. Returns the sentences that had to go. */
 export function settleText(base: Proposal, p: Proposal, deps: BuildDeps, guarantee: "include" | "exclude" | "keep" = "keep", mentioned?: Set<number>): string[] {
   p.document.sections = refreshDocument(base, p, context(deps), guarantee);
+  // A name that says something the quote no longer does is replaced by the plain one.
+  const q = quoteFacts(p, mentioned);
+  for (const pr of p.programs) if (sentenceConflict(q, pr.name)) pr.name = autoProgramName(p, pr);
+  if (sentenceConflict(q, p.title)) p.title = autoTitle(p);
   if (!p.story) return [];
   const sections = p.document.sections.filter((s) => s.enabled);
   const r = reconcileStory(upgradeStory(p.story, p, sections), p, sections, mentioned);

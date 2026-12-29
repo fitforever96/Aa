@@ -168,7 +168,7 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
     case "heading":
       return (
         <View minPresenceAhead={120} style={{ marginTop: z(6), marginBottom: z(10) }}>
-          <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(compact ? 15 : 23), color: K.ink, textTransform: b.accent ? "none" : "uppercase", lineHeight: 1.1 }}>{b.title}</Text>
+          <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(compact ? 15 : 23), color: K.ink, textTransform: m.blocks.some((x) => x.kind === "heading" && x.accent) ? "none" : "uppercase", lineHeight: 1.1 }}>{b.title}</Text>
           {!!b.accent && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(23), color: K.red, lineHeight: 1.1 }}>{b.accent}</Text>}
           {!!b.lead && <Text style={{ fontSize: z(8.8), color: K.ink3, marginTop: 5, lineHeight: 1.45 }}>{b.lead}</Text>}
         </View>

@@ -4,7 +4,7 @@ import { frequencyLabel, termMonthsOf } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { priceProposal, type ProgramPricingResult } from "../engine/pricing";
 import { nowISO, uid } from "../ids";
-import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, termsForProgram, termsOf, writeTerms } from "./ledger";
+import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, termsForProgram, termsOf, writeTerms } from "./ledger";
 
 /** Devices of one type at a site, added together whatever line they are on. */
 export interface Route {
@@ -138,6 +138,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
 
   // Whole-quote facts.
   const all = termsOf(p);
+  const off = leftOut(p);
   const shared: Understood[] = [];
   const add = (t: QuoteTerm, label: string, detail: string, over: Partial<Understood> = {}) => shared.push({ id: t.id, programId: null, kind: t.kind, label, detail, state: t.state, source: t.source, origin: t.origin, edit: "none", ...over });
   const months = p.document.options.contractMonths;
@@ -154,6 +155,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     else if (t.kind === "site_size") add(t, "Building size left out", "No square footage appears.");
     else if (t.kind === "record") add(t, "Reporting", t.text ?? "");
     else if (t.kind === "concern") add(t, t.basis === "observed" ? "Inspection finding" : "Reported concern", t.text ?? "");
+    else if (t.kind === "left_out" && off.some((x) => x.term === t)) add(t, `${t.text} taken off`, "The document no longer offers it.");
     else if (t.kind === "price" && t.state === "unknown") add(t, `${money(t.cents ?? 0)} not placed`, "This amount needs a decision before it can be used.");
   }
   if (shared.length) groups.push({ programId: null, name: "Whole proposal", items: shared });
@@ -265,9 +267,8 @@ export type Correction =
   | { edit: "setup"; cents: Cents; state?: "zero" | "waived" | "included" };
 
 /** Change one understood fact. The quote, the ledger and every view follow. */
-export function correct(p: Proposal, item: Understood, c: Correction): void {
+export function correct(p: Proposal, item: Pick<Understood, "programId" | "refId">, c: Correction, by: { origin: TermOrigin; source: string } = { origin: "editor", source: "Corrected by you." }): void {
   const pr = p.programs.find((x) => x.id === item.programId) ?? p.programs[0];
-  const by = { origin: "editor" as const, source: "Corrected by you." };
   const line = pr.equipment.find((e) => e.id === item.refId);
   const device = line ? deviceTag(line) : undefined;
   if (c.edit === "count" && line) {

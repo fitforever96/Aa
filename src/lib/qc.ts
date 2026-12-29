@@ -156,8 +156,10 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   }
   const excl = p.document.sections.find((s) => s.type === "exclusions");
   add({ id: "op_exclusions", group: "operational", label: "Exclusions included", status: excl?.enabled && excl.body.trim() ? "pass" : "warn", detail: excl?.enabled ? "Exclusions section present." : "No enabled exclusions section — confirm customer-specific exclusions." });
-  const missing = results.flatMap((r) => r.estimate.confidence.missing);
-  add({ id: "op_scope", group: "operational", label: "Scope information complete", status: missing.length ? "warn" : "pass", detail: missing.length ? `Missing: ${[...new Set(missing)].join("; ")}` : "Estimate inputs complete." });
+  const missing = [...new Set(results.flatMap((r) => r.estimate.confidence.missing))];
+  // An input for the labor estimate is no gap in a quote whose prices the rep set.
+  const setByRep = results.every((r) => (!r.recurring || r.recurring.locked) && (!r.initial.finalCents || r.initial.locked));
+  add({ id: "op_scope", group: "operational", label: "Scope information complete", status: missing.length && !setByRep ? "warn" : "pass", detail: !missing.length ? "Estimate inputs complete." : setByRep ? `The prices are set by you. Not stated, and only used for the internal labor estimate: ${missing.join("; ")}` : `Missing: ${missing.join("; ")}` });
 
   // ───── Legal & technical ─────
   const gSection = p.document.sections.find((s) => s.type === "triple_guarantee" && s.enabled);
@@ -205,7 +207,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   const inv = p.document.sections.find((s) => s.type === "investment" && s.enabled);
   add({ id: "doc_pricing", group: "document", label: "Pricing table present", status: inv ? "pass" : "fail", detail: inv ? "Investment section enabled." : "Customer proposal has no enabled investment/pricing section." });
   const missingInfo = [!p.customer.name && "customer name", !p.property.name && "property name", !p.property.address.line1 && "site address", !p.customer.contactName && "customer contact"].filter(Boolean) as string[];
-  add({ id: "doc_customer", group: "document", label: "Customer information", status: missingInfo.length > 1 ? "fail" : missingInfo.length ? "warn" : "pass", detail: missingInfo.length ? `Missing: ${missingInfo.join(", ")}` : "Customer, property, address and contact present." });
+  add({ id: "doc_customer", group: "document", label: "Customer information", status: !p.customer.name && !p.property.name ? "fail" : missingInfo.length ? "warn" : "pass", detail: missingInfo.length ? `Not given: ${missingInfo.join(", ")}. The document leaves these out.` : "Customer, property, address and contact present." });
   const empty = p.document.sections.filter((s) => s.enabled && !s.body.trim() && !s.items.length && !["investment", "specialty_services", "portfolio_schedules", "equipment_allocation", "photos", "floor_plans"].includes(s.type));
   add({ id: "doc_empty", group: "document", label: "No empty sections", status: empty.length ? "warn" : "pass", detail: empty.length ? `Empty: ${empty.map((s) => s.headline || s.type).join(", ")}` : "All enabled sections have content." });
   const longParas = texts.filter(({ s }) => s.body.split(/\n\n/).some((para) => para.length > 900));
@@ -226,6 +228,12 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
 /** Only material price, scope and term conflicts and internal details block a customer copy. Everything else is advice. */
 export function exportConflicts(checks: QCCheck[]) {
   return checks.filter((c) => c.status === "fail" && (c.id.startsWith("terms_") || ["doc_internal_leak", "fin_text_prices"].includes(c.id)));
+}
+
+/** Approving, selling and handing over refuse exactly what sending the PDF refuses. */
+export function refuseConflicts(p: Proposal) {
+  const c = exportConflicts(runQC(p))[0];
+  if (c) throw new Error(`Settle this first. ${c.detail}`);
 }
 
 export function qcSummary(checks: QCCheck[]) {

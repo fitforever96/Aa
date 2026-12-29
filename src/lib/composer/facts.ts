@@ -9,7 +9,7 @@ import { formatMoney } from "../engine/money";
 import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZones } from "../factories";
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
-import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, DEVICE_IDS, deviceNoun, deviceTag, dropTerms, isOneTimeJob, termsOf, writeTerms } from "../quote/ledger";
+import { assumeNoSetup, addTerm, applyDirections, coverageOfFact, DEVICE_IDS, deviceNoun, deviceTag, dropTerms, isOneTimeJob, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import { factsOf, readFacts, splitEvidence, splitSentences, type DeviceKey, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 
@@ -44,7 +44,7 @@ export interface FactsResult {
 // ───────────────────────── Proposal → facts ─────────────────────────
 
 const KIND_OF: Record<DeviceKey, FactsT["devices"][number]["kind"]> = { station: "exterior_bait_station", tin_cat: "tin_cat", fly_light: "insect_light_trap", glue_board: "insect_monitor" };
-const TAG_OF: Partial<Record<FactsT["devices"][number]["kind"], DeviceKey>> = { exterior_bait_station: "station", tin_cat: "tin_cat", insect_light_trap: "fly_light", insect_monitor: "glue_board" };
+export const TAG_OF: Partial<Record<FactsT["devices"][number]["kind"], DeviceKey>> = { exterior_bait_station: "station", tin_cat: "tin_cat", insect_light_trap: "fly_light", insect_monitor: "glue_board" };
 
 type ScheduleFact = Pick<FactsT["programs"][number], "frequency" | "visits" | "months">;
 
@@ -55,7 +55,7 @@ function scheduleFact(f: FrequencySpec): ScheduleFact {
   return { frequency: "visits_per_year", visits: f.customVisitsPerYear ?? Math.round(365 / (f.customIntervalDays || 30)), months: [] };
 }
 
-function scheduleFrom(x: ScheduleFact): FrequencySpec | null {
+export function scheduleFrom(x: ScheduleFact): FrequencySpec | null {
   const n = x.visits;
   let base: FrequencySpec;
   if (x.frequency === "visits_per_month") {
@@ -71,7 +71,7 @@ function scheduleFrom(x: ScheduleFact): FrequencySpec | null {
   return base;
 }
 
-const sameSchedule = (a: FrequencySpec, b: FrequencySpec) => JSON.stringify(scheduleFact(a)) === JSON.stringify(scheduleFact(b));
+export const sameSchedule = (a: FrequencySpec, b: FrequencySpec) => JSON.stringify(scheduleFact(a)) === JSON.stringify(scheduleFact(b));
 
 interface Slot {
   id: string;
@@ -181,7 +181,7 @@ export interface Found {
 }
 
 const POLITE = /^\s*(?:hey|hi|ok(?:ay)?|please|and|also|now|then|so)?[\s,]*(?:can|could|would|will) (?:you|we) (?:please |also |just |maybe )*(?:change|make|add|remove|switch|update|re-?write|include|set|build|create|shorten|lower|raise|drop|delete|put|use|write|revise|correct|adjust|apply|take|move|turn|fix|generate|reduce|increase|give|draft|show|prepare|say|mention|leave|exclude|cut|split|combine|quote|charge|price|bill|go)\b/i;
-const SAME_PRICE = /\b(?:same|current|existing) (?:price|rate|cost|amount)\b|\bfor (?:free|nothing)\b|\bno (?:extra|additional) (?:charge|cost)\b|\bwithout (?:raising|changing|increasing) the price\b|\bat no (?:extra |additional )?(?:charge|cost)\b/i;
+export const SAME_PRICE = /\b(?:same|current|existing) (?:price|rate|cost|amount)\b|\bfor (?:free|nothing)\b|\bno (?:extra|additional) (?:charge|cost)\b|\bwithout (?:raising|changing|increasing) the price\b|\bat no (?:extra |additional )?(?:charge|cost)\b/i;
 const QUESTION = /\?["”'’)\]]*\s*$|^\s*(?:what if|what would|what does|what's|how much|how many|how long|why|could they|can they|would they|is it|are they|should (?:we|i)|do we|does it|compare|calculate|show me)\b/i;
 /** Someone reports what the customer would like. */
 const WANTS = /\b(?:customer|client|prospect|owner|manager|contact|they|he|she)(?:\s+(?:just|also|now|then|already|has|have|is|are|still))*\s+(?:wants?|wanted|asked|asks|asking|would like|wondered|wondering|requested|requests|requesting|hoping|looking|pushing back|came back)\b/i;
@@ -709,8 +709,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     } else if (program) {
       if (p.programs.length < 2) questions.push(`${program.name} is the only service on this proposal. What should replace it?`);
       else {
-        p.programs = p.programs.filter((x) => x !== program);
-        dropTerms(p, (t) => t.programId === program.id);
+        removeProgram(p, program.id, { origin: "request", source: quote });
       }
     } else if (price?.line) {
       const { pricing } = price.program;

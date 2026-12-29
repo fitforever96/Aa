@@ -9,7 +9,7 @@ import { aiCall, AIError } from "../client";
 import { imageFileToDataUrl } from "../images";
 import { readImportFile } from "../import/files";
 import { openQuestion } from "../quote/understood";
-import { acceptedLines } from "../quote/match";
+import { acceptedLines, comparableAmounts } from "../quote/match";
 import { addedLines, currentText, finalizeAIStory, storyFacts, upgradeStory } from "../story/ai";
 import { composeStory } from "../story/compose";
 import { generateDocument } from "../writer/generate";
@@ -102,8 +102,6 @@ export interface TurnResult {
 }
 
 const SUPERSEDED = (): Fault => ({ kind: "cancelled", message: "This proposal changed while the answer was being worked out, so that answer was not used.", action: "Your changes are safe. Retry to run the request on the current version.", requestId: null });
-
-const amountsSaid = (texts: string[]) => new Set(texts.flatMap((t) => [...t.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s?(?:dollars|bucks)\b/gi)].map((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100))));
 
 async function loadDeps(settings: Settings, length: DocLength): Promise<BuildDeps> {
   const [version, catalog, capabilities] = await Promise.all([activeAssumptionVersion(), db().equipment.toArray(), db().capabilities.toArray()]);
@@ -207,7 +205,7 @@ async function claudeTurn(t: ClaudeTurn) {
     lookup: null,
     unreadable: attachments.some((a) => a.kind === "image" || (a.kind === "pdf" && !a.text)),
   };
-  const mentioned = amountsSaid([request, ...said.earlier, ...said.files.map((f) => f.text)]);
+  const words = [request, ...said.earlier, ...said.files.map((f) => f.text)];
 
   let work = t.resume?.turnId === t.turnId && t.resume.stamp === stamp ? t.resume : null;
   if (!work) {
@@ -239,7 +237,7 @@ async function claudeTurn(t: ClaudeTurn) {
     const asked = lengthAsked(request, !!base);
     if (asked) p.document.options.length = asked;
     const guarantee = facts.guarantee;
-    if (base) applied.dropped.push(...settleText(base, p, deps, guarantee, mentioned));
+    if (base) applied.dropped.push(...settleText(base, p, deps, guarantee, comparableAmounts(p, words)));
     else p.document.sections = generateDocument(p, { settings: deps.settings, capabilities: deps.capabilities, includeGuarantee: guarantee === "include" || (guarantee === "keep" && deps.settings.guarantee.includeByDefault), includeReporting: false });
     work = { turnId: t.turnId, stamp, proposal: p, facts: { reply: facts.reply, wording: facts.wording }, assumptions: applied.assumptions, dropped: applied.dropped, questions: applied.questions, lookup, calls };
   }
@@ -262,7 +260,7 @@ async function claudeTurn(t: ClaudeTurn) {
       const r = await aiCall<StoryOutput>("/api/ai/story", { mode: prev ? "revise" : "new", request, transcript: history.slice(-12).map((x) => ({ role: x.role, text: x.text.slice(0, 20_000) })), facts, added: addedLines(p, sections).slice(0, 60).map((x) => x.slice(0, 900)), length: p.document.options.length ?? "two_page", current: prev ? currentText(p, prev) : null, section: null, photos, lookupNotes: work.lookup, attachments: plainFiles(attachments) }, settings, signal);
       if (r.meta) calls.push(r.meta);
       const known = [request, ...said.earlier, ...said.files.map((f) => f.text), work.lookup ?? "", JSON.stringify(facts), ...addedLines(p, sections)];
-      const f = finalizeAIStory(r.data, p, sections, { mode: prev ? "revise" : "new", request, prev, lengthChanged, mentioned, numbers: said.unreadable ? undefined : new Set(known.flatMap(numbersIn)), photos: new Set(photos.map((x) => x.key)) });
+      const f = finalizeAIStory(r.data, p, sections, { mode: prev ? "revise" : "new", request, prev, lengthChanged, mentioned: comparableAmounts(p, words), numbers: said.unreadable ? undefined : new Set(known.flatMap(numbersIn)), photos: new Set(photos.map((x) => x.key)) });
       p.story = f.story;
       dropped.push(...f.removed);
       text = base && compareQuotes(base, p).length ? work.facts.reply : r.data.reply;
@@ -297,7 +295,7 @@ export async function rewriteBlock(opts: { proposalId: ID; blockId: ID; title: s
     throw failed(e);
   }
   if (opts.signal?.aborted) throw new TurnError(fault("cancelled"));
-  const f = finalizeAIStory(r.data, p, sections, { mode: "section", request: opts.instruction, prev, section: opts.blockId, mentioned: amountsSaid(said), numbers: new Set([...said, JSON.stringify(facts), ...added].flatMap(numbersIn)) });
+  const f = finalizeAIStory(r.data, p, sections, { mode: "section", request: opts.instruction, prev, section: opts.blockId, mentioned: comparableAmounts(p, said), numbers: new Set([...said, JSON.stringify(facts), ...added].flatMap(numbersIn)) });
   if (JSON.stringify(f.story.blocks) === JSON.stringify(prev.blocks)) throw new TurnError({ ...fault("invalid"), message: f.removed.length ? "Claude's new wording didn't fit the quote, so the section was left as it was." : "Claude kept this section as it was.", action: f.removed[0] ?? "Say what you want changed, then try again." });
   p.story = f.story;
   const turn: ChatTurn = { id: uid("turn"), role: "assistant", text: r.data.reply.trim() || "Section rewritten.", at: nowISO(), changes: diff(base, p), guards: f.removed, mode: "ai", source: r.meta ? sourceOf([r.meta]) : undefined };

@@ -16,7 +16,6 @@ export const DIRECT_MODEL = "claude-opus-5-5";
 const TASKS = {
   "/api/ai/write": () => import("./tasks/write"),
   "/api/ai/research": () => import("./tasks/research"),
-  "/api/ai/scope-review": () => import("./tasks/scope-review"),
   "/api/ai/command": () => import("./tasks/command"),
   "/api/ai/extract": () => import("./tasks/extract"),
   "/api/ai/recommend": () => import("./tasks/recommend"),
@@ -24,6 +23,7 @@ const TASKS = {
   "/api/ai/compose": () => import("./tasks/compose"),
   "/api/ai/lookup": () => import("./tasks/lookup"),
   "/api/ai/negotiate": () => import("./tasks/negotiate"),
+  "/api/ai/reply": () => import("./tasks/reply"),
 } as const;
 
 export const MASTER_MEMORY_DOC_ID = "doc_master_memory";

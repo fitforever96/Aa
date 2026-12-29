@@ -95,6 +95,17 @@ describe("nothing goes missing between Claude's text and the finished PDF", () =
     expect(ids(withoutBlocks(blocks.map((b) => (b.id === "l" ? { ...b, locked: true } : b)), (b) => b.priority === 3))).toEqual(["h2", "scope", "l", "c"]);
   });
 
+  it("keeps a title whose first paragraph is left out while the next one is still about it", () => {
+    const text = (id: string, t: string) => ({ kind: "paragraph", id, priority: 1, text: t }) as StoryBlock;
+    const name = (id: string, t: string) => ({ kind: "label", id, priority: 1, text: t }) as StoryBlock;
+    const blocks = [name("fly", "Fly light service"), text("f1", "Monthly service keeps the fly lights working."), name("drain", "Drain treatment"), text("d1", "Drains are treated on the monthly visit."), text("d2", "Drains are a common breeding site for small flies."), text("aim", "Orkin assesses, implements and monitors.")];
+    const left = (...gone: string[]) => withoutBlocks(blocks, (b) => gone.includes(b.id!)).map((b) => b.id);
+    expect(left("d1")).toEqual(["fly", "f1", "drain", "d2", "aim"]);
+    // Nothing about drains is left, so the title goes instead of naming the wrong text.
+    expect(left("d1", "d2")).toEqual(["fly", "f1", "aim"]);
+    expect(left("f1")).toEqual(["drain", "d1", "d2", "aim"]);
+  });
+
   it("puts every block in exactly one printed piece, whatever the order", () => {
     const kinds = ["heading", "label", "paragraph", "scope", "twoLists", "schedules"] as const;
     let seed = 7;

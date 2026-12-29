@@ -11,6 +11,7 @@ import { openQuestion, understood, understoodStrip } from "@/lib/quote/understoo
 import { priceProposal } from "@/lib/engine/pricing";
 import { visitsInTerm } from "@/lib/engine/frequency";
 import { coreCheck } from "@/lib/composer/changes";
+import { updateSheet } from "@/lib/profit/sheet";
 import type { Proposal } from "@/lib/types";
 import { A, B, B2, C, D, detail, facts, factsA, factsB, factsC, factsD, nothing, paragraph, price, program, stations, term, words, wordsA, wordsB, wordsC } from "./claude";
 
@@ -197,7 +198,9 @@ describe("what leaves the device", () => {
   it("no internal note, cost, rate or worksheet figure is in any request, for a new proposal or a revision", async () => {
     const p = await build(A, factsA, wordsA);
     p.internalNotes = `${SECRET} floor is $441`;
-    await db().meta.put({ key: `profitability:v1:${p.id}`, value: JSON.stringify({ costs: { wage: SECRET, target: "47.31" } }) });
+    // The branch brief is internal too: its answers, questions and email never go to Claude.
+    p.handoff = { released: null, answers: { branch: SECRET }, extra: [{ id: "q", text: `${SECRET}?` }], email: { subject: SECRET, body: SECRET, key: "x" }, history: [] };
+    await updateSheet(p, (s) => void Object.assign(s.costs, { wage: 773101, target: 47.31, other: [{ id: "x", label: SECRET, cents: 4731, per: "once" }] }));
     await saveProposal(p);
     calls.length = 0;
     await revise(p, "Make the opening warmer", nothing("Warmer.", { wording: "some" }), words([paragraph("Thank you for walking the loading docks with us.")]));
@@ -207,7 +210,7 @@ describe("what leaves the device", () => {
     expect(calls.length).toBeGreaterThanOrEqual(3);
     const sent = JSON.stringify(calls);
     expect(sent).not.toContain(SECRET);
-    for (const word of ["47.31", "laborRate", "rateCents", "MinutesEach", "yieldPerTech", "margin", "commission"]) expect(sent).not.toContain(word);
+    for (const word of ["47.31", "7731", "4731", "laborRate", "rateCents", "MinutesEach", "yieldPerTech", "margin", "commission"]) expect(sent).not.toContain(word);
   });
 
   it("the conversation, the accepted terms and the attached files do reach Claude", async () => {
@@ -296,7 +299,7 @@ describe("revisions change only what was asked", () => {
     const { proposal: q, turn } = await revise(p, "Change the price to $465 per visit", nothing("The price is now $465 per visit.", { prices: [price("per_visit", 465, "$465 per visit", { id: "p0_recurring" })] }));
     expect(calls.map((c) => c.path)).toEqual(["/api/ai/compose"]);
     expect(money(q)).toEqual([[46500, "visit"]]);
-    expect(turn.changes).toEqual(["Exterior Rodent Program · recurring price: $500.00 → $465.00"]);
+    expect(turn.changes).toEqual(["Exterior Rodent Program · recurring price: $500.00 per visit → $465.00 per visit"]);
     expect(q.story?.blocks.filter((b) => b.kind !== "priceStrip")).toEqual(p.story?.blocks.filter((b) => b.kind !== "priceStrip"));
     expect(q.quote).toMatchObject({ version: 2 });
   });

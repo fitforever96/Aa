@@ -3,12 +3,13 @@
 import { Rolling } from "@/components/motion";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { AlertTriangle, Lock, Plus, Trash2, Unlock } from "lucide-react";
+import { AlertTriangle, Lock, Plus, Scale, Trash2, TrendingUp, Unlock } from "lucide-react";
 import clsx from "clsx";
 import { Badge, Callout, Card, MoneyField, NumberField, Row, SectionTitle, Toggle } from "@/components/ui";
 import { formatMoney, laborCents } from "@/lib/engine/money";
 import { explainPricing, relevantHistorical } from "@/lib/engine/explain";
 import { db } from "@/lib/db";
+import { openQuestion } from "@/lib/quote/understood";
 import { uid, nowISO } from "@/lib/ids";
 import type { PricePoint } from "@/lib/engine/pricing";
 import type { PriceOverride } from "@/lib/types";
@@ -79,7 +80,16 @@ export function StepPricing(props: StepProps) {
   return (
     <div className="space-y-5">
       <ProgramTabs {...props} allowAdd={false} />
-      <button className="btn-secondary btn-sm" onClick={() => props.goStep(8)}>Profitability · Internal worksheet</button>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-secondary !py-2.5 text-[13.5px]" onClick={() => props.goStep(8)}>
+          <TrendingUp size={16} /> Check profitability
+        </button>
+        {!openQuestion(p)?.blocking && (
+          <button className="btn-secondary !py-2.5 text-[13.5px]" onClick={() => props.negotiate()}>
+            <Scale size={16} /> Negotiate
+          </button>
+        )}
+      </div>
       {r.advisories.map((a, i) => (
         <Callout key={i} tone="warn" title={<span className="flex items-center gap-1.5"><AlertTriangle size={14} /> Internal advisory</span>}>
           {a}

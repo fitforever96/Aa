@@ -8,13 +8,13 @@ import { uid } from "../ids";
 import { sentences } from "../pdf/condense";
 import { blockTexts, quoteFacts, sentenceConflict, type QuoteFacts } from "../quote/match";
 import { termsOf } from "../quote/ledger";
-import { reasonFor } from "../writer/plan";
+import { reasonFor, summaryFor } from "../writer/plan";
 import { rotationCheck } from "../writer/rationale";
 import { concernSentence, concernsOf, feesNote, saleExclusions, scopeOf } from "../writer/scope";
 import { saidIn, similarity } from "../writer/text";
 import { forbiddenPromise } from "../writer/promises";
-import { appLines, closingBlocks, isAppBlock, prose, scopeBlock, scopeHeading, type CardText } from "./blocks";
-import { withoutBlocks } from "./flow";
+import { appLines, closingBlocks, isAppBlock, prose, refreshStory, scopeBlock, scopeHeading, type CardText } from "./blocks";
+import { idleLabels, withoutBlocks } from "./flow";
 import { heroFor, heroStats } from "./hero";
 
 // ───────────────────────── What Claude is given ─────────────────────────
@@ -135,6 +135,8 @@ export interface Finalized {
 
 const REMOVES = /\b(?:remove|delete|drop|take (?:out|off)|leave out|cut|shorten|shorter|condense|trim|tighten|start over|redo|from scratch|re-?write (?:it|this|the (?:whole|entire|proposal|document))|less (?:text|detail)|too long|simplif\w*|(?:one|1|two|2)[- ]pages?)\b/i;
 
+/** Starts by pointing at the sentence before it. */
+const REFERS_BACK = /^(?:they|it|its|their|these|those|this|that|both|each of (?:them|these)|as a result|because of (?:this|that)|for (?:this|that) reason)\b/i;
 const RULES_OUT = /\b(?:no|not|excluded?|without)\b/i;
 
 /** Checks every sentence against the quote. What doesn't fit is left out and reported, never quietly changed. */
@@ -193,21 +195,47 @@ class Checker {
   /** One short piece: a title, a label, a stat. */
   line = (s: string): string => (s.trim() && this.ok(s) ? s.trim() : "");
 
-  /** Running text, sentence by sentence. Repeats are dropped. */
-  text = (t: string): string =>
-    sentences(t)
-      .filter((s) => {
-        if (!this.ok(s)) return false;
-        const long = s.split(/\s+/).length >= 6;
-        // The document has one list of what is not included.
-        if (RULES_OUT.test(s) && saidIn(s, this.excluded) >= 0.6) return false;
-        if (long && this.said.some((x) => similarity(x, s) >= 0.8)) return false;
-        if (long) this.said.push(s);
-        return true;
-      })
-      .join(" ");
+  /** Running text, sentence by sentence. Repeats are dropped, and so is what is left of a passage that mostly had to go. */
+  text = (t: string): string => {
+    const all = sentences(t);
+    let cut = 0;
+    let after = false;
+    const kept = all.filter((s) => {
+      // "They hold mice" means nothing once the sentence about the traps is gone.
+      const dangling = after && REFERS_BACK.test(s);
+      if (dangling || !this.ok(s)) {
+        if (dangling) this.reject(s, "it continued a sentence that was left out.");
+        cut++;
+        return !(after = true);
+      }
+      after = false;
+      const long = s.split(/\s+/).length >= 6;
+      // The document has one list of what is not included.
+      if (RULES_OUT.test(s) && saidIn(s, this.excluded) >= 0.6) return false;
+      if (long && this.said.some((x) => similarity(x, s) >= 0.8)) return false;
+      if (long) this.said.push(s);
+      return true;
+    });
+    if (all.length > 2 && cut > kept.length) {
+      kept.forEach((s) => this.reject(s, "the rest of the passage no longer applies."));
+      return "";
+    }
+    return kept.join(" ");
+  };
 
-  items = (xs: { title: string; body: string }[]) => xs.map((i) => ({ title: this.line(i.title), body: this.text(i.body) })).filter((i) => i.title && (i.body || i.title.split(/\s+/).length > 2));
+  /** The words above and below the site name. The tagline is a row of short phrases, so one can go without the others. */
+  hero(h: Pick<Story["hero"], "eyebrow" | "subtitle" | "tagline">, base: Story["hero"]): Story["hero"] {
+    const said = h.tagline.split("|").map((x) => x.trim()).filter(Boolean);
+    const kept = said.map(this.line).filter(Boolean);
+    return { ...base, eyebrow: this.line(h.eyebrow).toUpperCase() || base.eyebrow, subtitle: this.line(h.subtitle) || base.subtitle, tagline: kept.length > 1 || kept.length === said.length ? kept.join("  |  ") || base.tagline : base.tagline };
+  }
+
+  /** A point keeps its place only with its explanation. One that never had any can stand alone. */
+  items = (xs: { title: string; body: string }[]) =>
+    xs
+      .map((i) => ({ title: this.line(i.title), body: this.text(i.body), alone: !i.body.trim() && i.title.trim().split(/\s+/).length > 2 }))
+      .filter((i) => i.title && (i.body || i.alone))
+      .map(({ title, body }) => ({ title, body }));
 
   block(b: BlockOutT): StoryBlock | null {
     if (b.kind === "keep" || b.kind === "scope") return null;
@@ -262,6 +290,8 @@ function repeatsBar(b: BlockOutT, p: Proposal): boolean {
   return b.stats.filter((s) => bar.has(plain(s.value))).length > b.stats.length / 2;
 }
 
+/** Stands in for the scope while the order of the blocks is worked out. */
+const SCOPE_SPOT: StoryBlock = { kind: "scope", role: "scope", priority: 1, cards: [] };
 const isScope = (b: StoryBlock | undefined): b is Extract<StoryBlock, { kind: "scope" }> => b?.kind === "scope";
 
 /**
@@ -297,15 +327,12 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
     return { story: { ...opt.prev, source: "ai", updatedAt: new Date().toISOString(), blocks: opt.prev.blocks.map((b) => (b.id === id ? { ...next, id, priority: target.priority, ...(target.role ? { role: target.role } : {}) } : b)) }, removed: check.removed };
   }
 
-  const body: (StoryBlock | "scope")[] = [];
+  let body: (StoryBlock | "scope")[] = [];
   const used = new Set<string>();
+  /** New blocks with nothing usable in them. They hold their place until it is clear which labels go with them. */
+  const empty = new Set<StoryBlock>();
   // Asked for by the rep, a second set of figures stays.
   const wantsFigures = /\b(?:at a glance|stats|figures|numbers)\b/i.test(opt.request);
-  /** A label goes with the block it was written for. */
-  const skipped = () => {
-    const last = body.at(-1);
-    if (last && last !== "scope" && last.kind === "label" && !last.locked) body.pop();
-  };
   for (const raw of out.blocks) {
     if (raw.kind === "scope" || (raw.kind === "keep" && raw.id === "scope")) {
       if (raw.kind === "scope" && !oldScope?.locked) setCards(raw);
@@ -323,12 +350,17 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
     }
     const b = !was && !wantsFigures && repeatsBar(raw, p) ? null : check.block(raw);
     if (!b) {
-      if (!was) skipped(); // nothing usable in it; an old block is put back below
+      if (was) continue; // the old block is put back below
+      const spot = raw as unknown as StoryBlock;
+      empty.add(spot);
+      body.push(spot);
       continue;
     }
     if (was) used.add(was.id!);
     body.push({ ...b, id: was?.id ?? uid("blk"), ...(was?.role ? { role: was.role } : {}) });
   }
+  const idle = idleLabels(body.map((b) => (b === "scope" ? SCOPE_SPOT : b)), (b) => empty.has(b));
+  body = body.filter((b) => b === "scope" || (!empty.has(b) && !idle.has(b)));
 
   // Blocks Claude left out come back unless the request was to cut something.
   if (opt.mode === "revise") {
@@ -357,10 +389,9 @@ export function finalizeAIStory(out: StoryOutput, p: Proposal, sections: Proposa
   ensureSituation(blocks, p);
   ensureReasons(blocks, p);
 
-  const base = heroFor(p);
   return {
     story: {
-      hero: { ...base, eyebrow: check.line(out.hero.eyebrow).toUpperCase() || base.eyebrow, subtitle: check.line(out.hero.subtitle) || base.subtitle, tagline: check.line(out.hero.tagline) || base.tagline },
+      hero: check.hero(out.hero, heroFor(p)),
       blocks: withoutBlocks([...blocks, ...closingBlocks(p, sections)]),
       source: "ai",
       updatedAt: new Date().toISOString(),
@@ -392,22 +423,26 @@ export function upgradeStory(story: Story, p: Proposal, sections: ProposalSectio
 /**
  * After the quote changed without new wording: take out sentences that are no longer true and say
  * which. Locked blocks stay as they are; the check under Matches your instructions points at them.
+ * What comes back is the document as it is shown, so what is saved and what is read are the same.
  */
 export function reconcileStory(story: Story, p: Proposal, sections: ProposalSection[], mentioned?: Set<number>): Finalized {
   const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story }, appLines(p, sections));
   const emptied = new Set<StoryBlock>();
   const all = story.blocks.map((b): StoryBlock => {
     if (b.locked) return b;
-    if (b.kind === "scope") return { ...b, cards: b.cards.map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: (c.extra ?? []).map(check.text).filter(Boolean) })) };
+    if (b.kind === "scope") return { ...b, cards: b.cards.filter((c) => !c.programId || p.programs.some((x) => x.id === c.programId)).map((c) => ({ ...c, title: check.line(c.title) || (p.programs.find((x) => x.id === c.programId)?.name ?? c.title), extra: (c.extra ?? []).map(check.text).filter(Boolean) })) };
     const out = isAppBlock(b) ? null : toOut(b, p);
     if (!out) return b;
     const next = check.block(out);
     if (!next) emptied.add(b);
     return next ? { ...next, id: b.id, priority: b.priority, ...(b.role ? { role: b.role } : {}) } : b;
   });
+  // An opening with nothing left to say is written again from the quote.
+  const lead = all.findIndex((b) => b.kind === "paragraph");
+  if (lead >= 0 && emptied.delete(all[lead])) all[lead] = { ...all[lead], text: summaryFor(p) } as StoryBlock;
   const blocks = withoutBlocks(all, (b) => emptied.has(b));
   ensureReasons(blocks, p);
-  return { story: { ...story, blocks }, removed: check.removed };
+  return { story: refreshStory({ ...story, hero: check.hero(story.hero, heroFor(p)), blocks }, p, sections), removed: check.removed };
 }
 
 /** The reported concern is always in the document, in the words it was given. */

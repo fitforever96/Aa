@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { changedFacts, checkJob, checkPdf, checkStory, factsOf } from "./checks.mjs";
+import { DEAL } from "./deal.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
 import { writeReport } from "./report.mjs";
@@ -76,12 +77,24 @@ async function open(device) {
   const browser = await browserFor(device);
   const ctx = await browser.newContext({ ...(device === "phone" ? devices["iPhone 14"] : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }), acceptDownloads: true });
   const page = await ctx.newPage();
-  await ctx.addInitScript(() => sessionStorage.setItem("ops-intro-seen", "1"));
+  await ctx.addInitScript(() => {
+    sessionStorage.setItem("ops-intro-seen", "1");
+    // Safari's engine won't let a test read the clipboard, so keep a note of what the app put there.
+    const write = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+    if (write) navigator.clipboard.writeText = (t) => ((window.__copied = t), write(t).catch(() => {}));
+  });
   // `expected` is on only while a failure is being caused on purpose.
-  const s = { ctx, page, calls: [], pings: [], errors: [], pending: [], expected: false };
+  const s = { ctx, page, calls: [], pings: [], errors: [], preloads: new Set(), pending: [], expected: false };
+  // Safari's engine reports a page preload that was cut off by moving to another page as an access error.
+  // Those files are requested again at the end: only one that really can't be opened is an error.
+  const problem = (text) => {
+    const cut = text.match(/\/(localhost:\d+\/\S+__next\.\S+\.txt\?_rsc=\S+) due to access control checks/)?.[1];
+    if (cut) s.preloads.add(`http://${cut}`);
+    else s.errors.push(clean(text).slice(0, 300));
+  };
   page.on("dialog", (d) => void d.accept());
-  page.on("pageerror", (e) => s.errors.push(clean(e.message).slice(0, 300)));
-  page.on("console", (m) => m.type() === "error" && !s.expected && !/status of 401/.test(m.text()) && s.errors.push(clean(m.text()).slice(0, 300)));
+  page.on("pageerror", (e) => problem(e.message));
+  page.on("console", (m) => m.type() === "error" && !s.expected && !/status of 401/.test(m.text()) && problem(m.text()));
   page.on("response", (r) => {
     if (!r.url().startsWith(API) || r.request().method() === "OPTIONS") return;
     // The app also asks, for free, whether its key still works. That is not a reply from Claude.
@@ -93,11 +106,27 @@ async function open(device) {
   return s;
 }
 
-/** Evidence that a real reply came back: who answered, its request ID, model and token counts. Never the content. */
+/** Claude's own words, from a reply that arrives whole or in pieces. */
+function answerIn(body) {
+  try {
+    if (!/^\s*\{/.test(body)) return body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)).delta?.text ?? "").join("");
+    return JSON.parse(body).content.map((c) => c.text ?? "").join("");
+  } catch {
+    return "";
+  }
+}
+
+/** Evidence that a real reply came back: who answered, its request ID, model and token counts. */
 async function recordCall(s, r) {
   const call = { at: new Date().toISOString(), path: new URL(r.url()).pathname, status: r.status(), requestId: r.headers()["request-id"] ?? null };
   s.calls.push(call);
-  try { call.model = JSON.parse(r.request().postData() ?? "{}").model; } catch { /* not JSON */ }
+  try {
+    const sent = JSON.parse(r.request().postData() ?? "{}");
+    call.model = sent.model;
+    // Only the words of the request, to check that nothing private is in them.
+    const parts = (sent.messages ?? []).flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text").map((b) => b.text)));
+    Object.defineProperty(call, "sent", { value: parts.join("\n"), enumerable: false });
+  } catch { /* not JSON */ }
   try {
     const tls = await r.securityDetails();
     if (tls) call.certificate = `${tls.subjectName ?? ""} issued by ${tls.issuer ?? ""}`.trim();
@@ -110,6 +139,8 @@ async function recordCall(s, r) {
     call.stop = [...body.matchAll(/"stop_reason":\s*"([^"]+)"/g)].at(-1)?.[1] ?? null;
     call.inputTokens = num("input_tokens") + num("cache_read_input_tokens") + num("cache_creation_input_tokens");
     call.outputTokens = num("output_tokens");
+    // Fictional test customers only. Kept next to the report, to compare what Claude wrote with what was printed.
+    Object.defineProperty(call, "answer", { value: clean(answerIn(body)), enumerable: false });
     if (call.status >= 400) call.error = clean(body.match(/"message":\s*"([^"]+)"/)?.[1] ?? "").slice(0, 200);
   } catch { /* some browsers drop a streamed body once the page has read it */ }
 }
@@ -235,6 +266,11 @@ async function reply(page, before) {
   return { fault: `No answer after ${Math.round(WAIT / 1000)} seconds.` };
 }
 
+/** Turns the pages of a downloaded PDF into pictures, so a person can look at them. */
+function picture(file, name) {
+  try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
+}
+
 /** Downloads the PDF exactly as a rep would, then reads it back. */
 async function getPdf(s, name) {
   const { page } = s;
@@ -253,11 +289,13 @@ async function getPdf(s, name) {
   const file = join(OUT, `${name}.pdf`);
   await d.saveAs(file);
   const pdf = await readPdf(file);
-  try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
+  picture(file, name);
   return { file: `${name}.pdf`, suggested: d.suggestedFilename(), ...pdf };
 }
 
 const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
+/** What the steps in deal.mjs need from here. */
+const kit = { pass, jobOf, table, shot, go, settled, reply, picture, OUT, WAIT, usesClaude };
 
 async function doTurn(s, sc, turn, memo) {
   const { page } = s;
@@ -312,7 +350,11 @@ async function doTurn(s, sc, turn, memo) {
     } else if (turn.offlineRetry) {
       r.checks.push(...(await offlineRetry(s, name, before)));
       memo.job = await jobOf(page);
+    } else if (turn.deal) {
+      r.checks.push(...(await DEAL[turn.deal](s, name, memo, turn, kit)));
+      memo.job = await jobOf(page);
     }
+    if (turn.document === false) return r;
     r.checks.push(...checkJob(memo.job, expect));
     if (turn.keepsFacts) {
       const allowed = Array.isArray(turn.keepsFacts) ? turn.keepsFacts : [];
@@ -346,7 +388,8 @@ async function doTurn(s, sc, turn, memo) {
   } finally {
     await Promise.allSettled(s.pending);
     r.calls = s.calls.slice(from);
-    if (turn.say && usesClaude) {
+    r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
+    if ((turn.say || turn.asksClaude) && usesClaude) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : "Claude answered: HTTP 200 with a request ID", good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
@@ -494,8 +537,12 @@ async function scenario(key) {
     out.turns.push({ id: `${key}!`, name: "Setup", checks: [pass("setup", "The scenario could start", false, e.message.split("\n")[0])], calls: [] });
     await shot(s, `${key}-stopped`, false);
   } finally {
+    for (const url of s.preloads) {
+      const status = await fetch(url).then((r) => r.status, () => 0);
+      if (status !== 200) s.errors.push(`${url} answered ${status}`);
+    }
     out.errors = [...new Set(s.errors)];
-    out.turns.push({ id: `${key}9`, name: "Browser console", checks: [pass("console", "No errors in the browser console", !out.errors.length, out.errors.join(" | "))], calls: [] });
+    out.turns.push({ id: `${key}9`, name: "Browser console", checks: [pass("console", "No errors in the browser console", !out.errors.length, out.errors.join(" | ") || (s.preloads.size ? `${s.preloads.size} page preloads were cut off by moving to another page. Each of those files opens normally.` : ""))], calls: [] });
     await s.ctx.close();
   }
 }

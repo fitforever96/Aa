@@ -96,7 +96,17 @@ export function useProposal(id: string | null) {
     [flush],
   );
 
+  /** Show what another part of the app has already saved, such as an applied change or an undo. */
+  const adopt = useCallback((next: Proposal) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current = null;
+    stamp.current = next.quote;
+    setProposal(next);
+    setSaveState("saved");
+  }, []);
+
   const pricing: ProgramPricingResult[] = useMemo(() => (proposal ? priceProposal(proposal) : []), [proposal]);
 
-  return { proposal, missing, update, replace, flush, saveState, pricing };
+  return { proposal, missing, update, replace, adopt, flush, saveState, pricing };
 }

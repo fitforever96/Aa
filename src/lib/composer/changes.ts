@@ -41,7 +41,7 @@ function fields(p: Proposal): Map<string, { group: ChangeGroup; label: string; v
   for (const c of chargesOf(p)) {
     const name = p.programs.find((x) => x.id === c.programId)?.name;
     const label = c.phase === "recurring" ? `${name} · recurring price` : c.phase === "initial" ? `${name} · ${c.unit === "project" ? "project total" : "initial service"}` : c.shared ? c.label : c.phase === "equipment" ? `${name} · equipment` : c.label;
-    set(`price:${c.lineId ?? `${c.programId}:${c.phase}`}`, "price", label, `${formatMoney(c.cents)}${c.unit === "month" ? ` ${UNIT_LABEL.month}` : ""}`);
+    set(`price:${c.lineId ?? `${c.programId}:${c.phase}`}`, "price", label, `${formatMoney(c.cents)}${c.unit === "visit" || c.unit === "month" ? ` ${UNIT_LABEL[c.unit]}` : ""}`);
   }
   set("fees", "terms", "Fees", feesNote(p));
   set("excluded", "terms", "Not included", saleExclusions(p).join(" "));

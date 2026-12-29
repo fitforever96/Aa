@@ -1,10 +1,11 @@
 import type { FrequencySpec, ID, Proposal, QuoteTerm, ServiceProgram, StoryBlock } from "../types";
-import { visitsPerCalendarMonth } from "../engine/coverage";
+import { countWord, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
+import { profitOf } from "../engine/profit";
 import { chargesOf, UNIT_LABEL, type Charge } from "./charges";
 import { hashOf } from "./key";
-import { coverageConflict, deviceNoun, termsOf } from "./ledger";
+import { coverageConflict, deviceNoun, leftOut, termsOf, type LeftOut } from "./ledger";
 import { readFacts, splitSentences, type Fact, type FactOf } from "./read";
 import { routesOf, type Route } from "./understood";
 import { storyOf } from "../story/resolve";
@@ -56,6 +57,7 @@ export interface MatchReport {
 
 const NEG = /\b(?:no|not|never|without|excluded?|excludes|exclusions?|outside (?:the )?scope|separately|separate written|instead of|rather than|isn't|aren't|won't|doesn't|don't|cannot)\b/i;
 const COMPARES = /\bbetween (?:weekly|monthly|quarterly|annual|scheduled|two-week) (?:services?|visits?|checks?|inspections?)\b|\b(?:rather than|instead of|unlike|than|if|when|until|unless|only when|would|could|versus|compared)\b/i;
+const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = (n: number) => n.toLocaleString("en-US");
 const clip = (s: string, n = 180) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
@@ -83,23 +85,34 @@ export interface QuoteFacts {
   charges: Charge[];
   /** Amounts a comparison may mention because the rep gave them. */
   mentioned: Set<number>;
+  totals: () => Set<number>;
   allOnce: boolean;
   noInterior: boolean;
   noSize: boolean;
+  /** Devices or apartments take turns, so some of them wait for a later visit. */
+  rotates: boolean;
+  leftOut: LeftOut[];
+  /** What the site reported, which may name the subject of a service that was taken off. */
+  concerns: string[];
   /** Everything the rep wrote. */
   asked: string;
   source: (kind: QuoteTerm["kind"]) => string;
 }
 
 export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): QuoteFacts {
+  let totals: Set<number> | null = null;
   return {
     p,
     programs: p.programs.map((pr) => ({ pr, once: pr.chargeType === "one_time", routes: routesOf(pr) })),
     charges: chargesOf(p),
     mentioned,
+    totals: () => (totals ??= totalsOf(p)),
     allOnce: p.programs.every((pr) => pr.chargeType === "one_time"),
     noInterior: termsOf(p).some((t) => t.kind === "interior"),
     noSize: termsOf(p).some((t) => t.kind === "site_size"),
+    rotates: p.programs.some((pr) => !!pr.apartmentsPerVisit || routesOf(pr).some((r) => r.coverage.rotates)),
+    leftOut: leftOut(p),
+    concerns: termsOf(p).filter((t) => t.kind === "concern" && t.text).map((t) => t.text!),
     asked: [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => `${t.source} ${t.text ?? ""}`)].join("\n"),
     source: (kind) => termsOf(p).find((t) => t.kind === kind)?.source ?? "",
   };
@@ -107,10 +120,26 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
 
 type Conflict = Omit<Finding, "id" | "severity" | "where" | "found" | "sentence"> & { severity?: Finding["severity"]; kind: string };
 
-const LEAK = /\b(?:profit(?:ability)?|margins?|commissions?|labou?r (?:cost|hours?|rate|minutes?)|loaded (?:cost|rate)|mark-?up|our cost|cost basis|internal (?:notes?|use only|costs?)|target price|floor price|walk-?away|technician[- ](?:hours?|min(?:ute)?s?)|minutes? per (?:station|device|unit|apartment)|per[- ]door|negotiat\w+|worksheet|hourly (?:rate|yield))\b|\$\s?[\d,.]+\s*(?:\/|per|an)\s*(?:hour|hr)\b/i;
+export const LEAK = /\b(?:profit(?:ability)?|margins?|commissions?|labou?r (?:cost|hours?|rate|minutes?)|loaded (?:cost|rate)|mark-?up|our cost|cost basis|internal (?:notes?|use only|costs?)|target price|floor price|walk-?away|technician[- ](?:hours?|min(?:ute)?s?)|minutes? per (?:station|device|unit|apartment)|per[- ]door|negotiat\w+|worksheet|hourly (?:rate|yield))\b|\$\s?[\d,.]+\s*(?:\/|per|an)\s*(?:hour|hr)\b/i;
 const INTERIOR = /\b(?:interior|indoor)\s+(?:rodent\s+|pest\s+)?(?:service|devices?|traps?|trapping|monitor\w*|inspections?|treatments?|stations?)\b|\btin\s?cats?\b/i;
 const REPEATS = /\b(?:monthly|weekly|biweekly|quarterly|annual(?:ly)?|recurring|ongoing|(?:each|every|per|scheduled|follow[- ]?up|next|between)\s+(?:service\s+)?visits?|routine (?:service|visits?)|every (?:month|week|quarter)|each month)\b/i;
 const INSTALLS = /\b(?:install(?:s|ing|ation)?|will be installed|place new|new stations|add new)\b/i;
+/** Devices taking turns between visits. Rotating bait or stock is something else. */
+const TURNS = new RegExp(
+  [
+    String.raw`(?<!\b(?:bait|product|stock|inventory|crop|material) )\brotat(?:e[sd]?|ing|ions?|ional)\b(?! (?:of )?(?:the |your |all |older )?(?:baits?|active|products?|stock|inventory|formulations?|materials?|pallets?|goods|ingredients?))`,
+    String.raw`\balternat(?:e|es|ing) (?:visits?|groups?|halves|stations?|traps?|devices?|routes?)\b`,
+    String.raw`\b(?:groups?|half|halves|sets?|portion|section|share) (?:of )?(?:the |your |all )?(?:[\w-]+ ){0,3}(?:stations?|traps?|devices?|route)\b`,
+    String.raw`\b(?:stations?|traps?|devices?|visit['’]s|scheduled|assigned|both|each|the (?:first|second|third|other|next|same)) groups?\b`,
+    String.raw`\b(?:stations?|traps?|devices?)\b[^.]{0,40}\b(?:in|into|by) (?:the |that |this |each |every |its |their |two |three |four |six )?groups?\b`,
+    String.raw`\bthe (?:other|remaining) (?:half|\d[\d,]*|stations?|traps?|devices?)\b`,
+    String.raw`\b(?:stations?|traps?|devices?) (?:that are |which are )?(?:due|assigned) (?:at|for|on|to) (?:that|each|the|this|every) visit\b`,
+  ].join("|"),
+  "i",
+);
+/** "three services", but not "two services a month". */
+const SERVICES = /\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|1\d) (?:(?:separate|different|distinct|recurring|coordinated|scheduled|pest|ongoing) ){0,2}(?:services|programs)\b(?! (?:a|an|per|each|every|in (?:one|the same) visit)\b)/i;
+const OFFERS = /\b(?:we|our|orkin|technicians?|services?|serviced|treat\w*|clean\w*|inspect\w*|visits?|will|program|includ\w+|monthly|weekly|quarterly|schedule\w*)\b/i;
 const SIZE = /\b\d[\d,]*[\s-]*(?:sq\.?\s?(?:ft|feet)\b\.?|square[\s-]f(?:ee|oo)t)/i;
 
 const visitsInPeriod = (f: FrequencySpec, every: FactOf<"cover_all">["every"]): number | null => {
@@ -141,7 +170,9 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
     if (!Number.isFinite(cents) || cents === 0) continue;
     const hits = q.charges.filter((c) => c.cents === cents);
     if (!hits.length) {
-      if (q.mentioned.has(cents)) continue;
+      // An earlier price may only appear as one: "reduced from $550". Stated as the price it is wrong.
+      const as = scope === "strict" ? null : of("price").find((x) => x.cents === cents);
+      if (q.mentioned.has(cents) && (!as || as.role === "was" || as.role === "discount" || q.totals().has(cents))) continue;
       return { kind: "price", title: "Price that is not on the quote", source: q.source("price"), consequence: `${formatMoney(cents)} is printed but nothing on the quote costs that.`, fixes: ["wording", "manual"] };
     }
     // In the finished PDF the captions of neighbouring prices run together, so only the words right after an amount count.
@@ -159,6 +190,17 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   if (scope === "strict") {
     const every = of("coverage").find((f) => f.all);
     if (!every) return null;
+  }
+
+  // What is no longer part of the deal.
+  if (scope === "all" && !negative) {
+    const gone = q.leftOut.find((x) => x.named(s));
+    // The problem on site can still be named, as long as the sentence doesn't offer the work.
+    if (gone && (OFFERS.test(s) || !q.concerns.some((c) => gone.named(c)))) return { kind: "left_out", title: "A service that was taken off is still described", source: gone.term.source, consequence: `${gone.name} isn’t on the quote. The customer could expect work nobody has priced.`, fixes: ["wording", "manual"] };
+    if (!q.rotates && routes.length > 0 && !q.allOnce && TURNS.test(s)) return { kind: "turns", title: "A rotation is described", source: q.source("coverage"), consequence: `The quote covers ${routes.length === 1 ? `all ${num(routes[0].total)} ${routes[0].short}` : "every device"} at every visit, so nothing takes turns.`, fixes: ["wording", "manual"] };
+    const n = SERVICES.exec(s)?.[1].toLowerCase();
+    const said = n ? (NUMBERS[n] ?? Number(n)) : null;
+    if (said && ![q.programs.length, new Set(q.programs.flatMap((x) => x.pr.services)).size, ...q.programs.map((x) => x.pr.services.length)].includes(said)) return { kind: "count", title: "Number of services doesn't match", source: "", consequence: `The quote has ${q.programs.length === 1 ? "one service" : `${countWord(q.programs.length)} services`}.`, fixes: ["wording", "manual"] };
   }
 
   // How many devices at each visit.
@@ -181,6 +223,8 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
     return { kind: "coverage", title: more ? "More coverage than the quote" : "Coverage doesn't match the quote", source: q.source("coverage") || q.source("cover_all"), consequence: more ? `The price covers ${quoted} at each visit. Promising more adds labor on every visit.` : `The quote covers ${quoted} at each visit.`, fixes: more ? ["wording", "expand", "manual"] : ["wording", "manual"], scope: { device: r.key, perVisit: f.all ? "all" : f.count } };
   }
   for (const f of of("cover_all")) {
+    // "Every station once a month" is less than all of them at each of two visits.
+    if (scope === "all" && !q.rotates && /\bonce (?:a|per|each|every) \w+\b/i.test(s) && q.programs.some((x) => !x.once && x.routes.length && (visitsInPeriod(x.pr.frequency, f.every) ?? 0) > 1.01)) return { kind: "coverage", title: "Coverage doesn't match the quote", source: q.source("coverage") || q.source("cover_all"), consequence: "The quote covers every device at every visit, which is more often than this says.", fixes: ["wording", "manual"] };
     if (f.count && !routes.some((r) => r.total === f.count)) return { kind: "count", title: "Device count doesn't match", source: q.source("devices"), consequence: `The quote has ${routes.map((r) => `${num(r.total)} ${r.noun}`).join(" and ") || "no devices"}.`, fixes: ["wording", "manual"] };
     const bad = q.programs.filter((x) => !x.once && x.routes.length).every((x) => {
       const visits = visitsInPeriod(x.pr.frequency, f.every);
@@ -311,6 +355,8 @@ export function termLabel(t: QuoteTerm): string {
       return "No interior service";
     case "site_size":
       return "Leave out the building size";
+    case "left_out":
+      return `${t.text} taken off`;
     default:
       return t.text ?? "";
   }
@@ -458,7 +504,7 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; mentio
   };
   const text = opts.pdfText?.trim() ? opts.pdfText.replace(/\s+/g, " ") : null;
 
-  const requirements: Requirement[] = termsOf(p).map((t) => {
+  const requirements: Requirement[] = termsOf(p).filter((t) => t.kind !== "left_out" || q.leftOut.some((x) => x.term === t)).map((t) => {
     const bad = jobConflict(q, t);
     if (bad) add({ severity: "fail", title: t.kind === "price" && t.state === "unknown" ? "A price needs a decision" : `Not on the job as you asked: ${termLabel(t).toLowerCase()}`, source: t.source, found: bad.found, consequence: bad.consequence, where: "job", fixes: t.kind === "price" && t.state === "unknown" ? ["answer"] : ["refresh", "manual"], programId: t.programId });
     const doc = text ? inDocument(q, t, text) : "not_checked";
@@ -477,7 +523,9 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; mentio
     void kind;
     add({ severity: severity ?? "fail", ...rest, found: `“${clip(s)}”`, sentence: s, where: "document" });
   };
-  documentSentences(p).forEach((s) => check(s, "all"));
+  // "Keep drains clean" asks something of the customer. It doesn't offer a drain service.
+  const theirs = new Set(storyOf(p).blocks.flatMap((b) => (b.kind === "twoLists" ? b.left.items.flatMap(splitSentences) : [])).concat(p.document.sections.filter((s) => s.type === "customer_responsibilities").flatMap((s) => splitSentences(s.body))));
+  documentSentences(p).forEach((s) => theirs.has(s) && q.leftOut.some((x) => x.named(s)) ? undefined : check(s, "all"));
   if (opts.pdfText?.trim()) pdfSentences(opts.pdfText).forEach((s) => check(s, "strict"));
 
   // Nothing that carries the deal may be left out of the finished pages, whatever the page count.
@@ -511,16 +559,52 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; mentio
 /** Anything here must be settled before the proposal is marked ready, approved, downloaded as final or shared. */
 export const blockers = (r: MatchReport): Finding[] => r.findings.filter((f) => f.severity === "fail");
 
-/** Amounts the rep gave in the conversation or the accepted terms. A comparison may repeat them. */
-export function mentionedAmounts(p: Proposal): Set<number> {
-  const texts = [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => t.source)];
-  return new Set(texts.flatMap((t) => [...t.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s?(?:dollars|bucks)\b/gi)].map((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100))));
+const AMOUNT = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s?(?:dollars|bucks)\b/gi;
+
+/** Totals that follow from the prices on the quote: a month, a year, the whole term. */
+function totalsOf(p: Proposal): Set<number> {
+  const f = profitOf(p, {});
+  const out = new Set<number>([...Object.values(f.sums).map((x) => x.revenue), ...f.revenue.map((l) => l.cents)].filter((x): x is number => !!x));
+  let all: number | null = 0;
+  for (const c of chargesOf(p)) {
+    if (c.phase !== "recurring") continue;
+    const pr = p.programs.find((x) => x.id === c.programId);
+    const visits = pr && visitsPerCalendarMonth(pr.frequency);
+    const month = c.unit === "month" ? c.cents : visits ? c.cents * visits : null;
+    if (month) out.add(month).add(month * 12);
+    all = month == null || all == null ? null : all + month;
+  }
+  if (all) out.add(all).add(all * 12);
+  return out;
 }
+
+/**
+ * Amounts a document may repeat although nothing on the quote costs that: an earlier price the rep
+ * compared with, a discount, or a total that is still right. A price that has been replaced, a
+ * customer's asking price and a cost never count.
+ */
+export function comparableAmounts(p: Proposal, texts: string[]): Set<number> {
+  const totals = totalsOf(p);
+  const out = new Set<number>();
+  for (const t of texts) {
+    const amounts = [...t.matchAll(AMOUNT)].map((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100));
+    if (!amounts.length) continue;
+    const prices = readFacts(t).filter((f): f is FactOf<"price"> => f.kind === "price");
+    for (const cents of amounts) {
+      const said = prices.filter((f) => f.cents === cents);
+      if (totals.has(cents) || !said.length || said.some((f) => f.role === "was" || f.role === "discount")) out.add(cents);
+    }
+  }
+  return out;
+}
+
+/** The same for everything the rep has said in this conversation and accepted since. */
+export const mentionedAmounts = (p: Proposal): Set<number> => comparableAmounts(p, [...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), ...termsOf(p).map((t) => t.source)]);
 
 /** Accepted terms that apply to a program, as short lines for Claude and for the checks. */
 export const acceptedLines = (p: Proposal): string[] =>
   termsOf(p)
-    .filter((t) => t.state !== "unknown")
+    .filter((t) => t.state !== "unknown" && (t.kind !== "left_out" || leftOut(p).some((x) => x.term === t)))
     .map((t) => {
       const pr = p.programs.length > 1 && t.programId ? p.programs.find((x) => x.id === t.programId) : null;
       return `${pr ? `${pr.name}: ` : ""}${termLabel(t)}${t.source ? ` (“${clip(t.source, 160)}”)` : ""}`;

@@ -1,5 +1,8 @@
 import type { Proposal, ServiceProgram } from "@/lib/types";
 import type { ProgramPricingResult } from "@/lib/engine/pricing";
+import type { Start } from "@/components/negotiation/useNegotiation";
+
+export type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
 
 export interface StepProps {
   proposal: Proposal;
@@ -9,6 +12,10 @@ export interface StepProps {
   programIdx: number;
   setProgramIdx: (i: number) => void;
   goStep: (n: number) => void;
+  /** Saves what is on screen, runs a change that stores the proposal itself, and shows the result. */
+  commit: Commit;
+  /** Opens the Negotiation Assistant over the current step. */
+  negotiate: (start?: Start) => void;
 }
 
 export function prog(p: Proposal, i: number): ServiceProgram {

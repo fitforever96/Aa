@@ -13,6 +13,11 @@ import { DocPanel } from "@/components/chat/DocPanel";
 import { ClaudeStatus, claudeNeedsSetup, claudeUp } from "@/components/ClaudeStatus";
 import { EngineMenu, engineWord } from "@/components/chat/EngineMenu";
 import { FaultCard } from "@/components/chat/FaultCard";
+import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
+import type { Start } from "@/components/negotiation/useNegotiation";
+import { ProfitSheet } from "@/components/profit/ProfitSheet";
+import { REFRESH } from "@/lib/negotiation/apply";
+import { movesFromFinding } from "@/lib/negotiation/moves";
 import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
 import { useKeyboardInset } from "@/components/dialog";
 import { Card, PageHeader, Spinner } from "@/components/ui";
@@ -102,6 +107,7 @@ function Composer() {
   const [buildDone, setBuildDone] = useState(false);
   const [lengthPick, setLengthPick] = useState<DocLength | null>(null);
   const [comparing, setComparing] = useState<ChatTurn | null>(null);
+  const [panel, setPanel] = useState<{ kind: "profit" } | { kind: "negotiate"; start?: Start } | null>(null);
   const length: DocLength = proposal?.document.options.length ?? lengthPick ?? settings?.defaults.docLength ?? "two_page";
   const busy = !!working && !working.resolved;
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -300,8 +306,8 @@ function Composer() {
   };
   const negotiate = (f?: Finding, words?: string) => {
     if (!proposal) return;
-    const q = new URLSearchParams({ id: proposal.id, step: "8", negotiate: words ?? f?.source ?? "" });
-    router.push(`/proposal?${q}`);
+    const moves = f ? movesFromFinding(proposal, f) : [];
+    setPanel({ kind: "negotiate", start: moves.length ? { moves, message: f!.sentence } : words ? { message: words, source: "customer" } : undefined });
   };
 
   const title = proposal ? proposal.customer.name || proposal.property.name || proposal.title : "Proposal Engine";
@@ -384,8 +390,21 @@ function Composer() {
             <UnderstoodCard proposal={proposal} busy={busy} onAnswer={ask} />
           </div>
         )}
-        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} engine={engine} onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })} onLength={(l) => void chooseLength(l)} onNegotiate={negotiate} />}
+        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} engine={engine} onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })} onLength={(l) => void chooseLength(l)} onProfit={() => setPanel({ kind: "profit" })} onNegotiate={negotiate} />}
         {proposal && <CompareSheet proposal={proposal} turn={comparing} onClose={() => setComparing(null)} />}
+        {proposal && panel?.kind === "profit" && <ProfitSheet proposal={proposal} onClose={() => setPanel(null)} onNegotiate={() => negotiate()} onQuote={() => router.push(`/proposal?id=${proposal.id}&step=5`)} />}
+        {proposal && panel?.kind === "negotiate" && (
+          <NegotiationSheet
+            proposal={proposal}
+            start={panel.start}
+            onClose={() => setPanel(null)}
+            onWorksheet={() => setPanel({ kind: "profit" })}
+            onRewrite={() => {
+              setPanel(null);
+              void send(newPending(proposal.id, REFRESH, [], false));
+            }}
+          />
+        )}
       </ChatBody>
     </>
   );
