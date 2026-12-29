@@ -1,4 +1,5 @@
 import type { Asset, DesignPlan, ID, Proposal } from "../types";
+import { focusOf, isPlan, mayPrint, picturesIn } from "../pictures";
 import { buildStoryModel, type StoryModel } from "../story/resolve";
 import { pageLimit } from "../pdf/condense";
 import { imageRatio } from "./image";
@@ -23,11 +24,13 @@ export interface Picture {
   src: string;
   ratio: number;
   asset: Asset;
+  /** Plans are shown whole. A photo may be cropped around what matters. */
+  whole: boolean;
+  focus: [number, number];
 }
 /** Pictures that may be printed in this proposal. */
 export function picturesOf(p: Proposal, assets: Asset[]): Map<ID, Picture> {
-  const none = !!p.document.options.show?.noPhotos;
-  return new Map(assets.filter((a) => a.kind === "floor_plan" || (a.kind === "photo" && !none)).map((a) => [a.id, { src: a.dataUrl, ratio: imageRatio(a.dataUrl) ?? 4 / 3, asset: a }]));
+  return new Map(picturesIn(assets).filter((a) => mayPrint(p, a)).map((a) => [a.id, { src: a.dataUrl, ratio: imageRatio(a.dataUrl) ?? 4 / 3, asset: a, whole: isPlan(a), focus: focusOf(p, a) }]));
 }
 
 const wordsIn = (m: StoryModel) => m.blocks.map((b) => JSON.stringify(b)).join(" ").split(/\s+/).length;
@@ -42,10 +45,10 @@ export interface Material {
 /** The pieces of a document, before anyone arranges them. */
 export function materialOf(p: Proposal, assets: Asset[], plan?: DesignPlan | null): Material {
   const pictures = picturesOf(p, assets);
-  const none = !!p.document.options.show?.noPhotos;
-  const chosen = assets.find((a) => a.id === p.document.coverImageAssetId)?.dataUrl;
-  const cover = none ? null : (chosen ?? pictures.get(plan?.coverPhoto ?? "")?.src ?? null);
-  const m = buildStoryModel(p, cover, new Map([...pictures].map(([id, x]) => [id, x.src])));
+  // The rep's choice, then the one set by hand, then Claude's.
+  const chosen = p.document.options.show?.pictures?.cover;
+  const cover = [chosen, p.document.coverImageAssetId, plan?.coverPhoto].map((id) => pictures.get(id ?? "")).find((x) => x && !x.whole) ?? null;
+  const m = buildStoryModel(p, cover?.src ?? null, new Map([...pictures].filter(([id]) => id !== chosen).map(([id, x]) => [id, x.src])), { focus: cover?.focus });
   return { m, units: unitsOf(p, m), limits: limitsOf(p), pictures };
 }
 

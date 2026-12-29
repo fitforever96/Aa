@@ -13,7 +13,7 @@ import type {
   VerifiedCapability,
 } from "./types";
 import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
-import { SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
+import { DEFAULT_EXCLUSIONS, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
 import { PRIVATE_PREFIXES } from "./private";
 
@@ -74,12 +74,26 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
     await d.capabilities.bulkPut(SEED_CAPABILITIES);
     await d.meta.put({ key: "seeded_v1", value: nowISO() });
     await d.meta.put({ key: "seeded_v2", value: nowISO() });
+    await d.meta.put({ key: "seeded_v3", value: nowISO() });
   });
 }
 
 /** v2: master-memory alignment for installs seeded before it existed. Adds missing records; never overwrites user edits except the rejected guarantee notes. */
 async function migrate(d: StudioDB) {
-  if (await d.meta.get("seeded_v2")) return;
+  if (!(await d.meta.get("seeded_v2"))) await alignSeeds(d);
+  // v3: the standard exclusions say the same in fewer words. Lines somebody edited stay as they are.
+  if (!(await d.meta.get("seeded_v3")))
+    await d.transaction("rw", [d.settings, d.meta], async () => {
+      const s = await d.settings.get("settings");
+      if (s && EARLIER_EXCLUSIONS.some((l) => s.defaultExclusions.includes(l))) {
+        const [specialty, repairs, access] = DEFAULT_EXCLUSIONS;
+        const now: Record<string, string> = { [EARLIER_EXCLUSIONS[0]]: specialty, [EARLIER_EXCLUSIONS[1]]: repairs, [EARLIER_EXCLUSIONS[2]]: specialty, [EARLIER_EXCLUSIONS[3]]: access };
+        await d.settings.put({ ...s, defaultExclusions: [...new Set(s.defaultExclusions.map((l) => now[l] ?? l))] });
+      }
+      await d.meta.put({ key: "seeded_v3", value: nowISO() });
+    });
+}
+async function alignSeeds(d: StudioDB) {
   await d.transaction("rw", [d.historical, d.capabilities, d.settings, d.meta], async () => {
     for (const h of SEED_HISTORICAL) if (!(await d.historical.get(h.id))) await d.historical.add(h);
     const tg = await d.capabilities.get("cap_triple_guarantee");
@@ -214,5 +228,7 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
     }
   });
   await d.meta.put({ key: "seeded_v1", value: nowISO() });
+  // A backup from an earlier version brings its earlier standard wording along.
+  await d.meta.delete("seeded_v3");
   return { counts };
 }

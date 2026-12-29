@@ -13,7 +13,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { changedFacts, checkJob, checkNames, checkPdf, checkStory, factsOf } from "./checks.mjs";
+import { changedFacts, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf } from "./checks.mjs";
 import { DEAL } from "./deal.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
@@ -331,6 +331,10 @@ async function doTurn(s, sc, turn, memo) {
   try {
     if (turn.say) {
       const count = before?.chat?.filter((t) => t.role === "assistant").length ?? 0;
+      if (turn.attach) {
+        await page.locator('input[type="file"][multiple]').first().setInputFiles(turn.attach.map((f) => join("scripts/live/pictures", f)));
+        for (const f of turn.attach) await page.getByText(f).first().waitFor({ timeout: 20_000 });
+      }
       await page.getByLabel("Message the proposal engine").fill(turn.say);
       await page.getByRole("button", { name: "Send", exact: true }).click();
       const got = await reply(page, count);
@@ -401,6 +405,7 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
       r.checks.push(...checkPdf(pdf.text, pdf.pages, expect), ...checkStory(memo.job, pdf.text));
       if (turn.names) r.checks.push(...checkNames(memo.job, pdf, turn.names));
+      if (turn.pictures) r.checks.push(...checkPictures(memo.job, (await table(page, "assets")).filter((a) => a.proposalId === memo.job.id && a.kind !== "agreement"), pdf, turn.pictures));
       writeFileSync(join(OUT, `${name}.story.json`), JSON.stringify(memo.job.story, null, 1));
       const hidden = JSON.stringify(pdf.meta) + pdf.suggested;
       r.checks.push(pass("pdf_meta", "File name and properties hold nothing private", !/margin|profit|cost|negotiat|sk-ant/i.test(hidden), pdf.suggested));

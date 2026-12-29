@@ -29,7 +29,10 @@ const SAID: [string, string][] = [
   ["Make page two shorter and put the agreement last", "+agreement"],
   ["Completely different design", "+look"],
   ["No photos", "-photos"],
-  ["use the third picture first", "+look"],
+  // Which picture that is, Claude says by its number.
+  ["use the third picture first", ""],
+  ["use picture 2 on the cover", ""],
+  ["use the third picture first and make it landscape", "+look"],
   ["move the investment up", "+price_first +look"],
   // Totals
   ["No totals", "-total"],

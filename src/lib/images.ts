@@ -1,5 +1,7 @@
 "use client";
 
+import type { PictureMark } from "./types";
+
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
 
@@ -24,4 +26,31 @@ export async function imageFileToDataUrl(file: File, maxDim = 1800): Promise<str
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+const loaded = (src: string) =>
+  new Promise<HTMLImageElement>((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error("This image could not be decoded on this device."));
+    i.src = src;
+  });
+
+/** A copy of the picture with a red ring around one spot. */
+export async function withRing(dataUrl: string, m: PictureMark): Promise<string> {
+  const img = await loaded(dataUrl);
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext("2d")!;
+  g.drawImage(img, 0, 0);
+  const line = Math.max(3, c.width * 0.008);
+  for (const [color, width] of [["#FFFFFF", line * 1.9], ["#E4002B", line]] as const) {
+    g.beginPath();
+    g.arc(m.x * c.width, m.y * c.height, m.r * c.width, 0, Math.PI * 2);
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    g.stroke();
+  }
+  return c.toDataURL("image/jpeg", 0.9);
 }

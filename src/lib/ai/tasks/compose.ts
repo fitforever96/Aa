@@ -20,7 +20,7 @@ export const FREQS = ["one_time", "weekly", "biweekly", "twice_monthly", "monthl
 export const LENGTHS = ["auto", "one_page", "two_page", "short", "full"] as const;
 export const DEVICE_KINDS = ["tin_cat", "exterior_bait_station", "insect_light_trap", "insect_monitor", "other"] as const;
 export const PRICE_KINDS = ["per_visit", "per_month", "first_service", "whole_job", "equipment_once", "equipment_each", "extra_once", "extra_per_visit", "extra_per_month"] as const;
-export const TERM_KINDS = ["agreement_months", "no_interior", "no_recurring_service", "no_monthly_charge", "no_new_equipment", "no_installation", "no_site_size", "equipment_included", "installation_included", "reporting", "access", "timing", "promise", "no_totals", "show_totals", "price_after_page_one", "no_prices", "no_photos", "agreement_last", "look"] as const;
+export const TERM_KINDS = ["agreement_months", "no_interior", "no_recurring_service", "no_monthly_charge", "no_new_equipment", "no_installation", "no_site_size", "equipment_included", "installation_included", "reporting", "access", "timing", "promise", "no_totals", "show_totals", "price_after_page_one", "no_prices", "no_photos", "agreement_last", "look", "picture_out", "picture_use", "picture_cover", "picture_mark"] as const;
 export const DETAILS = ["customer", "contact_name", "contact_title", "site_name", "street", "city", "state", "zip", "property_type", "square_feet", "buildings", "floors", "apartments", "activity_level", "audience"] as const;
 
 const Text = (d: string) => z.string().describe(d);
@@ -68,7 +68,7 @@ export const Facts = z.object({
   programs: z.array(Program).max(12),
   devices: z.array(Device).max(40),
   prices: z.array(Price).max(40),
-  terms: z.array(z.object({ kind: z.enum(TERM_KINDS), value: Count(120, "Months, only with agreement_months; otherwise 0"), text: Text('Only with reporting, access, timing, promise (one customer-facing sentence), show_totals, no_totals and look; otherwise ""'), quote: Quote })).max(30),
+  terms: z.array(z.object({ kind: z.enum(TERM_KINDS), value: Count(120, "Months of the agreement or number of the picture; otherwise 0"), text: Text('As described for the kind; otherwise ""'), quote: Quote })).max(30),
   removed: z.array(z.object({ id: z.string(), quote: Quote })).max(30).describe("Ids from CURRENT PROPOSAL the rep asked to take out"),
   title: Text('New proposal: a title from the services sold. Otherwise ""'),
   length: z.enum([...LENGTHS, "keep"]),
@@ -92,6 +92,8 @@ export const Body = z
     accepted: z.array(z.string().max(700)).max(80),
     lookupNotes: z.string().max(60_000).nullable(),
     attachments: z.array(Attachment).max(12),
+    /** The pictures of this proposal, one line each, in the order of their numbers. */
+    pictures: z.array(z.string().max(400)).max(60),
   })
   .strict();
 
@@ -143,7 +145,8 @@ TERMS
 - agreement_months: the length of the agreement, when stated.
 - The no_ kinds: everything the rep ruled out. "No interior service" and "remove the interior traps" are no_interior. "One time only" and "remove all recurring service" are no_recurring_service.
 - reporting, access, timing, promise: things the service must do beyond the devices, each as one plain sentence for the customer, for example "We will document activity and access issues after each visit."
-- How the document is shown, which never changes the deal: no_totals and show_totals (text: monthly, one-time, annual or all), price_after_page_one, no_prices (the document goes out without prices), no_photos, agreement_last (the app adds the file and tells the rep about it, so leave it out of "reply"), and look for every wish about design, colors, layout, order or pictures (text: the wish in the rep's words). Never list these as a promise.
+- How the document is shown, which never changes the deal: no_totals and show_totals (text: monthly, one-time, annual or all), price_after_page_one, no_prices (the document goes out without prices), no_photos, agreement_last (the app adds the file and tells the rep about it, so leave it out of "reply"), and look for every wish about design, colors, layout or order (text: the wish in the rep's words). Never list these as a promise.
+- Wishes about one picture, with its number from PICTURES in "value": picture_out leaves it out for good, picture_use puts it in, picture_cover puts it first or on the cover, picture_mark draws a ring around a spot (text: what to circle, in the rep's words). One entry for each picture. When you can't tell which one is meant, ask. Food, product and stock pictures are never printed, so a wish to drop those needs no entry; a note about them in "reply" is enough.
 
 DETAILS
 - Names, address parts, size and counts only as given by the rep, an attachment or the lookup notes. Never invent a name, contact, address, size, count or activity level. activity_level is none, low, moderate, high or severe, and only when the rep described how much activity there is.
@@ -175,6 +178,7 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Facts
     body.lookupNotes ? `LOOKUP NOTES (web research on the site and the pest):\n${body.lookupNotes}` : "",
     body.transcript.length ? `CONVERSATION SO FAR:\n${body.transcript.map((t) => `${t.role === "user" ? "REP" : "YOU"}: ${t.text}`).join("\n")}` : "",
     body.attachments.length ? `ATTACHMENTS: ${body.attachments.map((a) => a.name).join(", ")} (above).` : "",
+    body.pictures.length ? `PICTURES of this proposal:\n${body.pictures.map((t, i) => `${i + 1}: ${t}`).join("\n")}` : "",
     `REQUEST NOW:\n${body.request}`,
   ]
     .filter(Boolean)

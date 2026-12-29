@@ -6,10 +6,14 @@ import { Download, FileCheck2, FilePlus2, Maximize2, Share } from "lucide-react"
 import { Card, Spinner } from "@/components/ui";
 import { PageViewer } from "@/components/PageViewer";
 import { useToast } from "@/components/shell/Toast";
+import { PicturesRow } from "@/components/chat/Pictures";
 import { attachAgreement, leaveAgreementOut } from "@/lib/composer/papers";
+import type { EditResult } from "@/lib/composer/edit";
 import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { CustomerPdf } from "@/lib/useCustomerPdf";
 import type { DocLength, Proposal } from "@/lib/types";
+
+type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
 
 /** The two earlier layouts go one length up. The designed one simply takes the pages it needs. */
 const NEXT_LENGTH: Partial<Record<DocLength, DocLength>> = { one_page: "two_page", two_page: "short", short: "full" };
@@ -46,7 +50,7 @@ export function DocumentStatus({ proposal, doc }: { proposal: Proposal; doc: Cus
 }
 
 /** The finished document wherever it is shown: its pages, what holds it back, and one way to send it. */
-export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle = "below", children }: { proposal: Proposal; doc: CustomerPdf; fresh?: boolean; onLength: (l: DocLength) => void; /** A last question before the file leaves the app. */ mayExport?: () => boolean; /** Where the points that hold it back are listed. */ settle?: string; children?: ReactNode }) {
+export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle = "below", commit, children }: { proposal: Proposal; doc: CustomerPdf; fresh?: boolean; onLength: (l: DocLength) => void; /** A last question before the file leaves the app. */ mayExport?: () => boolean; /** Where the points that hold it back are listed. */ settle?: string; /** Set where the proposal on screen is a working copy: saves it first and takes over the result. */ commit?: Commit; children?: ReactNode }) {
   const toast = useToast();
   const [viewer, setViewer] = useState<number | null>(null);
   const pages = doc.pdf?.previews ?? [];
@@ -103,7 +107,8 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
           </button>
         </div>
       )}
-      {proposal.document.options.show?.agreement && <AgreementRow proposal={proposal} />}
+      <PicturesRow proposal={proposal} used={doc.pdf?.used ?? null} commit={commit} />
+      {proposal.document.options.show?.agreement && <AgreementRow proposal={proposal} commit={commit} />}
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-t hairline p-3">
         <button className="btn-primary !py-3" disabled={!doc.canExport} onClick={() => void send("share")}>
           <Share size={17} /> Send PDF
@@ -122,15 +127,15 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
 }
 
 /** The approved agreement behind the proposal, or one tap to add the file that is missing. */
-function AgreementRow({ proposal }: { proposal: Proposal }) {
+function AgreementRow({ proposal, commit = (run) => run() }: { proposal: Proposal; commit?: Commit }) {
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const a = proposal.agreement;
-  const run = async (what: () => Promise<unknown>, done: string) => {
+  const run = async (what: () => Promise<EditResult>, done: string) => {
     setBusy(true);
     try {
-      await what();
+      await commit(async () => (await what()).proposal);
       toast(done, "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "That didn’t work. Try again.", "error");

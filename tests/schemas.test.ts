@@ -5,6 +5,7 @@ import * as command from "@/lib/ai/tasks/command";
 import * as compose from "@/lib/ai/tasks/compose";
 import * as design from "@/lib/ai/tasks/design";
 import * as extract from "@/lib/ai/tasks/extract";
+import * as look from "@/lib/ai/tasks/look";
 import * as negotiate from "@/lib/ai/tasks/negotiate";
 import * as recommend from "@/lib/ai/tasks/recommend";
 import * as reply from "@/lib/ai/tasks/reply";
@@ -41,7 +42,7 @@ function sent(s: z.ZodType) {
 }
 
 /** Exactly what each task sends to the API. */
-const OUTPUTS: Record<string, z.ZodType> = { command: command.Wire, "proposal facts": compose.Facts, "proposal wording": story.StoryWire, "page design": design.DesignWire, extract: extract.Out, negotiate: negotiate.Out, reply: reply.Out, recommend: recommend.Out, write: write.Out };
+const OUTPUTS: Record<string, z.ZodType> = { command: command.Wire, "proposal facts": compose.Facts, "proposal wording": story.StoryWire, "page design": design.DesignWire, "picture check": look.LookWire, extract: extract.Out, negotiate: negotiate.Out, reply: reply.Out, recommend: recommend.Out, write: write.Out };
 
 /** A union of object shapes is what made the first request format too large for the API. */
 function shapeUnions(schema: unknown): number {
@@ -62,7 +63,7 @@ describe("AI response formats fit the API's limits", () => {
     });
   }
   it("proposal, negotiation and command formats use one flat shape per list and stay small", () => {
-    for (const name of ["proposal facts", "proposal wording", "page design", "negotiate", "command"]) {
+    for (const name of ["proposal facts", "proposal wording", "page design", "picture check", "negotiate", "command"]) {
       const raw = z.toJSONSchema(OUTPUTS[name], { target: "draft-7" }) as Record<string, unknown>;
       const wire = requestSchema(raw);
       expect(shapeUnions(wire), name).toBe(0);

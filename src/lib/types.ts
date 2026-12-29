@@ -272,7 +272,7 @@ export type TermKind =
   | "display"; // how something is shown: totals, prices on page one, photos, the look. Never part of the deal
 
 /** What a "display" term is about. State "excluded" = the rep doesn't want it. */
-export type DisplayTopic = "total" | "total_monthly" | "total_one_time" | "total_annual" | "price_first" | "prices" | "photos" | "agreement" | "look";
+export type DisplayTopic = "total" | "total_monthly" | "total_one_time" | "total_annual" | "price_first" | "prices" | "photos" | "agreement" | "look" | "picture" | "cover_picture" | "picture_mark";
 
 export type BillUnit = "visit" | "month" | "project" | "once";
 
@@ -315,6 +315,9 @@ export interface QuoteTerm {
   topic?: "access" | "timing" | "promise";
   /** Display terms only. */
   show?: DisplayTopic;
+  /** Display directions about one picture. */
+  assetId?: ID;
+  mark?: PictureMark;
   at: ISODate;
 }
 
@@ -604,6 +607,24 @@ export interface DisplayChoices {
   noPhotos?: boolean;
   /** The approved agreement goes behind the proposal. */
   agreement?: boolean;
+  /** What the rep decided about single pictures. */
+  pictures?: PictureChoices;
+}
+
+/** A ring around the spot that matters, in parts of the picture's width and height. */
+export interface PictureMark {
+  x: number;
+  y: number;
+  /** Half the width of the ring, as a part of the picture's width. */
+  r: number;
+}
+export interface PictureChoices {
+  /** Never printed, whoever writes the next version. */
+  out?: ID[];
+  /** Chosen by the rep although Claude wouldn't pick them. */
+  use?: ID[];
+  cover?: ID;
+  marks?: Record<ID, PictureMark>;
 }
 
 export interface ProposalSection {
@@ -951,10 +972,28 @@ export interface Agreement {
   checked?: string;
 }
 
+/** What a picture shows. Food, products and stock pictures are never printed. */
+export type PictureSubject = "site" | "problem" | "equipment" | "service" | "plan" | "food" | "product" | "stock" | "people" | "document" | "other";
+export interface PictureSeen {
+  subject: PictureSubject;
+  /** One factual sentence: what is visible, and where. */
+  about: string;
+  /** False = not clear enough to be chosen automatically. */
+  sure: boolean;
+  /** The middle of what matters, in parts of the width and height, so a crop keeps it. */
+  focus?: [number, number];
+  /** A circle, arrow or box somebody already drew on the picture. */
+  drawn?: PictureMark;
+  by: "claude" | "rep";
+  at: ISODate;
+}
+
 export interface Asset {
   id: ID;
   proposalId: ID | null;
   kind: "photo" | "floor_plan" | "cover" | "agreement";
+  /** Missing until somebody has looked at it. */
+  seen?: PictureSeen;
   name: string;
   mime: string;
   dataUrl: string; // stored locally in IndexedDB

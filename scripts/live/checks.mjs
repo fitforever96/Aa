@@ -86,7 +86,8 @@ export function checkJob(p, x) {
 export function checkPdf(text, pages, x) {
   const out = [];
   const t = text.replace(/\s+/g, " ");
-  add(out, "pdf_pages", `${x.pages} page${x.pages === 1 ? "" : "s"}`, pages.length === x.pages, `${pages.length} page(s)`);
+  const [least, most] = Array.isArray(x.pages) ? x.pages : [x.pages, x.pages];
+  add(out, "pdf_pages", least === most ? `${most} page${most === 1 ? "" : "s"}` : `${least} to ${most} pages`, pages.length >= least && pages.length <= most, `${pages.length} page(s)`);
   add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q) => q.words >= 60 && q.fill >= 0.45), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
   add(out, "pdf_clip", "Nothing runs off the page", pages.every((q) => q.clipped === 0), pages.map((q) => q.clipped).join(", "));
   add(out, "pdf_customer", "Customer name in the PDF", t.toLowerCase().includes(x.customer.toLowerCase()), x.customer);
@@ -164,6 +165,31 @@ export function checkNames(p, pdf, names) {
   if (names.must) add(out, "names_used", "The program that was asked for is named in the document", names.must.test(where["the PDF"]), where["the title"]);
   const hit = names.never && Object.entries(where).map(([k, t]) => [k, String(t ?? "").match(names.never)?.[0]]).find(([, m]) => m);
   if (names.never) add(out, "names_unasked", "No branded program or audit standard that nobody asked for", !hit, hit ? `“${hit[1]}” in ${hit[0]}` : `Title: ${where["the title"]}`);
+  return out;
+}
+
+/** The test pictures by their proportions, which printing doesn't change. */
+const SHAPE = { "dock-door.jpg": 1100 / 908, "warehouse.jpg": 900 / 1185, "bread-rack.jpg": 900 / 599, "floor-plan.png": 1200 / 760 };
+const pictureOf = ({ w, h }) => Object.entries(SHAPE).find(([, r]) => Math.abs(w / h / r - 1) < 0.015)?.[0] ?? `${w}x${h}`;
+
+/** Which pictures are inside the finished file, and on which page. */
+export function checkPictures(p, assets, pdf, want) {
+  const out = [];
+  const on = pdf.pages.flatMap((g, i) => g.pictures.map((q) => ({ name: pictureOf(q), page: i + 1 })));
+  const seen = on.map((x) => `${x.name} on page ${x.page}`).join(", ") || "no pictures";
+  const has = (name, page) => on.some((x) => x.name === name && (!page || x.page === page));
+  add(out, "pic_looked", "Claude looked at every picture", assets.length > 0 && assets.every((a) => a.seen?.by === "claude"), assets.map((a) => `${a.name}: ${a.seen ? `${a.seen.subject}, ${a.seen.about}` : "not looked at"}`).join("; "));
+  add(out, "pic_food", "The food picture is nowhere in the file", !has("bread-rack.jpg"), seen);
+  if (want.on) add(out, "pic_on", `In the document: ${want.on.join(", ")}`, want.on.every((n) => has(n)), seen);
+  if (want.any) add(out, "pic_any", "At least one picture that proves a point is used", want.any.some((n) => has(n)), seen);
+  if (want.first) add(out, "pic_first", `${want.first} is on page one`, has(want.first, 1), seen);
+  if (want.off) add(out, "pic_off", `Left out: ${want.off.join(", ")}`, !want.off.some((n) => has(n)), seen);
+  add(out, "pic_once", "No picture is printed twice", new Set(on.map((x) => x.name)).size === on.length, seen);
+  if (want.ring) {
+    const a = assets.find((x) => x.name === want.ring.name), m = p.document.options.show?.pictures?.marks?.[a?.id], [x0, x1, y0, y1] = want.ring.within;
+    add(out, "pic_ring", "The spot that was named is circled", !!m && m.x >= x0 && m.x <= x1 && m.y >= y0 && m.y <= y1, m ? `at ${Math.round(m.x * 100)}% across, ${Math.round(m.y * 100)}% down` : "no ring");
+  }
+  add(out, "pic_kept", "Every original is still saved", assets.length === want.saved, `${assets.length} of ${want.saved}`);
   return out;
 }
 

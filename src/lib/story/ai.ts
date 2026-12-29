@@ -436,8 +436,11 @@ export function upgradeStory(story: Story, p: Proposal, sections: ProposalSectio
  * which. Locked blocks stay as they are; the check under Matches your instructions points at them.
  * What comes back is the document as it is shown, so what is saved and what is read are the same.
  */
+/** The pictures a text already holds. */
+export const photosOf = (story: Story): Set<ID> => new Set(story.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : [])));
+
 export function reconcileStory(story: Story, p: Proposal, sections: ProposalSection[], mentioned?: Set<number>): Finalized {
-  const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story }, appLines(p, sections));
+  const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story, photos: photosOf(story) }, appLines(p, sections));
   const emptied = new Set<StoryBlock>();
   const all = story.blocks.map((b): StoryBlock => {
     if (b.locked) return b;

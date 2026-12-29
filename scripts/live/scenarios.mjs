@@ -59,7 +59,7 @@ export const SCENARIOS = {
       },
       {
         id: "A14", name: "Sale, branch handoff and an amendment", deal: "handoff", document: false, asksClaude: true, expect: "A", sell: true,
-        sheet: ["First visit each month: 60 stations.", "Second visit each month: 60 stations, a different group.", "120 exterior bait stations", "None.", "Document activity and access issues after each visit"],
+        sheet: ["First visit each month: 60 stations.", "Second visit each month: 60 stations, a different group.", "120 exterior bait stations", "None.", /document\w* .*activity and (?:any )?access issues after each visit/i],
         email: ["60 stations"], never: [/\binstall (?:the )?\d/i],
         amend: { message: ALL_STATIONS, path: "counter", changes: ["All 120 stations at every visit", "was 60 stations at each visit"], sheet: ["No groups. All 120 exterior bait stations at every visit."] },
       },
@@ -168,6 +168,33 @@ export const SCENARIOS = {
   },
 };
 
+const FOUR = ["dock-door.jpg", "bread-rack.jpg", "warehouse.jpg", "floor-plan.png"];
+Object.assign(SCENARIOS, {
+  F: {
+    title: "Photos, a food picture and a floor plan: only what proves a point is printed",
+    device: "phone",
+    turns: [
+      {
+        id: "F1", name: "Generate from notes and four pictures", expect: "F", attach: FOUR, names: { never: BRANDED },
+        pictures: { any: ["dock-door.jpg", "warehouse.jpg", "floor-plan.png"], saved: 4 },
+        say: "Proposal for Birch Hollow Distribution, a bakery distribution center in Flint, MI. Drivers reported mice at dock door 2. 36 exterior bait stations and 8 interior traps, all already in place and all checked at every visit. Twice a month, $285 per visit for 12 months, no setup fee. Photos and the floor plan are attached.",
+      },
+      {
+        id: "F2", name: "Pictures by number, and a ring around a spot", expect: "F", keepsFacts: true,
+        pictures: { on: ["dock-door.jpg", "warehouse.jpg", "floor-plan.png"], first: "warehouse.jpg", ring: { name: "dock-door.jpg", within: [0.15, 0.6, 0.5, 0.95] }, saved: 4 },
+        say: "Put the floor plan in as well, use the third picture on the cover, and circle the gap under the mesh gate in picture 1.",
+      },
+      {
+        id: "F3", name: "One picture out, and a completely different design", expect: "F", keepsFacts: true,
+        pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg"], saved: 4 },
+        say: "Leave picture 1 out and make it completely different: white background, editorial, more white space. Keep my price.",
+      },
+      { id: "F4", name: "No photos keeps the plan that was asked for", expect: "F", keepsFacts: true, pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg", "warehouse.jpg"], saved: 4 }, say: "No photos." },
+      { id: "F5", name: "Reopen from the library", reopen: true, expect: "F", pictures: { on: ["floor-plan.png"], off: ["dock-door.jpg", "warehouse.jpg"], saved: 4 } },
+    ],
+  },
+});
+
 const NONE = { interior: false, squareFeet: false, setup: false };
 
 /** What must be true of the saved job and the finished PDF. Amounts are in cents. */
@@ -176,5 +203,6 @@ export const EXPECT = {
   B: { pages: 1, customer: "Lakeside Demo Warehouse", amounts: [1200000], project: 1200000, frequency: "one_time", devices: { total: 120, existing: false }, duties: [/install/i, /equipment/i, /labor/i], ...NONE, once: true },
   C: { pages: 2, customer: "Cedar Falls Packaging", amounts: [32500, 31000, 52500, 485000], programs: 3, months: 11, prices: [{ match: /rodent/i, cents: 32500, unit: "visit" }, { match: /fly/i, cents: 31000, unit: "month" }, { match: /drain/i, cents: 52500, unit: "month" }], equipmentOnce: 485000, squareFeet: false, setup: false, once: false },
   E: { pages: 2, customer: "Maple Row Foods", amounts: [31000], recurring: 31000, unit: "visit", frequency: "weekly", months: 12, anyPrograms: true, squareFeet: false, setup: false, concern: /receiving/i, once: false },
+  F: { pages: [1, 4], customer: "Birch Hollow Distribution", amounts: [28500], recurring: 28500, unit: "visit", frequency: "twice_monthly", months: 12, squareFeet: false, setup: false, concern: /dock door 2|door 2/i, strip: "$285 per visit", once: false },
   D: { pages: 1, customer: "Northfield Cold Storage", amounts: [41000], recurring: 41000, unit: "visit", frequency: "custom", perMonth: 3, months: 9, devices: { total: 84, perVisit: 28, existing: true }, rotation: [28, 84], strip: "84 existing stations · 28 per visit · 3 visits a month · $410 per visit · No setup fee", concern: /east wall/i, duties: [], ...NONE, once: false },
 };

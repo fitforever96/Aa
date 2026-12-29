@@ -1,6 +1,7 @@
 "use client";
 
-import type { Asset, HistoricalPrice, Proposal } from "../types";
+import type { Asset, HistoricalPrice, ID, Proposal } from "../types";
+import { isPicture, isPlan, markOn, mayPrint } from "../pictures";
 import type { PdfQAResult } from "../qc";
 import { buildPdfModel } from "./model";
 import { buildInternalModel } from "./internalModel";
@@ -25,16 +26,24 @@ export interface FileFacts {
   weak?: string[];
   /** The proposal without the agreement behind it. The checks read this part. */
   own?: Blob;
+  /** Pictures that were printed, with their page where it is known. */
+  used?: { id: ID; page: number | null }[];
 }
 
 /** The file the customer gets: the proposal, and the supplied agreement behind it when the rep asked for that. */
 export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
-  const own = await proposalPdf(p, assets.filter((a) => a.kind !== "agreement"));
+  const own = await proposalPdf(p, await ringed(p, assets.filter(isPicture)));
   const wanted = agreementGoesLast(p);
   const file = wanted && assets.find((a) => a.id === wanted.assetId);
   if (!file) return own;
   const bytes = await appendAgreement(new Uint8Array(await own.arrayBuffer()), pdfBytes(file));
-  return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit: own.fit, plans: own.plans, weak: own.weak, own });
+  return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit: own.fit, plans: own.plans, weak: own.weak, used: own.used, own });
+}
+
+/** The pictures as they are printed: with a ring where the rep wants one. The originals stay as they were. */
+async function ringed(p: Proposal, assets: Asset[]): Promise<Asset[]> {
+  const { withRing } = await import("../images");
+  return Promise.all(assets.map(async (a) => ((m) => (m ? withRing(a.dataUrl, m).then((dataUrl) => ({ ...a, dataUrl }), () => a) : a))(markOn(p, a.id))));
 }
 
 /** The proposal at its chosen length; shorter lengths are condensed until they fit. */
@@ -50,25 +59,26 @@ async function proposalPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFac
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bytes = new Uint8Array(await (await r.pdf(el as any).toBlob()).arrayBuffer());
     const fit: Fitted = { bytes, level: 0, variant: 0, pages: laid.pages.length, target: limitsOf(p).most, fits: !laid.over, leftOut: leftOutNames(made) };
-    const drawn = new Set(assets.filter((a) => a.kind === "floor_plan").map((a) => a.dataUrl));
-    const plans = laid.pages.flatMap((g) => g.ops).filter((o) => o.t === "image" && drawn.has(o.src)).length;
+    const bySrc = new Map(assets.map((a) => [a.dataUrl, a]));
+    const used = laid.pages.flatMap((g, i) => g.ops.flatMap((o) => (o.t === "image" && bySrc.has(o.src) ? [{ id: bySrc.get(o.src)!.id, page: i + 1 }] : [])));
+    const plans = used.filter((x) => isPlan(assets.find((a) => a.id === x.id)!)).length;
     const weak = laid.pages.flatMap((g, i) => weakText(g.ops).map((o) => `p${i + 1}: “${o.t === "text" ? o.text.slice(0, 40) : ""}”`));
-    return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit, plans, weak });
+    return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit, plans, weak, used });
   }
   if ((p.document.options.layout ?? "story") === "story") {
     const [{ StoryDocument }, { buildStoryModel }] = await Promise.all([import("./StoryDocument"), import("../story/resolve")]);
-    const none = !!p.document.options.show?.noPhotos;
-    const photos = new Map(assets.filter((x) => (x.kind === "photo" && !none) || x.kind === "floor_plan").map((x) => [x.id, x.dataUrl]));
-    const sm = buildStoryModel(p, none ? null : (assets.find((x) => x.id === p.document.coverImageAssetId)?.dataUrl ?? null), photos);
-    const drawn = new Set(assets.filter((x) => x.kind === "floor_plan").map((x) => x.id));
-    const plans = (p.story?.blocks ?? []).filter((b) => b.kind === "photo" && drawn.has(b.assetId)).length;
+    const printed = assets.filter((x) => mayPrint(p, x));
+    const cover = [p.document.options.show?.pictures?.cover, p.document.coverImageAssetId].map((id) => printed.find((x) => x.id === id)).find(Boolean);
+    const sm = buildStoryModel(p, cover?.dataUrl ?? null, new Map(printed.filter((x) => x.kind !== "cover").map((x) => [x.id, x.dataUrl])), { plans: printed.filter(isPlan).map((x) => x.id) });
+    const used = sm.blocks.flatMap((b) => (b.kind === "photo" ? [{ id: b.assetId, page: null }] : []));
+    const plans = used.filter((x) => sm.whole(x.id)).length;
     const { fitStory } = await import("../story/fit");
     const fit = await fitStory(sm, async (plan, squeeze) => {
       const el = React.createElement(StoryDocument, { m: sm, plan, squeeze });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return new Uint8Array(await (await r.pdf(el as any).toBlob()).arrayBuffer());
     });
-    return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit, plans });
+    return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit, plans, used });
   }
   const m = buildPdfModel(p, assets);
   const fit = await renderToFit(m.length, async (level, variant) => {
@@ -76,7 +86,7 @@ async function proposalPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFac
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return new Uint8Array(await (await r.pdf(el as any).toBlob()).arrayBuffer());
   });
-  return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit, plans: assets.filter((a) => a.kind === "floor_plan").length });
+  return Object.assign(new Blob([fit.bytes as BlobPart], { type: "application/pdf" }), { fit, plans: m.floorPlans.length, used: assets.filter((a) => [...m.photos, ...m.floorPlans].some((x) => x.src === a.dataUrl)).map((a) => ({ id: a.id, page: null })) });
 }
 
 export async function generateInternalPdf(p: Proposal, historical: HistoricalPrice[]): Promise<Blob> {

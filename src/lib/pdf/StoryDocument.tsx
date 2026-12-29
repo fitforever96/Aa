@@ -328,10 +328,10 @@ function Block({ b, m, z, compact }: { b: StoryBlock; m: StoryModel; z: (n: numb
       if (!src) return null;
       return (
         <View wrap={false} style={{ flexDirection: "row", borderWidth: 0.8, borderColor: K.line, borderRadius: 6, overflow: "hidden", marginBottom: gap }}>
-          <Image src={src} style={{ width: 190, height: 132, objectFit: "cover" }} />
+          <Image src={src} style={{ width: m.whole(b.assetId) ? 250 : 190, height: m.whole(b.assetId) ? 176 : 132, objectFit: m.whole(b.assetId) ? "contain" : "cover", backgroundColor: "#FFFFFF" }} />
           <View style={{ flex: 1, padding: z(11), justifyContent: "center" }}>
             {!!b.finding && <Text style={{ fontFamily: F, fontWeight: 900, fontSize: z(9), color: K.ink, marginBottom: 4 }}>{b.finding}</Text>}
-            <Text style={{ fontSize: z(8.4), lineHeight: 1.45, color: K.ink2 }}>{b.caption}</Text>
+            <Text style={{ fontSize: z(8.4), lineHeight: 1.45, color: K.ink2 }}>{[b.caption, m.whole(b.assetId) ? m.planNote : ""].filter(Boolean).join(" ")}</Text>
           </View>
         </View>
       );

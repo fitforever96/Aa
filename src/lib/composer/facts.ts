@@ -36,6 +36,8 @@ export interface Said {
   lookup: string | null;
   /** A photo or scan is attached that only Claude can read. */
   unreadable: boolean;
+  /** The pictures of the proposal, including the ones attached to this request, in the order of their numbers. */
+  pictures?: ID[];
 }
 
 export interface FactsResult {
@@ -44,6 +46,8 @@ export interface FactsResult {
   dropped: string[];
   assumptions: string[];
   questions: string[];
+  /** Spots to circle in a picture. Somebody has to look where they are. */
+  marks: { assetId: ID; words: string; source: string }[];
 }
 
 // ───────────────────────── Proposal → facts ─────────────────────────
@@ -110,7 +114,8 @@ function slotsOf(p: Proposal): Slot[] {
 
 type TermFact = FactsT["terms"][number]["kind"];
 /** Directions about showing things, the way Claude lists them. */
-const SHOWS: Partial<Record<TermFact, { show: DisplayTopic; on: boolean }>> = { no_totals: { show: "total", on: false }, show_totals: { show: "total", on: true }, price_after_page_one: { show: "price_first", on: false }, no_prices: { show: "prices", on: false }, no_photos: { show: "photos", on: false }, agreement_last: { show: "agreement", on: true }, look: { show: "look", on: true } };
+const SHOWS: Partial<Record<TermFact, { show: DisplayTopic; on: boolean }>> = { no_totals: { show: "total", on: false }, show_totals: { show: "total", on: true }, price_after_page_one: { show: "price_first", on: false }, no_prices: { show: "prices", on: false }, no_photos: { show: "photos", on: false }, agreement_last: { show: "agreement", on: true }, look: { show: "look", on: true }, picture_out: { show: "picture", on: false }, picture_use: { show: "picture", on: true }, picture_cover: { show: "cover_picture", on: true }, picture_mark: { show: "picture_mark", on: true } };
+const PICTURE_TERMS: TermFact[] = ["picture_out", "picture_use", "picture_cover", "picture_mark"];
 const TERM_KIND: Partial<Record<QuoteTerm["kind"], TermFact>> = { interior: "no_interior", recurring_service: "no_recurring_service", monthly_charge: "no_monthly_charge", new_equipment: "no_new_equipment", site_size: "no_site_size" };
 
 export const findingsOf = (p: Proposal): string[] => {
@@ -152,7 +157,7 @@ export function toFacts(p: Proposal): CurrentFacts {
     else if (t.kind === "equipment_fee" && t.state === "included") say("equipment_included");
     else if (t.kind === "record") say("reporting", 0, t.text);
     else if (t.kind === "instruction") say(t.topic ?? "promise", 0, t.text);
-    else if (t.kind === "display") {
+    else if (t.kind === "display" && !t.assetId) {
       const topic = t.show?.startsWith("total") ? "total" : t.show;
       const kind = (Object.keys(SHOWS) as TermFact[]).find((k) => SHOWS[k]!.show === topic && SHOWS[k]!.on === (t.state !== "excluded"));
       if (kind) say(kind, 0, t.show === "look" ? t.text : t.show?.startsWith("total_") ? t.show.slice(6).replace("_", "-") : "");
@@ -355,6 +360,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     p.terms = [];
   }
   const dropped: { text: string; cents?: number }[] = [];
+  const marks: FactsResult["marks"] = [];
   const assumptions: string[] = [];
   const questions: string[] = [];
   const note = (text: string, cents?: number) => !dropped.some((d) => d.text === text) && dropped.push({ text, cents });
@@ -521,6 +527,14 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     if (shown?.terms.some((o) => o.kind === t.kind && o.value === t.value && o.text === t.text)) continue;
     const at = src.locate(t.quote);
     const shows = SHOWS[t.kind];
+    if (shows && PICTURE_TERMS.includes(t.kind)) {
+      const assetId = said.pictures?.[t.value - 1];
+      if (!at || !["now", "wording"].includes(at.origin)) continue;
+      if (!assetId) dropped.push({ text: `I couldn’t tell which picture you mean in “${clip(at.text)}”. Open Pictures under the document to pick it.` });
+      else if (t.kind === "picture_mark") marks.push({ assetId, words: t.text, source: at.text });
+      else addDisplay(p, { show: shows.show, on: shows.on, source: at.text, assetId, name: `Picture ${t.value}` });
+      continue;
+    }
     if (shows) {
       // The app reads these sentences itself; Claude adds the ones it would miss.
       const same = (x: DisplayTopic) => x === shows.show || (shows.show === "total" && x.startsWith("total_"));
@@ -867,6 +881,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   p.updatedAt = nowISO();
   return {
     proposal: p,
+    marks,
     dropped: [...new Set(dropped.filter((d) => d.cents == null || !approved.has(d.cents)).map((d) => d.text))],
     assumptions: distinctText([...assumptions, ...f.assumptions.filter(money)]).slice(0, 8),
     questions: distinctText([...questions, ...f.questions]).slice(0, 3),

@@ -154,7 +154,7 @@ export function StepReview(props: StepProps) {
 
       <div>
         <SectionTitle action={<DocumentStatus proposal={p} doc={doc} />}>Customer proposal</SectionTitle>
-        <DocumentCard proposal={p} doc={doc} onLength={(l) => update((d) => pickLength(d.document.options, l))} mayExport={() => mayGo("Send it")} settle="at the top of this step">
+        <DocumentCard proposal={p} doc={doc} commit={commit} onLength={(l) => update((d) => pickLength(d.document.options, l))} mayExport={() => mayGo("Send it")} settle="at the top of this step">
           <div className="border-b hairline p-3">
             <LengthPicker value={p.document.options} onChange={(v) => update((d) => pickLength(d.document.options, v))} />
           </div>

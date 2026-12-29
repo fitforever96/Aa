@@ -24,7 +24,8 @@ async function until(read, good, ms = 15_000) {
   return last;
 }
 const has = (list) => (t) => list.every((x) => t.includes(x));
-const lacking = (list, t) => list.filter((x) => !t.toLowerCase().includes(x.toLowerCase()));
+/** A plain text has to be there word for word. Where Claude chooses the words, a pattern says what has to be there. */
+const lacking = (list, t) => list.filter((x) => (x instanceof RegExp ? !x.test(t) : !t.toLowerCase().includes(x.toLowerCase())));
 const sheet = (page) => page.getByRole("dialog").last();
 /** A step that stopped halfway must not take the following ones with it. */
 async function clear(page) {

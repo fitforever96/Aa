@@ -115,7 +115,16 @@ export function pagesFor(pieces: Piece[], over: Partial<DesignWireT> = {}, limit
       i++;
     } else bands.push({ band: { columns: [col(100, [a.id])] }, size: size(a, "full") + 0.04, price });
   }
-  const total = bands.reduce((n, x) => n + x.size, 0);
+  let total = bands.reduce((n, x) => n + x.size, 0);
+  // Like Claude, it leaves out what repeats something else when the page limit is tight.
+  const spare = bands.filter((x) => x.band.columns.every((c) => c.ids.every((id) => !pieces.find((q) => q.id === id)!.required))).sort((x, y) => x.size - y.size);
+  const leaveOut: string[] = [];
+  while (limits.most && total > limits.most * 0.98 && spare.length) {
+    const x = spare.shift()!;
+    total -= x.size;
+    bands.splice(bands.indexOf(x), 1);
+    leaveOut.push(...x.band.columns.flatMap((c) => c.ids));
+  }
   const each = limits.most ? Math.max(1, total / limits.most) : 0.98;
   const pages: DesignWireT["pages"] = [{ label: "Overview", inverse: false, bands: [] }];
   let used = 0;
@@ -128,5 +137,5 @@ export function pagesFor(pieces: Piece[], over: Partial<DesignWireT> = {}, limit
     pages.at(-1)!.bands.push(x.band);
     used += x.size;
   }
-  return { reason: "The concern comes first, then the plan that answers it, then the price.", orientation, backdrop: "#FFFFFF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", headlines: "Lato", titleScale: 2.2, coverPhoto: "", pages, leaveOut: [], ...over };
+  return { reason: "The concern comes first, then the plan that answers it, then the price.", orientation, backdrop: "#FFFFFF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", headlines: "Lato", titleScale: 2.2, coverPhoto: "", pages, leaveOut, ...over };
 }

@@ -5,6 +5,7 @@
  *   npx tsx scripts/live/run.mjs --engine=simulated
  */
 import type { FactsT } from "../../src/lib/ai/tasks/compose";
+import type { LookWireT } from "../../src/lib/ai/tasks/look";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
@@ -23,7 +24,7 @@ const GOOD = ["sk", "ant", "api03", "simulated"].join("-");
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
-const customer = (text: string) => ["Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row"].find((c) => text.includes(c)) ?? "";
+const customer = (text: string) => ["Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
 
 const factsE = facts({
   details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
@@ -40,6 +41,28 @@ const factsE = facts({
   length: "two_page",
 });
 
+const factsF = facts({
+  details: [detail("customer", "Birch Hollow Distribution"), detail("city", "Flint"), detail("state", "MI"), detail("property_type", "Bakery distribution center", "a bakery distribution center")],
+  facility: "warehouse",
+  findings: ["Drivers reported mice at dock door 2."],
+  programs: [program({ name: "Rodent Service", frequency: "twice_monthly", quote: "Twice a month" })],
+  devices: [
+    stations({ status: "existing", quantity: 36, quote: "36 exterior bait stations", perVisit: 36, perVisitQuote: "all checked at every visit" }),
+    stations({ kind: "tin_cat", name: "Interior trap", location: "interior", status: "existing", quantity: 8, quote: "8 interior traps", perVisit: 8, perVisitQuote: "all checked at every visit" }),
+  ],
+  prices: [price("per_visit", 285, "$285 per visit"), price("first_service", 0, "no setup fee")],
+  terms: [term("agreement_months", "for 12 months", { value: 12 })],
+  title: "Rodent Service",
+});
+
+/** What the four attached test pictures show, in the order they are attached. */
+function lookFor(text: string): LookWireT {
+  const keys = [...text.matchAll(/^Picture (\S+):$/gm)].map((m) => m[1]);
+  const find = !/^FIND: nothing in particular\.$/m.test(text);
+  const shows = [["problem", "An open door at the loading dock with a mesh gate behind it."], ["food", "Loaves of bread on wooden racks."], ["site", "Dock doors along the outside wall of the warehouse."], ["plan", "A floor plan with four dock doors and eight numbered points."]] as const;
+  return { pictures: keys.map((key, i) => ({ key, subject: (shows[i] ?? shows[0])[0], sure: true, about: (shows[i] ?? shows[0])[1], focusX: 40, focusY: 55, spot: find, spotX: find ? 36 : 0, spotY: find ? 74 : 0, spotSize: find ? 20 : 0 })) };
+}
+
 /** Step one: the facts of a request. */
 function factsFor(text: string): FactsT {
   const now = after(text, "REQUEST NOW:\n");
@@ -50,10 +73,14 @@ function factsFor(text: string): FactsT {
     if (who === "Northfield") return { ...factsD, devices: [stations({ status: "existing", quantity: 84, perVisit: 28, quote: "84 outside bait stations that are already there", perVisitQuote: "28 each visit" })] };
     // Claude naming a branded program on its own is exactly what the app must catch.
     if (who === "Maple Row") return factsE;
+    if (who === "Birch Hollow") return factsF;
     return factsA;
   }
   if (/make this a gold medal qa/i.test(now)) return nothing("It is now a Gold Medal QA proposal.", { title: "Gold Medal QA Rodent Program", wording: "some" });
   if (/take gold medal off/i.test(now)) return nothing("It is the standard program again.", { title: "Rodent Management Program", wording: "some" });
+  if (/put the floor plan in/i.test(now)) return nothing("The floor plan is in, the third picture is on the cover and the gap is circled.", { terms: [term("picture_use", "Put the floor plan in as well", { value: 4 }), term("picture_cover", "use the third picture on the cover", { value: 3 }), term("picture_mark", "circle the gap under the mesh gate in picture 1", { value: 1, text: "the gap under the mesh gate" })] });
+  if (/leave picture 1 out/i.test(now)) return nothing("Picture 1 is out and the pages have a new look.", { terms: [term("picture_out", "Leave picture 1 out", { value: 1 }), term("look", "make it completely different: white background, editorial, more white space", { text: "completely different: white background, editorial, more white space" })] });
+  if (/^no photos/i.test(now.trim())) return nothing("No photos. The floor plan stays, because you asked for it.", { terms: [term("no_photos", "No photos")] });
   const idOf = (kind: string) => new RegExp(`"id": "([^"]+)",\\s*"program": "p0",\\s*"kind": "${kind}"`).exec(text)?.[1] ?? "";
   const amount = /change the price to \$([\d,.]+) per visit/i.exec(now);
   if (amount) return nothing("Changed the price.", { prices: [price("per_visit", Number(amount[1].replace(/,/g, "")), `$${amount[1]} per visit`, { id: idOf("per_visit") })] });
@@ -77,6 +104,22 @@ const wordsE = words(
   { hero: { eyebrow: "GOLD MEDAL QA", subtitle: "Weekly Rodent Program", tagline: "Check | Record | Compare" } },
 );
 
+const wordsF = (text: string) => {
+  const photo = (key: string | undefined, caption: string, finding: string) => (key ? [{ kind: "photo" as const, id: "", priority: 1 as const, photo: key, caption, finding }] : []);
+  const [door, wall] = [...text.matchAll(/^- (\S+): Picture \d+/gm)].map((m) => m[1]);
+  return words(
+    [
+      paragraph("Drivers reported mice at dock door 2. Twice a month we check the 36 exterior bait stations and the 8 interior traps, and dock door 2 is the first stop at each visit."),
+      ...photo(door, "The door at the loading dock stands open beside a mesh gate.", "Dock door 2 comes first"),
+      { kind: "callout", id: "", priority: 1, title: "Why twice a month", text: "Trailers back up to the doors every day, so what was quiet two weeks ago can change. Two visits a month show whether the reports at door 2 are rising or falling.", emphasis: "The same devices are read the same way each time." },
+      { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Rodent service", bullets: ["Open each exterior station, record activity and replace bait where needed.", "Check and reset the interior traps."] }] },
+      ...photo(wall, "Dock doors along the outside wall.", ""),
+      { kind: "steps", id: "", priority: 2, title: "What happens at each visit", items: [{ title: "Dock door 2", body: "We check the opening and the devices on both sides of it." }, { title: "The route", body: "Every station and trap is opened and read." }, { title: "The record", body: "Findings are written down before we leave the site." }] },
+    ],
+    { hero: { eyebrow: "BAKERY DISTRIBUTION", subtitle: "Rodent Service", tagline: "Inspect | Service | Record" } },
+  );
+};
+
 /** Step two: the wording, or a revision of the text it was given. */
 function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blocks: BlockWireT[] } {
   const now = after(text, "REQUEST NOW:\n");
@@ -87,6 +130,7 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     if (who === "Lakeside") return wire(wordsB);
     if (who === "Cedar Falls") return wire(wordsC);
     if (who === "Maple Row") return wire(wordsE);
+    if (who === "Birch Hollow") return wire(wordsF(text));
     if (who === "Northfield") return wire(words([paragraph("Mice were seen along the east wall. Orkin will keep the 84 existing exterior stations in service and inspect 28 of them at each visit."), { kind: "scope", id: id(), priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Check bait take and record activity.", "Replace bait as the label allows."] }] }]));
     return wire(wordsA);
   }
@@ -149,6 +193,7 @@ function designFor(text: string) {
 
 const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
+  if (has("pictures")) return lookFor(text);
   if (has("samePrice")) return readingFor(text);
   if (has("replies")) return repliesFor(text);
   if (has("prices")) return factsFor(text);

@@ -3,6 +3,7 @@ import type { DesignWireT } from "../ai/tasks/design";
 import type { AIMeta } from "../ai/meta";
 import { aiCall } from "../client";
 import { nowISO } from "../ids";
+import { captionOf, mayChoose } from "../pictures";
 import { unaskedName } from "../quote/brands";
 import { quoteFacts } from "../quote/match";
 import { storyFacts } from "../story/ai";
@@ -72,7 +73,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
   const image = (id: ID) => x.pictures.get(id) ?? null;
   const sizes = { portrait: measure(x.m, x.units, "portrait", fonts, image), landscape: measure(x.m, x.units, "landscape", fonts, image) };
   const inText = new Set(x.units.flatMap((u) => u.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : []))));
-  const free = [...x.pictures.values()].filter((i) => i.asset.kind === "photo").slice(-24);
+  const free = [...x.pictures.values()].filter((i) => !i.whole && mayChoose(p, i.asset)).slice(-24);
   const calls: AIMeta[] = [];
   const ask = async (problems: string[], current: DesignPlan | null) => {
     const r = await aiCall<DesignWireT>(
@@ -86,7 +87,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
         priceLater: x.limits.priceLater,
         program: storyFacts(p, []).programName,
         pieces: x.units.slice(0, 90).map((u) => ({ id: u.id, kind: u.kind, required: u.must, text: summaryOf(u, 420), portrait: sizes.portrait.get(u.id)!, landscape: sizes.landscape.get(u.id)! })),
-        photos: free.map((i) => ({ id: i.asset.id, about: [i.asset.caption, i.asset.name].filter(Boolean).join(" · ").slice(0, 400) || "Site photo", shape: shape(i.ratio), inText: inText.has(i.asset.id) })),
+        photos: free.map((i) => ({ id: i.asset.id, about: captionOf(i.asset).slice(0, 400) || "Site photo", shape: shape(i.ratio), inText: inText.has(i.asset.id) })),
         current: current ? planToWire(current) : null,
         problems,
       },

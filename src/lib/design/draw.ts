@@ -1,6 +1,7 @@
 import type { StoryBlock } from "../types";
 import type { StoryModel } from "../story/resolve";
 import { contrast, type Palette } from "./color";
+import { aim, imageRatio } from "./image";
 import { Column, shift, type Box, type Op } from "./ops";
 import type { Fonts, TypeStyle } from "./type";
 import type { Unit } from "./units";
@@ -15,7 +16,7 @@ export interface Ctx {
   /** Page titles, as a multiple of body text. */
   titleScale: number;
   m: StoryModel;
-  image: (id: string) => { src: string; ratio: number } | null;
+  image: (id: string) => { src: string; ratio: number; whole?: boolean; focus?: [number, number] } | null;
   tone: "plain" | "panel" | "inverse" | "accent";
   /** For a tight page limit. 1: terms as running text, closer spacing. 2: also without figures and extra detail the scope already covers. */
   dense?: 0 | 1 | 2;
@@ -300,9 +301,16 @@ function photo(b: Of<"photo">, w: number, c: Ctx): Piece {
   const img = c.image(b.assetId);
   const words = col(c, w);
   if (b.finding.trim()) words.gap(7 * c.u).text(b.finding, s.strong, { w: Math.min(w, s.body.size * MEASURE) });
-  if (b.caption.trim()) words.gap(b.finding.trim() ? 2 * c.u : 7 * c.u).text(b.caption, s.small, { w: Math.min(w, s.small.size * 52) });
+  const caption = [b.caption.trim(), img?.whole ? c.m.planNote : ""].filter(Boolean).join(" ");
+  if (caption) words.gap(b.finding.trim() ? 2 * c.u : 7 * c.u).text(caption, s.small, { w: Math.min(w, s.small.size * 52) });
   if (!img) return one(words.box());
-  const draw = (h: number): Op[] => [{ t: "image", x: 0, y: 0, w, h: h - words.y, src: img.src, fx: 0.5, fy: 0.5 }, ...shift(words.ops, 0, h - words.y)];
+  if (img.whole) {
+    // A plan is a drawing: all of it, on white, with a thin line around it.
+    const h = Math.min(w / img.ratio, 470 * c.u);
+    const pw = h * img.ratio;
+    return one({ h: h + words.y, ops: [{ t: "rect", x: 0, y: 0, w: pw, h, fill: c.pal.rule }, { t: "rect", x: 0.7, y: 0.7, w: pw - 1.4, h: h - 1.4, fill: "#FFFFFF" }, { t: "image", x: 0.7, y: 0.7, w: pw - 1.4, h: h - 1.4, src: img.src, fx: 0.5, fy: 0.5 }, ...shift(words.ops, 0, h)] });
+  }
+  const draw = (h: number): Op[] => [{ t: "image", x: 0, y: 0, w, h: h - words.y, src: img.src, ...aim(img.ratio, w, h - words.y, img.focus ?? [0.5, 0.5]) }, ...shift(words.ops, 0, h - words.y)];
   // Tall pictures are cropped, and a picture over the whole width stays a band.
   const natural = Math.min(w * (w > 420 * c.u ? 0.5 : 0.95), Math.max(w * 0.36, w / img.ratio));
   const h = natural + words.y;
@@ -603,12 +611,12 @@ export function coverWords(m: StoryModel) {
 export function coverPage(c: Ctx, W: number, H: number, margin: number): Op[] {
   const s = styles(c);
   const words = coverWords(c.m);
-  const img = c.m.coverImage ? { src: c.m.coverImage } : null;
+  const img = c.m.coverImage ? { src: c.m.coverImage, ratio: imageRatio(c.m.coverImage) ?? 1.5 } : null;
   const wide = W > H;
   const ops: Op[] = [];
   const room = img && wide ? W * 0.56 - margin : wide ? W * 0.62 - margin : W - margin * 2;
-  if (img && wide) ops.push({ t: "image", x: W * 0.44, y: 0, w: W * 0.56, h: H, src: img.src, fx: 0.5, fy: 0.5 }, { t: "fade", x: W * 0.44 - 1, y: 0, w: W * 0.34, h: H, color: c.pal.bg, from: "left", strength: 1 });
-  if (img && !wide) ops.push({ t: "image", x: 0, y: 0, w: W, h: H * 0.46, src: img.src, fx: 0.5, fy: 0.5 }, { t: "fade", x: 0, y: H * 0.26, w: W, h: H * 0.2 + 1, color: c.pal.bg, from: "bottom", strength: 1 });
+  if (img && wide) ops.push({ t: "image", x: W * 0.44, y: 0, w: W * 0.56, h: H, src: img.src, ...aim(img.ratio, W * 0.56, H, c.m.coverFocus) }, { t: "fade", x: W * 0.44 - 1, y: 0, w: W * 0.34, h: H, color: c.pal.bg, from: "left", strength: 1 });
+  if (img && !wide) ops.push({ t: "image", x: 0, y: 0, w: W, h: H * 0.46, src: img.src, ...aim(img.ratio, W, H * 0.46, c.m.coverFocus) }, { t: "fade", x: 0, y: H * 0.26, w: W, h: H * 0.2 + 1, color: c.pal.bg, from: "bottom", strength: 1 });
   const mw = 78 * c.u;
   ops.push(mark(margin, img && !wide ? H * 0.46 + 6 * c.u : margin, mw));
   const x = new Column(c.f, room, c.pal.bg);
@@ -680,7 +688,7 @@ export function masthead(c: Ctx, W: number, margin: number, filled: boolean): Bo
   x.gap((filled ? 20 : 14) * (c.dense ? 0.75 : 1) * c.u);
   const h = x.y;
   const back: Op[] = filled ? [{ t: "rect", x: -margin, y: 0, w: W, h, fill: c.pal.bg }] : [{ t: "rect", x: 0, y: h - 0.9, w: img ? room : w, h: 0.9, fill: c.pal.rule }];
-  const pic: Op[] = img ? [{ t: "image", x: W - margin - pw, y: 0, w: pw, h, src: img, fx: 0.5, fy: 0.5 }] : [];
+  const pic: Op[] = img ? [{ t: "image", x: W - margin - pw, y: 0, w: pw, h, src: img, ...aim(imageRatio(img) ?? 1.5, pw, h, c.m.coverFocus) }] : [];
   return { h, ops: [...back, ...pic, ...x.ops] };
 }
 

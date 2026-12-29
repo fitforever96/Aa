@@ -16,7 +16,7 @@ import type { Laid } from "../design/layout";
 
 /** Each wish counts, also when the same words come a second time. */
 export const looksOf = (p: Proposal) => termsOf(p).filter((t) => t.kind === "display" && t.show === "look").map((t) => t.id).join();
-const frame = (p: Proposal) => JSON.stringify([limitsOf(p), !!p.document.options.show?.noPhotos, p.document.options.length ?? null]);
+const frame = (p: Proposal) => JSON.stringify([limitsOf(p), !!p.document.options.show?.noPhotos, p.document.options.show?.pictures?.cover ?? null, p.document.options.length ?? null]);
 const strained = (d: Laid) => d.over || d.scale < 0.9 || d.pages.slice(0, -1).some((g) => g.fill < 0.5) || (d.pages.length > 1 && d.pages[d.pages.length - 1].fill < 0.2);
 /** Pieces that deserve a place of their own instead of going under what they follow. */
 const WEIGHTY = new Set(["photo", "options", "schedules", "guarantee", "prices"]);

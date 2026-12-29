@@ -175,7 +175,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
 }
 
 /** What holds for the whole proposal and belongs in the strip: the kind of site, and how the PDF is shown. */
-export const stripFrame = (groups: UnderstoodGroup[]): Understood[] => groups.filter((g) => !g.programId).flatMap((g) => g.items.filter((i) => i.kind === "site" || i.kind === "audience" || (i.kind === "display" && !i.label.startsWith("Look"))));
+export const stripFrame = (groups: UnderstoodGroup[]): Understood[] => groups.filter((g) => !g.programId).flatMap((g) => g.items.filter((i) => i.kind === "site" || i.kind === "audience" || (i.kind === "display" && !/^(?:Look|Picture )/.test(i.label))));
 
 /** The one-line strip: only what identifies the deal, in the order a rep would say it. */
 export function understoodStrip(groups: UnderstoodGroup[]): Understood[] {

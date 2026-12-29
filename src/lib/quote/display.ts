@@ -1,4 +1,4 @@
-import type { DisplayChoices, DisplayTopic, Proposal, QuoteTerm, TermOrigin, TotalKind } from "../types";
+import type { DisplayChoices, DisplayTopic, ID, PictureChoices, PictureMark, Proposal, QuoteTerm, TermOrigin, TotalKind } from "../types";
 import { normalizeNumberWords } from "../commands/parse";
 import { nowISO, uid } from "../ids";
 import { splitEvidence, splitSentences } from "./read";
@@ -14,6 +14,10 @@ export interface DisplayAsk {
   on: boolean;
   /** The sentence it came from. */
   source: string;
+  /** The picture it is about, and what the rep knows it by. */
+  assetId?: ID;
+  name?: string;
+  mark?: PictureMark;
 }
 
 const NT = "(?:n['’]?t| not)";
@@ -70,6 +74,8 @@ const PRICES_OUT = /\b(?:leave|take|keep)\s+(?:the |any |all |my )*(?:pric(?:es?
 const PRICES_BACK = /\b(?:(?:put|bring|add) (?:the )?(?:pric(?:es?|ing)|investment)(?: section)? back|(?:show|include) (?:the )?(?:pric(?:es?|ing)|investment)(?: again)?)\b(?!\s*(?:for|on|per|of|as))/i;
 
 const PICTURES = "(?:photos?|pictures?|pics?|images?|photography|photographs?)";
+/** One picture by its number or place. Claude knows which one that is. */
+const ONE_PICTURE = /\b(?:photo|picture|pic|image)\s*(?:no\.?|number|#)?\s*\d+\b|\b(?:first|second|third|fourth|fifth|sixth|last|other|1st|2nd|3rd|\d+th) (?:photo|picture|pic|image)\b(?! (?:page|section))/i;
 const NO_PHOTOS = new RegExp(`\\b${NOT}(?:\\s+(?:any|all|the|of|those|these|my))*\\s+${PICTURES}\\b(?!\\s+(?:of|from|with|showing|on|in|that|number|\\d))`, "i");
 const PHOTOS_OUT = new RegExp(`\\b(?:leave|take|keep)\\s+(?:the |any |all |my )*${PICTURES}\\s+(?:out|off)\\b`, "i");
 const PHOTOS_BACK = new RegExp(`\\b(?:(?:put|bring|add) (?:the |my |those )?${PICTURES} back|(?:use|include|add|with|show) (?:the |my |these |those |all (?:the )?|some )?${PICTURES}(?: again)?\\b(?!\\s+(?:of|from) (?:food|products?)))`, "i");
@@ -103,7 +109,6 @@ const LOOK = new RegExp(
     "\\b(?:make|turn|switch|flip) (?:it|this|that) (?:to |into |in )?(?:a )?(?:landscape|portrait)\\b|\\b(?:landscape|portrait) (?:layout|orientation|format|mode|pages?|version|pdf)\\b|\\bin (?:landscape|portrait)\\b|(?:^|, ?)(?:landscape|portrait)(?: please)?(?=$|[,.!])",
     `\\b(?:move|put|bring|place|shift|pull|push|start with|lead with|open with)\\b[^.;]{0,14}\\b${PART}\\s*(?:section |summary |table |block )?(?:up|down|first|last|earlier|later|higher|lower|before|after|above|below|to (?:the )?(?:top|bottom|end|front|page|cover))\\b`,
     `\\b(?:lead|open|start) with (?:the |my )?(?:\\w+ )?${PART}\\b`,
-    "\\buse (?:the |my )?(?:first|second|third|fourth|fifth|last|1st|2nd|3rd|\\d(?:th)?) (?:photo|picture|image|pic)\\b",
     "\\b(?:colou?r scheme|colou?r palette|typeface|serif|sans[- ]serif)\\b",
   ].join("|"),
   "i",
@@ -158,8 +163,9 @@ export function displayAsked(text: string): DisplayAsk[] {
     if (NO_PRICES.test(s) || PRICES_OUT.test(s)) add("prices", false);
     else if (PRICES_BACK.test(s)) add("prices", true);
 
-    if (NO_PHOTOS.test(s) || PHOTOS_OUT.test(s)) add("photos", false);
-    else if (PHOTOS_BACK.test(s)) add("photos", true);
+    const one = ONE_PICTURE.test(s);
+    if (!one && (NO_PHOTOS.test(s) || PHOTOS_OUT.test(s))) add("photos", false);
+    else if (!one && PHOTOS_BACK.test(s)) add("photos", true);
 
     if (AGREEMENT_OFF.test(s)) add("agreement", false);
     else if (AGREEMENT_ON.some((re) => re.test(s))) add("agreement", true);
@@ -169,16 +175,18 @@ export function displayAsked(text: string): DisplayAsk[] {
   return out;
 }
 
-const sameTopic = (a: QuoteTerm, b: QuoteTerm) => a.kind === "display" && b.kind === "display" && a.show === b.show && (a.show !== "look" || (a.text ?? "").toLowerCase() === (b.text ?? "").toLowerCase());
+const sameTopic = (a: QuoteTerm, b: QuoteTerm) => a.kind === "display" && b.kind === "display" && a.show === b.show && (a.show === "cover_picture" || a.assetId === b.assetId) && (a.show !== "look" || (a.text ?? "").toLowerCase() === (b.text ?? "").toLowerCase());
 
 /** Remember one display direction. The latest one about a subject is the one that counts. */
 export function addDisplay(p: Proposal, ask: DisplayAsk, origin: TermOrigin = "request"): void {
-  const text = ask.show === "look" ? ask.source.trim().slice(0, 240) : undefined;
-  const term: QuoteTerm = { id: uid("term"), kind: "display", programId: null, state: ask.on ? "confirmed" : "excluded", origin, source: ask.source, at: nowISO(), show: ask.show, ...(text ? { text } : {}) };
+  const text = ask.show === "look" ? ask.source.trim().slice(0, 240) : ask.name;
+  const term: QuoteTerm = { id: uid("term"), kind: "display", programId: null, state: ask.on ? "confirmed" : "excluded", origin, source: ask.source, at: nowISO(), show: ask.show, ...(text ? { text } : {}), ...(ask.assetId ? { assetId: ask.assetId } : {}), ...(ask.mark ? { mark: ask.mark } : {}) };
   const list = (p.terms ?? []).filter((o) => {
     if (sameTopic(term, o)) return false;
     if (o.kind !== "display") return true;
     if (ask.show === "total" && o.show?.startsWith("total_")) return false;
+    // A picture that is left out is not on the cover, and one that is wanted there is not left out.
+    if (ask.assetId && ask.assetId === o.assetId && ((ask.show === "picture" && !ask.on && o.show !== "picture") || (ask.show !== "picture" && o.show === "picture" && o.state === "excluded"))) return false;
     return !(ask.show === "look" && o.show === "look" && AFRESH.test(ask.source));
   });
   p.terms = [...list, term];
@@ -199,6 +207,7 @@ export const wishesOf = (p: Pick<Proposal, "terms">): string[] => displayTerms(p
 /** The directions in force, worked out from all of them in the order they were given. */
 export function choicesOf(p: Pick<Proposal, "terms">): DisplayChoices {
   const out: DisplayChoices = {};
+  const pictures: PictureChoices = {};
   let totals: TotalKind[] = [];
   for (const t of displayTerms(p)) {
     const on = t.state !== "excluded";
@@ -227,8 +236,18 @@ export function choicesOf(p: Pick<Proposal, "terms">): DisplayChoices {
       case "agreement":
         out.agreement = on;
         break;
+      case "picture":
+        if (t.assetId) (pictures[on ? "use" : "out"] ??= []).push(t.assetId);
+        break;
+      case "cover_picture":
+        if (on && t.assetId) pictures.cover = t.assetId;
+        break;
+      case "picture_mark":
+        if (on && t.assetId && t.mark) (pictures.marks ??= {})[t.assetId] = t.mark;
+        break;
     }
   }
+  if (Object.keys(pictures).length) out.pictures = pictures;
   if (totals.length) out.totals = totals;
   if (out.noTotals && totals.length) delete out.noTotals;
   for (const k of ["noTotals", "priceLater", "noPrices", "noPhotos"] as const) if (!out[k]) delete out[k];
@@ -264,6 +283,12 @@ export function displayLabel(t: Pick<QuoteTerm, "show" | "state" | "text" | "sou
       return on ? "Use photos" : "No photos";
     case "agreement":
       return on ? "Agreement goes last" : "No agreement attached";
+    case "picture":
+      return `${t.text ?? "Picture"} ${on ? "used" : "left out"}`;
+    case "cover_picture":
+      return `${t.text ?? "Picture"} on the cover`;
+    case "picture_mark":
+      return `${t.text ?? "Picture"}: spot circled`;
     default:
       return `Look: ${(t.text ?? t.source).replace(/[.!]+$/, "")}`;
   }

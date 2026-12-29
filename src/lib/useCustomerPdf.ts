@@ -8,7 +8,7 @@ import type { Fitted } from "./pdf/fit";
 import { exportConflicts, fileOf, runQC, type PdfQAResult } from "./qc";
 import { documentKey, hashOf } from "./quote/key";
 import { matchReport, type MatchReport } from "./quote/match";
-import type { Proposal } from "./types";
+import type { ID, Proposal } from "./types";
 
 interface Rendered {
   key: string;
@@ -16,6 +16,8 @@ interface Rendered {
   previews: string[];
   qa: PdfQAResult;
   fit: Fitted | null;
+  /** Pictures that were printed, with their page where it is known. */
+  used: { id: ID; page: number | null }[];
 }
 
 export type ExportResult = "shared" | "downloaded" | "cancelled" | "blocked";
@@ -31,7 +33,7 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
   const assets = useLiveQuery(async () => (id ? db().assets.where("proposalId").equals(id).toArray() : []), [id]);
   const cover = useLiveQuery(async () => (proposal?.document.coverImageAssetId ? ((await db().assets.get(proposal.document.coverImageAssetId)) ?? null) : null), [proposal?.document.coverImageAssetId]);
   const ready = !!proposal && !!assets && cover !== undefined;
-  const key = useMemo(() => (proposal && assets ? `${documentKey(proposal)}.${hashOf(assets.map((a) => [a.id, a.kind, a.caption, a.dataUrl.length]))}` : ""), [proposal, assets]);
+  const key = useMemo(() => (proposal && assets ? `${documentKey(proposal)}.${hashOf(assets.map((a) => [a.id, a.kind, a.caption, a.seen?.subject, a.seen?.focus, a.dataUrl.length]))}` : ""), [proposal, assets]);
 
   const [pdf, setPdf] = useState<Rendered | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -54,7 +56,7 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
         const all = [...(files ?? []), ...(c && !files?.some((x) => x.id === c.id) ? [c] : [])];
         const blob = await generateCustomerPdf(p!, all);
         const [previews, qa] = await Promise.all([renderPreviews(blob, width), inspectPdf(blob)]);
-        if (!cancelled) setPdf({ key, blob, previews, qa, fit: blob.fit ?? null });
+        if (!cancelled) setPdf({ key, blob, previews, qa, fit: blob.fit ?? null, used: blob.used ?? [] });
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "The PDF couldn't be made.");
       } finally {

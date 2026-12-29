@@ -1,4 +1,4 @@
-import type { EquipmentItem, HistoricalPrice, Settings, VerifiedCapability } from "./types";
+import type { EquipmentItem, HistoricalPrice, ServiceCategory, Settings, VerifiedCapability } from "./types";
 import { CONFIRMED_DEVICE_IDS } from "./engine/catalogIds";
 
 const SEED_DATE = "2026-10-28";
@@ -216,7 +216,27 @@ export const SEED_CAPABILITIES: VerifiedCapability[] = [
   },
 ];
 
+/** Work that needs its own agreement, unless it is what is being sold: by its service, or by its name. */
+const SPECIALTY: [string, ServiceCategory[], RegExp][] = [
+  ["bed bugs", ["bed_bug", "bed_bug_heat", "canine_bed_bug"], /\bbed ?bugs?\b/i],
+  ["intensive cockroach cleanouts", ["german_cockroach"], /\b(?:cockroach|roach)\b/i],
+  ["exclusion work", [], /\b(?:exclusion|seal\w*|door sweeps?|proofing|entry points?)\b/i],
+  ["wildlife", ["wildlife"], /\b(?:wildlife|raccoons?|squirrels?|bats?)\b/i],
+  ["termites", [], /\btermites?\b/i],
+];
+export function specialtyLine(sold: { services: ServiceCategory[]; name: string }[] = []): string {
+  const rest = SPECIALTY.filter(([, keys, named]) => !sold.some((s) => s.services.some((k) => keys.includes(k)) || named.test(s.name))).map(([name]) => name);
+  const all = [...rest, "other specialty work"];
+  const text = `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+  return `${text[0].toUpperCase()}${text.slice(1)} require separate written authorization.`;
+}
 export const DEFAULT_EXCLUSIONS = [
+  specialtyLine(),
+  "Structural repairs, sanitation corrections and building maintenance remain the customer’s responsibility.",
+  "Areas that can’t be accessed during a visit can’t be inspected or treated; service may be rescheduled.",
+];
+/** The same points as they were worded before. Replaced only where nobody has edited them. */
+export const EARLIER_EXCLUSIONS = [
   "Bed bugs, intensive cockroach cleanouts, exclusion work, wildlife services and other specialty treatments are not included in the recurring service charge and require separate written authorization.",
   "Structural repairs, sanitation corrections and building maintenance recommended by Orkin remain the responsibility of the customer.",
   "Termites and other wood-destroying organisms are excluded unless covered by a separate agreement.",

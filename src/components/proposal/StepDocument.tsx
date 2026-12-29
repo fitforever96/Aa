@@ -14,8 +14,10 @@ import { generateDocument, generateSection, SECTION_TITLES } from "@/lib/writer/
 import { suggestedResearchTopics, writerContext } from "@/lib/writer/aiPayload";
 import { materialContentLost } from "@/lib/commands/ops";
 import { db } from "@/lib/db";
-import { uid, nowISO } from "@/lib/ids";
-import { imageFileToDataUrl } from "@/lib/images";
+import { addPicture, lookAtNew } from "@/lib/composer/pictures";
+import { nowISO, uid } from "@/lib/ids";
+import { isPlan } from "@/lib/pictures";
+import { PictureList } from "@/components/chat/Pictures";
 import type { CoverStyle, ResearchFinding, SectionType } from "@/lib/types";
 import type { StepProps } from "./types";
 import { LayoutCard } from "./LayoutCard";
@@ -113,20 +115,14 @@ export function StepDocument(props: StepProps) {
     setAddOpen(false);
   };
 
-  const uploadAsset = async (files: FileList | null, kind: "photo" | "floor_plan" | "cover") => {
-    if (!files?.length) return;
+  const uploadCover = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
     try {
-      for (const f of Array.from(files).slice(0, 12)) {
-        const dataUrl = await imageFileToDataUrl(f);
-        const id = uid("ast");
-        await db().assets.add({ id, proposalId: p.id, kind, name: f.name.slice(0, 120), mime: "image/jpeg", dataUrl, caption: "", createdAt: nowISO() });
-        if (kind === "cover") update((d) => void (d.document.coverImageAssetId = id));
-      }
-      if (kind !== "cover") {
-        const type: SectionType = kind === "photo" ? "photos" : "floor_plans";
-        if (!p.document.sections.some((s) => s.type === type) && ctx) update((d) => void d.document.sections.splice(Math.max(0, d.document.sections.findIndex((s) => s.type === "investment")), 0, generateSection(type, d, ctx)));
-      }
-      toast("Image added");
+      const a = await addPicture(p.id, f, "cover");
+      update((d) => void (d.document.coverImageAssetId = a.id));
+      toast("Cover picture added");
+      if (engine.ready) await lookAtNew(p.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Upload failed", "error");
     }
@@ -182,7 +178,7 @@ export function StepDocument(props: StepProps) {
             <div className="flex items-center gap-2">
               <label className="btn-secondary btn-sm cursor-pointer">
                 <ImagePlus size={14} /> {coverImage ? "Replace" : "Upload"}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadAsset(e.target.files, "cover")} />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => void uploadCover(e.target.files)} />
               </label>
               {coverImage && (
                 <button className="btn-ghost btn-sm" onClick={() => update((d) => void (d.document.coverImageAssetId = null))}>
@@ -328,29 +324,17 @@ export function StepDocument(props: StepProps) {
 
       <div>
         <SectionTitle>Photos & floor plans</SectionTitle>
-        <Card className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <label className="btn-secondary btn-sm cursor-pointer"><ImagePlus size={14} /> Site photos<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => uploadAsset(e.target.files, "photo")} /></label>
-            <label className="btn-secondary btn-sm cursor-pointer"><ImagePlus size={14} /> Floor plans<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => uploadAsset(e.target.files, "floor_plan")} /></label>
-          </div>
-          {assets && assets.filter((a) => a.kind === "photo" || a.kind === "floor_plan").length > 0 && (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {assets.filter((a) => a.kind === "photo" || a.kind === "floor_plan").map((a) => (
-                <div key={a.id} className="overflow-hidden rounded-xl border hairline">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={a.dataUrl} alt={a.caption || a.name} className="aspect-[4/3] w-full object-cover" />
-                  <div className="space-y-1.5 p-2">
-                    <input className="input !py-1.5 !text-[13px]" placeholder="Caption" defaultValue={a.caption} onBlur={(e) => db().assets.update(a.id, { caption: e.target.value })} />
-                    <div className="flex items-center justify-between">
-                      <Badge>{a.kind === "photo" ? "Photo" : "Floor plan"}</Badge>
-                      <button className="btn-ghost btn-sm !px-1.5" onClick={() => db().assets.delete(a.id)} aria-label="Remove image"><Trash2 size={14} /></button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <p className="text-[12px] text-ink3">Images stay on this device and are embedded only in your PDF. Use authentic property images — no stock or decorative imagery.</p>
+        <Card>
+          <PictureList
+            proposal={p}
+            used={null}
+            commit={commit}
+            onAdded={(list) => {
+              // The classic layout prints pictures in sections of their own.
+              const types = [...new Set(list.map((x): SectionType => (isPlan(x) ? "floor_plans" : "photos")))].filter((t) => !p.document.sections.some((x) => x.type === t));
+              if (ctx && types.length) update((d) => types.forEach((t) => d.document.sections.splice(Math.max(0, d.document.sections.findIndex((x) => x.type === "investment")), 0, generateSection(t, d, ctx))));
+            }}
+          />
         </Card>
       </div>
 

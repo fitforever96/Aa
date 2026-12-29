@@ -1,6 +1,6 @@
 import type { Proposal, ProposalKind, ProposalSection, SectionType, ServiceCategory, Settings, VerifiedCapability } from "../types";
 import { MODEL_CONTEXT, SERVICE_COPY } from "./library";
-import { DEFAULT_EXCLUSIONS } from "../seed";
+import { DEFAULT_EXCLUSIONS, specialtyLine } from "../seed";
 import { goalsFor, isDeviceJob, isStationJob, reasonFor, responsibilitiesFor, stepsFor, summaryFor } from "./plan";
 import { concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf } from "./scope";
 import { newSection } from "../commands/ops";
@@ -158,6 +158,9 @@ function deviceSection(type: SectionType, p: Proposal): Partial<ProposalSection>
       return null;
   }
 }
+
+/** The rep's standard exclusions. The app's own line about specialty work leaves out whatever is being sold. */
+const standardExclusions = (lines: string[], p: Proposal): string[] => lines.map((l) => (l === DEFAULT_EXCLUSIONS[0] ? specialtyLine(p.programs) : l)).filter((l) => l.trim());
 
 export function generateSection(type: SectionType, p: Proposal, ctx: WriterContext): ProposalSection {
   const cust = customerName(p);
@@ -409,7 +412,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
       return s({
         eyebrow: "Exclusions",
         headline: "What is not included.",
-        body: [...new Set([...saleExclusions(p), ...ctx.settings.defaultExclusions.map(line => p.programs.every(pr => pr.chargeType === "one_time") && DEFAULT_EXCLUSIONS.includes(line) ? line.replace("the recurring service charge", "the project price") : line), ...svc.flatMap((x) => SERVICE_COPY[x].exclusions), ...(svc.some((x) => ["bed_bug", "german_cockroach", "bed_bug_heat"].includes(x)) ? ["Scheduled service visits, planned follow-ups, callbacks between visits and additional billable treatments are distinct; their scope and limits are defined in the service agreement."] : [])])].map((e) => `- ${e}`).join("\n"),
+        body: [...new Set([...saleExclusions(p), ...standardExclusions(ctx.settings.defaultExclusions, p), ...svc.flatMap((x) => SERVICE_COPY[x].exclusions), ...(svc.some((x) => ["bed_bug", "german_cockroach", "bed_bug_heat"].includes(x)) ? ["Scheduled service visits, planned follow-ups, callbacks between visits and additional billable treatments are distinct; their scope and limits are defined in the service agreement."] : [])])].map((e) => `- ${e}`).join("\n"),
         contractual: true,
       });
     case "authorization":

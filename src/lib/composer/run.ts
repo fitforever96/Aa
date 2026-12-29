@@ -1,6 +1,6 @@
 "use client";
 
-import type { Asset, ChatTurn, DocLength, ID, Proposal, Settings, TurnSource } from "../types";
+import type { Asset, ChatTurn, DocLength, ID, PictureSeen, Proposal, Settings, TurnSource } from "../types";
 import type { FactsT } from "../ai/tasks/compose";
 import type { StoryOutput } from "../ai/tasks/story";
 import { fault, type AIMeta, type Fault } from "../ai/meta";
@@ -13,7 +13,7 @@ import { displayAsked, wishesOf } from "../quote/display";
 import { AgreementError, pickAgreement, readAgreement } from "../agreement";
 import { agreementConflicts } from "../quote/match";
 import { acceptedLines, comparableAmounts } from "../quote/match";
-import { addedLines, finalizeAIStory, storyFacts, upgradeStory } from "../story/ai";
+import { addedLines, finalizeAIStory, photosOf, storyFacts, upgradeStory } from "../story/ai";
 import { composeStory } from "../story/compose";
 import { storyBody } from "../story/request";
 import { blockPages, design, isDesigned } from "../design";
@@ -26,6 +26,9 @@ import { compareQuotes, coreCheck, diff } from "./changes";
 import { lengthAsked, sameLength, setLength } from "./length";
 import { localNew, localRevision, settleText } from "./local";
 import { arrangePages, looksOf } from "./pages";
+import { lookAt, pictureLines, withoutPictures, withPhoto, type Looked } from "./pictures";
+import { addDisplay, writeDisplay } from "../quote/display";
+import { captionOf, isPlan, markOn, mayChoose, mayPrint, picturesIn, whyNot } from "../pictures";
 
 export type ComposeStep = "read" | "lookup" | "compose" | "apply" | "write" | "design" | "check";
 
@@ -79,6 +82,8 @@ export interface Resume {
   questions: string[];
   lookup: string | null;
   calls: AIMeta[];
+  /** What the pictures show, so a retry doesn't look at them again. */
+  seen?: [ID, PictureSeen][];
   /** The reply that goes with the finished text, when only the page design is still missing. */
   written?: string;
 }
@@ -160,12 +165,16 @@ export async function composeTurn(opts: TurnRequest): Promise<TurnResult> {
   const deps = await loadDeps(settings, opts.length);
   const userTurn: ChatTurn = { id: turnId, role: "user", text: request, at: nowISO(), attachments: attachments.map((a) => ({ name: a.name, kind: a.kind })) };
   const reply: ChatTurn = { id: uid("turn"), role: "assistant", text: "", at: nowISO(), ask: customerAsk(request) ?? undefined };
-  // Photos attached in chat become site photos on the proposal.
-  const photos = attachments.filter((a) => a.kind === "image" && a.preview).map((a): Asset => ({ id: uid("ast"), proposalId: base?.id ?? "", kind: "photo", name: a.name, mime: a.mediaType, dataUrl: a.preview!, caption: "", createdAt: nowISO() }));
+  // Pictures attached in chat are kept with the proposal, each one once. The same turn gives them the same id, so a retry finds them again.
+  const mine = base ? await db().assets.where("proposalId").equals(base.id).toArray() : [];
+  const at = Date.now();
+  const photos = attachments
+    .filter((a, i, all) => a.kind === "image" && a.preview && all.findIndex((x) => x.preview === a.preview) === i && !mine.some((x) => x.dataUrl === a.preview))
+    .map((a, i): Asset => ({ id: `ast_${turnId}_${i}`, proposalId: base?.id ?? "", kind: "photo", name: a.name, mime: a.mediaType, dataUrl: a.preview!, caption: "", createdAt: new Date(at + i).toISOString() }));
 
   let proposal: Proposal;
   if (useAI) {
-    const r = await claudeTurn({ base, request, attachments, deps, settings, turnId, resume: opts.resume ?? null, signal, step, photos });
+    const r = await claudeTurn({ base, request, attachments, deps, settings, turnId, resume: opts.resume ?? null, signal, step, saved: mine, photos });
     proposal = r.proposal;
     Object.assign(reply, { text: r.reply, assumptions: r.assumptions, guards: r.dropped, questions: r.questions, mode: "ai", source: r.source } satisfies Partial<ChatTurn>);
   } else {
@@ -186,6 +195,7 @@ export async function composeTurn(opts: TurnRequest): Promise<TurnResult> {
   reply.questions = openQuestion(proposal) ? [] : (reply.questions ?? []).slice(0, 1);
   const saved = await commit(base, proposal, [userTurn, reply], request);
   for (const a of [...photos, ...(papers.asset ? [papers.asset] : [])]) await db().assets.add({ ...a, proposalId: saved.id });
+  for (const a of mine) if (a.seen) await db().assets.update(a.id, { seen: a.seen });
   return { proposal: saved, turn: reply };
 }
 
@@ -226,7 +236,8 @@ interface ClaudeTurn {
   resume: Resume | null;
   signal?: AbortSignal;
   step: (s: ComposeStep) => void;
-  /** Photos that came with this message. */
+  /** Pictures the proposal already has, and the ones that came with this message. */
+  saved: Asset[];
   photos: Asset[];
 }
 
@@ -247,9 +258,19 @@ async function claudeTurn(t: ClaudeTurn) {
   };
   const words = [request, ...said.earlier, ...said.files.map((f) => f.text)];
 
+  // "The third picture" is the third one of the proposal, counting the ones in this message.
+  const pictures = picturesIn([...t.saved, ...t.photos]);
+  const learn = (seen: Iterable<[ID, PictureSeen]>) => {
+    for (const [id, s] of seen) Object.assign(pictures.find((a) => a.id === id) ?? {}, { seen: s });
+  };
+
   let work = t.resume?.turnId === t.turnId && t.resume.stamp === stamp ? t.resume : null;
-  if (!work) {
+  if (work) learn(work.seen ?? []);
+  else {
     const calls: AIMeta[] = [];
+    // New pictures are looked at while the request is being read.
+    const unseen = pictures.filter((a) => !a.seen);
+    const looking: Promise<Looked | null> = unseen.length ? lookAt(unseen, "", settings, signal).catch(() => null) : Promise.resolve(null);
     let lookup: string | null = null;
     if (settings.ai.researchEnabled && wantsLookup(request, !base)) {
       step("lookup");
@@ -265,20 +286,44 @@ async function claudeTurn(t: ClaudeTurn) {
     step("compose");
     let facts: FactsT;
     try {
-      const r = await aiCall<FactsT>("/api/ai/compose", { request, transcript: history.slice(-40).map((x) => ({ role: x.role, text: x.text.slice(0, 20_000) })), current: base ? toFacts(base) : null, accepted: base ? acceptedLines(base).slice(0, 80).map((x) => x.slice(0, 700)) : [], lookupNotes: lookup, attachments: plainFiles(attachments) }, settings, signal);
+      const r = await aiCall<FactsT>("/api/ai/compose", { request, transcript: history.slice(-40).map((x) => ({ role: x.role, text: x.text.slice(0, 20_000) })), current: base ? toFacts(base) : null, accepted: base ? acceptedLines(base).slice(0, 80).map((x) => x.slice(0, 700)) : [], lookupNotes: lookup, attachments: plainFiles(attachments), pictures: pictureLines(base, pictures, new Set(t.photos.map((a) => a.id))).slice(0, 60) }, settings, signal);
       facts = r.data;
       if (r.meta) calls.push(r.meta);
     } catch (e) {
       throw failed(e);
     }
     step("apply");
-    const applied = applyFacts(facts, base, deps, { ...said, lookup });
+    const applied = applyFacts(facts, base, deps, { ...said, lookup, pictures: pictures.map((a) => a.id) });
     const p = applied.proposal;
+    const looked = await looking;
+    if (looked) {
+      learn(looked.seen);
+      calls.push(...looked.calls);
+    } else if (unseen.length) applied.dropped.push(`${unseen.length === 1 ? "The new picture" : "The new pictures"} couldn’t be looked at, so ${unseen.length === 1 ? "it isn’t" : "they aren’t"} in the document yet. I look again with your next message.`);
+    for (const m of applied.marks) {
+      const a = pictures.find((x) => x.id === m.assetId)!;
+      const name = `Picture ${pictures.indexOf(a) + 1}`;
+      const own = /\b(?:marked|circled|drew|drawn|arrow|highlighted)\b/i.test(`${m.words} ${m.source}`) ? a.seen?.drawn : undefined;
+      const r = own ? null : await lookAt([a], m.words || m.source, settings, signal).catch(() => null);
+      if (r) calls.push(...r.calls);
+      const mark = own ?? r?.spots.get(a.id);
+      if (mark) addDisplay(p, { show: "picture_mark", on: true, source: m.source, assetId: a.id, name, mark });
+      else applied.dropped.push(`I couldn’t find the exact spot in ${name.toLowerCase()}. Open Pictures under the document and tap it.`);
+    }
+    if (applied.marks.length) writeDisplay(p);
+    // A picture that may not be printed isn't used silently, and isn't refused silently either.
+    const before = new Set((base?.terms ?? []).map((x) => x.id));
+    for (const x of p.terms ?? []) {
+      const a = x.kind === "display" && x.state !== "excluded" && !before.has(x.id) && ["picture", "cover_picture"].includes(x.show ?? "") ? pictures.find((q) => q.id === x.assetId) : undefined;
+      const no = a && whyNot(p, a);
+      if (a && no && a.seen) applied.dropped.push(`Picture ${pictures.indexOf(a) + 1} ${no}, so it stays out. Choose another one, or correct what it shows under Pictures.`);
+      else if (a && x.show === "cover_picture" && isPlan(a)) applied.dropped.push(`Picture ${pictures.indexOf(a) + 1} is a plan, so it goes in the document but not on the cover.`);
+    }
     setLength(p, lengthAsked(request, !!base));
     const guarantee = facts.guarantee;
     if (base) applied.dropped.push(...settleText(base, p, deps, guarantee, comparableAmounts(p, words)));
     else p.document.sections = generateDocument(p, { settings: deps.settings, capabilities: deps.capabilities, includeGuarantee: guarantee === "include" || (guarantee === "keep" && deps.settings.guarantee.includeByDefault), includeReporting: false });
-    work = { turnId: t.turnId, stamp, proposal: p, facts: { reply: facts.reply, wording: facts.wording }, assumptions: applied.assumptions, dropped: applied.dropped, questions: applied.questions, lookup, calls };
+    work = { turnId: t.turnId, stamp, proposal: p, facts: { reply: facts.reply, wording: facts.wording }, assumptions: applied.assumptions, dropped: applied.dropped, questions: applied.questions, lookup, calls, seen: pictures.flatMap((a) => (a.seen ? [[a.id, a.seen] as [ID, PictureSeen]] : [])) };
   }
 
   const p = structuredClone(work.proposal);
@@ -288,31 +333,38 @@ async function claudeTurn(t: ClaudeTurn) {
   const calls = [...work.calls];
   let text = work.written ?? work.facts.reply;
   const dropped = [...work.dropped];
-  const saved = base ? await db().assets.where("proposalId").equals(base.id).toArray() : [];
   if (write) {
     step("write");
     const sections = p.document.sections.filter((s) => s.enabled);
     // A story from the offline engine is shown to Claude as the starting point of a revision.
     const prev = base ? upgradeStory(p.story ?? composeStory(p, sections), p, sections) : null;
-    const photos = [...saved.filter((a) => a.kind === "photo"), ...t.photos].map((a) => ({ key: a.id, name: a.name.slice(0, 200), caption: (a.caption ?? "").slice(0, 400) })).slice(-24);
+    const chosen = new Set(p.document.options.show?.pictures?.use ?? []);
+    const photos = pictures.flatMap((a, i) => (mayChoose(p, a) ? [{ key: a.id, name: `Picture ${i + 1}${isPlan(a) ? ", a floor plan or map" : ""}${chosen.has(a.id) ? ", the rep wants it in the document" : ""}${markOn(p, a.id) ? ", with a ring around the spot that matters" : ""}`, caption: captionOf(a).slice(0, 400) }] : [])).slice(-24);
     // "Page two" is the second page the rep is looking at.
-    const pages = base && isDesigned(base) ? blockPages(design(base, saved, await designFonts())) : undefined;
+    const pages = base && isDesigned(base) ? blockPages(design(base, t.saved, await designFonts())) : undefined;
     try {
       const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages });
       const r = await aiCall<StoryOutput>("/api/ai/story", body, settings, signal);
       if (r.meta) calls.push(r.meta);
       const known = [request, ...said.earlier, ...said.files.map((f) => f.text), work.lookup ?? "", JSON.stringify(body.facts), ...addedLines(p, sections)];
       const f = finalizeAIStory(r.data, p, sections, { mode: prev ? "revise" : "new", request, prev, lengthChanged, mentioned: comparableAmounts(p, words), numbers: said.unreadable ? undefined : new Set(known.flatMap(numbersIn)), photos: new Set(photos.map((x) => x.key)) });
-      p.story = f.story;
+      p.story = withoutPictures(f.story, p, pictures);
       dropped.push(...f.removed);
       text = dealChanged ? work.facts.reply : r.data.reply;
     } catch (e) {
       throw failed(e, work);
     }
   }
+  p.story = withoutPictures(p.story, p, pictures) ?? p.story;
+  // A picture the rep asked for is in the document, also when the text left it out.
+  const wanted = p.document.options.show?.pictures;
+  for (const a of pictures) {
+    const asked = wanted?.cover === a.id ? isPlan(a) : wanted?.use?.includes(a.id);
+    if (asked && p.story && mayPrint(p, a) && !p.story.blocks.some((b) => b.kind === "photo" && b.assetId === a.id)) p.story = withPhoto(p.story, { kind: "photo", id: uid("blk"), priority: 1, assetId: a.id, caption: captionOf(a), finding: "" });
+  }
   // The pages: arranged by Claude for this job, and again when the rep asks for another look.
   try {
-    const arranged = await arrangePages({ base, p, assets: [...saved, ...t.photos], request, settings, signal, onStart: () => step("design") });
+    const arranged = await arrangePages({ base, p, assets: pictures, request, settings, signal, onStart: () => step("design") });
     if (arranged) {
       calls.push(...arranged.calls);
       if (arranged.note) text = `${text.trim()} ${arranged.note}`;
@@ -347,7 +399,7 @@ export async function rewriteBlock(opts: { proposalId: ID; blockId: ID; title: s
     throw failed(e);
   }
   if (opts.signal?.aborted) throw new TurnError(fault("cancelled"));
-  const f = finalizeAIStory(r.data, p, sections, { mode: "section", request: opts.instruction, prev, section: opts.blockId, mentioned: comparableAmounts(p, said), numbers: new Set([...said, JSON.stringify(body.facts), ...addedLines(p, sections)].flatMap(numbersIn)) });
+  const f = finalizeAIStory(r.data, p, sections, { mode: "section", request: opts.instruction, prev, section: opts.blockId, photos: photosOf(prev), mentioned: comparableAmounts(p, said), numbers: new Set([...said, JSON.stringify(body.facts), ...addedLines(p, sections)].flatMap(numbersIn)) });
   if (JSON.stringify(f.story.blocks) === JSON.stringify(prev.blocks)) throw new TurnError({ ...fault("invalid"), message: f.removed.length ? "Claude's new wording didn't fit the quote, so the section was left as it was." : "Claude kept this section as it was.", action: f.removed[0] ?? "Say what you want changed, then try again." });
   p.story = f.story;
   const calls = r.meta ? [r.meta] : [];

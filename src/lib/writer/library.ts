@@ -39,7 +39,7 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
       "Repair entry points and structural deficiencies identified in Orkin recommendations.",
       "Maintain clear access to installed devices; do not move or remove devices.",
     ],
-    exclusions: ["Exclusion and structural repair work is quoted separately unless expressly included."],
+    exclusions: [],
     verification: ["Field-verify entry points, dock seals and door sweeps.", "Confirm device placement map and counts on site.", "Identify rodent species (mouse vs. rat) before finalizing device mix."],
   },
   german_cockroach: {
@@ -53,7 +53,7 @@ export const SERVICE_COPY: Record<ServiceCategory, ServiceCopy> = {
       "Address sanitation, clutter and moisture conditions identified in service reports.",
       "Identify units or areas with reported activity before each visit.",
     ],
-    exclusions: ["Intensive cleanouts are quoted separately unless expressly included."],
+    exclusions: ["Intensive cleanouts are quoted separately unless this proposal includes them."],
     verification: ["Confirm number of affected units/areas and severity.", "Confirm access and preparation requirements."],
   },
   american_cockroach: {

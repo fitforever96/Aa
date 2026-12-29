@@ -24,3 +24,11 @@ export function imageRatio(dataUrl: string): number | null {
   }
   return null;
 }
+
+/** Where a picture has to sit in a box it fills, so that what matters stays as near the middle as the picture allows. */
+export function aim(ratio: number, w: number, h: number, [fx, fy]: [number, number]): { fx: number; fy: number } {
+  const tall = Math.max(h, w / ratio);
+  const wide = tall * ratio;
+  const at = (box: number, img: number, f: number) => (img - box < 0.5 ? 0.5 : Math.min(1, Math.max(0, (f * img - box / 2) / (img - box))));
+  return { fx: at(w, wide, fx), fy: at(h, tall, fy) };
+}

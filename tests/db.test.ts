@@ -5,6 +5,7 @@ import { newProposal, allocationFromCatalog } from "@/lib/factories";
 import { priceProgram } from "@/lib/engine/pricing";
 import { cloneAssumptions } from "@/lib/engine/assumptions";
 import { withStatus } from "@/lib/actions";
+import { DEFAULT_EXCLUSIONS, EARLIER_EXCLUSIONS, specialtyLine } from "@/lib/seed";
 
 let d: StudioDB;
 beforeEach(async () => {
@@ -51,6 +52,19 @@ describe("Persistence", () => {
     expect(stored.assumptions.laborRateCentsPerHour).toBe(v.assumptions.laborRateCentsPerHour);
     expect(priceProgram(stored, stored.programs[0]).rateCentsPerHour).toBe(v.assumptions.laborRateCentsPerHour);
     expect((await activeAssumptionVersion(d)).assumptions.laborRateCentsPerHour).toBe(25000);
+  });
+  it("an earlier install gets the shorter standard exclusions, and keeps the ones somebody edited", async () => {
+    await getSettings(d);
+    await updateSettings((s) => void (s.defaultExclusions = [EARLIER_EXCLUSIONS[0], "Our own line about sheds.", EARLIER_EXCLUSIONS[2], EARLIER_EXCLUSIONS[3]]), d);
+    await d.meta.delete("seeded_v3");
+    expect((await getSettings(d)).defaultExclusions).toEqual([DEFAULT_EXCLUSIONS[0], "Our own line about sheds.", DEFAULT_EXCLUSIONS[2]]);
+    // Only once: what the rep types afterwards stays.
+    await updateSettings((s) => void s.defaultExclusions.push(EARLIER_EXCLUSIONS[1]), d);
+    expect((await getSettings(d)).defaultExclusions).toHaveLength(4);
+  });
+  it("the standard line about specialty work never rules out what is being sold", () => {
+    expect(specialtyLine()).toBe("Bed bugs, intensive cockroach cleanouts, exclusion work, wildlife, termites and other specialty work require separate written authorization.");
+    expect(specialtyLine([{ services: ["bed_bug_heat"], name: "Heat treatment" }, { services: ["custom"], name: "Door sweep and gap sealing" }])).toBe("Intensive cockroach cleanouts, wildlife, termites and other specialty work require separate written authorization.");
   });
   it("price override persists across saves", async () => {
     const p = await makeProposal();

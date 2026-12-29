@@ -4,6 +4,7 @@ import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
 import { chargesOf, includedOf, type Charge } from "../quote/charges";
 import { shownTotals } from "../quote/totals";
+import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
 import { plainLength } from "./condense";
 import { feesNote, termNote } from "../writer/scope";
 
@@ -94,7 +95,7 @@ const PHASE_ORDER: Charge["phase"][] = ["recurring", "initial", "extra", "equipm
 
 export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
   const results = priceProposal(p);
-  const { noPrices, noTotals, noPhotos } = p.document.options.show ?? {};
+  const { noPrices, noTotals } = p.document.options.show ?? {};
   const charges = noPrices ? [] : chargesOf(p, results).filter((c) => c.phase !== "option");
   // The switch in the Pricing step prints the agreement's total under each service instead.
   const totals = noPrices || p.document.options.showContractTotals ? [] : shownTotals(p).list;
@@ -138,8 +139,9 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
     };
   });
   const enabled = p.document.sections.filter((s) => s.enabled && !(noPrices && s.type === "investment"));
-  const byKind = (k: Asset["kind"]) => assets.filter((x) => x.kind === k && x.proposalId === p.id).map((x) => ({ src: x.dataUrl, caption: x.caption }));
-  const cover = assets.find((x) => x.id === p.document.coverImageAssetId);
+  const printed = picturesIn(assets).filter((x) => mayPrint(p, x));
+  const byPlan = (plan: boolean) => printed.filter((x) => isPlan(x) === plan && x.kind !== "cover" && x.proposalId === p.id).map((x) => ({ src: x.dataUrl, caption: [captionOf(x), plan ? planNote(p) : ""].filter(Boolean).join(" ") }));
+  const cover = [p.document.options.show?.pictures?.cover, p.document.coverImageAssetId].map((id) => printed.find((x) => x.id === id)).find(Boolean);
   return {
     title: p.title || "Commercial Pest Management Proposal",
     subtitle: p.subtitle,
@@ -152,7 +154,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       style: p.document.coverStyle,
       badge: p.document.coverBadge || (p.customer.name ? `Prepared for ${p.customer.name}` : "Commercial proposal"),
       tagline: p.document.coverTagline,
-      image: noPhotos ? null : (cover?.dataUrl ?? null),
+      image: cover?.dataUrl ?? null,
       stats: p.document.options.showCoverStats ? coverStats(p) : [],
     },
     preparedBy: p.document.preparedBy,
@@ -171,8 +173,8 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       homes: s.rows.reduce((x, r) => x + (r.units ?? 0), 0),
       rows: s.rows.map((r) => ({ name: r.name, address: r.address, metro: r.metro, units: r.units?.toLocaleString() ?? "", rot: r.rotationPerMonth?.toString() ?? "", apv: r.aptsPerVisit?.toString() ?? "", rate: r.rateCents != null && !noPrices ? formatMoney(r.rateCents) : "" })),
     })),
-    photos: noPhotos ? [] : byKind("photo"),
-    floorPlans: byKind("floor_plan"),
+    photos: byPlan(false),
+    floorPlans: byPlan(true),
     orientation: p.document.options.pageOrientation,
     accent: p.document.options.accentHex || "#E4002B",
     length: plainLength(p.document.options),

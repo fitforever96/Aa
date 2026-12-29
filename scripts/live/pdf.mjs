@@ -21,10 +21,13 @@ export async function readPdf(file) {
     text += body + "\n";
     // The footer sits at the bottom of every page, so it does not count toward how full the page is.
     const main = items.filter((i) => i.transform[5] > y0 + 54);
+    const ops = await page.getOperatorList();
     const low = Math.min(...main.map((i) => i.transform[5]), y1);
     pages.push({
       words: body.split(/\s+/).filter(Boolean).length,
       fill: (y1 - low) / (y1 - y0),
+      // The size of every picture in the file, to tell which one it is.
+      pictures: ops.fnArray.flatMap((f, i) => (f === pdfjs.OPS.paintImageXObject || f === pdfjs.OPS.paintInlineImageXObject ? [f === pdfjs.OPS.paintImageXObject ? { w: ops.argsArray[i][1], h: ops.argsArray[i][2] } : { w: ops.argsArray[i][0].width, h: ops.argsArray[i][0].height }] : [])),
       clipped: items.filter((i) => i.transform[4] < x0 - 1 || i.transform[4] + i.width > x1 + 1 || i.transform[5] < y0 || i.transform[5] > y1).length,
     });
   }

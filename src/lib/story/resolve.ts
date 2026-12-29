@@ -3,6 +3,7 @@ import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { buildPdfModel, formatDateLong, type PdfModel } from "../pdf/model";
 import { firstSentences, plainLength } from "../pdf/condense";
+import { planNote } from "../pictures";
 import { pricedByPiece } from "../quote/charges";
 import { shownTotals } from "../quote/totals";
 import { refreshStory } from "./blocks";
@@ -22,9 +23,15 @@ export interface StoryModel {
   preparedBy: { name: string; title: string; phone: string; email: string }[];
   length: Exclude<DocLength, "auto">;
   coverImage: string | null;
+  /** The part of the cover picture that has to stay visible. */
+  coverFocus: [number, number];
   schedules: PdfModel["schedules"];
   /** Photos pinned to a finding, by asset id. */
   photo: (id: ID) => string | null;
+  /** Floor plans and maps are shown whole, never cropped. */
+  whole: (id: ID) => boolean;
+  /** Said under a plan while devices still have to be placed. */
+  planNote: string;
 }
 
 /** Whole-dollar amounts drop the cents ("$885"); others keep them ("$885.50"). */
@@ -74,7 +81,7 @@ export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | n
   };
 }
 
-export function buildStoryModel(p: Proposal, coverImage: string | null = null, photos: Map<ID, string> = new Map()): StoryModel {
+export function buildStoryModel(p: Proposal, coverImage: string | null = null, photos: Map<ID, string> = new Map(), o: { focus?: [number, number]; plans?: ID[] } = {}): StoryModel {
   const story = storyOf(p);
   const a = p.property.address;
   return {
@@ -89,8 +96,11 @@ export function buildStoryModel(p: Proposal, coverImage: string | null = null, p
     preparedBy: p.document.preparedBy,
     length: plainLength(p.document.options),
     coverImage,
+    coverFocus: o.focus ?? [0.5, 0.5],
     schedules: buildPdfModel(p, []).schedules,
     photo: (id) => photos.get(id) ?? null,
+    whole: (id) => !!o.plans?.includes(id),
+    planNote: planNote(p),
   };
 }
 
