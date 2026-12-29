@@ -6,7 +6,7 @@ import { overpromises, promisesResponseTime } from "./writer/promises";
 import { rotationCheck } from "./writer/rationale";
 import { commercialKey } from "./quote/key";
 import { termsOf } from "./quote/ledger";
-import { matchReport, mentionedAmounts, type Finding } from "./quote/match";
+import { blockTexts, matchReport, mentionedAmounts, type Finding } from "./quote/match";
 import { storyOf } from "./story/resolve";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
@@ -76,6 +76,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   const prices = customerPriceMap(p);
   const texts = SECTION_TEXT(p);
   const all = texts.map((x) => x.text).join("\n");
+  const classic = (p.document.options.layout ?? "story") === "classic";
 
   // ───── Matches your instructions ─────
   const match = matchReport(p, fileOf(pdf));
@@ -97,7 +98,9 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   for (const r of results) {
     const prog = p.programs.find((x) => x.id === r.programId)!;
     if (r.recurring) {
-      add({ id: `fin_rec_${prog.id}`, group: "financial", label: `${prog.name}: recurring rate`, status: r.recurring.finalCents > 0 ? "pass" : "fail", detail: r.recurring.finalCents > 0 ? `${formatMoney(r.recurring.finalCents)} ${r.billing?.customerLabel ?? ""}${r.recurring.locked ? " (locked)" : ""}` : "Recurring program has no recurring price." });
+      const own = prog.pricing.recurringOverride;
+      const shown = r.billing?.fixedMonthlyCents ?? r.recurring.finalCents;
+      add({ id: `fin_rec_${prog.id}`, group: "financial", label: `${prog.name}: recurring rate`, status: shown > 0 || own?.included ? "pass" : "fail", detail: own?.included ? "Included with another price, as you said." : shown > 0 ? `${formatMoney(shown)} ${r.billing?.customerLabel ?? ""}${r.recurring.locked ? " (locked)" : ""}` : "Recurring program has no recurring price." });
       const sum = r.recurring.components.reduce((s, c) => s + c.cents, 0);
       add({ id: `fin_math_${prog.id}`, group: "financial", label: `${prog.name}: arithmetic`, status: sum === r.recurring.calculatedCents ? "pass" : "fail", detail: sum === r.recurring.calculatedCents ? "Component lines sum exactly to the calculated price." : `Components sum ${formatMoney(sum)} ≠ calculated ${formatMoney(r.recurring.calculatedCents)}.` });
     }
@@ -168,7 +171,10 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
 
   // ───── Legal & technical ─────
   const gSection = p.document.sections.find((s) => s.type === "triple_guarantee" && s.enabled);
-  const guaranteeMentions = texts.filter(({ s, text }) => s.type !== "triple_guarantee" && s.type !== "authorization" && /guarantee/i.test(text.replace(/not guaranteed outcomes/gi, "")));
+  const approved = classic ? "" : storyOf(p).blocks.filter((b) => b.role === "guarantee").flatMap(blockTexts).join("\n");
+  const guaranteeMentions = texts
+    .map((x) => ({ ...x, text: x.s.id === "story" ? x.text.split("\n").filter((l) => !approved.includes(l.trim())).join("\n") : x.text }))
+    .filter(({ s, text }) => s.type !== "triple_guarantee" && s.type !== "authorization" && /guarantee/i.test(text.replace(/not guaranteed outcomes/gi, "")));
   add({ id: "lg_guarantee", group: "legal", label: "Guarantee statements supported", status: guaranteeMentions.length ? "warn" : "pass", detail: guaranteeMentions.length ? `Guarantee language outside the guarantee section: ${guaranteeMentions.map((x) => x.s.headline).join(", ")}. Confirm it matches the controlling agreement.` : gSection ? "Guarantee appears only in the configurable guarantee section with agreement-control disclaimer." : "No guarantee language." });
   if (gSection) add({ id: "lg_guarantee_verify", group: "legal", label: "Triple Guarantee terms verified", status: "warn", detail: "Confirm current Triple Guarantee terms at orkin.com/commercial and that this customer’s agreement includes them." });
   // Master memory §14/§30: no fixed response times anywhere, including the guarantee section.
@@ -209,16 +215,19 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   }
 
   // ───── Document ─────
-  const inv = p.document.sections.find((s) => s.type === "investment" && s.enabled);
-  add({ id: "doc_pricing", group: "document", label: "Pricing table present", status: inv ? "pass" : "fail", detail: inv ? "Investment section enabled." : "Customer proposal has no enabled investment/pricing section." });
+  const priced = classic ? p.document.sections.some((s) => s.type === "investment" && s.enabled) : storyOf(p).blocks.some((b) => b.role === "prices");
+  const noPrices = !!p.document.options.show?.noPrices;
+  add({ id: "doc_pricing", group: "document", label: "Prices in the document", status: priced || noPrices ? "pass" : "fail", detail: noPrices ? "Left out, as you asked." : priced ? "The price table is in the document." : classic ? "The customer document has no pricing section. Turn it on in the Document step." : "The quote has no price to show yet." });
   const missingInfo = [!p.customer.name && "customer name", !p.property.name && "property name", !p.property.address.line1 && "site address", !p.customer.contactName && "customer contact"].filter(Boolean) as string[];
   add({ id: "doc_customer", group: "document", label: "Customer information", status: !p.customer.name && !p.property.name ? "fail" : missingInfo.length ? "warn" : "pass", detail: missingInfo.length ? `Not given: ${missingInfo.join(", ")}. The document leaves these out.` : "Customer, property, address and contact present." });
-  const empty = p.document.sections.filter((s) => s.enabled && !s.body.trim() && !s.items.length && !["investment", "specialty_services", "portfolio_schedules", "equipment_allocation", "photos", "floor_plans"].includes(s.type));
+  // The other layouts print only their own text, so an empty section there reaches nobody.
+  const empty = p.document.sections.filter((s) => s.enabled && (classic || FEEDS_STORY.includes(s.type)) && !s.body.trim() && !s.items.length && !["investment", "specialty_services", "portfolio_schedules", "equipment_allocation", "photos", "floor_plans"].includes(s.type));
   add({ id: "doc_empty", group: "document", label: "No empty sections", status: empty.length ? "warn" : "pass", detail: empty.length ? `Empty: ${empty.map((s) => s.headline || s.type).join(", ")}` : "All enabled sections have content." });
   const longParas = texts.filter(({ s }) => s.body.split(/\n\n/).some((para) => para.length > 900));
   add({ id: "doc_readability", group: "document", label: "Readability (paragraph length)", status: longParas.length ? "warn" : "pass", detail: longParas.length ? `Very long paragraphs in: ${longParas.map((x) => x.s.headline).join(", ")}` : "Paragraph lengths suit the page layout." });
-  add({ id: "doc_brand", group: "document", label: "Branding & authorship", status: p.title && p.document.preparedBy.length ? "pass" : "warn", detail: p.title && p.document.preparedBy.length ? `ORKIN wordmark, ${p.document.coverStyle.replace(/_/g, " ")} cover, prepared by ${p.document.preparedBy.map((x) => x.name).join(" & ")}.` : "Missing title or prepared-by." });
-  if (p.document.coverStyle === "property_showcase" && !p.document.coverImageAssetId) add({ id: "doc_cover_image", group: "document", label: "Property Showcase cover image", status: "warn", detail: "Property Showcase cover selected without an uploaded property photo; a graphic treatment will be used." });
+  const from = p.document.preparedBy.map((x) => x.name.trim()).filter(Boolean);
+  add({ id: "doc_brand", group: "document", label: "Title and sender", status: p.title && from.length ? "pass" : "warn", detail: !from.length ? "Nobody is named as the sender. Add your name in Settings, and it is on every proposal." : !p.title ? "The proposal has no title." : `ORKIN name, ${classic ? `${p.document.coverStyle.replace(/_/g, " ")} cover, ` : ""}prepared by ${from.join(" & ")}.` });
+  if (classic && p.document.coverStyle === "property_showcase" && !p.document.coverImageAssetId) add({ id: "doc_cover_image", group: "document", label: "Property Showcase cover image", status: "warn", detail: "Property Showcase cover selected without an uploaded property photo; a graphic treatment will be used." });
   if (p.importedFrom && ["redesign", "cover_only", "improve"].includes(p.importedFrom.mode)) {
     const unlocked = p.programs.filter((x) => (x.pricing.recurringOverride && !x.pricing.recurringOverride.locked) || (x.pricing.initialOverride && !x.pricing.initialOverride.locked));
     add({ id: "doc_source_preserve", group: "document", label: "Source-document pricing preserved", status: unlocked.length ? "warn" : "pass", detail: unlocked.length ? "Some imported prices are not locked." : `Imported prices from ${p.importedFrom.fileName} are locked.` });
@@ -239,6 +248,16 @@ export function exportConflicts(checks: QCCheck[]) {
 export function refuseConflicts(p: Proposal) {
   const c = exportConflicts(runQC(p))[0];
   if (c) throw new Error(`Settle this first. ${c.detail}`);
+}
+
+/** The step where a point can be put right. */
+export function stepFor(c: QCCheck): number {
+  if (/^(doc_customer)/.test(c.id)) return 0;
+  if (/^op_(rotation|rfp)/.test(c.id)) return 1;
+  if (/^op_scope/.test(c.id)) return 2;
+  if (/^(op_qty|fin_equip|fin_dup)/.test(c.id)) return 3;
+  if (/^fin_/.test(c.id) && c.id !== "fin_text_prices") return 5;
+  return 6;
 }
 
 export function qcSummary(checks: QCCheck[]) {

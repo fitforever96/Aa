@@ -21,3 +21,6 @@ export interface StepProps {
 export function prog(p: Proposal, i: number): ServiceProgram {
   return p.programs[Math.min(i, p.programs.length - 1)];
 }
+
+/** The step screens, by index. They are shown in a different order: Profitability comes right after Pricing. */
+export const STEPS = ["Customer", "Services", "Conditions", "Equipment", "Labor", "Pricing", "Document", "Review", "Profitability"];

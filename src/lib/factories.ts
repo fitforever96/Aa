@@ -141,7 +141,7 @@ export function newProposal(settings: Settings, version: AssumptionVersion): Pro
       coverImageAssetId: null,
       coverBadge: "",
       coverTagline: "",
-      preparedBy: [{ name: p.name, title: p.title, phone: p.phone, email: p.email }],
+      preparedBy: p.name.trim() ? [{ name: p.name, title: p.title, phone: p.phone, email: p.email }] : [],
       date: new Date(Date.parse(t) - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 10),
       sections: [],
       options: { layout: "designed", length: "auto", showContractTotals: false, contractMonths: 12, pageOrientation: settings.defaults.pageOrientation, accentHex: "#E4002B", showCoverStats: true },

@@ -1,18 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { History, Lock, Plus, Trash2, Unlock } from "lucide-react";
 import clsx from "clsx";
-import { Badge, Callout, Card, MoneyField, NumberField, ProvenanceBadge, SectionTitle, Segmented, Sheet, Toggle } from "@/components/ui";
+import { Badge, Callout, Card, MoneyField, More, NumberField, ProvenanceBadge, SectionTitle, Segmented, Sheet, Toggle } from "@/components/ui";
 import { db } from "@/lib/db";
 import { allocationFromCatalog, treatmentFromPreset, zoneFromPreset } from "@/lib/factories";
 import { TREATMENT_PRESETS, ZONE_PRESETS } from "@/lib/engine/assumptions";
+import { coverageOf, deviceStatus, devicesPerVisit, setPerVisit, setQuantity, visitsPerCalendarMonth } from "@/lib/engine/coverage";
 import { deviceServiceMinutes } from "@/lib/engine/estimator";
 import { formatMoney, fmtNum } from "@/lib/engine/money";
 import { planRotation } from "@/lib/engine/rotation";
+import { DEVICE_STATUS } from "@/lib/quote/understood";
+import type { EquipmentAllocation } from "@/lib/types";
 import { ProgramTabs } from "./ProgramTabs";
 import { prog, type StepProps } from "./types";
+
+const PRICE_FROM: Record<EquipmentAllocation["priceSource"], string> = { not_set: "No price yet", manual: "Your price", catalog_approved: "Catalog price", historical_reference: "Past price", customer_override: "For this customer" };
 
 export function StepEquipment(props: StepProps) {
   const { proposal: p, update, programIdx } = props;
@@ -25,6 +30,9 @@ export function StepEquipment(props: StepProps) {
   const [priceFor, setPriceFor] = useState<number | null>(null);
   const [rot, setRot] = useState({ units: p.property.apartmentCount ?? 0, cycle: 12 });
   const plan = rot.units > 0 ? planRotation(rot.units, rot.cycle, pr.frequency) : null;
+  const once = pr.frequency.kind === "one_time";
+  // While a new count is typed the field passes through small numbers. The rotation is always worked out from where the typing began.
+  const typing = useRef<Pick<EquipmentAllocation, "quantity" | "perVisit" | "groups" | "servicedFraction"> | null>(null);
   const sortedTreatments = [...TREATMENT_PRESETS].sort((a, b) => Number(b.services.some((s) => pr.services.includes(s))) - Number(a.services.some((s) => pr.services.includes(s))));
 
   return (
@@ -59,118 +67,160 @@ export function StepEquipment(props: StepProps) {
 
       <div>
         <SectionTitle action={<button className="btn-secondary btn-sm" onClick={() => setSheet("equipment")}><Plus size={14} /> Equipment</button>}>Equipment</SectionTitle>
-        {pr.equipment.length === 0 && <Card className="text-[13px] text-ink3">No equipment. Add Tin Cats, exterior bait stations, fly lights or monitors from your catalog.</Card>}
+        {pr.equipment.length === 0 && <Card className="text-[13px] text-ink3">No equipment yet. Add stations, traps, fly lights or monitors from your catalog.</Card>}
         <div className="space-y-2.5">
           {pr.equipment.map((e, k) => {
             const minutes = deviceServiceMinutes(e, p.assumptions);
             const confirmed = e.serviceTimeSource === "confirmed";
+            const change = (fn: (x: typeof e) => void) => set((x) => fn(x.equipment[k]));
+            const status = deviceStatus(e);
+            const c = coverageOf(pr, e);
+            const each = Math.round(devicesPerVisit(e));
+            const time = minutes * devicesPerVisit(e);
             return (
               <Card key={e.id} className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[15px] font-semibold leading-tight">{e.name}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ink3">
-                      <ProvenanceBadge p={e.serviceTimeSource} />
-                      <span className="num">{fmtNum(minutes, minutes % 1 ? 2 : 0)} min/device/visit</span>
-                      <span>·</span>
-                      <span className="num">= {fmtNum(minutes * e.quantity * e.servicedFraction, 1)} min</span>
+                    <div className="mt-1 text-[12.5px] text-ink3">
+                      {once ? "One-time job" : c.rotates ? `All ${c.total.toLocaleString()} are reached ${c.cycle}` : e.quantity ? "Every one at every visit" : "Enter how many"}
+                      {time > 0 && ` · about ${fmtNum(time, time < 10 ? 1 : 0)} min ${once ? "of service" : "at each visit"}`}
                     </div>
                   </div>
-                  <button className="btn-ghost btn-sm" onClick={() => set((x) => void x.equipment.splice(k, 1))} aria-label="Remove equipment">
+                  <button className="btn-ghost btn-sm" onClick={() => set((x) => void x.equipment.splice(k, 1))} aria-label={`Remove ${e.name}`}>
                     <Trash2 size={15} />
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <NumberField label="Quantity" value={e.quantity} stepper onChange={(v) => set((x) => void (x.equipment[k].quantity = v ?? 0))} />
-                  <NumberField label="Reserve / supplemental" value={e.reserveQuantity} hint="Sold, not serviced each visit" onChange={(v) => set((x) => void (x.equipment[k].reserveQuantity = v ?? 0))} />
-                  <div>
-                    <span className="field-label">Location</span>
-                    <Segmented size="sm" value={e.location} onChange={(v) => set((x) => void (x.equipment[k].location = v))} options={[{ value: "interior", label: "Interior" }, { value: "exterior", label: "Exterior" }]} />
+                <div className="grid grid-cols-2 gap-3">
+                  <div
+                    onFocusCapture={() => (typing.current = { quantity: e.quantity, perVisit: e.perVisit, groups: e.groups && [...e.groups], servicedFraction: e.servicedFraction })}
+                    onBlurCapture={() => (typing.current = null)}
+                  >
+                    <NumberField
+                      label="How many"
+                      value={e.quantity}
+                      stepper
+                      onChange={(v) =>
+                        change((x) => {
+                          if (typing.current) {
+                            Object.assign(x, structuredClone(typing.current));
+                            if (!x.groups) delete x.groups;
+                          }
+                          setQuantity(x, v ?? 0);
+                        })
+                      }
+                    />
                   </div>
-                  <NumberField label="Serviced per visit %" value={Math.round(e.servicedFraction * 100)} max={100} onChange={(v) => set((x) => void (x.equipment[k].servicedFraction = (v ?? 100) / 100))} />
+                  {!once && <NumberField label="Checked at each visit" value={each} max={e.quantity || undefined} onChange={(v) => change((x) => setPerVisit(x, v ?? x.quantity, visitsPerCalendarMonth(pr.frequency)))} />}
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div>
-                    <span className="field-label flex items-center gap-1">Service min/device {confirmed ? <Lock size={11} /> : null}</span>
-                    {confirmed ? (
-                      <div className="flex items-center gap-2">
-                        <div className="input num flex-1 !bg-surface3/60">{minutes}</div>
-                        <button className="btn-ghost btn-sm" title="Override for this proposal" onClick={() => { if (confirm("Override your confirmed time standard for this proposal only? The catalog standard stays unchanged.")) set((x) => void ((x.equipment[k].serviceTimeSource = "user"), (x.equipment[k].serviceMinutesEach = minutes))); }}>
-                          <Unlock size={14} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Segmented
+                    size="sm"
+                    value={status}
+                    onChange={(v) =>
+                      change((x) => {
+                        x.status = v;
+                        // What is already there is not sold again.
+                        if (v === "existing") x.billable = false;
+                      })
+                    }
+                    options={DEVICE_STATUS}
+                  />
+                  <Segmented size="sm" value={e.location} onChange={(v) => change((x) => void (x.location = v))} options={[{ value: "interior", label: "Inside" }, { value: "exterior", label: "Outside" }]} />
+                </div>
+                {(status !== "existing" || e.billable) && (
+                  <div className="space-y-3">
+                    <Toggle checked={e.billable} onChange={(v) => change((x) => void (x.billable = v))} label="Charge for these devices" description="Listed with its own price." />
+                    {e.billable && (
+                      <div className="flex flex-wrap items-end gap-3">
+                        <MoneyField label="Price each" className="w-36" cents={e.unitPriceCents} onChange={(v) => change((x) => void ((x.unitPriceCents = v), (x.priceSource = v == null ? "not_set" : "manual")))} placeholder="Not set" />
+                        <div className="pb-2.5">
+                          <Badge tone={e.priceSource === "not_set" ? "red" : e.priceSource === "historical_reference" ? "warn" : e.priceSource === "catalog_approved" ? "ok" : "info"}>{PRICE_FROM[e.priceSource]}</Badge>
+                        </div>
+                        <button className="btn-ghost btn-sm mb-1.5" onClick={() => setPriceFor(k)}>
+                          <History size={14} /> Price options
                         </button>
+                        {e.unitPriceCents != null && <div className="num mb-2.5 ml-auto text-[14px] font-semibold">{formatMoney(e.unitPriceCents * (e.quantity + e.reserveQuantity))}</div>}
                       </div>
-                    ) : (
-                      <NumberField value={e.serviceMinutesEach} step={0.25} decimal onChange={(v) => set((x) => void ((x.equipment[k].serviceMinutesEach = v ?? 0), (x.equipment[k].serviceTimeSource = "user")))} />
                     )}
                   </div>
-                  <NumberField label="Install min/device" value={e.installMinutesEach} step={0.5} decimal onChange={(v) => set((x) => void ((x.equipment[k].installMinutesEach = v ?? 0), (x.equipment[k].installTimeSource = "user")))} hint={<span className="inline-flex items-center gap-1"><ProvenanceBadge p={e.installTimeSource} /> 0 = existing devices</span>} />
-                  <div className="col-span-2">
-                    <Toggle checked={e.billable} onChange={(v) => set((x) => void (x.equipment[k].billable = v))} label="Equipment billed to customer" description="Priced separately from labor." />
-                  </div>
-                </div>
-                {e.billable && (
-                  <div className="flex flex-wrap items-end gap-3">
-                    <MoneyField label="Unit price" className="w-36" cents={e.unitPriceCents} onChange={(v) => set((x) => void ((x.equipment[k].unitPriceCents = v), (x.equipment[k].priceSource = v == null ? "not_set" : "manual")))} placeholder="Not set" />
-                    <div className="pb-2.5">
-                      <Badge tone={e.priceSource === "not_set" ? "red" : e.priceSource === "historical_reference" ? "warn" : e.priceSource === "catalog_approved" ? "ok" : "info"}>{e.priceSource.replace(/_/g, " ")}</Badge>
-                    </div>
-                    <button className="btn-ghost btn-sm mb-1.5" onClick={() => setPriceFor(k)}>
-                      <History size={14} /> Price options
-                    </button>
-                    {e.unitPriceCents != null && <div className="num mb-2.5 ml-auto text-[14px] font-semibold">{formatMoney(e.unitPriceCents * (e.quantity + e.reserveQuantity))}</div>}
-                  </div>
                 )}
+                <More inner label="Time and spares" note={[`${fmtNum(minutes, minutes % 1 ? 2 : 0)} min to service one`, status !== "existing" && `${fmtNum(e.installMinutesEach, e.installMinutesEach % 1 ? 1 : 0)} min to install one`, e.reserveQuantity > 0 && `${e.reserveQuantity} spare`].filter(Boolean).join(" · ")}>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <div>
+                      <span className="field-label flex items-center gap-1">Minutes to service one {confirmed ? <Lock size={11} /> : null}</span>
+                      {confirmed ? (
+                        <div className="flex items-center gap-2">
+                          <div className="input num flex-1 !bg-surface3/60">{minutes}</div>
+                          <button className="btn-ghost btn-sm" title="Use another time for this proposal" aria-label="Use another time for this proposal" onClick={() => { if (confirm("Use another time for this proposal only? Your confirmed standard stays as it is.")) change((x) => void ((x.serviceTimeSource = "user"), (x.serviceMinutesEach = minutes))); }}>
+                            <Unlock size={14} />
+                          </button>
+                        </div>
+                      ) : (
+                        <NumberField value={e.serviceMinutesEach} step={0.25} decimal onChange={(v) => change((x) => void ((x.serviceMinutesEach = v ?? 0), (x.serviceTimeSource = "user")))} />
+                      )}
+                      <span className="mt-1 block"><ProvenanceBadge p={e.serviceTimeSource} /></span>
+                    </div>
+                    <div>
+                      <NumberField label="Minutes to install one" value={e.installMinutesEach} step={0.5} decimal onChange={(v) => change((x) => void ((x.installMinutesEach = v ?? 0), (x.installTimeSource = "user")))} />
+                      <span className="mt-1 block"><ProvenanceBadge p={e.installTimeSource} /></span>
+                    </div>
+                    <NumberField label="Spares" value={e.reserveQuantity} hint="Sold with the others, not checked at each visit" onChange={(v) => change((x) => void (x.reserveQuantity = v ?? 0))} />
+                  </div>
+                </More>
               </Card>
             );
           })}
         </div>
       </div>
 
-      <div>
-        <SectionTitle action={<button className="btn-secondary btn-sm" onClick={() => setSheet("zone")}><Plus size={14} /> Area</button>}>Inspection areas</SectionTitle>
-        <Card pad={false} className="divide-hair overflow-hidden">
-          {pr.zones.length === 0 && <div className="p-4 text-[13px] text-ink3">No inspection areas. Add covered square footage, docks, kitchens, common areas, trash rooms…</div>}
+      <More label="Inspection areas" note={pr.zones.length ? pr.zones.map((z) => z.label).join(", ") : "None yet. They add time to the estimate."}>
+        <div className="divide-hair -my-2">
           {pr.zones.map((z, k) => (
-            <div key={z.id} className="grid grid-cols-[1fr_auto] items-center gap-3 p-3.5 sm:grid-cols-[1fr_120px_120px_auto]">
-              <div className="min-w-0">
-                <div className="truncate text-[14px] font-medium">{z.label}</div>
+            <div key={z.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 py-3.5">
+              <div className="min-w-0 flex-1 basis-[180px]">
+                <div className="text-[14px] font-medium leading-snug">{z.label}</div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink3">
-                  <ProvenanceBadge p={z.source} /> {z.interior ? "Interior" : "Exterior"}
+                  <ProvenanceBadge p={z.source} /> {z.interior ? "Inside" : "Outside"}
                 </div>
               </div>
-              <button className="btn-ghost btn-sm sm:order-last" onClick={() => set((x) => void x.zones.splice(k, 1))} aria-label="Remove area">
+              <button className="btn-ghost btn-sm sm:order-last" onClick={() => set((x) => void x.zones.splice(k, 1))} aria-label={`Remove ${z.label}`}>
                 <Trash2 size={15} />
               </button>
-              <NumberField value={z.quantity} suffix={z.unit === "sqft" ? "sq ft" : z.unit === "linear_ft" ? "ft" : "qty"} onChange={(v) => set((x) => void (x.zones[k].quantity = v ?? 0))} />
-              <NumberField value={z.zoneType === "general_area" && z.source === "estimate" ? Math.round(p.assumptions.models[p.property.model].generalInspectionSqFtPerMin) : z.unit === "each" ? z.minutesPerUnit : Math.round(1 / z.minutesPerUnit)} suffix={z.unit === "each" ? "min ea" : "per min"} decimal onChange={(v) => set((x) => void ((x.zones[k].minutesPerUnit = z.unit === "each" ? v ?? 0 : 1 / Math.max(1, v ?? 1)), (x.zones[k].source = "user")))} />
+              <div className="grid w-full grid-cols-2 gap-3 sm:w-[252px]">
+                <NumberField value={z.quantity} suffix={z.unit === "sqft" ? "sq ft" : z.unit === "linear_ft" ? "ft" : "areas"} onChange={(v) => set((x) => void (x.zones[k].quantity = v ?? 0))} />
+                <NumberField value={z.zoneType === "general_area" && z.source === "estimate" ? Math.round(p.assumptions.models[p.property.model].generalInspectionSqFtPerMin) : z.unit === "each" ? z.minutesPerUnit : Math.round(1 / z.minutesPerUnit)} suffix={z.unit === "each" ? "min ea" : "per min"} decimal onChange={(v) => set((x) => void ((x.zones[k].minutesPerUnit = z.unit === "each" ? v ?? 0 : 1 / Math.max(1, v ?? 1)), (x.zones[k].source = "user")))} />
+              </div>
             </div>
           ))}
-        </Card>
-      </div>
+        </div>
+        <button className="btn-secondary btn-sm mt-4" onClick={() => setSheet("zone")}><Plus size={14} /> Area</button>
+      </More>
 
-      <div>
-        <SectionTitle action={<button className="btn-secondary btn-sm" onClick={() => setSheet("treatment")}><Plus size={14} /> Activity</button>}>Treatment activities</SectionTitle>
-        <Card pad={false} className="divide-hair overflow-hidden">
-          {pr.treatments.length === 0 && <div className="p-4 text-[13px] text-ink3">No treatment activities. Add crack-and-crevice work, gel baiting, perimeter treatment, drains, burrows…</div>}
+      <More label="Treatments" note={pr.treatments.length ? pr.treatments.map((t) => t.label).join(", ") : "None yet. They add time to the estimate."}>
+        <div className="divide-hair -my-2">
           {pr.treatments.map((t, k) => (
-            <div key={t.id} className="grid grid-cols-[1fr_auto] items-center gap-3 p-3.5 sm:grid-cols-[1fr_110px_110px_150px_auto]">
-              <div className="min-w-0">
-                <div className="truncate text-[14px] font-medium">{t.label}</div>
+            <div key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 py-3.5">
+              <div className="min-w-0 flex-1 basis-[180px]">
+                <div className="text-[14px] font-medium leading-snug">{t.label}</div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink3">
                   <ProvenanceBadge p={t.source} /> per {t.unit}
                 </div>
               </div>
-              <button className="btn-ghost btn-sm sm:order-last" onClick={() => set((x) => void x.treatments.splice(k, 1))} aria-label="Remove activity">
+              <button className="btn-ghost btn-sm sm:order-last" onClick={() => set((x) => void x.treatments.splice(k, 1))} aria-label={`Remove ${t.label}`}>
                 <Trash2 size={15} />
               </button>
-              <NumberField value={t.quantity} suffix="qty" decimal onChange={(v) => set((x) => void (x.treatments[k].quantity = v ?? 0))} />
-              <NumberField value={t.minutesPerUnit} suffix="min" decimal onChange={(v) => set((x) => void ((x.treatments[k].minutesPerUnit = v ?? 0), (x.treatments[k].source = "user")))} />
-              <Segmented size="sm" className="col-span-2 sm:col-span-1" value={t.phase} onChange={(v) => set((x) => void (x.treatments[k].phase = v))} options={[{ value: "initial", label: "Initial" }, { value: "recurring", label: "Recur." }, { value: "both", label: "Both" }]} />
+              <div className="grid w-full grid-cols-2 gap-3 sm:w-[400px] sm:grid-cols-[110px_110px_1fr]">
+                <NumberField value={t.quantity} suffix="qty" decimal onChange={(v) => set((x) => void (x.treatments[k].quantity = v ?? 0))} />
+                <NumberField value={t.minutesPerUnit} suffix="min" decimal onChange={(v) => set((x) => void ((x.treatments[k].minutesPerUnit = v ?? 0), (x.treatments[k].source = "user")))} />
+                <Segmented size="sm" className="col-span-2 sm:col-span-1" value={t.phase} onChange={(v) => set((x) => void (x.treatments[k].phase = v))} options={[{ value: "initial", label: "First" }, { value: "recurring", label: "Regular" }, { value: "both", label: "Both" }]} />
+              </div>
             </div>
           ))}
-        </Card>
-        <Callout className="mt-3">Times marked <b>Estimate</b> are app-generated planning assumptions, not Orkin production standards. Editing a value marks it <b>Measured</b> for this proposal.</Callout>
-      </div>
+        </div>
+        <button className="btn-secondary btn-sm mt-4" onClick={() => setSheet("treatment")}><Plus size={14} /> Treatment</button>
+      </More>
+      {(pr.zones.length > 0 || pr.treatments.length > 0) && <p className="text-[12.5px] leading-snug text-ink3">Times marked Estimate are planning figures from the app. Change one and it counts as measured for this proposal.</p>}
 
       <Sheet open={sheet === "equipment"} onClose={() => setSheet(null)} title="Add equipment">
         <div className="divide-hair">

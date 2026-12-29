@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import Link from "next/link";
-import { Check, ChevronLeft, ChevronRight, Cloud, CloudOff, MessageSquare, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Cloud, CloudOff, MessageSquare, Sparkles, TrendingUp } from "lucide-react";
 import { useEngine } from "@/lib/client";
 import { startRefresh, useRefresh, useUnfinishedRefresh } from "@/lib/composer/refresh";
 import { useProposal } from "@/lib/useProposal";
@@ -24,9 +24,8 @@ import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
 import { Assistant } from "./Assistant";
 import { LiveEstimateBar, LiveEstimatePanel } from "./LiveEstimate";
-import type { StepProps } from "./types";
+import { STEPS, type StepProps } from "./types";
 
-const STEPS = ["Customer", "Services", "Conditions", "Equipment", "Labor", "Pricing", "Document", "Review", "Profitability"];
 // IDs are persisted and linked in existing quotes. Display order may change independently.
 const ORDER = [0, 1, 2, 3, 4, 5, 8, 6, 7];
 /** A saved or linked step that exists, or null. */
@@ -76,7 +75,7 @@ export function Workspace() {
   }, [proposal, step]);
 
   useEffect(() => {
-    document.querySelector(".step-on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    document.querySelector(".step-on")?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [step, !!proposal]);
 
   const goStep = (n: number) => {
@@ -122,7 +121,7 @@ export function Workspace() {
             {["approved", "sent"].includes(proposal.status) && approvalState(proposal) === "superseded" ? <Badge tone="warn">Needs new approval</Badge> : <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>}
             <span className="flex items-center gap-1 normal-case tracking-normal">
               {rewriting || saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
-              {rewriting ? "Claude is updating the wording" : saveState === "saving" ? "Saving" : saveState === "error" ? "Save failed" : "Saved on device"}
+              {rewriting ? "Claude is updating the wording" : saveState === "saving" ? "Saving" : saveState === "error" ? "Not saved" : "Saved on this device"}
             </span>
           </span>
         }
@@ -132,8 +131,8 @@ export function Workspace() {
             <Link href={`/compose?id=${proposal.id}`} className="btn-secondary btn-sm" aria-label="Open in the proposal engine chat">
               <MessageSquare size={15} className="text-red" /> <span className="hidden sm:inline">Chat</span>
             </Link>
-            <button className="btn-secondary btn-sm" onClick={() => setAssistant(true)} aria-label="Assistant">
-              <Sparkles size={15} className="text-red" /> <span className="hidden sm:inline">Assistant</span>
+            <button className="btn-secondary btn-sm" onClick={() => setAssistant(true)} aria-label="Ask Claude">
+              <Sparkles size={15} className="text-red" /> <span className="hidden sm:inline">Ask Claude</span>
             </button>
           </>
         }
@@ -171,12 +170,15 @@ export function Workspace() {
             <aside className="hidden lg:block">
               <div className="card card-pad sticky top-[132px]">
                 <LiveEstimatePanel r={r} program={proposal.programs[pi]} />
+                <button className="btn-secondary btn-sm mt-3 w-full" onClick={() => goStep(8)}>
+                  <TrendingUp size={15} /> Check profit
+                </button>
               </div>
             </aside>
           )}
         </div>
       </Page>
-      {showEstimate && r && <LiveEstimateBar r={r} program={proposal.programs[pi]} />}
+      {showEstimate && r && <LiveEstimateBar r={r} program={proposal.programs[pi]} onProfit={() => goStep(8)} />}
       <Assistant open={assistant} onClose={() => setAssistant(false)} {...props} />
       {talking && (
         <NegotiationSheet

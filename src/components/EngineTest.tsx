@@ -1,47 +1,103 @@
 "use client";
 
-import { useState } from "react";
-import { Activity } from "lucide-react";
-import { Callout, Spinner } from "@/components/ui";
-import { aiCall, useSettings } from "@/lib/client";
-import { providerLabel } from "@/lib/ai/meta";
+import { useEffect, useRef, useState } from "react";
+import { Activity, Check, CircleDashed, Copy, X } from "lucide-react";
+import { Spinner } from "@/components/ui";
+import { useToast } from "@/components/shell/Toast";
 import { BUILD_ID } from "@/lib/build";
-import type { FactsT } from "@/lib/ai/tasks/compose";
+import { TRIAL_LABEL, type TrialLine, type TrialReport, type TrialStep } from "@/lib/composer/trial";
 
-/** One tap: send a small real request through the proposal engine and show exactly what happened. */
+const STEPS = Object.keys(TRIAL_LABEL) as TrialStep[];
+
+/** Everything the result says, without a word about a customer and without the key. */
+const asText = (r: TrialReport) =>
+  [`Proposal Studio check, ${new Date(r.at).toLocaleString("en-US")}`, `Build ${BUILD_ID} · ${r.model ?? "no answer from Claude"} · ${r.memory === "master" ? "your master memory" : "standard writing rules"}`, ...r.lines.map((l) => `${l.ok ? "Passed" : "Failed"}: ${TRIAL_LABEL[l.step]} (${l.secs} s). ${l.detail}`)].join("\n");
+
+/** One tap: a made-up job goes through real Claude, the PDF and the Negotiation Assistant, and is deleted again. */
 export function EngineTest() {
-  const settings = useSettings();
-  const [state, setState] = useState<{ busy?: boolean; ok?: string; err?: string }>({});
+  const toast = useToast();
+  const [at, setAt] = useState<TrialStep | null>(null);
+  const [lines, setLines] = useState<TrialLine[]>([]);
+  const [report, setReport] = useState<TrialReport | null>(null);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => {
+    // A check that was cut off, for example by closing the app, leaves its sample behind.
+    void import("@/lib/composer/trial").then((m) => (stop.current ? undefined : m.clearTrial()));
+    return () => stop.current?.abort();
+  }, []);
+
   const run = async () => {
-    setState({ busy: true });
-    const t0 = Date.now();
-    const secs = () => Math.round((Date.now() - t0) / 1000);
+    const control = new AbortController();
+    stop.current = control;
+    setLines([]);
+    setReport(null);
+    setAt("write");
     try {
-      const { data, meta } = await aiCall<FactsT>("/api/ai/compose", { request: "Engine test: one-page general pest proposal for a small office in Lansing, MI. $95 a month.", transcript: [], current: null, accepted: [], lookupNotes: null, attachments: [] }, settings);
-      if (!data.prices.some((p) => p.amount === 95)) throw new Error("Claude answered, but the price in the sample request was not in the answer.");
-      setState({ ok: `The proposal engine works. ${providerLabel(meta)} answered in ${secs()} s with the right price.` });
+      const { runTrial } = await import("@/lib/composer/trial");
+      const r = await runTrial({ signal: control.signal, onStep: setAt, onLine: (l) => setLines((x) => [...x, l]) });
+      if (!control.signal.aborted) setReport(r);
     } catch (e) {
-      setState({ err: `${e instanceof Error ? e.message : "The test failed."} (after ${secs()} s)` });
+      toast(e instanceof Error ? e.message : "The check stopped. Try again.", "error");
+    } finally {
+      setAt(null);
+      stop.current = null;
     }
   };
+  const all = !!report && report.lines.length === STEPS.length && report.lines.every((l) => l.ok);
+
   return (
-    <div className="rounded-xl border hairline p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[14px] font-medium">Test the proposal engine</div>
-          <div className="hud-mono mt-0.5 text-[10px] uppercase text-ink3">Build {BUILD_ID}</div>
-        </div>
-        <button className="btn-secondary btn-sm shrink-0" onClick={run} disabled={state.busy}>
-          {state.busy ? <Spinner size={14} /> : <Activity size={15} />} {state.busy ? "Testing…" : "Run test"}
-        </button>
-      </div>
-      {state.busy && <p className="mt-2 text-[12.5px] text-ink3">Sends a small sample request to Claude (no customer data). Keep this screen open.</p>}
-      {state.ok && <Callout tone="ok" className="mt-2">{state.ok}</Callout>}
-      {state.err && (
-        <Callout tone="red" className="mt-2">
-          <span className="whitespace-pre-wrap break-words">{state.err}</span>
-        </Callout>
+    <div className="space-y-3">
+      <p className="text-[13.5px] leading-snug text-ink2">A made-up customer goes through the whole app with real Claude and is deleted afterwards. It takes about a minute. Keep this screen open.</p>
+      {(at || lines.length > 0) && (
+        <ul className="space-y-2.5" aria-live="polite" data-testid="check-lines">
+          {STEPS.map((s) => {
+            const l = lines.find((x) => x.step === s);
+            return (
+              <li key={s} className="flex gap-2.5 text-[13.5px] leading-snug">
+                {l ? l.ok ? <Check size={15} className="mt-0.5 shrink-0 text-ok" aria-label="Passed" /> : <X size={15} className="mt-0.5 shrink-0 text-red" aria-label="Failed" /> : at === s ? <Spinner size={14} /> : <CircleDashed size={15} className="mt-0.5 shrink-0 text-ink3" />}
+                <span className="min-w-0">
+                  <span className={l || at === s ? "text-ink" : "text-ink3"}>{TRIAL_LABEL[s]}</span>
+                  {l && (
+                    <span className={l.ok ? "block text-[12.5px] text-ink3" : "block break-words text-[12.5px] text-warn"}>
+                      {l.detail} ({l.secs} s)
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
+      {report && (
+        <p role="status" className={all ? "text-[14px] font-semibold text-ok" : "text-[14px] font-semibold text-warn"}>
+          {all ? "Everything works." : "Something needs a look. The line above says what."}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {at ? (
+          <button className="btn-secondary" onClick={() => stop.current?.abort()}>
+            Stop
+          </button>
+        ) : (
+          <button className="btn-secondary" onClick={() => void run()}>
+            <Activity size={16} /> {report ? "Check again" : "Run the check"}
+          </button>
+        )}
+        {report && (
+          <button
+            className="btn-ghost"
+            onClick={() =>
+              void navigator.clipboard?.writeText(asText(report)).then(
+                () => toast("Copied. There is no customer in it and no key.", "ok"),
+                () => toast("Couldn’t copy. Take a screenshot instead.", "warn"),
+              )
+            }
+          >
+            <Copy size={15} /> Copy the result
+          </button>
+        )}
+        <span className="hud-mono ml-auto text-[10px] uppercase text-ink3">Build {BUILD_ID}</span>
+      </div>
     </div>
   );
 }

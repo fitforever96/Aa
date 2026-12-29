@@ -499,7 +499,7 @@ async function offlineRetry(s, name, before) {
 /** A key that stops working after it was saved. The API really rejects it; nothing here is faked. */
 async function rejectedKey(s, memo) {
   const { page } = s;
-  const r = { id: "K1", name: "Rejected key, then Retry", say: "Shorten the closing paragraph.", checks: [], calls: [] };
+  const r = { id: "K1", name: "A made-up key on purpose, then Retry with the real one", say: "Shorten the closing paragraph.", checks: [], calls: [] };
   const from = s.calls.length;
   try {
     const before = memo.job;
@@ -512,11 +512,11 @@ async function rejectedKey(s, memo) {
     const card = clean(await faultCard(page).innerText());
     await shot(s, "K1-fault");
     const now = await jobOf(page);
-    r.checks.push(pass("says_why", "The message says the key was rejected and what to do", /key/i.test(card), card.replace(/\s+/g, " ")));
+    r.checks.push(pass("says_why", "The app says that the made-up key was refused, and what to do", /key/i.test(card), card.replace(/\s+/g, " ")));
     r.checks.push(pass("nothing_local", "No on-device text was used in its place", now.chat.length === before.chat.length, `${now.chat.length} of ${before.chat.length} messages`));
     r.checks.push(pass("job_safe", "The last good proposal is untouched", !changedFacts(factsOf(before), factsOf(now)).length));
     r.checks.push(pass("request_kept", "The request is still there to retry", (await page.getByText(r.say).count()) > 0 || (await page.getByLabel("Message the proposal engine").inputValue()) === r.say));
-    r.checks.push(pass("rejected", ENGINE === "simulated" ? "The rejection was simulated" : "The rejection came from the real API", s.calls.slice(from).some((c) => c.status === 401), s.calls.slice(from).map((c) => c.status).join(", ")));
+    r.checks.push(pass("rejected", ENGINE === "simulated" ? "The refusal of the made-up key was simulated" : "The real API refused the made-up key", s.calls.slice(from).some((c) => c.status === 401), s.calls.slice(from).map((c) => c.status).join(", ")));
     await setKey(page, ENGINE === "simulated" ? ["sk", "ant", "api03", "simulated"].join("-") : KEY);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await faultCard(page).getByRole("button", { name: "Retry" }).click();

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { PencilLine, RotateCcw, X } from "lucide-react";
+import { ClaudeFix, useKeyHere } from "@/components/ClaudeFix";
 import { Card } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
 import { BUILD_ID } from "@/lib/build";
@@ -16,6 +16,7 @@ export function FaultCard({ turn, engine, existing, onRetry, onEdit, onOffline, 
   const toast = useToast();
   const f = turn.fault!;
   const setup = NEEDS_SETUP.has(f.kind);
+  const keyHere = useKeyHere(f.kind);
   const when = new Date(turn.at).toLocaleString("en-US");
   return (
     <Card hud className="msg-in border-red/40">
@@ -35,12 +36,13 @@ export function FaultCard({ turn, engine, existing, onRetry, onEdit, onOffline, 
           {!turn.local && ["network", "offline"].includes(f.kind) ? " It goes out again as soon as Claude is back." : ""}
         </p>
       </div>
+      {keyHere && (
+        <div className="mt-3">
+          <ClaudeFix kind={f.kind} onConnected={onRetry} />
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
-        {setup && (
-          <Link href="/settings#ai" className="btn-primary !py-2.5 text-[13.5px]">
-            Open Claude settings
-          </Link>
-        )}
+        {setup && !keyHere && <ClaudeFix kind={f.kind} />}
         <button className={`${setup ? "btn-secondary" : "btn-primary"} !py-2.5 text-[13.5px]`} onClick={onRetry}>
           <RotateCcw size={15} /> Retry
         </button>

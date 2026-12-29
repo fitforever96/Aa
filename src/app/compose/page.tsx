@@ -5,12 +5,14 @@ import Link from "next/link";
 import clsx from "clsx";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { AlertTriangle, ArrowUp, Check, ChevronDown, FileText, GitCompareArrows, Image as ImageIcon, Mic, Paperclip, PencilLine, RotateCcw, Scale, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, FileText, Image as ImageIcon, Mic, Paperclip, PencilLine, Square, SquarePen, X } from "lucide-react";
 import { BuildSequence, type BuildChip } from "@/components/BuildSequence";
 import { briefChips, composeLog } from "@/components/buildSequenceData";
 import { CompareSheet } from "@/components/chat/CompareSheet";
 import { DocPanel } from "@/components/chat/DocPanel";
-import { ClaudeStatus, claudeNeedsSetup, claudeUp } from "@/components/ClaudeStatus";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
+import { GetReady } from "@/components/GetReady";
+import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { EngineMenu, engineWord } from "@/components/chat/EngineMenu";
 import { FaultCard } from "@/components/chat/FaultCard";
 import { NegotiationSheet } from "@/components/negotiation/NegotiationSheet";
@@ -18,6 +20,7 @@ import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
 import { ProfitSheet } from "@/components/profit/ProfitSheet";
 import { movesFromFinding } from "@/lib/negotiation/moves";
+import { AssistantCard, AssistantShell, REFRESH_STEPS, stepsFor, WorkingCard, type Working } from "@/components/chat/Reply";
 import { UnderstoodCard } from "@/components/chat/UnderstoodCard";
 import { useKeyboardInset } from "@/components/dialog";
 import { pickLength } from "@/components/LengthPicker";
@@ -26,7 +29,8 @@ import { useToast } from "@/components/shell/Toast";
 import { getRecognition, type Rec } from "@/components/VoiceInput";
 import { db, restoreVersion, saveProposal } from "@/lib/db";
 import { useEngine, type EngineState } from "@/lib/client";
-import { fault, providerLabel } from "@/lib/ai/meta";
+import { fault } from "@/lib/ai/meta";
+import { EXAMPLES } from "@/lib/examples";
 import { LENGTH_REQUEST } from "@/lib/composer/length";
 import { dropPending, findPending, keepPending, newPending, type PendingTurn } from "@/lib/composer/pending";
 import { startRefresh, stopRefresh, useRefresh, useUnfinishedRefresh } from "@/lib/composer/refresh";
@@ -38,49 +42,6 @@ import type { ChatTurn, DocLength, ProposalDocument } from "@/lib/types";
 
 /** Same id the on-device AI uses for the governing proposal standard. */
 const MASTER_MEMORY_ID = "doc_master_memory";
-
-const EXAMPLES = [
-  "Create a 2-page rodent proposal for Riverside Foods, 1234 Woodward Ave, Detroit MI. $350 a visit, weekly. Justify the frequency.",
-  "Detailed German cockroach proposal for a 120-unit apartment building. Here are my findings, enhance them: heavy activity in kitchens on floors 2 and 3, harborage behind appliances.",
-  "One-page general pest proposal for a small office, $95 a month.",
-  "Mice in a warehouse. 40 exterior bait stations, monthly service. Make it detailed.",
-];
-
-const STEP_LABEL: Record<ComposeStep, string> = {
-  read: "Reading your request",
-  lookup: "Researching the site and pest",
-  compose: "Claude is reading the deal terms",
-  apply: "Checking every number against your words",
-  write: "Claude is writing the proposal",
-  design: "Claude is designing the pages",
-  check: "Checking core information",
-};
-
-interface Working {
-  request: string;
-  attachments: PreparedAttachment[];
-  steps: { key: ComposeStep; label: string }[];
-  step: ComposeStep | null;
-  first: boolean;
-  startedAt: number;
-  resolved?: boolean;
-}
-
-function stepsFor(useAI: boolean, first: boolean, lookup: boolean): Working["steps"] {
-  if (!useAI) return [
-    { key: "read", label: STEP_LABEL.read },
-    { key: "compose", label: first ? "Building with the offline engine" : "Applying your change" },
-    { key: "check", label: STEP_LABEL.check },
-  ];
-  return (["read", ...(lookup ? ["lookup"] : []), "compose", "apply", "write", "design", "check"] as ComposeStep[]).map((k) => ({ key: k, label: k === "write" && !first ? "Claude is revising the wording" : STEP_LABEL[k] }));
-}
-
-/** What Claude goes through when a negotiated change was applied. */
-const REFRESH_STEPS: Working["steps"] = [
-  { key: "write", label: "Claude is updating the wording to match" },
-  { key: "design", label: STEP_LABEL.design },
-  { key: "check", label: STEP_LABEL.check },
-];
 
 export default function ComposePage() {
   return (
@@ -329,6 +290,14 @@ function Composer() {
     return () => clearTimeout(t);
   }, [failed, busy, engine.link]);
 
+  /** Puts words into the box, with the cursor behind them. */
+  const startMessage = (text: string) => {
+    setDraft(text);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(text.length, text.length);
+    });
+  };
   const ask = (q: string) => {
     setAnswering(q);
     inputRef.current?.focus();
@@ -350,7 +319,7 @@ function Composer() {
       <PageHeader
         vtTarget
         title={title}
-        eyebrow={<EngineStatus engine={engine} memoryWords={memoryWords} />}
+        eyebrow={engine.ready || engine.required ? <ClaudeStatus engine={engine} /> : engineWord(engine)}
         back="/"
         actions={
           <>
@@ -387,10 +356,10 @@ function Composer() {
           />
         }
       >
-        {showEmpty && <EmptyHero engine={engine} memoryWords={memoryWords} onPick={(t) => (setDraft(t), inputRef.current?.focus())} />}
+        {showEmpty && <EmptyHero memoryWords={memoryWords} onPick={startMessage} />}
 
         {proposal && chat.length === 0 && !busy && (
-          <AssistantShell label="ENGINE · READY">
+          <AssistantShell label="CLAUDE">
             <p className="text-[15px] leading-relaxed">
               Loaded <span className="font-semibold">{proposal.title}</span>. Tell me what to change: prices, frequency, findings, scope, tone or length. I’ll update the proposal and the PDF.
             </p>
@@ -425,7 +394,21 @@ function Composer() {
             <UnderstoodCard proposal={proposal} busy={busy} onAnswer={ask} onSay={engine.ready || engine.required ? (text) => void send(newPending(proposal.id, text, [], false)) : undefined} />
           </div>
         )}
-        {proposal && <DocPanel proposal={proposal} paused={busy} fresh={freshSince != null} engine={engine} onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })} onLength={(l) => void refit(l)} onProfit={() => setPanel({ kind: "profit" })} onNegotiate={negotiate} />}
+        {proposal && !busy && !failed?.fault && <GetReady className="mt-5" first="Almost ready" />}
+        {proposal && (
+          <DocPanel
+            proposal={proposal}
+            paused={busy}
+            fresh={freshSince != null}
+            engine={engine}
+            onAnswer={() => document.getElementById("understood")?.scrollIntoView({ behavior: "smooth" })}
+            onLength={(l) => void refit(l)}
+            onProfit={() => setPanel({ kind: "profit" })}
+            onNegotiate={negotiate}
+            onSay={(text) => void send(newPending(proposal.id, text, [], false))}
+            onDraft={startMessage}
+          />
+        )}
         {proposal && <CompareSheet proposal={proposal} turn={comparing} onClose={() => setComparing(null)} />}
         {proposal && panel?.kind === "profit" && <ProfitSheet proposal={proposal} onClose={() => setPanel(null)} onNegotiate={() => negotiate()} onQuote={() => router.push(`/proposal?id=${proposal.id}&step=5`)} />}
         {proposal && panel?.kind === "negotiate" && (
@@ -467,67 +450,34 @@ function ChatBody({ children, dock }: { children: React.ReactNode; dock: React.R
   );
 }
 
-function EngineStatus({ engine, memoryWords }: { engine: EngineState; memoryWords: number }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      {engine.ready || engine.required ? <ClaudeStatus engine={engine} /> : engineWord(engine)}
-      <span className="text-ink3/60">·</span>
-      <span className={memoryWords ? "" : "text-warn"}>{memoryWords ? "Memory loaded" : "No memory"}</span>
-    </span>
-  );
-}
-
 // ─────────────────────────── Empty state ───────────────────────────
 
-function EmptyHero({ engine, memoryWords, onPick }: { engine: EngineState; memoryWords: number; onPick: (t: string) => void }) {
+function EmptyHero({ memoryWords, onPick }: { memoryWords: number; onPick: (t: string) => void }) {
   return (
-    <div className="pt-4">
+    <div className="pt-1 sm:pt-4">
       <div className="flex flex-col items-center text-center">
         <EngineEmblem />
-        <h2 className="hud-title mt-5 font-display text-[30px] font-bold uppercase leading-none tracking-tight">What do you need?</h2>
-        <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink2">Ask for a proposal the way you would in a chat. Short or detailed, with findings, photos or PDFs. You’ll get a customer-ready document right away, then refine it by replying.</p>
+        <h2 className="hud-title mt-4 font-display text-[30px] font-bold uppercase leading-none tracking-tight">What do you need?</h2>
+        <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink2">Describe the job in your own words, short or detailed. Add photos or files if you have them. You get a finished proposal, and then you tell Claude what to change.</p>
       </div>
+      <GetReady className="mt-5" />
 
-      <div className="stagger mt-5 flex flex-wrap justify-center gap-1.5">
-        {[
-          [claudeUp(engine) ? "ok" : engine.required && !engine.ready ? "warn" : "neutral", engineWord(engine)],
-          memoryWords ? ["ok", `Master memory · ${memoryWords.toLocaleString()} words`] : ["warn", "Master memory not loaded"],
-          ["neutral", "Prices only as you state them"],
-          ["neutral", "Terms verbatim"],
-        ].map(([tone, label]) => (
-          <span key={label} className={clsx("hud-mono rounded-md border px-2 py-1 text-[10px] uppercase", tone === "ok" ? "border-ok/30 text-ok" : tone === "warn" ? "border-warn/40 text-warn" : "border-white/10 text-ink3")}>
-            {label}
-          </span>
-        ))}
-      </div>
-
-      {!memoryWords && (
-        <p className="mt-3 text-center text-[12.5px] text-ink3">
-          Your proposal instructions live in the master memory.{" "}
-          <Link href="/settings#private" className="font-medium text-red">
-            Unlock your private data
-          </Link>{" "}
-          to load it.
-        </p>
-      )}
-      {engine.known && (engine.blocked === "key" || engine.blocked === "consent" || (engine.ready && claudeNeedsSetup(engine) && engine.link === "down")) && (
-        <Card hud className="mt-5 border-red/40 text-center">
-          <p className="text-[15px] font-semibold">{engine.problem?.message ?? (engine.blocked === "consent" ? "Claude is paused on this device." : "Connect Claude to start.")}</p>
-          <p className="mx-auto mt-1 max-w-sm text-[13px] leading-snug text-ink2">{engine.problem?.action ?? (engine.blocked === "consent" ? "Allow the app to send your requests, and Claude writes every proposal and every change." : "Claude writes every proposal and every change. Add your key once and the app stays connected.")}</p>
-          <Link href="/settings#ai" className="btn-primary mt-3 !py-2.5 text-[13.5px]">
-            {engine.blocked === "key" ? "Connect Claude" : "Open Claude settings"}
-          </Link>
-        </Card>
-      )}
-
-      <div className="hud-section mt-7">Try</div>
+      <div className="hud-section mt-6">Tap one to try it</div>
       <div className="stagger mt-2.5 grid gap-2 sm:grid-cols-2">
-        {EXAMPLES.map((t) => (
-          <button key={t} onClick={() => onPick(t)} className="card press p-3.5 text-left text-[13.5px] leading-snug text-ink2 hover:text-ink">
-            {t}
+        {EXAMPLES.map((x) => (
+          <button key={x.title} onClick={() => onPick(x.text)} className="card press p-3.5 text-left">
+            <span className="block text-[14px] font-semibold">{x.title}</span>
+            <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink3">{x.text}</span>
           </button>
         ))}
       </div>
+      {memoryWords ? (
+        <p className="mt-4 flex items-center justify-center gap-1.5 text-[12.5px] text-ink3">
+          <Check size={14} className="text-ok" /> Your master memory is loaded and used for every proposal.
+        </p>
+      ) : (
+        <UnlockPrivateData className="mt-3" />
+      )}
     </div>
   );
 }
@@ -583,207 +533,6 @@ function UserBubble({ text, attachments, previews }: { text: string; attachments
         <div className="whitespace-pre-wrap rounded-[20px] rounded-br-md bg-red/90 px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-lg shadow-red/10">{text}</div>
       </div>
     </div>
-  );
-}
-
-function AssistantShell({ label, children, tone, time }: { label: string; children: React.ReactNode; tone?: "red"; time?: string }) {
-  return (
-    <Card hud className={clsx("msg-in", tone === "red" && "border-red/40")}>
-      <div className="hud-eyebrow mb-2 flex items-center gap-2">
-        <span className={clsx("h-1.5 w-1.5 rounded-full", tone === "red" ? "bg-red" : "bg-ok")} />
-        {label}
-        {time && <span className="ml-auto">{time}</span>}
-      </div>
-      {children}
-    </Card>
-  );
-}
-
-function AssistantCard({ t, fresh, hold, latest, onAsk, onUndo, onCompare, onNegotiate }: { t: ChatTurn; fresh: boolean; hold: boolean; latest: boolean; onAsk: (q: string) => void; onUndo: () => void; onCompare: () => void; onNegotiate: (words: string) => void }) {
-  const [text, revealed] = useReveal(t.text, fresh, hold);
-  const time = new Date(t.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  return (
-    <AssistantShell label={t.mode === "manual" ? "YOUR EDIT" : t.mode === "offline" ? "OFFLINE ENGINE" : "ENGINE · CLAUDE"} time={time}>
-      <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
-        {text}
-        {!revealed && <span className="hud-blink ml-0.5 text-red">▌</span>}
-      </p>
-      {revealed && (
-        <div className={clsx(fresh && "stagger")}>
-          {!!t.changes?.length && (
-            <div className="mt-3">
-              <div className="hud-mono mb-1.5 text-[10px] uppercase text-ink3">Changes</div>
-              <ul className="space-y-1">
-                {t.changes.map((c) => (
-                  <li key={c} className="flex gap-2 text-[13.5px] leading-snug text-ink2">
-                    <span className="hud-mono shrink-0 text-red">Δ</span>
-                    <span>{c}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {!!t.assumptions?.length && (
-            <div className="mt-3">
-              <div className="hud-mono mb-1.5 text-[10px] uppercase text-ink3">Assumed · verify before sending</div>
-              <ul className="space-y-1">
-                {t.assumptions.map((c) => (
-                  <li key={c} className="flex gap-2 text-[13.5px] leading-snug text-ink2">
-                    <span className="hud-mono mt-[3px] shrink-0 self-start rounded border border-warn/40 px-1 text-[9px] uppercase leading-[14px] text-warn">Est</span>
-                    <span>{c}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {!!t.guards?.length && (
-            <div className="mt-3">
-              <div className="hud-mono mb-1.5 text-[10px] uppercase text-ink3">Guardrails</div>
-              <ul className="space-y-1">
-                {t.guards.map((c) => (
-                  <li key={c} className="flex gap-2 text-[13.5px] leading-snug text-ink2">
-                    <span className="hud-mono mt-[3px] shrink-0 self-start rounded border border-info/40 px-1 text-[9px] uppercase leading-[14px] text-info">Guard</span>
-                    <span>{c}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {!!t.questions?.length && (
-            <div className="mt-3">
-              <div className="hud-mono mb-1.5 text-[10px] uppercase text-ink3">Need from you</div>
-              <div className="flex flex-col gap-1.5">
-                {t.questions.map((q) => (
-                  <button key={q} onClick={() => onAsk(q)} className="rounded-xl border border-white/10 bg-surface2/70 px-3 py-2 text-left text-[13.5px] leading-snug transition hover:border-red/40">
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {!!t.core?.length && <CoreStrip core={t.core} />}
-          {t.ask && latest && (
-            <div className="mt-3 rounded-xl border border-white/10 bg-surface2/70 p-3">
-              <p className="text-[13.5px] leading-snug text-ink2">This would change the deal, so it wasn’t applied. See what each answer costs first.</p>
-              <button className="btn-secondary mt-2.5 !py-2.5 text-[13.5px]" onClick={() => onNegotiate(t.ask!)}>
-                <Scale size={15} /> Compare the options
-              </button>
-            </div>
-          )}
-          {t.beforeVersionId && !!t.changes?.length && (
-            <div className="-mb-1 mt-2 flex flex-wrap gap-x-4">
-              <button className="hud-mono flex min-h-[40px] items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onCompare}>
-                <GitCompareArrows size={13} /> Compare changes
-              </button>
-              {latest && (
-                <button className="hud-mono flex min-h-[40px] items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onUndo}>
-                  <RotateCcw size={12} /> Undo this change
-                </button>
-              )}
-            </div>
-          )}
-          {t.mode !== "manual" && (t.source || t.mode === "offline") && (
-            <p className="hud-mono mt-2 text-[10px] uppercase text-ink3" data-testid="provider">
-              Written by {providerLabel(t.source ?? { provider: "local" })}
-            </p>
-          )}
-        </div>
-      )}
-    </AssistantShell>
-  );
-}
-
-/** Reveals a new reply word by word (about a second and a half). `hold` waits, e.g. behind the build screen. */
-function useReveal(text: string, active: boolean, hold: boolean): [string, boolean] {
-  const parts = useMemo(() => text.split(/(\s+)/), [text]);
-  const [n, setN] = useState(active ? 0 : parts.length);
-  useEffect(() => {
-    if (!active || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setN(parts.length);
-    setN(0);
-    if (hold) return;
-    const per = Math.max(10, Math.min(36, 1500 / parts.length));
-    let i = 0;
-    const t = setInterval(() => {
-      i += 2;
-      setN(i);
-      if (i >= parts.length) clearInterval(t);
-    }, per * 2);
-    return () => clearInterval(t);
-  }, [active, hold, parts]);
-  return [parts.slice(0, n).join(""), n >= parts.length];
-}
-
-/** Core information every proposal must carry, as a segmented readout. */
-function CoreStrip({ core }: { core: NonNullable<ChatTurn["core"]> }) {
-  const [open, setOpen] = useState(false);
-  const ok = core.filter((c) => c.ok).length;
-  const all = ok === core.length;
-  return (
-    <div className="mt-3 border-t hairline pt-2.5">
-      <button className="flex w-full items-center gap-2.5" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="hud-mono text-[10px] font-semibold uppercase text-ink3">Core</span>
-        <span className="flex flex-1 gap-[3px]">
-          {core.map((c, i) => (
-            <span key={c.item} className={clsx("core-seg h-[5px] flex-1 rounded-[1px]", c.ok ? "bg-ok/80" : "bg-warn")} style={{ animationDelay: `${i * 40}ms` }} />
-          ))}
-        </span>
-        <span className={clsx("num hud-mono text-[11px] font-semibold", all ? "text-ok" : "text-warn")}>
-          {ok}/{core.length}
-        </span>
-        <ChevronDown size={14} className={clsx("text-ink3 transition-transform duration-300", open && "rotate-180")} />
-      </button>
-      <div className={clsx("collapse-grid", open && "collapse-open")}>
-        <div className="overflow-hidden">
-          <ul className="grid gap-1 pt-2.5 sm:grid-cols-2">
-            {core.map((c) => (
-              <li key={c.item} className="flex gap-2 text-[12.5px] leading-snug">
-                {c.ok ? <Check size={14} className="mt-px shrink-0 text-ok" /> : <AlertTriangle size={14} className="mt-px shrink-0 text-warn" />}
-                <span>
-                  <span className={c.ok ? "text-ink2" : "text-ink"}>{c.item}</span>
-                  {c.note && <span className="block text-ink3">{c.note}</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function WorkingCard({ working, onStop }: { working: Pick<Working, "steps" | "step" | "startedAt">; onStop: () => void }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const s = Math.max(0, Math.floor((now - working.startedAt) / 1000));
-  const idx = Math.max(0, working.steps.findIndex((x) => x.key === working.step));
-  const label = working.steps[idx]?.label ?? "Working";
-  return (
-    <Card hud className="msg-in overflow-hidden">
-      <div className="hud-eyebrow flex items-center gap-2">
-        <span className="build-ping-dot h-1.5 w-1.5 rounded-full bg-red" />
-        Engine · working
-        <span className="num ml-auto">T+{String(Math.floor(s / 60)).padStart(2, "0")}:{String(s % 60).padStart(2, "0")}</span>
-      </div>
-      <div key={label} className="hud-swap mt-2 text-[15px] font-semibold" aria-live="polite">
-        {label}
-      </div>
-      <div className="mt-3 h-[2px] overflow-hidden rounded-full bg-white/10">
-        <div className="work-bar h-full w-1/3 rounded-full bg-gradient-to-r from-transparent via-red to-transparent" />
-      </div>
-      <ol className="mt-3 flex gap-1">
-        {working.steps.map((x, i) => (
-          <li key={x.key} className="flex-1">
-            <div className={clsx("h-[3px] rounded-full transition-colors duration-500", i < idx ? "bg-ok/80" : i === idx ? "bg-red" : "bg-white/10")} />
-          </li>
-        ))}
-      </ol>
-      <button className="hud-mono -mb-2 mt-1 flex min-h-[40px] items-center gap-1.5 text-[11px] uppercase text-ink3 hover:text-ink" onClick={onStop}>
-        <Square size={10} fill="currentColor" /> Stop
-      </button>
-    </Card>
   );
 }
 

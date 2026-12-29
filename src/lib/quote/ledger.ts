@@ -781,8 +781,15 @@ export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTe
         continue;
       }
       if (t && (o?.quantity !== e.quantity || o?.status !== e.status)) edited(t, { count: e.quantity, status: e.status ?? t.status, refId: e.id }, o ? `${o.quantity}` : "");
-      const c = mine.find((x) => x.kind === "coverage" && (!x.device || x.device === d));
-      if (c && o && devicesPerVisit(o) !== devicesPerVisit(e) && o.quantity === e.quantity) edited(c, { count: Math.round(devicesPerVisit(e)), share: devicesPerVisit(e) >= e.quantity ? 1 : undefined, groups: e.groups }, `${Math.round(devicesPerVisit(o))} at each visit`);
+      const [was, now] = [o ? devicesPerVisit(o) : 0, devicesPerVisit(e)];
+      if (o && was !== now && o.quantity === e.quantity) {
+        // A rule for every device stays as it is for the others: this one gets its own.
+        const several = pr.equipment.some((x) => deviceTag(x) !== d && x.quantity > 0);
+        const c = mine.find((x) => x.kind === "coverage" && x.device === d) ?? (several ? undefined : mine.find((x) => x.kind === "coverage" && !x.device));
+        const rule = { count: Math.round(now), share: now >= e.quantity ? 1 : undefined, groups: e.groups, spread: undefined };
+        if (c) edited(c, rule, `${Math.round(was)} at each visit`);
+        else if (mine.some((x) => x.kind === "devices" || x.kind === "coverage")) after.terms.push({ id: uid("term"), kind: "coverage", device: d, ...rule, state: "confirmed", origin: "editor", programId: pr.id, source: `Changed by you (was ${Math.round(was)} at each visit).`, at });
+      }
     }
     for (const o of old.equipment) if (!pr.equipment.some((e) => e.id === o.id)) after.terms = after.terms.filter((t) => !(t.kind === "devices" && t.refId === o.id));
     for (const l of pr.pricing.additionalInitial) {

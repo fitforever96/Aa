@@ -9,6 +9,13 @@ import { displayLabel, writeDisplay } from "./display";
 import { chargesOf } from "./charges";
 import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, termsForProgram, termsOf, writeTerms } from "./ledger";
 
+/** Where a device comes from, in the words used on every screen. */
+export const DEVICE_STATUS: { value: DeviceStatus; label: string }[] = [
+  { value: "existing", label: "On site" },
+  { value: "new", label: "New" },
+  { value: "replacement", label: "Replace" },
+];
+
 /** Devices of one type at a site, added together whatever line they are on. */
 export interface Route {
   key: string;

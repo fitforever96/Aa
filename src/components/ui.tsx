@@ -1,13 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronLeft, Minus, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, Minus, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Provenance } from "@/lib/types";
 import { dollarsToCents } from "@/lib/engine/money";
 import { useDialog, useKeyboardInset } from "@/components/dialog";
+import { Collapse } from "@/components/motion";
 
 export function Wordmark({ className, size = 22 }: { className?: string; size?: number }) {
   return (
@@ -323,7 +324,7 @@ export function ProvenanceBadge({ p }: { p: Provenance }) {
 
 export function Badge({ children, tone = "neutral", className }: { children: ReactNode; tone?: "neutral" | "red" | "ok" | "warn" | "info"; className?: string }) {
   const t = { neutral: "bg-surface3 text-ink2", red: "bg-red/15 text-red", ok: "bg-ok/15 text-ok", warn: "bg-warn/15 text-warn", info: "bg-info/15 text-info" }[tone];
-  return <span className={clsx("pill", t, className)}>{children}</span>;
+  return <span className={clsx("pill shrink-0 whitespace-nowrap", t, className)}>{children}</span>;
 }
 
 export function Stat({ label, value, sub, accent, className }: { label: ReactNode; value: ReactNode; sub?: ReactNode; accent?: boolean; className?: string }) {
@@ -348,6 +349,28 @@ export function Spinner({ size = 16, className }: { size?: number; className?: s
         <circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" strokeOpacity="0.5" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="8 30" />
       </g>
     </svg>
+  );
+}
+
+/** Fields few people need: one line until somebody opens it. The note says what is set inside, so nothing is hidden without a word. */
+export function More({ label, note, children, start = false, inner = false, className }: { label: ReactNode; note?: ReactNode; children: ReactNode; start?: boolean; /** Part of a card: quieter, without a frame of its own. */ inner?: boolean; className?: string }) {
+  const [open, setOpen] = useState(start);
+  const id = useId();
+  return (
+    <div className={clsx("overflow-hidden", inner ? "rounded-xl bg-surface2/60" : "card", className)}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={clsx("row-press flex w-full items-center gap-3 text-left", inner ? "min-h-[44px] px-3.5 py-2.5" : "min-h-[52px] px-4 py-3")}>
+        <span className="min-w-0 flex-1">
+          <span className={clsx("block font-semibold leading-snug", inner ? "text-[13.5px]" : "text-[14.5px]")}>{label}</span>
+          {note && !open && <span className="mt-0.5 block truncate text-[12.5px] text-ink3">{note}</span>}
+        </span>
+        <ChevronDown size={17} className={clsx("chev shrink-0 text-ink3", open && "chev-open")} />
+      </button>
+      <div id={id}>
+        <Collapse open={open}>
+          <div className={clsx("border-t hairline", inner ? "p-3.5" : "p-4")}>{children}</div>
+        </Collapse>
+      </div>
+    </div>
   );
 }
 

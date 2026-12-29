@@ -26,7 +26,8 @@ async function makeProposal() {
 describe("Persistence", () => {
   it("seeds settings, equipment, historical library and a labeled sample rate", async () => {
     const s = await getSettings(d);
-    expect(s.profile.name).toBe("Anthony Acosta");
+    // A new device asks who sends the proposals. Nobody else's name or number is ever filled in.
+    expect([s.profile.name, s.profile.title, s.profile.phone, s.profile.email, s.profile.branch]).toEqual(["", "", "", "", ""]);
     expect((await activeAssumptionVersion(d)).assumptions.sampleRate).toBe(true);
     expect(await d.historical.count()).toBe(0); // confidential history ships only in the private data pack
     const tin = await d.equipment.get("eq_tin_cat");

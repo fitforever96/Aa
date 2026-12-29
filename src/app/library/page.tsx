@@ -20,7 +20,7 @@ const FILTERS = [
   ["all", "All"],
   ["draft", "Drafts"],
   ["awaiting", "Awaiting approval"],
-  ["done", "Completed"],
+  ["done", "Approved and sent"],
   ["active", "Active accounts"],
   ["archived", "Archived"],
 ] as const;
@@ -50,11 +50,11 @@ function LibraryInner() {
 
   return (
     <>
-      <PageHeader title="Proposal Library" eyebrow="Proposals, drafts & versions" actions={<Link href="/import" className="btn-secondary btn-sm"><FileUp size={15} /> Import</Link>}>
+      <PageHeader title="Proposals" eyebrow="Everything you have made" actions={<Link href="/import" className="btn-secondary btn-sm"><FileUp size={15} /> Import</Link>}>
         <div className="px-safe mx-auto max-w-6xl space-y-2.5 pb-3">
           <div className="relative">
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink3" />
-            <input className="input pl-10" placeholder="Search customer, property, city…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input pl-10" placeholder="Search customer, site or city" aria-label="Search proposals" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4">
             {FILTERS.map(([k, l]) => (
@@ -66,7 +66,7 @@ function LibraryInner() {
         </div>
       </PageHeader>
       <Page>
-        {proposals && list.length === 0 && <EmptyState title="Nothing here" body={q ? "No proposals match your search." : "No proposals in this view."} action={<Link href="/new" className="btn-primary">New proposal</Link>} />}
+        {proposals && list.length === 0 && <EmptyState title={q ? "Nothing found" : "Nothing here yet"} body={q ? "No proposals match your search." : "No proposals in this view."} action={<Link href="/new" className="btn-primary">New proposal</Link>} />}
         <div className="stagger card divide-hair overflow-hidden">
           {list.map((p) => {
             const r = priceProposal(p)[0];
@@ -104,10 +104,10 @@ function LibraryInner() {
         {menu && (
           <div className="divide-hair">
             <button className="flex w-full items-center gap-3 py-3 text-[15px]" onClick={async () => { const c = await duplicateProposal(menu.id); setMenu(null); router.push(`/proposal?id=${c.id}`); }}>
-              <Copy size={18} /> Duplicate as new draft
+              <Copy size={18} /> Make a copy to change
             </button>
             <button className="flex w-full items-center gap-3 py-3 text-[15px]" onClick={async () => { const versions = await db().versions.where("proposalId").equals(menu.id).toArray(); downloadBlob(new Blob([JSON.stringify({ format: "orkin-proposal-studio-proposal", version: 1, proposal: menu, versions }, null, 2)], { type: "application/json" }), `${safeFileName(menu.customer.name || menu.title)}.json`); setMenu(null); }}>
-              <Download size={18} /> Export proposal (JSON)
+              <Download size={18} /> Save as a file for another device
             </button>
             <button className="flex w-full items-center gap-3 py-3 text-[15px] text-red" onClick={async () => { if (!confirm("Delete this proposal, its versions and images from this device? This can’t be undone unless you have a backup.")) return; await deleteProposal(menu.id); setMenu(null); toast("Proposal deleted"); }}>
               <Trash2 size={18} /> Delete

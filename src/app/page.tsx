@@ -7,9 +7,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowUp, Calculator, FileUp, Plus, Settings as Cog, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { relTime, useEngine, useSettings } from "@/lib/client";
-import { Badge, Card, EmptyState, Page, SectionTitle, Wordmark } from "@/components/ui";
+import { Badge, Page, SectionTitle, Wordmark } from "@/components/ui";
+import { GetReady } from "@/components/GetReady";
 import { STATUS_LABEL, STATUS_TONE, createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
+import { EXAMPLES } from "@/lib/examples";
 import { priceProposal } from "@/lib/engine/pricing";
 import { formatMoney } from "@/lib/engine/money";
 import { frequencyLabel } from "@/lib/engine/frequency";
@@ -67,6 +69,7 @@ export default function Dashboard() {
           </h1>
         </div>
 
+        <GetReady className="mt-5" />
         <CommandBar />
 
         <div className="stagger mt-3 grid grid-cols-3 gap-2.5">
@@ -84,29 +87,39 @@ export default function Dashboard() {
           </Link>
         </div>
 
-        {historicalCount === 0 && (
-          <div className="mt-3">
-            <UnlockPrivateData />
-          </div>
-        )}
-
+        {!!proposals?.length && (
         <div className="stagger mt-6 grid grid-cols-3 gap-2.5">
           {[
             ["Drafts", counts.draft],
             ["Awaiting approval", counts.awaiting],
-            ["Completed", counts.done],
+            ["Approved or sent", counts.done],
           ].map(([l, v]) => (
-            <Link key={l as string} href={`/library?filter=${l === "Drafts" ? "draft" : l === "Completed" ? "done" : "awaiting"}`} className="card relative overflow-hidden p-3.5">
+            <Link key={l as string} href={`/library?filter=${l === "Drafts" ? "draft" : l === "Approved or sent" ? "done" : "awaiting"}`} className="card relative overflow-hidden p-3.5">
               <div className="num font-display text-[30px] font-bold leading-none">{v as number}</div>
               <div className="mt-1.5 text-[12px] font-medium leading-tight text-ink3">{l}</div>
             </Link>
           ))}
         </div>
+        )}
 
-        <SectionTitle action={<Link href="/library" className="text-[13px] font-medium text-red">All proposals</Link>}>Recently edited</SectionTitle>
-        {proposals && proposals.length === 0 && <EmptyState icon={<Sparkles size={28} />} title="No proposals yet" body="Create your first proposal, dictate a job, or import a completed proposal to reuse its pricing and structure." />}
+        {proposals?.length === 0 && (
+          <>
+            <SectionTitle>Not sure what to write? Tap one</SectionTitle>
+            <div className="stagger grid gap-2 sm:grid-cols-2">
+              {EXAMPLES.map((x) => (
+                <Link key={x.title} href={`/compose?q=${encodeURIComponent(x.text)}`} className="card press block p-3.5 text-left">
+                  <span className="block text-[14px] font-semibold">{x.title}</span>
+                  <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink3">{x.text}</span>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+
+        {!!proposals?.length && <SectionTitle action={<Link href="/library" className="text-[13px] font-medium text-red">All proposals</Link>}>Recently edited</SectionTitle>}
+        {!!proposals?.length && (
         <div className="stagger card divide-hair overflow-hidden">
-          {(proposals ?? []).slice(0, 6).map((p) => {
+          {proposals.slice(0, 6).map((p) => {
             const r = priceProposal(p)[0];
             const price = r?.recurring?.finalCents ?? r?.initial.finalCents;
             return (
@@ -135,6 +148,7 @@ export default function Dashboard() {
             );
           })}
         </div>
+        )}
 
         <SectionTitle>{settings?.recentTemplates.length ? "Recently used templates" : "Start from a template"}</SectionTitle>
         <div className="scrollbar-none -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1">
@@ -148,9 +162,13 @@ export default function Dashboard() {
             All templates
           </Link>
         </div>
-        <Card className="mt-6 !p-4 text-[12px] leading-relaxed text-ink3">
-          Data is stored on this device (IndexedDB). It is not cloud-synced or encrypted by the app. Use Settings › Backup to export a JSON backup.
-        </Card>
+        {historicalCount === 0 && <UnlockPrivateData className="mt-6" />}
+        <p className="mt-6 px-1 text-[12px] leading-relaxed text-ink3">
+          Your proposals are saved on this device only. They are not copied to a cloud or encrypted by the app.{" "}
+          <Link href="/settings#backup" className="font-medium text-red">
+            Make a backup
+          </Link>
+        </p>
       </Page>
     </>
   );
@@ -194,7 +212,7 @@ function CommandBar() {
               go();
             }
           }}
-          placeholder="What do you need? A proposal, a price, findings to enhance…"
+          placeholder="Describe the job: who, where, what they need and the price"
           className="min-h-[52px] flex-1 resize-none bg-transparent px-1 py-2.5 text-[16px] leading-[1.35] text-ink outline-none placeholder:text-ink3"
           aria-label="Describe the proposal you need"
         />

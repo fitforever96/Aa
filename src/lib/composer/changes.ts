@@ -145,6 +145,6 @@ export function coreCheck(p: Proposal): CoreItem[] {
     { item: "Exclusions", ok: lists?.kind === "twoLists" && lists.right.items.length > 0 },
     { item: "Price summary", ok: hidden || has("priceStrip"), note: hidden ? "Left out, as you asked." : undefined },
     { item: "Next step", ok: blocks.some((b) => b.kind === "paragraph" && (b.role === "next" || /next step/i.test(b.text))) },
-    { item: "Prepared by", ok: p.document.preparedBy.length > 0 },
+    { item: "Prepared by", ok: p.document.preparedBy.some((x) => x.name.trim()) },
   ];
 }

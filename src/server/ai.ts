@@ -63,7 +63,7 @@ export function guard(req: Request) {
     const got = req.headers.get("x-studio-token") ?? "";
     const a = Buffer.from(got);
     const b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(401, "Access passcode missing or incorrect. Enter it in Settings › AI & Research.");
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(401, "Access passcode missing or incorrect. Enter it in Settings, under Claude.");
   }
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
   rateLimit(ip);

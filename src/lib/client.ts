@@ -171,6 +171,8 @@ export async function rememberAI(patch: AILast) {
   const t = db().meta;
   const old = ((await t.get(AI_LAST_KEY))?.value ?? {}) as AILast;
   await t.put({ key: AI_LAST_KEY, value: { ...old, ...patch } }).catch(() => undefined);
+  // Claude just answered, so there is nothing left to put right.
+  if (patch.ok) setLink("up");
 }
 
 export function useAILast(): AILast | undefined {
@@ -189,7 +191,7 @@ export async function aiCall<T>(path: string, body: unknown, settings: Settings 
     const { data, calls } = serverStatus?.configured ? await viaServer<T>(path, body, settings, signal) : await viaDevice<T>(path, body, settings, signal);
     const meta = calls.at(-1) ?? null;
     if (meta) await rememberAI({ ok: meta });
-    setLink("up");
+    else setLink("up");
     return { data, meta };
   } catch (e) {
     const f = (e as { fault?: Fault }).fault ?? fault(e instanceof TypeError ? "network" : e instanceof DOMException && e.name === "AbortError" ? "cancelled" : "other");

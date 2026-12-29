@@ -9,7 +9,7 @@ import { useToast } from "@/components/shell/Toast";
 import { FrequencyEditor } from "@/components/proposal/FrequencyEditor";
 import { editQuote } from "@/lib/composer/edit";
 import { formatMoney } from "@/lib/engine/money";
-import { correct, openQuestion, STATE_LABEL, stripFrame, understood, understoodStrip, type Correction, type Understood } from "@/lib/quote/understood";
+import { correct, DEVICE_STATUS, openQuestion, STATE_LABEL, stripFrame, understood, understoodStrip, type Correction, type Understood } from "@/lib/quote/understood";
 import type { DeviceStatus, Proposal, TermOrigin } from "@/lib/types";
 
 const ORIGIN: Record<TermOrigin, string> = { request: "Your words", attachment: "From your file", engine: "Worked out by the app", editor: "Set by hand", negotiation: "Agreed change", default: "Standard setting" };
@@ -159,12 +159,6 @@ function Strip({ items }: { items: Understood[] }) {
   );
 }
 
-const STATUS: { value: DeviceStatus; label: string }[] = [
-  { value: "existing", label: "On site" },
-  { value: "new", label: "New" },
-  { value: "replacement", label: "Replace" },
-];
-
 /** Change one fact where it is shown. */
 function Corrector({ item, saving, onSave, onCancel }: { item: Understood; saving: boolean; onSave: (c: Correction[]) => void; onCancel: () => void }) {
   const [n, setN] = useState<number | null>(item.value ?? null);
@@ -190,7 +184,7 @@ function Corrector({ item, saving, onSave, onCancel }: { item: Understood; savin
           <NumberField label="How many on the site" value={n} allowNull onChange={setN} />
           <div>
             <span className="field-label">Already there, or part of this job?</span>
-            <Segmented value={status ?? ("" as DeviceStatus)} onChange={setStatus} options={STATUS} />
+            <Segmented value={status ?? ("" as DeviceStatus)} onChange={setStatus} options={DEVICE_STATUS} />
           </div>
         </>
       )}

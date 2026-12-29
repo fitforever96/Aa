@@ -1,0 +1,291 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import clsx from "clsx";
+import { useLiveQuery } from "dexie-react-hooks";
+import { ArrowDown, ArrowUp, Check, ChevronDown, FileText, ImagePlus, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { Badge, Callout, Card, SectionTitle, Segmented, Sheet, Spinner, TextArea, TextField, Toggle } from "@/components/ui";
+import { Collapse } from "@/components/motion";
+import { useToast } from "@/components/shell/Toast";
+import { ClaudeStatus } from "@/components/ClaudeStatus";
+import { useEngine, useSettings } from "@/lib/client";
+import { aiRewrite, templateRegenerate } from "@/lib/aiActions";
+import { addPicture, lookAtNew } from "@/lib/composer/pictures";
+import { materialContentLost } from "@/lib/commands/ops";
+import { db } from "@/lib/db";
+import { generateDocument, generateSection, SECTION_TITLES, type WriterContext } from "@/lib/writer/generate";
+import type { CoverStyle, SectionType } from "@/lib/types";
+import type { StepProps } from "./types";
+
+const COVERS: { value: CoverStyle; label: string; desc: string }[] = [
+  { value: "executive_charcoal", label: "Executive Charcoal", desc: "Graphite, red accents, dramatic type" },
+  { value: "corporate_white", label: "Corporate White", desc: "White, black type, disciplined red" },
+  { value: "property_showcase", label: "Property Showcase", desc: "Authentic property photo" },
+];
+
+function CoverThumb({ style, image }: { style: CoverStyle; image?: string | null }) {
+  if (style === "corporate_white")
+    return (
+      <div className="relative aspect-[11/8.5] overflow-hidden rounded-lg bg-white">
+        <div className="absolute inset-x-0 top-0 h-1 bg-[#E4002B]" />
+        <div className="absolute bottom-0 left-0 top-1 w-1 bg-[#232326]" />
+        <div className="absolute left-3 top-3 font-display text-[9px] font-extrabold text-[#E4002B]">ORKIN</div>
+        <div className="absolute left-3 top-[38%] space-y-0.5">
+          <div className="h-1.5 w-16 bg-[#232325]" />
+          <div className="h-1.5 w-12 bg-[#232325]" />
+          <div className="mt-1 h-1 w-8 bg-[#E4002B]" />
+        </div>
+      </div>
+    );
+  if (style === "property_showcase")
+    return (
+      <div className="relative aspect-[11/8.5] overflow-hidden rounded-lg bg-white">
+        <div className="absolute inset-x-0 top-0 h-[64%] bg-gradient-to-b from-[#3a3a40] to-[#111]" style={image ? { backgroundImage: `linear-gradient(to bottom, rgba(0,0,0,.1), rgba(0,0,0,.8)), url(${image})`, backgroundSize: "cover", backgroundPosition: "center" } : {}} />
+        <div className="absolute inset-x-0 top-[64%] h-0.5 bg-[#E4002B]" />
+        <div className="absolute left-2 top-[42%] h-1.5 w-16 bg-white" />
+        <div className="absolute left-2 top-[72%] h-1 w-10 bg-[#E4002B]" />
+      </div>
+    );
+  return (
+    <div className="relative aspect-[11/8.5] overflow-hidden rounded-lg bg-[#1E1E21]">
+      <div className="absolute inset-x-0 top-0 h-1 bg-[#E4002B]" />
+      <div className="absolute inset-y-0 right-0 w-[48%] bg-[#26262A] [clip-path:polygon(25%_0,100%_0,100%_100%,0_100%)]" style={image ? { backgroundImage: `url(${image})`, backgroundSize: "cover" } : {}} />
+      <div className="absolute left-2 top-3 font-display text-[9px] font-extrabold text-[#E4002B]">ORKIN</div>
+      <div className="absolute left-2 top-[40%] space-y-0.5">
+        <div className="h-1.5 w-14 bg-white" />
+        <div className="h-1.5 w-10 bg-white" />
+      </div>
+      <div className="absolute bottom-0 right-2 h-3 w-16 bg-[#E4002B]" />
+    </div>
+  );
+}
+
+/** Cover, sections and writing of the classic landscape layout. The other layouts don't use any of this. */
+export function ClassicSections({ proposal: p, update, replace, ctx }: Pick<StepProps, "proposal" | "update" | "replace"> & { ctx: WriterContext | null }) {
+  const settings = useSettings();
+  const engine = useEngine();
+  /** Only Claude writes unless Require Claude was switched off and Claude is not there. */
+  const claude = engine.ready || engine.required;
+  const toast = useToast();
+  const [open, setOpen] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [instruction, setInstruction] = useState("");
+  const [allowContractual, setAllowContractual] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const sections = p.document.sections;
+  const coverImage = useLiveQuery(async () => (p.document.coverImageAssetId ? ((await db().assets.get(p.document.coverImageAssetId))?.dataUrl ?? null) : null), [p.document.coverImageAssetId]);
+
+  const generateAll = () => {
+    if (!ctx) return;
+    if (sections.length && !confirm("Write every section again from the standard text? Your own changes to the sections will be replaced. Prices and scope stay as they are.")) return;
+    update((d) => void (d.document.sections = generateDocument(d, ctx)));
+    toast("The sections are written.", "ok");
+  };
+
+  const rewrite = async (target: "all" | string[]) => {
+    if (!ctx) return;
+    setBusy("rewrite");
+    try {
+      const r = claude ? await aiRewrite(p, settings, { instruction: instruction || "Make this proposal more specific, persuasive and technically precise for this customer.", target, allowContractual }) : templateRegenerate(p, ctx, target);
+      replace(r.proposal);
+      toast(`${r.mode === "ai" ? "Claude rewrote" : "The offline writer rewrote"} ${r.changed.length} section(s). Pricing unchanged.${r.skipped.length ? ` ${r.skipped.length} protected section(s) skipped.` : ""}`, r.skipped.length ? "warn" : "ok");
+      setSelected([]);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Rewrite failed", "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const addSection = (type: SectionType) => {
+    if (!ctx) return;
+    update((d) => void d.document.sections.push(generateSection(type, d, ctx)));
+    setAddOpen(false);
+  };
+
+  const uploadCover = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
+    try {
+      const a = await addPicture(p.id, f, "cover");
+      update((d) => void (d.document.coverImageAssetId = a.id));
+      toast("Cover picture added");
+      if (engine.ready) await lookAtNew(p.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Upload failed", "error");
+    }
+  };
+
+  const move = (i: number, d: -1 | 1) => update((x) => {
+    const s = x.document.sections;
+    const j = i + d;
+    if (j < 0 || j >= s.length) return;
+    [s[i], s[j]] = [s[j], s[i]];
+  });
+
+  return (
+    <>
+      <div>
+        <SectionTitle>Cover</SectionTitle>
+        <div className="mb-3 grid grid-cols-3 gap-2.5">
+          {COVERS.map((c) => (
+            <button key={c.value} onClick={() => update((d) => void (d.document.coverStyle = c.value))} className={clsx("card p-2 text-left transition", p.document.coverStyle === c.value && "!border-red ring-2 ring-red/30")}>
+              <CoverThumb style={c.value} image={coverImage} />
+              <div className="mt-2 px-0.5 text-[12.5px] font-semibold leading-tight">{c.label}</div>
+              <div className="px-0.5 text-[11px] leading-tight text-ink3">{c.desc}</div>
+            </button>
+          ))}
+        </div>
+        <Card className="grid gap-3 sm:grid-cols-2">
+          <TextField label="Small line on the cover" value={p.document.coverBadge} onChange={(v) => update((d) => void (d.document.coverBadge = v))} placeholder={p.customer.name ? `Prepared for ${p.customer.name}` : "Exclusive proposal"} />
+          <TextField label="Tagline on the cover" value={p.document.coverTagline} onChange={(v) => update((d) => void (d.document.coverTagline = v))} placeholder="A stronger standard of pest management…" />
+          <div>
+            <span className="field-label">Photo of the site</span>
+            <div className="flex items-center gap-2">
+              <label className="btn-secondary btn-sm cursor-pointer">
+                <ImagePlus size={14} /> {coverImage ? "Replace" : "Upload"}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => void uploadCover(e.target.files)} />
+              </label>
+              {coverImage && (
+                <button className="btn-ghost btn-sm" onClick={() => update((d) => void (d.document.coverImageAssetId = null))}>
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+          <div>
+            <span className="field-label">Page orientation</span>
+            <Segmented value={p.document.options.pageOrientation} onChange={(v) => update((d) => void (d.document.options.pageOrientation = v))} options={[{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }]} />
+          </div>
+          <Toggle checked={p.document.options.showCoverStats} onChange={(v) => update((d) => void (d.document.options.showCoverStats = v))} label="Show key figures" description="Square feet, buildings, devices or homes." />
+        </Card>
+      </div>
+
+      <div>
+        <SectionTitle action={<div className="flex gap-1.5"><button className="btn-ghost btn-sm" onClick={() => setAddOpen(true)}><Plus size={14} /> Section</button><button className="btn-secondary btn-sm" onClick={generateAll}><RefreshCw size={14} /> {sections.length ? "Regenerate" : "Generate"}</button></div>}>Proposal sections</SectionTitle>
+        {sections.length === 0 ? (
+          <Card className="flex flex-col items-center gap-3 py-8 text-center">
+            <FileText size={28} className="text-ink3" />
+            <div className="text-[15px] font-semibold">Generate the written proposal</div>
+            <div className="max-w-sm text-[13px] text-ink3">The sections fit this kind of proposal and are written from its scope. Prices always come from the Pricing step.</div>
+            <button className="btn-primary" onClick={generateAll} disabled={!ctx}>Generate document</button>
+          </Card>
+        ) : (
+          <Card pad={false} className="divide-hair overflow-hidden">
+            {sections.map((s, i) => {
+              const isOpen = open === s.id;
+              const sel = selected.includes(s.id);
+              return (
+                <div key={s.id} className={clsx(!s.enabled && "opacity-55")}>
+                  <div className="flex items-center gap-2.5 px-3 py-2.5">
+                    <button onClick={() => setSelected(sel ? selected.filter((x) => x !== s.id) : [...selected, s.id])} className={clsx("flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", sel ? "border-red bg-red text-white" : "hairline-strong")} aria-label="Select section">
+                      {sel && <Check size={13} />}
+                    </button>
+                    <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(isOpen ? null : s.id)}>
+                      <div className="truncate text-[14px] font-medium">{s.headline || SECTION_TITLES[s.type]}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink3">
+                        {SECTION_TITLES[s.type]} {s.contractual && <Badge tone="warn">Contractual</Badge>} {s.source === "ai" && <Badge tone="info">AI</Badge>} {s.source === "manual" && <Badge>Edited</Badge>}
+                      </div>
+                    </button>
+                    <button
+                      className={clsx("relative h-[26px] w-[44px] shrink-0 rounded-full transition", s.enabled ? "bg-red" : "bg-surface3")}
+                      role="switch"
+                      aria-checked={s.enabled}
+                      aria-label="Include section"
+                      onClick={() => {
+                        if (s.enabled) {
+                          const loss = materialContentLost(s);
+                          if (loss && !confirm(`${loss} Remove it from the customer proposal?`)) return;
+                        }
+                        update((d) => void (d.document.sections[i].enabled = !s.enabled));
+                      }}
+                    >
+                      <span className={clsx("absolute top-[3px] h-5 w-5 rounded-full bg-white transition-all", s.enabled ? "left-[21px]" : "left-[3px]")} />
+                    </button>
+                    <ChevronDown size={16} className={clsx("chev shrink-0 text-ink3", isOpen && "chev-open")} />
+                  </div>
+                  <Collapse open={isOpen}>
+                    <div className="space-y-3 bg-surface2/40 px-3 pb-4 pt-1">
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <TextField label="Small line above" value={s.eyebrow} onChange={(v) => update((d) => void ((d.document.sections[i].eyebrow = v), (d.document.sections[i].source = "manual")))} />
+                        <TextField label="Headline" value={s.headline} onChange={(v) => update((d) => void ((d.document.sections[i].headline = v), (d.document.sections[i].source = "manual")))} />
+                        <TextField label="Second line, in red" value={s.headlineAccent} onChange={(v) => update((d) => void ((d.document.sections[i].headlineAccent = v), (d.document.sections[i].source = "manual")))} />
+                      </div>
+                      <TextArea label="Text (an empty line starts a paragraph, “- ” starts a bullet)" rows={6} value={s.body} onChange={(v) => update((d) => void ((d.document.sections[i].body = v), (d.document.sections[i].source = "manual")))} />
+                      <div>
+                        <span className="field-label">Boxes</span>
+                        <div className="space-y-2">
+                          {s.items.map((it, k) => (
+                            <div key={k} className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border hairline bg-surface p-2.5 sm:grid-cols-[200px_1fr_auto]">
+                              <input className="input !py-2" value={it.title} placeholder="Title" onChange={(e) => update((d) => void (d.document.sections[i].items[k].title = e.target.value))} />
+                              <button className="btn-ghost btn-sm sm:order-last" onClick={() => update((d) => void d.document.sections[i].items.splice(k, 1))} aria-label="Remove box"><X size={14} /></button>
+                              <input className="input col-span-2 !py-2 sm:col-span-1" value={it.body} placeholder="Text" onChange={(e) => update((d) => void (d.document.sections[i].items[k].body = e.target.value))} />
+                            </div>
+                          ))}
+                          <button className="btn-ghost btn-sm" onClick={() => update((d) => void d.document.sections[i].items.push({ title: "", body: "" }))}><Plus size={14} /> Box</button>
+                        </div>
+                      </div>
+                      <TextArea label="Highlighted note" rows={2} value={s.callout} onChange={(v) => update((d) => void (d.document.sections[i].callout = v))} />
+                      {["investment", "specialty_services", "portfolio_schedules", "equipment_allocation"].includes(s.type) && <Callout>The table in this section is filled from your quote. Change the numbers in the Equipment and Pricing steps.</Callout>}
+                      <div className="flex flex-wrap gap-2">
+                        <button className="btn-ghost btn-sm" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={15} /> Move up</button>
+                        <button className="btn-ghost btn-sm" disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15} /> Move down</button>
+                        <button className="btn-secondary btn-sm" onClick={() => ctx && replace(templateRegenerate(p, ctx, [s.id]).proposal)}><RefreshCw size={14} /> Use standard text</button>
+                        {claude && <button className="btn-secondary btn-sm" disabled={!!busy || !engine.ready} onClick={() => rewrite([s.id])}>{busy ? <Spinner size={14} /> : <Sparkles size={14} />} Rewrite with Claude</button>}
+                        <button
+                          className="btn-ghost btn-sm text-red"
+                          onClick={() => {
+                            const loss = materialContentLost(s);
+                            if (!confirm(loss ? `${loss} Delete this section?` : "Delete this section?")) return;
+                            update((d) => void d.document.sections.splice(i, 1));
+                          }}
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </Collapse>
+                </div>
+              );
+            })}
+          </Card>
+        )}
+      </div>
+
+      {sections.length > 0 && (
+        <div>
+          <SectionTitle action={claude ? <ClaudeStatus engine={engine} className="text-[12px] text-ink3" /> : undefined}>{claude ? "Writing" : "Regenerate writing"}</SectionTitle>
+          <Card className="space-y-3">
+            {claude ? (
+              <>
+                <TextArea rows={2} value={instruction} onChange={setInstruction} placeholder="What should be different? For example: a stronger overview, and more technical for a plant manager." />
+                <Toggle checked={allowContractual} onChange={setAllowContractual} label="Also reword the contractual sections" description="Exclusions, responsibilities, the guarantee and the pricing pages are left alone unless you turn this on. Read them again afterwards." />
+              </>
+            ) : (
+              <Callout>Require Claude is off and Claude isn’t connected, so the offline writer rewrites sections from your structured scope. <Link href="/settings#ai" className="font-semibold text-red">Connect Claude</Link></Callout>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary" disabled={!!busy || (claude && !engine.ready)} onClick={() => rewrite(selected.length ? selected : "all")}>
+                {busy === "rewrite" ? <Spinner /> : <Sparkles size={16} />} {selected.length ? `Rewrite ${selected.length} selected` : "Rewrite all sections"}
+              </button>
+            </div>
+            <p className="text-[12px] text-ink3">A rewrite never changes prices, counts or schedules. The version before it is saved, so you can go back.</p>
+          </Card>
+        </div>
+      )}
+
+      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title="Add section">
+        <div className="divide-hair">
+          {(Object.keys(SECTION_TITLES) as SectionType[]).map((t) => (
+            <button key={t} className="flex w-full items-center justify-between py-3 text-left text-[14px]" onClick={() => addSection(t)}>
+              {SECTION_TITLES[t]}
+              {sections.some((s) => s.type === t) && <Badge>In proposal</Badge>}
+            </button>
+          ))}
+        </div>
+      </Sheet>
+    </>
+  );
+}

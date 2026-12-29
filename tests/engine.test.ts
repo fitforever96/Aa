@@ -149,7 +149,7 @@ describe("Pricing engine", () => {
     const r2 = priceProgram(p, p.programs[0]);
     expect(r2.recurring!.finalCents).toBe(75000);
     expect(r2.recurring!.calculatedCents).toBeGreaterThan(r.recurring!.calculatedCents);
-    expect(r2.advisories.some((a) => /below your \$180\.00\/hr target/.test(a))).toBe(true);
+    expect(r2.advisories.some((a) => /an hour\. Your rate is \$180/.test(a))).toBe(true);
   });
   it("rate snapshot: changing defaults does not reprice an existing proposal", () => {
     const p = proposalWith(deviceProgram(40, 30));

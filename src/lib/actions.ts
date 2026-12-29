@@ -7,7 +7,7 @@ import { privateKeys } from "./private";
 import { refuseConflicts } from "./qc";
 import { commercialKey } from "./quote/key";
 import type { IntakeExtraction } from "./commands/parse";
-import type { Proposal, ProposalStatus } from "./types";
+import type { Proposal, ProposalStatus, Settings } from "./types";
 import { customerPriceMap } from "./engine/pricing";
 import { nowISO, uid } from "./ids";
 
@@ -92,3 +92,15 @@ export const STATUS_TONE: Record<ProposalStatus, "neutral" | "red" | "ok" | "war
   active: "red",
   archived: "neutral",
 };
+
+/**
+ * The rep's own details. Proposals started before they were known carry no name yet, and get them now;
+ * a proposal that names somebody stays as it is.
+ */
+export async function saveProfile(mine: Partial<Pick<Settings["profile"], "name" | "title" | "phone" | "email">> = {}): Promise<void> {
+  await updateSettings((s) => void Object.assign(s.profile, mine));
+  const { name, title, phone, email } = (await getSettings()).profile;
+  if (!name.trim()) return;
+  for (const p of await db().proposals.toArray())
+    if (!p.document.preparedBy.some((x) => x.name.trim())) await saveProposal({ ...p, document: { ...p.document, preparedBy: [{ name, title, phone, email }] } });
+}

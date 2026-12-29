@@ -1,22 +1,31 @@
 "use client";
 
+import { useState } from "react";
 import clsx from "clsx";
 import type { FrequencySpec } from "@/lib/types";
 import { FREQUENCY_LABELS, monthName, visitsPerYear } from "@/lib/engine/frequency";
 import { NumberField, Select } from "@/components/ui";
 
-const KINDS: FrequencySpec["kind"][] = ["one_time", "weekly", "biweekly", "twice_monthly", "monthly", "bimonthly", "quarterly", "semiannual", "annual", "five_day_weekly", "seasonal", "custom"];
+const KINDS: FrequencySpec["kind"][] = ["weekly", "biweekly", "twice_monthly", "monthly", "quarterly", "one_time", "bimonthly", "semiannual", "annual", "five_day_weekly", "seasonal", "custom"];
+/** What most programs use. The others are one tap further. */
+const USUAL = 6;
 
 export function FrequencyEditor({ value, onChange }: { value: FrequencySpec; onChange: (f: FrequencySpec) => void }) {
   const vpy = visitsPerYear(value);
+  const [all, setAll] = useState(false);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {KINDS.map((k) => (
+        {KINDS.filter((k, i) => all || i < USUAL || k === value.kind).map((k) => (
           <button key={k} type="button" className={clsx("chip", value.kind === k && "chip-on")} onClick={() => onChange(k === "seasonal" ? { kind: k, seasonalMonths: value.seasonalMonths ?? [4, 5, 6, 7, 8, 9, 10], seasonalBase: value.seasonalBase ?? "monthly" } : k === "custom" ? { kind: k, customIntervalDays: value.customIntervalDays ?? 14 } : { kind: k })}>
             {FREQUENCY_LABELS[k]}
           </button>
         ))}
+        {!all && (
+          <button type="button" className="chip border-dashed" onClick={() => setAll(true)}>
+            More schedules
+          </button>
+        )}
       </div>
       {value.kind === "seasonal" && (
         <div className="space-y-3 rounded-xl bg-surface2 p-3">

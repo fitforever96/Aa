@@ -36,7 +36,7 @@ function SummaryBand({ m }: { m: PdfModel }) {
         <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 19, color: C.white, textTransform: "uppercase", marginTop: 4, lineHeight: 1.05 }}>{m.title}</Text>
         <Text style={{ fontSize: 8.5, color: "#BDBDC4", marginTop: 6 }}>{[m.property !== m.customer ? m.property : "", m.address, m.dateLabel].filter(Boolean).join("   ·   ")}</Text>
         <Text style={{ fontSize: 8, color: "#BDBDC4", marginTop: 8 }}>
-          Prepared by {m.preparedBy.map((p) => [p.name, p.title, p.phone].filter(Boolean).join(", ")).join("; ")}
+          {m.preparedBy.length ? `Prepared by ${m.preparedBy.map((p) => [p.name, p.title, p.phone].filter(Boolean).join(", ")).join("; ")}` : ""}
         </Text>
       </View>
       <View style={{ flex: allCards(m).length > 3 ? 1.35 : 1, justifyContent: "center" }}>
@@ -636,7 +636,7 @@ export function OnePage({ m, level, W, H, variant = 0 }: { m: PdfModel; level: n
           {!!m.customer && <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 9, color: C.white, textTransform: "uppercase", textAlign: "right" }}>Prepared for {m.customer}</Text>}
           {!!m.address && <Text style={{ fontSize: 7.5, color: "#BDBDC4", marginTop: 2, textAlign: "right" }}>{m.address}</Text>}
           <Text style={{ fontSize: 7.5, color: "#BDBDC4", marginTop: 2, textAlign: "right" }}>
-            {m.dateLabel}   ·   Prepared by {m.preparedBy.map((p) => [p.name, p.phone].filter(Boolean).join(", ")).join("; ")}
+            {[m.dateLabel, m.preparedBy.length ? `Prepared by ${m.preparedBy.map((p) => [p.name, p.phone].filter(Boolean).join(", ")).join("; ")}` : ""].filter(Boolean).join("   ·   ")}
           </Text>
         </View>
       </View>

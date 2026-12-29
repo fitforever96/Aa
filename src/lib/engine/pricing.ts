@@ -1,7 +1,7 @@
 import type { Cents, EstimatingAssumptions, LineItem, PriceOverride, Proposal, ServiceProgram } from "../types";
 import { estimateProgram, type EstimateResult } from "./estimator";
 import { presentBilling, termMonthsOf, visitsPerYear, type BillingPresentation } from "./frequency";
-import { applyPct, formatMoney, laborCents, roundCents } from "./money";
+import { applyPct, formatHours, formatMoney, laborCents, roundCents } from "./money";
 
 /**
  * Deterministic pricing engine. The AI never performs arithmetic: every number
@@ -213,11 +213,11 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
   ] as const) {
     if (pt && pt.overrideCents != null && pt.overrideCents > 0 && pt.belowTarget && pt.technicianMinutes > 0) {
       advisories.push(
-        `At the estimated ${name} service duration (${(pt.technicianMinutes / 60).toFixed(2)} technician-hours), the quoted ${formatMoney(pt.finalCents)} produces an effective labor revenue of ${formatMoney(pt.effectiveHourlyYieldCents)}/hr — below your ${rateText(rate.cents)} target. Advisory only; your approved price is unchanged.`,
+        `${formatMoney(pt.finalCents)} for about ${formatHours(pt.technicianMinutes)} of work${name === "initial" ? " on the first visit" : ""} comes to ${formatMoney(pt.effectiveHourlyYieldCents)} an hour. Your rate is ${rateText(rate.cents)}. Your price stays as you set it.`,
       );
     }
   }
-  if (unpriced.length) advisories.push(`Billable equipment without an approved price: ${unpriced.join(", ")}. Set a price or mark the equipment non-billable.`);
+  if (unpriced.length) advisories.push(`No price yet for: ${unpriced.join(", ")}. Set one, or switch off charging for it.`);
   if (billing) advisories.push(...billing.warnings);
 
   return {

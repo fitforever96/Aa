@@ -414,9 +414,8 @@ export function StoryDocument({ m, plan = { level: 0, drop: [] }, squeeze = 0 }:
         ))}
         <View wrap={false} style={{ borderTopWidth: 0.6, borderTopColor: K.line, paddingTop: 7, marginTop: 4 }}>
           <Text style={{ fontSize: z(7.6), color: K.ink3, lineHeight: 1.45 }}>
-            Prepared by{" "}
-            {m.preparedBy.map((p) => [p.name, p.title, p.phone, p.email].filter(Boolean).join(", ")).join("; ")}
-            {"  |  Orkin Commercial Services. Terms, guarantees, exclusions and eligibility are governed by the executed Orkin service agreement."}
+            {m.preparedBy.length ? `Prepared by ${m.preparedBy.map((p) => [p.name, p.title, p.phone, p.email].filter(Boolean).join(", ")).join("; ")}  |  ` : ""}
+            {"Orkin Commercial Services. Terms, guarantees, exclusions and eligibility are governed by the executed Orkin service agreement."}
           </Text>
         </View>
       </Page>

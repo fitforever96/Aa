@@ -14,8 +14,11 @@ import type { Proposal, StoryBlock } from "@/lib/types";
 
 const APP: Record<string, string> = { options: "Optional service", schedules: "Site schedule", guarantee: "Guarantee wording", terms: "Responsibilities and exclusions", prices: "Price summary", next: "Next step", sources: "Sources" };
 
+type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
+const alone: Commit = (run) => run();
+
 /** Every section of the document: rewrite one with Claude, edit it by hand, or lock it so nothing touches it. */
-export function SectionsSheet({ proposal, open, onClose, engine }: { proposal: Proposal; open: boolean; onClose: () => void; engine: EngineState }) {
+export function SectionsSheet({ proposal, open, onClose, engine, commit = alone }: { proposal: Proposal; open: boolean; onClose: () => void; engine: EngineState; /** Saves what is on screen first. The step screens keep a working copy. */ commit?: Commit }) {
   const story = useMemo(() => (open ? editableStory(proposal) : null), [proposal, open]);
   const [at, setAt] = useState<string | null>(null);
   return (
@@ -31,7 +34,7 @@ export function SectionsSheet({ proposal, open, onClose, engine }: { proposal: P
               <span className="hud-mono shrink-0 text-[10px] uppercase text-ink3">From your quote</span>
             </li>
           ) : (
-            <Section key={id} block={b} proposal={proposal} open={at === id} onToggle={() => setAt(at === id ? null : id)} engine={engine} />
+            <Section key={id} block={b} proposal={proposal} open={at === id} onToggle={() => setAt(at === id ? null : id)} engine={engine} commit={commit} />
           );
         })}
       </ul>
@@ -39,7 +42,7 @@ export function SectionsSheet({ proposal, open, onClose, engine }: { proposal: P
   );
 }
 
-function Section({ block, proposal, open, onToggle, engine }: { block: StoryBlock; proposal: Proposal; open: boolean; onToggle: () => void; engine: EngineState }) {
+function Section({ block, proposal, open, onToggle, engine, commit }: { block: StoryBlock; proposal: Proposal; open: boolean; onToggle: () => void; engine: EngineState; commit: Commit }) {
   const toast = useToast();
   const [ask, setAsk] = useState("");
   const [draft, setDraft] = useState<StoryBlock | null>(null);
@@ -55,7 +58,7 @@ function Section({ block, proposal, open, onToggle, engine }: { block: StoryBloc
 
   const lock = async () => {
     try {
-      await lockBlock(proposal.id, block.id!, !block.locked);
+      await commit(() => lockBlock(proposal.id, block.id!, !block.locked));
       toast(block.locked ? "Unlocked." : "Locked. Claude won’t change this section.", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't change the lock.", "error");
@@ -65,10 +68,15 @@ function Section({ block, proposal, open, onToggle, engine }: { block: StoryBloc
     setBusy("rewrite");
     setProblem(null);
     try {
-      const r = await rewriteBlock({ proposalId: proposal.id, blockId: block.id!, title, instruction: ask.trim() });
+      let said = "";
+      await commit(async () => {
+        const r = await rewriteBlock({ proposalId: proposal.id, blockId: block.id!, title, instruction: ask.trim() });
+        said = r.turn.text;
+        return r.proposal;
+      });
       setAsk("");
       setDraft(null);
-      toast(r.turn.text, "ok");
+      toast(said, "ok");
     } catch (e) {
       setProblem(e instanceof TurnError ? `${e.fault.message} ${e.fault.action}` : e instanceof Error ? e.message : "The section was left as it was.");
     } finally {
@@ -79,10 +87,15 @@ function Section({ block, proposal, open, onToggle, engine }: { block: StoryBloc
     if (!draft) return;
     setBusy("save");
     try {
-      const r = await writeBlock(proposal.id, draft, title);
+      let conflicts: string[] = [];
+      await commit(async () => {
+        const r = await writeBlock(proposal.id, draft, title);
+        conflicts = r.conflicts;
+        return r.proposal;
+      });
       setDraft(null);
-      setProblem(r.conflicts.length ? `Saved, but check this against the quote: ${r.conflicts.join(" ")}` : null);
-      if (!r.conflicts.length) toast("Saved.", "ok");
+      setProblem(conflicts.length ? `Saved, but check this against the quote: ${conflicts.join(" ")}` : null);
+      if (!conflicts.length) toast("Saved.", "ok");
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "Couldn't save.");
     } finally {

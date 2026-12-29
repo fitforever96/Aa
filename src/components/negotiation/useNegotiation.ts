@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SheetState } from "@/components/profit/useSheet";
 import { aiCall, useEngine, useSettings } from "@/lib/client";
-import { fault, providerLabel, type Fault } from "@/lib/ai/meta";
+import { fault, providerLabel, type Fault, asFault } from "@/lib/ai/meta";
 import { stopRefresh } from "@/lib/composer/refresh";
 import { applyPath, previewPath, type Preview } from "@/lib/negotiation/apply";
 import { isMoney, priceText, pricesOf, type Move, type Reading } from "@/lib/negotiation/moves";
@@ -37,7 +37,6 @@ export interface ReplyView {
 
 const sign = (x: Path, asked: string) => hashOf([optionTerms(x), asked]);
 export const pathOf = (c: Comparison, id: PathId): Path | null => (id === "keep" ? c.keep : id === "accept" ? c.accept : c.counter);
-const asFault = (e: unknown): Fault => (e as { fault?: Fault }).fault ?? { ...fault("other"), message: e instanceof Error && e.message ? e.message : fault("other").message };
 
 /** A discount or price the rep typed. It needs no reading. */
 export function typedMove(p: Proposal, off: Talk["off"]): { move: Move; asked: string } | null {

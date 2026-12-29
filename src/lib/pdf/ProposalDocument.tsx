@@ -340,16 +340,18 @@ function Authorization({ m, s }: { m: PdfModel; s: ProposalSection }) {
     <View {...nw}>
       <RichBody text={s.body} lead />
       <View style={{ flexDirection: "row", gap: 12, marginTop: 10 }}>
-        <View style={{ flex: 1, backgroundColor: C.card, borderTopWidth: 3, borderTopColor: C.red, borderRadius: 3, padding: 14 }}>
-          <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 7.5, color: C.red, letterSpacing: 0.25, marginBottom: 8 }}>PREPARED BY</Text>
-          {m.preparedBy.map((p, i) => (
-            <View key={i} style={{ marginBottom: 6 }}>
-              <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 10, color: C.ink, textTransform: "uppercase" }}>{p.name}</Text>
-              <Text style={S.small}>{[p.title, p.phone, p.email].filter(Boolean).join("  |  ")}</Text>
-            </View>
-          ))}
-          <Text style={[S.small, { marginTop: 4 }]}>Orkin Commercial Services</Text>
-        </View>
+        {m.preparedBy.length > 0 && (
+          <View style={{ flex: 1, backgroundColor: C.card, borderTopWidth: 3, borderTopColor: C.red, borderRadius: 3, padding: 14 }}>
+            <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 7.5, color: C.red, letterSpacing: 0.25, marginBottom: 8 }}>PREPARED BY</Text>
+            {m.preparedBy.map((p, i) => (
+              <View key={i} style={{ marginBottom: 6 }}>
+                <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 10, color: C.ink, textTransform: "uppercase" }}>{p.name}</Text>
+                <Text style={S.small}>{[p.title, p.phone, p.email].filter(Boolean).join("  |  ")}</Text>
+              </View>
+            ))}
+            <Text style={[S.small, { marginTop: 4 }]}>Orkin Commercial Services</Text>
+          </View>
+        )}
         <View style={{ flex: 1, borderWidth: 0.75, borderColor: C.line, borderRadius: 3, padding: 14 }}>
           <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 7.5, color: C.red, letterSpacing: 0.25, marginBottom: 14 }}>ACCEPTED BY {m.customer ? `— ${m.customer.toUpperCase()}` : ""}</Text>
           {["Authorized signature", "Printed name & title", "Date"].map((l) => (
@@ -565,6 +567,7 @@ function Schedules({ m, startN }: { m: PdfModel; startN: number }) {
 // ───────────────────────── Covers ─────────────────────────
 
 function PreparedBox({ m, dark }: { m: PdfModel; dark: boolean }) {
+  if (!m.preparedBy.length) return null;
   return (
     <View style={{ backgroundColor: dark ? C.darker : C.card, padding: 14, paddingHorizontal: 16, borderRadius: 2 }}>
       <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 6.5, color: dark ? "#BBBBC2" : C.ink3, letterSpacing: 0.25, marginBottom: 8 }}>PREPARED BY</Text>

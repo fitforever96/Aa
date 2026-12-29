@@ -4,7 +4,7 @@ import type { FactsT } from "@/lib/ai/tasks/compose";
 import type { DesignWireT } from "@/lib/ai/tasks/design";
 import type { StoryOutput } from "@/lib/ai/tasks/story";
 import { fault, type AIMeta } from "@/lib/ai/meta";
-import { ensureSeeded, setDB, StudioDB, db, saveProposal } from "@/lib/db";
+import { ensureSeeded, setDB, StudioDB, db, saveProposal, updateSettings } from "@/lib/db";
 import { chargesOf } from "@/lib/quote/charges";
 import { matchReport } from "@/lib/quote/match";
 import { termsOf } from "@/lib/quote/ledger";
@@ -51,6 +51,7 @@ beforeEach(async () => {
   const d = new StudioDB(`composer-${Math.random()}`);
   setDB(d);
   await ensureSeeded(d);
+  await updateSettings((x) => void Object.assign(x.profile, { name: "Jordan Sample", title: "Account Manager", phone: "(313) 555-0142" }));
 });
 
 const ask = (request: string, over: Partial<TurnRequest> = {}) => composeTurn({ proposalId: null, request, attachments: [], useAI: true, length: "two_page", ...over });

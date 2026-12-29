@@ -3,7 +3,7 @@ import { CONFIRMED_DEVICE_IDS } from "./engine/catalogIds";
 
 const SEED_DATE = "2026-10-28";
 
-/** Equipment catalog. No sales price is pre-approved: prices must be set by Anthony. */
+/** Equipment catalog. No sales price is pre-approved: prices are set by the rep. */
 export const SEED_EQUIPMENT: EquipmentItem[] = [
   {
     id: CONFIRMED_DEVICE_IDS.tinCat,
@@ -19,7 +19,7 @@ export const SEED_EQUIPMENT: EquipmentItem[] = [
     defaultLocation: "interior",
     pests: ["House mouse"],
     defaultUsage: "Interior wall lines, entry doors, utility penetrations, docks and break areas.",
-    notes: "Service time 1 min/device confirmed by Anthony. Customer-specific historical prices live in the Historical library and are never applied automatically.",
+    notes: "Service time 1 min/device, a confirmed standard. Customer-specific historical prices live in the Historical library and are never applied automatically.",
     effectiveDate: SEED_DATE,
     approvalStatus: "approved_active",
     priceHistory: [],
@@ -38,7 +38,7 @@ export const SEED_EQUIPMENT: EquipmentItem[] = [
     defaultLocation: "exterior",
     pests: ["Norway rat", "Roof rat", "House mouse"],
     defaultUsage: "Exterior perimeter at regular intervals, both sides of doors, docks and dumpster areas.",
-    notes: "Service time 2 min/station confirmed by Anthony. Customer-specific historical prices live in the Historical library and are never applied automatically.",
+    notes: "Service time 2 min/station, a confirmed standard. Customer-specific historical prices live in the Historical library and are never applied automatically.",
     effectiveDate: SEED_DATE,
     approvalStatus: "approved_active",
     priceHistory: [],
@@ -259,12 +259,13 @@ export function defaultSettings(assumptionsVersionId: string): Settings {
   return {
     id: "settings",
     profile: {
-      name: "Anthony Acosta",
-      title: "Senior Account Manager",
-      phone: "479-322-9032",
+      // Asked on the first start: every proposal carries the name of whoever sends it.
+      name: "",
+      title: "",
+      phone: "",
       email: "",
       company: "Orkin Commercial Services",
-      branch: "Detroit Commercial · Branch 693",
+      branch: "",
       coAuthors: [],
     },
     theme: "dark",

@@ -157,7 +157,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       image: cover?.dataUrl ?? null,
       stats: p.document.options.showCoverStats ? coverStats(p) : [],
     },
-    preparedBy: p.document.preparedBy,
+    preparedBy: p.document.preparedBy.filter((x) => x.name.trim()),
     sections: enabled,
     programs,
     shared: [...charges.filter((c) => c.shared).map((c) => card(c, "")), ...totals.map((t): PdfCharge => ({ kind: "extra", label: t.label, value: formatMoney(t.cents), sub: t.caption.toLowerCase() }))],

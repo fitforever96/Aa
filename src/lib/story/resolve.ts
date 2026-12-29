@@ -93,7 +93,7 @@ export function buildStoryModel(p: Proposal, coverImage: string | null = null, p
     address: [a.line1, [a.city, a.state].filter(Boolean).join(", "), a.zip].filter(Boolean).join(" "),
     programTitle: p.title,
     dateLabel: formatDateLong(p.document.date),
-    preparedBy: p.document.preparedBy,
+    preparedBy: p.document.preparedBy.filter((x) => x.name.trim()),
     length: plainLength(p.document.options),
     coverImage,
     coverFocus: o.focus ?? [0.5, 0.5],

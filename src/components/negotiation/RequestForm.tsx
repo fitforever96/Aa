@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { RotateCcw } from "lucide-react";
+import { ClaudeFix, useKeyHere } from "@/components/ClaudeFix";
 import { Callout, Card, MoneyField, NumberField, Segmented, Select, Spinner, TextArea } from "@/components/ui";
 import { NEEDS_SETUP } from "@/lib/client";
 import { fault, type Fault } from "@/lib/ai/meta";
@@ -14,16 +14,18 @@ import type { Negotiation } from "./useNegotiation";
 /** Claude couldn't answer. The words stay, nothing is written in its place unless that is chosen here. */
 export function ClaudeProblem({ f, onRetry, instead, onInstead, note }: { f: Fault; onRetry: () => void; instead: string; onInstead: () => void; note: string }) {
   const setup = NEEDS_SETUP.has(f.kind);
+  const keyHere = useKeyHere(f.kind);
   return (
     <div role="alert" className="rounded-xl border border-red/40 bg-red/[0.06] p-3.5">
       <p className="text-[14px] font-semibold leading-snug">{f.message}</p>
       <p className="mt-0.5 text-[13px] leading-snug text-ink2">{f.action}</p>
+      {keyHere && (
+        <div className="mt-3">
+          <ClaudeFix kind={f.kind} onConnected={onRetry} />
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
-        {setup && (
-          <Link href="/settings#ai" className="btn-primary !py-2.5 text-[13.5px]">
-            Open Claude settings
-          </Link>
-        )}
+        {setup && !keyHere && <ClaudeFix kind={f.kind} />}
         <button className={`${setup ? "btn-secondary" : "btn-primary"} !py-2.5 text-[13.5px]`} onClick={onRetry}>
           <RotateCcw size={15} /> Retry
         </button>

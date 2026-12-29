@@ -10,7 +10,7 @@ import type { EstimatingAssumptions, ModelProfile, PropertyModel, ServiceCategor
  *   - Exterior bait station: 2 minutes per station per scheduled service
  *
  * Everything else is a planning estimate made for this app. It is visible and editable in
- * Knowledge & Pricing, under Time standards, and in each estimate.
+ * Knowledge & Pricing, under Labor and time, and in each estimate.
  */
 
 const profile = (p: ModelProfile) => p;

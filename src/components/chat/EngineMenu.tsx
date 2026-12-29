@@ -33,7 +33,7 @@ export function EngineMenu({ engine, disabled }: { engine: EngineState; disabled
     <div ref={ref} className="relative ml-auto">
       <button className="hud-mono flex min-h-[32px] items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 text-[10px] uppercase text-ink2 transition hover:border-white/20" onClick={() => setOpen(!open)} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-label={`Engine: ${engine.required ? "Claude required" : engine.ready ? "Claude" : "Offline engine"}`}>
         {engine.ready || engine.required ? <ClaudeDot engine={engine} /> : <span className="h-1.5 w-1.5 rounded-full bg-ink3" />}
-        <span className="font-semibold text-ink">{engine.required ? "Claude required" : engine.ready ? "Claude" : "Offline engine"}</span>
+        <span className="font-semibold text-ink">{engine.required || engine.ready ? "Claude" : "Offline engine"}</span>
         <ChevronDown size={11} className={clsx("text-ink3 transition-transform duration-300", open && "rotate-180")} />
       </button>
       {open && (

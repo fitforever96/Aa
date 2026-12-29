@@ -98,13 +98,11 @@ async function migrate(d: StudioDB) {
     });
 }
 async function alignSeeds(d: StudioDB) {
-  await d.transaction("rw", [d.historical, d.capabilities, d.settings, d.meta], async () => {
+  await d.transaction("rw", [d.historical, d.capabilities, d.meta], async () => {
     for (const h of SEED_HISTORICAL) if (!(await d.historical.get(h.id))) await d.historical.add(h);
     const tg = await d.capabilities.get("cap_triple_guarantee");
     const seedTg = SEED_CAPABILITIES.find((c) => c.id === "cap_triple_guarantee")!;
     if (tg && /2 × 24|within 24 hours/.test(tg.internalNotes)) await d.capabilities.put({ ...tg, internalNotes: seedTg.internalNotes });
-    const s = await d.settings.get("settings");
-    if (s && !s.profile.branch) await d.settings.put({ ...s, profile: { ...s.profile, branch: "Detroit Commercial · Branch 693" } });
     await d.meta.put({ key: "seeded_v2", value: nowISO() });
   });
 }

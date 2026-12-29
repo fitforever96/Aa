@@ -37,7 +37,7 @@ export interface Fault {
 }
 
 const FIX: Record<FaultKind, { message: string; action: string }> = {
-  auth: { message: "Claude rejected the API key.", action: "Open Settings, then AI & Research, and reconnect with a current key." },
+  auth: { message: "Claude doesn’t accept the API key any more.", action: "It was probably deleted, turned off or replaced. A new key puts this right in a minute." },
   billing: { message: "The Anthropic account is out of credit.", action: "Add credit in the Claude Console under Billing, then retry." },
   model: { message: "This API key can't use the model the app needs.", action: "Give the key access to the model in the Claude Console, or use another key." },
   rate: { message: "The account reached its rate limit.", action: "Wait a minute, then retry." },
@@ -48,8 +48,8 @@ const FIX: Record<FaultKind, { message: string; action: string }> = {
   invalid: { message: "Claude's answer couldn't be read as a proposal.", action: "Retry. Nothing from that answer was used." },
   refused: { message: "Claude declined this request.", action: "Reword the request and retry." },
   offline: { message: "This device is offline.", action: "Reconnect, then retry. Everything else in the app keeps working." },
-  consent: { message: "Sending proposal content to Claude is turned off.", action: "Turn it on in Settings under AI & Research." },
-  key: { message: "Claude isn't connected.", action: "Connect your key in Settings under AI & Research." },
+  consent: { message: "Sending proposal content to Claude is turned off.", action: "Turn it on in Settings, under Claude." },
+  key: { message: "Claude isn't connected.", action: "Paste your Claude key once, and it stays on this device." },
   request: { message: "The request couldn't be sent in this form.", action: "Remove large attachments or shorten the message, then retry." },
   cancelled: { message: "Stopped before Claude finished.", action: "Nothing was changed. Retry when you're ready." },
   other: { message: "Something went wrong while talking to Claude.", action: "Retry. If it keeps happening, open Settings and run the connection check." },
@@ -62,3 +62,6 @@ export function providerLabel(m: { provider: Provider; model?: string } | null |
   if (!m || m.provider === "local") return "Offline engine";
   return `Claude · ${m.model ?? "model not reported"} · ${m.provider === "server" ? "company server" : "from this device"}`;
 }
+
+/** What went wrong, from anything that was thrown. */
+export const asFault = (e: unknown): Fault => (e as { fault?: Fault }).fault ?? { ...fault("other"), message: e instanceof Error && e.message ? e.message : fault("other").message };
