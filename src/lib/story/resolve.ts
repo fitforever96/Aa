@@ -6,6 +6,7 @@ import { firstSentences, plainLength } from "../pdf/condense";
 import { planNote } from "../pictures";
 import { pricedByPiece } from "../quote/charges";
 import { shownTotals } from "../quote/totals";
+import { similarity } from "../writer/text";
 import { refreshStory } from "./blocks";
 import { composeStory } from "./compose";
 import { withoutBlocks } from "./flow";
@@ -81,12 +82,28 @@ export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | n
   };
 }
 
+/** Several sites with the same work: it is described once, and the other cards say so instead of repeating every line. */
+function sameWork(b: StoryBlock): StoryBlock {
+  if (b.kind !== "scope" || b.cards.length < 2) return b;
+  const alike = (x: string[], y: string[]) => x.length > 1 && x.length === y.length && x.every((t) => y.some((u) => similarity(t, u) >= 0.8));
+  return {
+    ...b,
+    cards: b.cards.map((c, i) => {
+      const mine = c.extra ?? [];
+      const first = b.cards.slice(0, i).find((o) => alike(mine, o.extra ?? []));
+      if (!first) return c;
+      const line = `The same work as listed for ${first.title}.`;
+      return { ...c, bullets: [...c.bullets.filter((x) => !mine.includes(x)), line], extra: [line] };
+    }),
+  };
+}
+
 export function buildStoryModel(p: Proposal, coverImage: string | null = null, photos: Map<ID, string> = new Map(), o: { focus?: [number, number]; plans?: ID[] } = {}): StoryModel {
   const story = storyOf(p);
   const a = p.property.address;
   return {
     hero: story.hero,
-    blocks: story.blocks.filter((b) => b.kind !== "photo" || photos.has(b.assetId)),
+    blocks: story.blocks.filter((b) => b.kind !== "photo" || photos.has(b.assetId)).map(sameWork),
     price: priceResolver(p),
     customer: p.customer.name || p.property.name,
     site: story.hero.title || p.property.name || p.customer.name,

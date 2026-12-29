@@ -117,6 +117,11 @@ describe("Claude-written story safety", () => {
     const [first, second] = cardsOf(p, same, same);
     expect(first.extra).toEqual(same);
     expect(second.extra).toEqual(same);
+    // On the page the second one points to the first instead of repeating every line.
+    const q = { ...p, story: { ...finalize(p, draft()).story } };
+    q.story.blocks = q.story.blocks.map((b) => (b.kind === "scope" ? { ...b, cards: [first, second] } : b));
+    const seen = buildStoryModel(q).blocks.find((b) => b.kind === "scope");
+    expect(seen?.kind === "scope" && seen.cards.map((c) => c.extra)).toEqual([same, [`The same work as listed for ${first.title}.`]]);
     // The same when the text is carried over into the next revision.
     const story = { ...finalize(p, draft()).story };
     story.blocks = story.blocks.map((b) => (b.kind === "scope" ? { ...b, cards: [first, second] } : b));

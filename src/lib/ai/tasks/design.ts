@@ -53,7 +53,7 @@ export const Body = z
     pieces: z
       .array(z.object({ id: z.string().max(80), kind: z.string().max(40), required: z.boolean(), text: z.string().max(700), portrait: Size, landscape: Size }))
       .max(90),
-    photos: z.array(z.object({ id: z.string().max(80), about: z.string().max(400), shape: z.string().max(40), inText: z.boolean() })).max(24),
+    photos: z.array(z.object({ id: z.string().max(80), about: z.string().max(400), shape: z.string().max(40), inText: z.boolean(), picked: z.boolean().optional() })).max(24),
     current: z.record(z.string(), z.unknown()).nullable(),
     /** What was wrong with the last plan, for the one retry. */
     problems: z.array(z.string().max(500)).max(20),
@@ -113,7 +113,7 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Desig
     `PAGE LIMIT: ${body.most ? `at most ${body.most} ${body.most === 1 ? "page" : "pages"}. The rep asked for this length, so fill it well.` : "none. Use as many pages as the content fills, and no more."}`,
     body.priceLater ? 'The rep wants no price on the first page: "prices" goes on a later page.' : "",
     `PIECES, in the order they were written:\n${body.pieces.map((x) => `- ${x.id} (${x.kind}, ${x.required ? "required" : "optional"}) portrait ${pct(x.portrait.full)} full width, ${pct(x.portrait.half)} half; landscape ${pct(x.landscape.full)} full, ${pct(x.landscape.half)} half${x.kind === "cover" ? "" : fits(x.portrait)}. ${x.text}`).join("\n")}`,
-    `PHOTOS: ${body.photos.length ? `\n${body.photos.map((x) => `- ${x.id}: ${x.about} (${x.shape}${x.inText ? ", stands in the text" : ", free for the cover"})`).join("\n")}` : "none"}`,
+    `PHOTOS: ${body.photos.length ? `\n${body.photos.map((x) => `- ${x.id}: ${x.about} (${x.shape}${x.picked ? ", the rep put it on the cover: it stays there in every design, so plan around it and never say it was removed" : x.inText ? ", stands in the text" : ", free for the cover"})`).join("\n")}` : "none"}`,
     body.wishes.length ? `WHAT THE REP ASKED FOR ABOUT THE LOOK, oldest first; the latest wins:\n${body.wishes.map((w) => `- ${w}`).join("\n")}` : "",
     body.style.length ? `HOW THE REP LIKES THIS KIND OF PROPOSAL TO LOOK, from a finished one they approved as a reference. Follow its character, not its page plan; what the rep asked for above wins:\n${body.style.map((x) => `- ${x}`).join("\n")}` : "",
     body.recent.length ? `RECENT PROPOSALS by this rep looked like this:\n${body.recent.map((r) => `- ${r}`).join("\n")}` : "",

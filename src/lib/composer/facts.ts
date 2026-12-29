@@ -623,7 +623,20 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const lines = deviceLines(base ? p : { ...p, programs: [] });
   const statedDevices = src.all.some((l) => l.origin === "now" && read(l.text).some((x) => x.kind === "devices" || (x.kind === "coverage" && (x.count || x.of)))) || f.devices.some((d) => src.locate(d.quote));
   const suggested: string[] = [];
-  for (const d of f.devices) {
+  // "4 fly lights, plus three new ones" may come back as 3 and 1. With words of its own each part stays; if a part
+  // has none, the count the rep gave is the one that goes into the job.
+  const onJob = (d: FactsT["devices"][number]) => lines.some((l) => l.id === d.id);
+  const partsOf = (d: FactsT["devices"][number]) => (onJob(d) ? [] : f.devices.filter((x) => x.quantity > 0 && x.program === d.program && !onJob(x) && tagFor(x) === tagFor(d)));
+  const spoken = (d: FactsT["devices"][number]) => numbersIn(src.locate(d.quote)?.text ?? "").includes(d.quantity);
+  const devices = f.devices.flatMap((d) => {
+    const parts = partsOf(d);
+    if (parts.length < 2 || parts.every(spoken)) return [d];
+    const total = parts.reduce((n, x) => n + x.quantity, 0);
+    if (!sentenceWith(src, "devices", (x) => fits(x.device, tagFor(d)) && x.count === total)) return [d];
+    const turn = parts.find((x) => x.perVisit);
+    return d === parts[0] ? [{ ...d, quantity: total, status: "not_stated" as const, quote: "", perVisit: turn ? parts.reduce((n, x) => n + (x.perVisit || x.quantity), 0) : 0, perVisitQuote: turn?.perVisitQuote ?? "" }] : [];
+  });
+  for (const d of devices) {
     const old = lines.find((l) => l.id === d.id);
     const was = shown?.devices.find((o) => o.id === d.id);
     const pr = programOf(d.program) ?? old?.program ?? p.programs[0];
@@ -636,7 +649,9 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     const own = at ? factsOf(readAll(at.lines), "devices").filter((x) => fits(x.device, tag)) : [];
     // "Replace 10 of the 120" needs both numbers at once; the app's own reading settles it below.
     if (own.length > 1 && own.some((x) => x.status === "replacement")) continue;
-    const match = own.find((x) => x.count === d.quantity) ?? (own.length === 1 ? own[0] : undefined);
+    // "4 fly lights, 3 new and 1 existing": each part keeps its own number instead of the total.
+    const part = partsOf(d).length > 1 && spoken(d);
+    const match = own.find((x) => x.count === d.quantity) ?? (own.length === 1 && !part ? own[0] : undefined);
     const inWords = at && (match || numbersIn(at.text).includes(d.quantity));
     const countChanged = !was || was.quantity !== d.quantity;
 

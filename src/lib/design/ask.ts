@@ -105,7 +105,9 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
   const image = (id: ID) => x.pictures.get(id) ?? null;
   const sizes = { portrait: measure(x.m, x.units, "portrait", fonts, image), landscape: measure(x.m, x.units, "landscape", fonts, image) };
   const inText = new Set(x.units.flatMap((u) => u.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : []))));
-  const free = [...x.pictures.values()].filter((i) => !i.whole && mayChoose(p, i.asset)).slice(-24);
+  // The cover the rep picked stays, whatever the pages look like.
+  const picked = [p.document.options.show?.pictures?.cover, p.document.coverImageAssetId].find((id) => id && x.pictures.get(id) && !x.pictures.get(id)!.whole) ?? null;
+  const free = [...x.pictures.values()].filter((i) => !i.whole && (i.asset.id === picked || mayChoose(p, i.asset))).slice(-24);
   const calls: AIMeta[] = [];
   const order = orderAsked([...(p.chat ?? []).filter((t) => t.role === "user").map((t) => t.text), o.request]);
   const ask = async (problems: string[], current: DesignPlan | null) => {
@@ -122,7 +124,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
         priceLater: x.limits.priceLater,
         program: storyFacts(p, []).programName,
         pieces: x.units.slice(0, 90).map((u) => ({ id: u.id, kind: u.kind, required: u.must, text: summaryOf(u, 420), portrait: sizes.portrait.get(u.id)!, landscape: sizes.landscape.get(u.id)! })),
-        photos: free.map((i) => ({ id: i.asset.id, about: captionOf(i.asset).slice(0, 400) || "Site photo", shape: shape(i.ratio), inText: inText.has(i.asset.id) })),
+        photos: free.map((i) => ({ id: i.asset.id, about: captionOf(i.asset).slice(0, 400) || "Site photo", shape: shape(i.ratio), inText: inText.has(i.asset.id), ...(i.asset.id === picked ? { picked: true } : {}) })),
         current: current ? planToWire(current) : null,
         problems,
       },
@@ -132,6 +134,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
     if (r.meta) calls.push(r.meta);
     const raw = planFromWire(r.data, p);
     if (raw.coverPhoto && (!x.pictures.has(raw.coverPhoto) || inText.has(raw.coverPhoto))) raw.coverPhoto = "";
+    if (picked) raw.coverPhoto = picked;
     const withCover = raw.coverPhoto ? materialOf(p, assets, raw) : x;
     const plan = adoptPlan(raw, x.units, x.limits);
     const laid = layout(withCover.m, withCover.units, plan, { fonts, ...x.limits, image });

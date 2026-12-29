@@ -52,8 +52,11 @@ export function checkJob(p, x) {
   if (x.charges) {
     // Every charge the job holds, whatever Claude called the service it belongs to.
     const all = p.programs ?? [], line = (l) => l.amountCents ?? 0, list = (a) => a.slice().sort().map((v) => (typeof v === "number" ? usd(v) : v)).join(", ") || "none";
+    // "Three new lights at $620 each" can also stand on the devices themselves.
+    const each = (p.terms ?? []).filter((t) => t.kind === "price" && t.phase === "equipment" && t.text === "each" && t.state === "confirmed");
+    const byPiece = (q) => (each.some((t) => !t.programId || t.programId === q.id) ? (q.equipment ?? []).filter((e) => e.billable && e.unitPriceCents > 0).map((e) => e.quantity * e.unitPriceCents) : []);
     const per = all.map((q) => [q.pricing?.recurringOverride?.cents ?? 0, q.billing?.method === "fixed_monthly" ? "month" : "visit"]).filter(([c]) => c > 0).map(([c, u]) => `${usd(c)} per ${u}`);
-    const once = all.flatMap((q) => [...(q.pricing?.initialOverride?.cents ? [q.pricing.initialOverride.cents] : []), ...(q.pricing?.additionalInitial ?? []).filter((l) => l.approved).map(line)]).filter((c) => c > 0);
+    const once = all.flatMap((q) => [...(q.pricing?.initialOverride?.cents ? [q.pricing.initialOverride.cents] : []), ...(q.pricing?.additionalInitial ?? []).filter((l) => l.approved).map(line), ...byPiece(q)]).filter((c) => c > 0);
     const options = (p.specialtyItems ?? []).map((o) => o.priceCents ?? 0);
     const same = (id, label, got, want) => add(out, id, `${label}: ${list(want)}`, list(got) === list(want), list(got));
     same("job_recurring", "Recurring prices", per, x.charges.recurring ?? []);
@@ -109,7 +112,7 @@ export function checkPdf(text, pages, x) {
   const lying = (pages[0]?.size?.[0] ?? 0) > (pages[0]?.size?.[1] ?? 0);
   const [least, most] = Array.isArray(x.pages) ? [x.pages[0], lying ? Math.ceil(x.pages[1] * 1.4) : x.pages[1]] : [x.pages, x.pages];
   add(out, "pdf_pages", least === most ? `${most} page${most === 1 ? "" : "s"}` : `${least} to ${most} pages`, pages.length >= least && pages.length <= most, `${pages.length} page(s)`);
-  add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q) => q.words >= 60 && q.fill >= 0.45), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
+  add(out, "pdf_empty", "No empty or nearly empty page", pages.every((q, i) => (q.words >= 60 && q.fill >= 0.45) || (!i && pages.length > 2 && q.words >= 25 && q.fill >= 0.8)), pages.map((q, i) => `page ${i + 1}: ${q.words} words, ${Math.round(q.fill * 100)}% down the page`).join("; "));
   add(out, "pdf_clip", "Nothing runs off the page", pages.every((q) => q.clipped === 0), pages.map((q) => q.clipped).join(", "));
   if (x.customer) add(out, "pdf_customer", "Customer name in the PDF", t.toLowerCase().includes(x.customer.toLowerCase()), x.customer);
   const found = uniq(amountsIn(t)).sort((a, b) => a - b), want = [...x.amounts].sort((a, b) => a - b);
@@ -247,7 +250,9 @@ const wordsIn = (v) => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatM
 const textOf = (b) => (b ? JSON.stringify(Object.keys(b).sort().map((k) => [k, b[k]])) : "");
 /** Which pieces changed between two versions, and whether one of them stood on page one before. A title can also be a service's name, so running text decides. */
 export function changedPieces(before, after, pageOne = "") {
-  const a = Object.fromEntries(written(before).map((b) => [b.id, b])), b = Object.fromEntries(written(after).map((x) => [x.id, x]));
+  // What Claude adds to a service counts as written text too. The lines above it come from the quote.
+  const pieces = (p) => Object.fromEntries([...written(p), ...(p.story?.blocks ?? []).filter((b) => b.kind === "scope").map((b) => ({ id: "scope", cards: b.cards.map((c) => [c.title, ...(c.extra ?? [])]) }))].map((b) => [b.id, b]));
+  const a = pieces(before), b = pieces(after);
   const ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => textOf(a[k]) !== textOf(b[k]));
   const top = squash(pageOne);
   return { ids, first: ids.filter((k) => a[k] && wordsIn(a[k]).some((w) => w.split(/\s+/).length > 7 && top.includes(squash(w)))) };
