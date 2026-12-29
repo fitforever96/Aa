@@ -19,7 +19,7 @@ import { setAccess } from "@/lib/ai/who";
 import type { Settings } from "@/lib/types";
 
 /** What has to be there before the first proposal: who sends it, the AI, and the rep's master memory. One step at a time, and gone once all are done. */
-export function GetReady({ className, first = "Let’s get you ready" }: { className?: string; first?: string }) {
+export function GetReady({ className, first = "Let’s get you ready", aiOnly }: { className?: string; first?: string; /** For a screen that uses neither the sender nor the master memory. */ aiOnly?: boolean }) {
   const settings = useSettings();
   const engine = useEngine();
   const memory = useMasterMemory();
@@ -29,11 +29,11 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
   const other = useOther();
   if (!settings || !engine.known || !memory.state) return null;
   const ai = engine.ai;
-  const nameless = !settings.profile.name.trim();
+  const nameless = !aiOnly && !settings.profile.name.trim();
   // A key that is refused is replaced the same way as the first one was added.
   const refused = here && engine.ready && engine.link === "down" && engine.problem?.kind === "auth";
   const keyless = engine.blocked === "key" || refused;
-  const waiting = memory.state === "locked" && !memory.later;
+  const waiting = !aiOnly && memory.state === "locked" && !memory.later;
   const left = Number(nameless) + Number(keyless) + Number(waiting);
   most.current = Math.max(most.current, left);
   const step = most.current > 1 ? `${first} · Step ${most.current - left + 1} of ${most.current}` : null;
@@ -51,7 +51,7 @@ export function GetReady({ className, first = "Let’s get you ready" }: { class
       step,
       refused ? `${ai.name} needs a new key` : `Connect ${ai.name}`,
       <>
-        <p className="mt-1 text-[13.5px] leading-snug text-ink2">{refused ? "The key saved on this device was probably deleted, turned off or replaced. Your proposals are safe." : `${ai.name} writes every proposal and every change. You do this once.`}</p>
+        <p className="mt-1 text-[13.5px] leading-snug text-ink2">{refused ? "The key saved on this device was probably deleted, turned off or replaced. Your proposals are safe." : `${ai.name} ${aiOnly ? "answers your questions here and writes your proposals" : "writes every proposal and every change"}. You do this once.`}</p>
         <ol className="my-3.5 space-y-2 text-[13.5px] leading-snug">
           {[
             <span key="1">

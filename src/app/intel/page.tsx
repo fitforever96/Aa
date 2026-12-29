@@ -239,7 +239,7 @@ function Start({ onPick, onOpen, children }: { onPick: (i: number) => void; onOp
   return (
     <div>
       <h2 className="hud-title font-display text-[28px] font-bold uppercase leading-none tracking-tight">What do you want to know?</h2>
-      <GetReady className="mt-4" />
+      <GetReady className="mt-4" aiOnly />
       <div className="stagger mt-4 grid gap-2 sm:grid-cols-3">
         {STARTS.map((s, i) => (
           <button key={s.title} onClick={() => onPick(i)} className="card press flex gap-3 p-3.5 text-left sm:flex-col">
