@@ -141,6 +141,95 @@ describe("a packaging plant in shorthand", () => {
   });
 });
 
+describe("the finished PDF, read back", () => {
+  const read = facts({
+    details: [detail("customer", "Willow Bend Foods"), detail("city", "Dayton"), detail("state", "Ohio"), detail("property_type", "Food production plant", "a food production plant")],
+    programs: [program({ id: "p0", name: "Interior Rodent and Fly Light Service", services: ["rodent", "interior_trapping", "fly"], frequency: "visits_per_month", visits: 4, quote: "Interior service four times a month" }), program({ id: "p1", name: "Exterior Rodent Station Service", services: ["rodent", "exterior_baiting"], frequency: "monthly", quote: "Exterior service once a month" })],
+    devices: [stations({ kind: "tin_cat", name: "Interior traps", location: "interior", quantity: 26, quote: "26 interior traps" }), stations({ program: "p1", name: "Exterior stations", quantity: 24, quote: "24 exterior stations" }), stations({ kind: "insect_light_trap", name: "Fly lights", location: "interior", quantity: 5, quote: "5 fly lights" })],
+    prices: [price("per_visit", 345, "$345 per visit"), price("per_visit", 250, "$250 per visit", { program: "p1" })],
+  });
+  const text = words([
+    paragraph("We service the interior traps and fly lights four times a month and the exterior stations once a month."),
+    { kind: "heading", id: "", priority: 1, title: "Exterior stations", accent: "", lead: "" },
+    paragraph("Each station stands where rodents run along the wall."),
+    { kind: "heading", id: "", priority: 1, title: "Traps, fly lights and exterior stations", accent: "", lead: "" },
+    { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior Rodent and Fly Light Service", bullets: ["Each trap is checked, cleaned and reset, with captures recorded by location."] }, { program: "p1", title: "Exterior Rodent Station Service", bullets: ["Each station is opened, inspected, cleaned and rebaited as needed."] }] },
+  ]);
+  it("a heading that names several devices is not read into the line below it, and a wrong count is still found", async () => {
+    const { proposal: p } = await say(null, "Proposal for Willow Bend Foods, a food production plant in Dayton, Ohio. 26 interior traps, 24 exterior stations and 5 fly lights. Interior service four times a month at $345 per visit. Exterior service once a month at $250 per visit.", read, text);
+    const f = await pdf(p);
+    expect(f.text.replace(/\s+/g, " ")).toMatch(/Traps, fly lights and exterior stations .{0,80}all 26 interior traps at every visit/i);
+    expect(f.problems).toEqual([]);
+    const wrong = matchReport(p, { pdfText: `${f.text} Orkin will check all 40 exterior stations at every visit.` });
+    expect(blockers(wrong).map((x) => x.found).join()).toContain("40 exterior stations");
+  });
+});
+
+describe("a little more on one subject", () => {
+  // The pieces and their lengths are those of a real conversation that went from three pages to six.
+  const read = facts({
+    details: [detail("property_type", "Packaging plant")],
+    facility: "large_industrial",
+    findings: ["Mice were reported near receiving."],
+    programs: [program({ name: "Rodent Monitoring and Control", frequency: "twice_monthly", quote: "Twice a month" })],
+    devices: [stations({ kind: "other", name: "Interior monitor", location: "interior", quantity: 18, quote: "18 inside monitors" }), stations({ quantity: 24, quote: "24 outside stations" }), stations({ kind: "insect_light_trap", name: "Fly light", location: "interior", status: "new", quantity: 1, quote: "one new fly light" })],
+    prices: [price("per_visit", 215, "Twice a month at $215 a visit"), price("equipment_once", 940, "Equipment $940", { label: "Equipment" }), price("equipment_once", 280, "one new fly light $280", { label: "Fly light" })],
+  });
+  const heading = (title: string, accent = "") => ({ kind: "heading" as const, id: "", priority: 1 as const, title, accent, lead: "" });
+  const text = words([
+    heading("Mice reported at receiving", "Twice-monthly monitoring and control"),
+    paragraph("Your quality manager reported mouse activity near receiving. We answer it with a twice-monthly rodent program: 24 exterior bait stations around the building and 18 interior monitors inside, every one inspected and serviced at every visit. We also install one new fly light at an interior location agreed with your team. Each visit ends with a visit log, so your team can see whether the reported activity is rising, falling or moving."),
+    heading("Starting from the receiving area"),
+    paragraph("Receiving is where pallets, cartons and open doors meet the outside, so it is where we begin each visit. The exterior bait stations are there to intercept mice before they reach the building. The interior monitors tell us whether activity is already inside and where. Read together, the two show whether the concern stays at receiving or spreads further into the plant."),
+    { kind: "darkColumns", id: "", priority: 2, title: "How A.I.M. applies at receiving", columns: [{ title: "Assess", body: "We inspect the receiving area and its doors for signs such as droppings, gnaw marks and gaps a mouse can use. We also check every monitor and station for activity." }, { title: "Implement", body: "We service the devices and select any treatment according to observed conditions and product labels. Conditions your team can correct go into the visit log." }, { title: "Monitor", body: "Each visit compares the monitors and stations with the last log. A shift in where activity appears tells us whether the plan needs to change." }] },
+    { kind: "note", id: "", priority: 3, text: "In plain terms, Integrated Pest Management means finding why mice are at receiving, correcting that where possible, then using the right device or product." },
+    { kind: "callout", id: "", priority: 2, title: "Catching a change early", text: "The first visit of the month records what the devices show. The second one checks whether activity near receiving has dropped, held or moved since then.", emphasis: "Each visit log becomes the baseline for the next one." },
+    heading("What each visit covers"),
+    { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Rodent Monitoring and Control", bullets: ["Receiving is inspected first at every visit, given the reported mouse activity there.", "Exterior bait stations are checked for activity, bait condition and damage; interior monitors are checked so any capture or sign can be traced to its location.", "The fly light goes in at an interior location agreed with your team, and what it catches is noted in the visit log.", "Any treatment is selected according to observed conditions and product labels."] }] },
+    heading("The visit log"),
+    { kind: "checks", id: "", priority: 2, title: "What the visit log records", items: [{ title: "Where we checked", body: "Each monitor and station inspected, along with the areas we looked at around receiving." }, { title: "What we found", body: "Activity or signs at each device, so a change from one visit to the next is easy to see." }, { title: "What the site still has to fix", body: "Openings, conditions or damaged devices that your team needs to address." }] },
+    paragraph("When the visit log names a condition, such as a door gap at receiving, your team assigns and closes the fix. At the next visit we check the nearby monitors and stations again. That shows whether the correction made a difference, and it gives your quality manager a dated record from the report to the result."),
+  ]);
+  const more = [
+    heading("When a device shows activity"),
+    paragraph("Mice can pass through very small gaps, and they tend to travel along walls and edges rather than across open floor. In a packaging plant, pallets, cartons and stored materials near receiving can give them cover and nesting material. That is why we read each monitor and station by its location: one sign on its own says little, while signs at neighboring devices can point to a route or an entry."),
+    { kind: "steps" as const, id: "", priority: 2 as const, title: "What we do at a device with activity", items: [{ title: "Record the device", body: "We note which monitor or station showed activity and what it showed, such as a capture, feeding or droppings." }, { title: "Look around it", body: "We inspect the nearby walls, doors and stored materials for droppings, gnaw marks and gaps that can explain the activity." }, { title: "Service the device", body: "We service it and select any treatment according to observed conditions and product labels." }, { title: "Name the cause", body: "Openings or conditions your team can correct go into the visit log with their location." }, { title: "Compare next time", body: "The following visit checks the same device and its neighbors, so a single sign can be told apart from a pattern." }] },
+  ];
+
+  it("doesn't double the document, and Claude arranges the pages once more", async () => {
+    const fonts = await designFonts();
+    const p = (await say(null, "Packaging plant. Quality manager reported mice near receiving. 18 inside monitors. 24 outside stations. one new fly light $280. Equipment $940. Twice a month at $215 a visit. No totals.", read, text)).proposal;
+    const units = design(p, [], fonts).units;
+    const of = (kind: string) => units.filter((u) => u.kind === kind).map((u) => u.id);
+    const [intro, start, log] = of("paragraph");
+    const col = (width: number, tone: "plain" | "panel" | "inverse", ...ids: string[]) => ({ width, tone, ids });
+    p.design = {
+      ...p.design!,
+      source: "ai",
+      plan: {
+        orientation: "portrait", backdrop: "#F6F4EF", ink: "#17181A", accent: "#C8102E", highlight: "#C8102E", face: "Lato", titleScale: 3, coverPhoto: "", leftOut: [],
+        pages: [
+          { label: "", inverse: false, bands: [[col(100, "inverse", "cover")], [col(100, "plain", intro)], [col(100, "plain", start)]] },
+          { label: "Each visit", inverse: false, bands: [[col(100, "plain", ...of("columns"))], [col(100, "plain", ...of("note"))], [col(56, "plain", ...of("scope")), col(44, "panel", ...of("callout"), ...of("devices"))]] },
+          { label: "Investment", inverse: false, bands: [[col(100, "plain", ...of("checks"))], [col(100, "plain", log)], [col(100, "panel", ...of("prices"))], [col(100, "plain", ...of("terms"))], [col(100, "inverse", ...of("next"))]] },
+        ],
+      },
+    };
+    await db().proposals.put(p);
+    const before = design(p, [], fonts).laid;
+    expect(before.pages).toHaveLength(3);
+
+    calls.length = 0;
+    const same = p.story!.blocks.filter((b) => !b.role || b.role === "scope").map((b) => ({ kind: "keep" as const, id: b.id! }));
+    const { proposal: q } = await say(p, "Elaborate a little on rodent control", nothing("I added detail on rodent control.", { wording: "some" }), { ...text, reply: "I added detail on rodent control.", blocks: [...same.slice(0, 4), ...more, ...same.slice(4)] });
+    expect(asked("design")).not.toHaveLength(0);
+    // With the pages it had, the new section takes one page more. Larger type doesn't stretch it to six.
+    const kept = design({ ...q, design: p.design }, [], fonts).laid;
+    expect(kept.pages.length).toBeLessThanOrEqual(4);
+    expect(kept.pages.flatMap((g) => g.ids).length).toBeGreaterThan(before.pages.flatMap((g) => g.ids).length);
+  });
+});
+
 describe("a solar site for the owners", () => {
   const first = "Solar site. 104 existing stations, 52 each visit, other half next visit. Two visits per month. $415 each visit. No setup. Explain it to ownership.";
   const read = facts({
@@ -380,6 +469,16 @@ describe("a restaurant that turns out to be a warehouse", () => {
     const g = await pdf(q);
     expect(g.problems).toEqual([]);
     expect(g.text).not.toMatch(/restaurant|kitchen/i);
+  });
+
+  it("the corrected kind of site leaves the names as well, in the document and in the Library", async () => {
+    const named = { ...read, title: "Weekly Restaurant Pest Service", programs: read.programs.map((x, i) => (i ? x : { ...x, name: "Weekly Interior Restaurant Service" })) };
+    const { proposal: p } = await say(null, "Restaurant. Weekly interior $155 per visit. Exterior once a month included. Web removal on initial only.", named, text);
+    expect([p.title, p.programs[0].name]).toEqual(["Weekly Restaurant Pest Service", "Weekly Interior Restaurant Service"]);
+    const { proposal: q } = await say(p, "Actually a distribution warehouse", nothing("It is written for a distribution warehouse now.", { details: [detail("property_type", "distribution warehouse")], facility: "warehouse", wording: "all" }), { ...text, blocks: [paragraph("Orkin will service the interior every week and the exterior once a month."), { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior service", bullets: ["Inspect the interior areas agreed with your team."] }] }] });
+    expect([q.title, q.programs[0].name]).toEqual(["Weekly Pest Service", "Weekly Interior Service"]);
+    expect(q.programs[1].name).toBe(p.programs[1].name);
+    expect((await pdf(q)).text).not.toMatch(/restaurant/i);
   });
 });
 

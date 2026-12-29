@@ -221,6 +221,7 @@ async function negotiate(s, name, memo, turn, h) {
     const got = await until(() => flat(card(box, path)), has(want));
     out.push(h.pass(`path_${path}`, `${TITLE[path]}: ${want.join(", ")}`, !lacking(want, got).length, got));
   }
+  await sleep(700); // the rows have settled
   await h.shot(s, `${name}-options`, false);
   for (const [path, want] of Object.entries(turn.replies ?? {})) out.push(...replyChecks(path, await replyFor(box, path, h), want, h));
   await box.getByLabel("Reply to the customer", { exact: true }).scrollIntoViewIfNeeded().catch(() => {});

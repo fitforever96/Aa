@@ -94,7 +94,7 @@ LOOK. Decide each of these for this job. They combine freely, and none of them f
 
 THE REP'S WISHES come first, over everything above, as long as the text stays legible and every required piece is placed. "Completely different" means a different order, hierarchy, format and rhythm, not only new colors.
 
-REVISIONS (when CURRENT DESIGN is given): change what the request asks for and keep the rest as it is. "Page two" is the second page in CURRENT DESIGN. "Move the investment up" moves that piece and rebalances the pages it touches.
+REVISIONS (when CURRENT DESIGN is given): change what the request asks for and keep the rest as it is. "Page two" is the second page in CURRENT DESIGN. "Move the investment up" moves that piece and rebalances the pages it touches. A small addition finds room on the pages there are, or adds one page at most.
 
 RULES
 - Place every required id exactly once. Place an optional id at most once. Use only ids from PIECES.

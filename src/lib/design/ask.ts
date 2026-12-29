@@ -65,7 +65,7 @@ function pageProblems(plan: DesignPlan, laid: Laid, x: Material, fonts: Fonts): 
   loads.forEach((n, i) => {
     const page = `Page ${i + 1}`;
     if (n > 1.06) out.push(`${page} needs ${Math.round(n * 100)}% of a page. Move pieces to another page or give long pieces more width.`);
-    else if (n < (i === loads.length - 1 ? 0.35 : 0.6)) out.push(`${page} is only ${Math.round(n * 100)}% full. Move a piece there or merge it with the page beside it.`);
+    else if (n < (i === loads.length - 1 ? 0.35 : 0.68)) out.push(`${page} is only ${Math.round(n * 100)}% full. Move a piece there or merge it with the page beside it.`);
   });
   laid.pages.forEach((g, i) => {
     for (const h of g.holes) if (h.gap > 0.14 && h.area > 0.05) out.push(`On page ${i + 1} the column with ${name(h.ids)} ends ${Math.round(h.gap * 100)}% of a page above the one with ${name(h.beside)} beside it, which leaves a hole. Put another piece under it, or give each a band of its own.`);
@@ -144,7 +144,7 @@ export async function askDesign(o: { p: Proposal; assets: Asset[]; request: stri
   };
   // The design as it is now, with the pages the rep sees.
   let best = await ask([], now && planAsLaid(now));
-  if (best.problems.length && best.strain > 0.25) {
+  if (best.problems.length && best.strain > 0.12) {
     try {
       const again = await ask(best.problems, best.raw);
       if (again.strain < best.strain) best = again;

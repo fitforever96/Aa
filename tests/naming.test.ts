@@ -9,7 +9,7 @@ import { STARTER_TEMPLATES } from "@/lib/templates";
 import { MODEL_CONTEXT, SERVICE_COPY } from "@/lib/writer/library";
 import { adoptEdits, termsOf } from "@/lib/quote/ledger";
 import { acceptedLines, blockers, matchReport, quoteFacts, sentenceConflict } from "@/lib/quote/match";
-import { autoTitle } from "@/lib/quote/naming";
+import { autoTitle, forNewSite } from "@/lib/quote/naming";
 import { understood } from "@/lib/quote/understood";
 import { finalizeAIStory, storyFacts } from "@/lib/story/ai";
 import { storyBody } from "@/lib/story/request";
@@ -195,4 +195,19 @@ describe("InSite is mentioned only when the rep asks for it", () => {
     expect(sentenceConflict(quoteFacts(asked), sentence)).toBeNull();
     expect(body(asked, "Mention InSite for the reports.").approvedReportingWording).toMatch(/online dashboard/);
   });
+});
+
+describe("the kind of site was wrong", () => {
+  it.each([
+    ["Weekly Interior Restaurant Service", "restaurant", "distribution warehouse", "Weekly Interior Service"],
+    ["Rodent Control for the Restaurant", "Restaurant", "Distribution warehouse", "Rodent Control"],
+    ["Restaurant’s Fly Program", "restaurants", "warehouse", "Fly Program"],
+    ["Food Plant Rodent Program", "Food processing plant", "Food distribution warehouse", "Rodent Program"],
+    // Nothing is left that says what the work is: the plain name is used instead.
+    ["Restaurant Service", "restaurant", "warehouse", ""],
+    // The new kind of site shares the word, or the name never mentioned the old one.
+    ["Warehouse Rodent Program", "food warehouse", "distribution warehouse", "Warehouse Rodent Program"],
+    ["Exterior Rodent Program", "restaurant", "warehouse", "Exterior Rodent Program"],
+    ["Commercial Pest Service", "commercial kitchen", "warehouse", "Commercial Pest Service"],
+  ])("%s", (name, was, now, expected) => expect(forNewSite(name, was, now)).toBe(expected));
 });

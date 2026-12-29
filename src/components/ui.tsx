@@ -120,13 +120,13 @@ export function TextArea({ label, value, onChange, rows = 4, placeholder, hint, 
 }
 
 /** Numeric input that keeps the raw string while typing (no jumpy reformatting). */
-export function NumberField({ label, value, onChange, min = 0, max, step = 1, suffix, hint, allowNull, stepper, className, decimal }: { label?: ReactNode; value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; suffix?: string; hint?: ReactNode; allowNull?: boolean; stepper?: boolean; className?: string; decimal?: boolean }) {
+export function NumberField({ label, name, value, onChange, min = 0, max, step = 1, suffix, hint, allowNull, stepper, className, decimal }: { label?: ReactNode; /** Says what the number is when no label is shown. */ name?: string; value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; suffix?: string; hint?: ReactNode; allowNull?: boolean; stepper?: boolean; className?: string; decimal?: boolean }) {
   const [raw, setRaw] = useState(value == null ? "" : String(value));
   const focused = useRef(false);
   const unit = useId();
   // The label belongs to the number, not to the first button next to it.
   const own = useId();
-  const of = typeof label === "string" ? ` ${label}` : "";
+  const of = typeof label === "string" ? ` ${label}` : name ? ` ${name}` : "";
   useEffect(() => {
     if (!focused.current) setRaw(value == null ? "" : String(value));
   }, [value]);
@@ -153,6 +153,7 @@ export function NumberField({ label, value, onChange, min = 0, max, step = 1, su
       <input
         id={own}
         className={clsx("input num", stepper && "!rounded-none text-center", suffix && "pr-14")}
+        aria-label={label ? undefined : name}
         aria-describedby={suffix && !stepper ? unit : undefined}
         inputMode={decimal || step < 1 ? "decimal" : "numeric"}
         value={raw}

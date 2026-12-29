@@ -190,6 +190,8 @@ export function checkPdf(text, pages, x) {
   add(out, "pdf_broken", "No placeholders or code", !broken, broken?.[0] ?? "none");
   // Writing quality that can be measured. A person still reads every PDF.
   const filler = t.match(FILLER);
+  const past = t.match(/\b(?:back (?:on|to) (?:a |its |their |the )?(?:steady|regular|fixed|proper|routine|consistent)|resum(?:e|es|ing) (?:regular |routine )?service|lapsed|neglect(?:ed)?|(?:previous|former|earlier|last) (?:provider|vendor|company|contractor))\b/i);
+  add(out, "write_past", "No made-up past", !past, past?.[0] ?? "none");
   add(out, "write_filler", "No filler phrases", !filler, filler?.[0] ?? "none");
   add(out, "write_marks", "No exclamation marks, emojis or decorative dashes", !/!|\p{Extended_Pictographic}/u.test(t.replace(/[®©™]/g, "")) && (t.match(/—/g) ?? []).length === 0, `${(t.match(/—/g) ?? []).length} long dashes`);
   const long = sentences(t).filter((s) => /[a-z]/.test(s) && s.split(" ").length >= 9);

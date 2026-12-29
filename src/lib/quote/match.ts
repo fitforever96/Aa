@@ -12,7 +12,7 @@ import { coverageConflict, deviceNoun, isGeneralEquipment, leftOut, suppliedIn, 
 import { movesOf, names, type Move } from "./moved";
 import { readFacts, splitSentences, type Fact, type FactOf } from "./read";
 import { shownTotals, type Totals } from "./totals";
-import { routesOf, type Route } from "./understood";
+import { routeNote, routesOf, type Route } from "./understood";
 import { storyOf } from "../story/resolve";
 import { extraWork } from "../writer/promises";
 
@@ -371,6 +371,38 @@ export function withoutPriceRows(text: string, p: Proposal): string {
     .reduce((t, row) => t.replace(new RegExp(row.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "gi"), " • "), text);
 }
 
+/**
+ * The text of a finished PDF without the lines that were already checked one by one. A PDF has no line ends: a
+ * footer, a heading and the bullet below it come out as one sentence, so "Traps and exterior stations" and "all 28
+ * traps" would be read together as 28 stations. What is left is what only the file says. A heading is only taken
+ * out where it stands by itself: "40 exterior stations" in a sentence is not the heading "Exterior stations".
+ */
+export function onlyInFile(text: string, lines: string[]): string {
+  let flat = "";
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = squash(text[i]);
+    if (c) at.push(i);
+    flat += c;
+  }
+  const gone = new Uint8Array(text.length);
+  const inWord = (i: number) => /[a-z0-9]/i.test(text[i] ?? "");
+  for (const line of unique(lines)) {
+    const l = squash(line);
+    if (l.length < 6) continue;
+    const first = line[line.search(/[a-z0-9]/i)];
+    for (let i = flat.indexOf(l); i >= 0; i = flat.indexOf(l, i + 1)) {
+      const from = at[i], to = at[i + l.length - 1] + 1;
+      const said = text.slice(from, to);
+      if (!inWord(from - 1) && !inWord(to) && (text[from] === first || said === said.toUpperCase())) gone.fill(1, from, to);
+    }
+  }
+  let out = "";
+  for (let i = 0; i < text.length; i++) if (!gone[i]) out += text[i];
+    else if (!i || !gone[i - 1]) out += " • ";
+  return out;
+}
+
 export function pdfSentences(text: string): string[] {
   return unique(
     text
@@ -664,8 +696,11 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
   // "Keep drains clean" asks something of the customer. It doesn't offer a drain service.
   const theirs = new Set(storyOf(p).blocks.flatMap((b) => (b.kind === "twoLists" ? b.left.items.flatMap(splitSentences) : [])).concat(p.document.sections.filter((s) => s.type === "customer_responsibilities").flatMap((s) => splitSentences(s.body))));
   for (const name of [p.title, ...p.programs.map((pr) => pr.name)]) check(name, "all");
-  documentSentences(p).forEach((s) => theirs.has(s) && q.leftOut.some((x) => x.named(s)) ? undefined : check(s, "all"));
-  if (opts.pdfText?.trim()) pdfSentences(withoutPriceRows(opts.pdfText, p)).forEach((s) => check(s, "strict"));
+  const read = documentSentences(p);
+  read.forEach((s) => theirs.has(s) && q.leftOut.some((x) => x.named(s)) ? undefined : check(s, "all"));
+  // The device table comes straight from the quote. What is not included is printed without the words in front.
+  const own = [...read, ...read.map((s) => s.replace(/^Not included: /, "")), ...p.programs.flatMap((pr) => routesOf(pr).map((r) => `${r.total} ${r.noun} ${routeNote(r)}`))];
+  if (opts.pdfText?.trim()) pdfSentences(onlyInFile(withoutPriceRows(opts.pdfText, p), own)).forEach((s) => check(s, "strict"));
 
   // Nothing that carries the deal may be left out of the finished pages, whatever the page count.
   if (text && (p.document.options.layout ?? "story") !== "classic") {

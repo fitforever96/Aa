@@ -7,6 +7,15 @@ on:
   push:
     branches: [dev/quote-profit]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Conversations to run, such as A,H (empty: all)"
+        required: false
+        default: ""
+      live:
+        description: "Use the published app"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -79,11 +88,11 @@ jobs:
           npx playwright install --with-deps chromium webkit
           command -v pdftoppm || sudo apt-get install -y -q poppler-utils
       - name: Use the app
-        run: node scripts/live/run.mjs --engine=${{ matrix.engine }} --parallel=${{ matrix.parallel }} --out=report ${{ contains(github.event.head_commit.message, '[live site]') && '--site=https://fitforever96.github.io/Aa/' || '' }}
+        run: node scripts/live/run.mjs --engine=${{ matrix.engine }} --parallel=${{ matrix.parallel }} --out=report ${{ (contains(github.event.head_commit.message, '[live site]') || inputs.live) && '--site=https://fitforever96.github.io/Aa/' || '' }}
         env:
           # Only the real run gets the key. Without it that run stops and fails; it never falls back to a stand-in.
           PROPOSAL_STUDIO_TEST_KEY: ${{ matrix.engine == 'claude' && secrets.PROPOSAL_STUDIO_TEST_KEY || '' }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message || (inputs.only && format('[only {0}]', inputs.only)) || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
