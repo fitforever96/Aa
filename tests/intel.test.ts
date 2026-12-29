@@ -171,10 +171,17 @@ describe("A key that OpenAI refuses without letting the browser read why", () =>
     await expect(runDirect("/api/ai/talk", { turns: [{ role: "user", text: "x" }], web: false, today: "2026-12-29" }, s)).rejects.toMatchObject({ fault: { kind: "auth" } });
   }, 30_000);
 
-  it("stays a lost connection when OpenAI can't be reached, or answers the check as usual", async () => {
-    for (const model of [() => Promise.reject(new TypeError("Failed to fetch")), () => new Response(JSON.stringify({ id: "m", object: "model" }), { status: 200, headers: { "content-type": "application/json" } })]) {
+  it("stays a lost connection when OpenAI can't be reached, and points to the credit when the key is fine", async () => {
+    const gone = () => Promise.reject(new TypeError("Failed to fetch"));
+    const there = () => new Response(JSON.stringify({ id: "m", object: "model" }), { status: 200, headers: { "content-type": "application/json" } });
+    for (const [model, says] of [[gone, /connection to OpenAI dropped/], [there, /accepts your key/]] as const) {
       vi.stubGlobal("fetch", refusing(model));
-      await expect(testKey("openai", key)).rejects.toMatchObject({ fault: { kind: "network" } });
+      const lost = { fault: { kind: "network", message: expect.stringMatching(says) } };
+      await expect(testKey("openai", key)).rejects.toMatchObject(lost);
+      const s = await getSettings();
+      s.ai.use = "openai";
+      setAccess(s, "openai", { key, consent: true });
+      await expect(runDirect("/api/ai/talk", { turns: [{ role: "user", text: "x" }], web: false, today: "2026-12-29" }, s)).rejects.toMatchObject(lost);
     }
   }, 30_000);
 });
