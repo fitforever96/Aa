@@ -25,7 +25,7 @@ const GOOD = [["sk", "ant", "api03", "simulated"].join("-"), ["sk", "proj", "sim
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
-const customer = (text: string) => ["Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
+const customer = (text: string) => ["Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
 
 const factsE = facts({
   details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
@@ -41,6 +41,23 @@ const factsE = facts({
   title: "Gold Medal QA Program for Food Production",
   length: "two_page",
 });
+
+const factsR = facts({
+  details: [detail("customer", "Alder Creek Distribution"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Distribution warehouse", "a distribution warehouse")],
+  facility: "warehouse",
+  findings: ["I saw daylight under the door at Dock 4.", "They reported two damaged cartons after overnight deliveries."],
+  programs: [program({ name: "Exterior Rodent Monitoring", frequency: "twice_monthly", quote: "twice a month" })],
+  devices: [stations({ status: "existing", quantity: 80, perVisit: 40, quote: "the 80 existing exterior bait stations", perVisitQuote: "40 at the first visit and the other 40 at the second" })],
+  prices: [price("per_visit", 600, "$600 per visit"), price("first_service", 0, "no setup fee")],
+  terms: [term("agreement_months", "12 months", { value: 12 })],
+  title: "Exterior Rodent Monitoring",
+});
+const wordsR = words([
+  paragraph("We saw daylight under the door at Dock 4, and your team reported two damaged cartons after overnight deliveries. The cause is not confirmed. Twice a month we check the 80 exterior bait stations already on site, 40 at each visit, so every one is covered once per month."),
+  { kind: "callout", id: "", priority: 1, title: "Why Dock 4 comes first", text: "One damaged carton can hold up a full pallet. Two visits a month show soon whether the opening under the door has anything to do with it.", emphasis: "What we find is written down after each visit." },
+  { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Open each scheduled station, record activity and replace bait where needed."] }] },
+  { kind: "steps", id: "", priority: 2, title: "What happens at each visit", items: [{ title: "Dock 4", body: "We look at the door and the stations on both sides of it." }, { title: "The route", body: "The group of stations due at that visit is opened and read." }, { title: "The record", body: "Findings are written down before we leave." }] },
+], { hero: { eyebrow: "DISTRIBUTION", subtitle: "Exterior Rodent Monitoring", tagline: "Inspect | Record | Compare" } });
 
 const factsF = facts({
   details: [detail("customer", "Birch Hollow Distribution"), detail("city", "Flint"), detail("state", "MI"), detail("property_type", "Bakery distribution center", "a bakery distribution center")],
@@ -71,6 +88,7 @@ function factsFor(text: string): FactsT {
   const job = who ? null : industry(text);
   if (job) return /CURRENT PROPOSAL: none/.test(text) ? job.facts : (job.edits.find((e) => e.say.test(now))?.facts(text) ?? nothing("Rewrote the wording.", { wording: "some" }));
   if (/CURRENT PROPOSAL: none/.test(text)) {
+    if (who === "Alder Creek") return factsR;
     if (who === "Lakeside") return factsB;
     if (who === "Cedar Falls") return { ...factsC, programs: factsC.programs.map((p) => ({ ...p, quote: p.id === "p2" ? "Drain treatment monthly" : p.quote })), prices: [price("per_visit", 325, "at $325 per visit"), price("per_month", 310, "at $310 per month", { program: "p1" }), price("per_month", 525, "at $525 per month", { program: "p2" }), price("equipment_once", 4850, "Equipment is $4,850, billed once and separately", { label: "Equipment" }), price("extra_once", 0, "No other initial charge")], terms: [term("agreement_months", "11 month agreement", { value: 11 })] };
     if (who === "Northfield") return { ...factsD, devices: [stations({ status: "existing", quantity: 84, perVisit: 28, quote: "84 outside bait stations that are already there", perVisitQuote: "28 each visit" })] };
@@ -137,6 +155,7 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
   }
   if (!given) {
     const who = customer(text);
+    if (who === "Alder Creek") return wire(wordsR);
     if (who === "Lakeside") return wire(wordsB);
     if (who === "Cedar Falls") return wire(wordsC);
     if (who === "Maple Row") return wire(wordsE);
@@ -164,7 +183,7 @@ function readingFor(text: string): NegotiationReadT {
   const said = /(?:MESSAGE FROM THE CUSTOMER|THE REP DESCRIBES THE REQUEST):\n"""\n([\s\S]*?)\n"""/.exec(text)?.[1] ?? "";
   const blank = { program: "p0", currentTerm: "", device: "none", deviceStatus: "not_stated", everyDeviceEachVisit: false, devicesPerVisit: 0, deviceTotal: 0, devicesAdded: 0, devicesRemoved: 0, schedule: "none", visits: 0, months: 0, amount: 0, amountPer: "not_stated", percent: 0, waived: "none", work: "" } as const;
   const changes: NegotiationReadT["changes"] = [];
-  const all = /[^.?!]*\ball (?:the |our )?(\d+)?[^.?!]*\b(?:every|each) (?:visit|time)[^.?!]*/i.exec(said);
+  const all = /[^.?!]*\ball (?:the |our )?(\d+)?[^.?!]*\b(?:(?:every|each) (?:visit|time)|both times)[^.?!]*/i.exec(said);
   if (all) changes.push({ ...blank, kind: "coverage", words: all[0].trim(), device: "exterior_bait_station", everyDeviceEachVisit: true });
   const off = /[^.?!]*?(\d+)\s?% (?:off|less|discount)[^.?!]*/i.exec(said);
   if (off) changes.push({ ...blank, program: "", kind: "discount", words: off[0].trim(), percent: Number(off[1]) });
@@ -177,7 +196,7 @@ function readingFor(text: string): NegotiationReadT {
   if (/leave out the drain treatment/i.test(said)) changes.push({ ...blank, program: "p2", kind: "remove_work", words: "We'd like to leave out the drain treatment" }, { ...blank, program: "p1", kind: "price", words: "could you do the fly lights for $280 a month", amount: 280, amountPer: "month" });
   const whole = /could you do (?:the whole job|this) for \$([\d,]+)( a month)?/i.exec(said);
   if (whole) changes.push({ ...blank, kind: "price", words: whole[0], amount: Number(whole[1].replace(/,/g, "")), amountPer: whole[2] ? "month" : "total" });
-  return { ask: said.slice(0, 200), changes, samePrice: /same price|no extra/i.test(said), question: changes.length ? "" : "How much of a discount is the customer asking for?" };
+  return { ask: said.slice(0, 200), changes, samePrice: /same (?:price|\$)|no extra/i.test(said), question: changes.length ? "" : "How much of a discount is the customer asking for?" };
 }
 /** A reply for each option, using only the terms it was given. */
 function repliesFor(text: string): RepliesT {

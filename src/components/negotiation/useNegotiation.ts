@@ -51,7 +51,7 @@ export function typedMove(p: Proposal, off: Talk["off"]): { move: Move; asked: s
   return c && off.cents != null && off.cents !== c.cents ? { move: { id: uid("move"), words: "", programId: c.programId, kind: "price", chargeId: c.id, cents: off.cents }, asked: `They would like a price of ${priceText({ ...c, cents: off.cents })}${what}.` } : null;
 }
 
-export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | undefined, onStored?: (p: Proposal) => void) {
+export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | undefined, onStored?: (p: Proposal) => void, /** Shows what the request does first, until the rep picks an answer. */ askedFirst = false) {
   const AI = useAI().name;
   const settings = useSettings();
   const engine = useEngine();
@@ -172,7 +172,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
   const r = talk?.reading ?? null;
   const live = !!r && !done && !stale && !r.question && r.moves.length > 0;
   const comparison = useMemo(() => (live && sheet.ready ? compare({ proposal: p, costs: sheet.costs, items: sheet.items, moves: r!.moves, samePrice: r!.samePrice, plan: talk!.plan }) : null), [live, sheet.ready, sheet.costs, sheet.items, p, r, talk?.plan]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chosen: PathId = comparison ? (talk?.chosen && pathOf(comparison, talk.chosen) ? talk.chosen : comparison.counter ? "counter" : "keep") : "keep";
+  const chosen: PathId = comparison ? (talk?.chosen && pathOf(comparison, talk.chosen) ? talk.chosen : askedFirst && comparison.accept.moves.length ? "accept" : comparison.counter ? "counter" : "keep") : "keep";
 
   // ── Replies ──
   const asked = talk?.asked ?? "";

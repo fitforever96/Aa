@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, Copy, RotateCcw, X } from "lucide-react";
 import { Badge, Callout, Card, SectionTitle, Sheet, Spinner } from "@/components/ui";
@@ -12,6 +12,8 @@ import type { Costs } from "@/lib/engine/profit";
 import { PATH_TITLE } from "@/lib/negotiation/options";
 import { newTalk } from "@/lib/negotiation/store";
 import type { Proposal } from "@/lib/types";
+import { keep, useHost } from "@/components/desktop/keep";
+import { DeskNegotiation } from "@/components/desktop/Negotiate";
 import { CounterControls, PathCards } from "./Options";
 import { RefreshLine } from "./RefreshLine";
 import { ReplyPanel } from "./ReplyPanel";
@@ -29,23 +31,29 @@ interface Props {
   onWorksheet?: () => void;
   /** Save what is still being typed on the screen behind this one. */
   onBeforeStore?: () => Promise<void>;
+  /** A page of its own in the desktop look, instead of a panel over the screen. */
+  desk?: boolean;
 }
 
 /**
  * Negotiation Assistant. A request is read, compared three ways and answered before anything in the
  * proposal changes. The analysis stays here; only the reply is for the customer.
  */
-export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onBeforeStore }: Props) {
+export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onBeforeStore, desk }: Props) {
   const toast = useToast();
   const sheet = useSheet(proposal);
-  const n = useNegotiation(proposal, sheet, start, onStored);
+  const n = useNegotiation(proposal, sheet, start, onStored, desk);
   const [editing, setEditing] = useState(false);
   const [sure, setSure] = useState(false);
   const top = useRef<HTMLDivElement>(null);
+  const deskNow = useRef(desk);
+  deskNow.current = desk;
+  const hosts = [useHost(), useHost(), useHost(), useHost(), useHost()];
   const t = n.talk;
   const view = !t ? "loading" : n.done ? "done" : n.preview ? "review" : !t.reading || editing ? "ask" : "compare";
   useEffect(() => {
-    top.current?.scrollIntoView({ block: "start" });
+    if (deskNow.current) window.scrollTo({ top: 0 });
+    else top.current?.scrollIntoView({ block: "start" });
     setSure(false);
   }, [view]);
   // A new reading always opens on the comparison.
@@ -68,6 +76,83 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
 
   const ready = !!t && (t.way === "discount" ? !!typedMove(proposal, t.off) : !!t.message.trim() && !n.leak && !n.engine.blocked);
   const x = n.comparison && pathOf(n.comparison, n.chosen);
+  const apply = async () => {
+    if (!(await n.apply())) return;
+    toast("Applied. The proposal is updated.", "ok");
+    if (proposal.document.options.layout === "classic") return;
+    if (n.engine.ready) refresh();
+    else postponeRefresh(proposal.id);
+  };
+  const notice = n.notice && (
+    <div role="alert" className="mb-4">
+      <Callout tone="warn">{n.notice}</Callout>
+    </div>
+  );
+  // The parts with fields. They keep what is typed when the window gets wider or narrower.
+  const live = view === "compare" && !n.stale,
+    c = n.comparison;
+  const [form, keptForm] = keep(hosts[0], view === "ask" && <RequestForm p={proposal} n={n} bare={desk} />);
+  const [question, keptQuestion] = keep(hosts[1], live && n.question && <QuestionCard key={n.question.text} n={n} text={n.question.text} />);
+  const [needed, keptNeeded] = keep(hosts[2], live && c?.missing[0] && <Needed p={proposal} n={n} sheet={sheet} />);
+  const [shape, keptShape] = keep(hosts[3], live && c && (n.chosen === "counter" || !c.counter) && <CounterControls c={c} plan={t!.plan} onPlan={(v) => n.update((x) => Object.assign(x.plan, v))} />);
+  const [reply, keptReply] = keep(
+    hosts[4],
+    live && c && (
+      <ReplyPanel
+        n={n}
+        desk={
+          desk && (
+            <div className="psx-row psx-wrap mt-4">
+              <button type="button" className={n.chosen === "keep" ? "btn-primary" : "btn-secondary"} disabled={!n.reply?.text || n.writing} onClick={() => void copy(n.reply!.text)}>
+                <Copy size={16} aria-hidden /> {n.reply?.problems.length ? "Copy anyway" : "Copy reply"}
+              </button>
+              {n.chosen !== "keep" && (
+                <button type="button" className={n.chosen === "counter" || !c.counter ? "btn-primary" : "btn-secondary"} disabled={n.saving} onClick={() => void n.review()}>
+                  {n.saving && <Spinner size={16} />} Review change
+                </button>
+              )}
+            </div>
+          )
+        }
+      />
+    ),
+  );
+  const parts = { form, question, needed, shape, reply };
+  const kept = (
+    <>
+      {keptForm}
+      {keptQuestion}
+      {keptNeeded}
+      {keptShape}
+      {keptReply}
+    </>
+  );
+  if (desk)
+    return (
+      <>
+        <DeskNegotiation
+          p={proposal}
+          n={n}
+          sheet={sheet}
+          view={view}
+          ready={ready}
+          sure={sure}
+          onSure={setSure}
+          parts={parts}
+          editing={editing}
+          onEditing={setEditing}
+          onCopy={(text) => void copy(text)}
+          onApply={() => void apply()}
+          onAgain={again}
+          onWorksheet={onWorksheet}
+          onClose={onClose}
+          notice={notice}
+          stale={n.stale && <Stale n={n} onAgain={again} />}
+          done={view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
+        />
+        {kept}
+      </>
+    );
   const footer =
     view === "ask" ? (
       <div className="flex gap-2">
@@ -96,17 +181,7 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
         <button className="btn-secondary flex-1 !px-3" disabled={n.saving} onClick={n.leaveReview}>
           Cancel
         </button>
-        <button
-          className="btn-primary flex-1 !px-3"
-          disabled={!sure || n.saving}
-          onClick={async () => {
-            if (!(await n.apply())) return;
-            toast("Applied. The proposal is updated.", "ok");
-            if (proposal.document.options.layout === "classic") return;
-            if (n.engine.ready) refresh();
-            else postponeRefresh(proposal.id);
-          }}
-        >
+        <button className="btn-primary flex-1 !px-3" disabled={!sure || n.saving} onClick={() => void apply()}>
           {n.saving && <Spinner size={16} />} Apply revision
         </button>
       </div>
@@ -124,80 +199,55 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
     ) : undefined;
 
   return (
-    <Sheet
-      open
-      side
-      wide
-      tall
-      onClose={onClose}
-      footer={footer}
-      title={
-        view === "review" ? (
-          <button className="-ml-2 flex min-h-[40px] items-center gap-2 rounded-full px-2 hover:bg-surface2" onClick={n.leaveReview}>
-            <ArrowLeft size={18} /> Review change
-          </button>
-        ) : (
-          <span className="flex items-center gap-2.5">
-            Negotiation Assistant <Badge className="max-[359px]:hidden">Internal</Badge>
-          </span>
-        )
-      }
-    >
-      <div ref={top} className="scroll-mt-4" />
-      {n.notice && (
-        <div role="alert" className="mb-4">
-          <Callout tone="warn">{n.notice}</Callout>
-        </div>
-      )}
-      {view === "loading" && (
-        <div className="flex min-h-[200px] items-center justify-center">
-          <Spinner size={20} />
-        </div>
-      )}
-      {view === "ask" && <RequestForm p={proposal} n={n} />}
-      {view === "compare" && <Compare p={proposal} n={n} sheet={sheet} onEdit={() => setEditing(true)} onAgain={again} onWorksheet={onWorksheet} />}
-      {view === "review" && n.preview && x && <ReviewChange v={n.preview} x={x} keep={n.comparison!.keep} sure={sure} onSure={setSure} />}
-      {view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
-    </Sheet>
+    <>
+      <Sheet
+        open
+        side
+        wide
+        tall
+        onClose={onClose}
+        footer={footer}
+        title={
+          view === "review" ? (
+            <button className="-ml-2 flex min-h-[40px] items-center gap-2 rounded-full px-2 hover:bg-surface2" onClick={n.leaveReview}>
+              <ArrowLeft size={18} /> Review change
+            </button>
+          ) : (
+            <span className="flex items-center gap-2.5">
+              Negotiation Assistant <Badge className="max-[359px]:hidden">Internal</Badge>
+            </span>
+          )
+        }
+      >
+        <div ref={top} className="scroll-mt-4" />
+        {notice}
+        {view === "loading" && (
+          <div className="flex min-h-[200px] items-center justify-center">
+            <Spinner size={20} />
+          </div>
+        )}
+        {form}
+        {view === "compare" && <Compare p={proposal} n={n} sheet={sheet} parts={parts} onEdit={() => setEditing(true)} onAgain={again} onWorksheet={onWorksheet} />}
+        {view === "review" && n.preview && x && <ReviewChange v={n.preview} x={x} keep={n.comparison!.keep} sure={sure} onSure={setSure} />}
+        {view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
+      </Sheet>
+      {kept}
+    </>
   );
 }
 
-function Compare({ p, n, sheet, onEdit, onAgain, onWorksheet }: { p: Proposal; n: Negotiation; sheet: ReturnType<typeof useSheet>; onEdit: () => void; onAgain: () => void; onWorksheet?: () => void }) {
+/** The parts of a negotiation that have fields. */
+export type Parts = Record<"form" | "question" | "needed" | "shape" | "reply", ReactNode>;
+
+function Compare({ p, n, sheet, parts, onEdit, onAgain, onWorksheet }: { parts: Parts; p: Proposal; n: Negotiation; sheet: ReturnType<typeof useSheet>; onEdit: () => void; onAgain: () => void; onWorksheet?: () => void }) {
   const t = n.talk!;
   const r = t.reading!;
   const c = n.comparison;
-  const missing = c?.missing[0];
-  const ask = missing && askOf(missing);
-  // Time for work that is only being considered belongs to that change until it is applied.
-  const save = (fn: (c: Costs) => void) => {
-    if (ask?.field === "work" && r.moves.some((m) => m.id === ask.refId)) {
-      const tmp: Costs = {};
-      fn(tmp);
-      return n.update((x) => void (x.reading!.moves = x.reading!.moves.map((m) => (m.kind === "work" && m.id === ask.refId ? { ...m, minutes: tmp.work?.[m.id] ?? null } : m))));
-    }
-    void sheet.change((s) => fn(s.costs));
-  };
-  if (n.stale)
-    return (
-      <div className="space-y-4">
-        <Callout tone="warn" title="The quote changed after this was compared">
-          <p>The options were worked out for an earlier version, so they are no longer shown. The request is kept.</p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            <button className="btn-secondary !py-2.5 text-[13.5px]" disabled={n.reading} onClick={() => void n.read()}>
-              {n.reading ? <Spinner size={14} /> : <RotateCcw size={14} />} Compare again
-            </button>
-            <button className="btn-ghost !py-2.5 text-[13.5px]" onClick={onAgain}>
-              New request
-            </button>
-          </div>
-        </Callout>
-        {t.asked && <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink2">“{t.asked}”</p>}
-      </div>
-    );
+  if (n.stale) return <Stale n={n} onAgain={onAgain} />;
   return (
     <div className="space-y-4">
       <WhatChanged p={p} r={r} by={t.by} asked={t.way === "discount" ? "" : t.asked} fromCustomer={t.source === "customer"} c={c} onEdit={onEdit} onRemove={(id) => n.update((x) => void (x.reading!.moves = x.reading!.moves.filter((m) => m.id !== id)))} />
-      {n.question && <QuestionCard key={n.question.text} n={n} text={n.question.text} />}
+      {parts.question}
       {c && (
         <>
           <Card hud>
@@ -219,31 +269,69 @@ function Compare({ p, n, sheet, onEdit, onAgain, onWorksheet }: { p: Proposal; n
               )}
             </p>
           </Card>
-          {missing && (
-            <Card hud>
-              <div key={missing.id} className="msg-in" data-testid="profit-question">
-                <div className="hud-eyebrow mb-1.5">
-                  Needed first · {c.missing.length} {c.missing.length === 1 ? "answer" : "answers"} to go
-                </div>
-                <h3 className="text-[16px] font-semibold leading-snug">{missing.question}</h3>
-                <p className="mb-3 mt-1 text-[13px] leading-snug text-ink3">{missing.hint}</p>
-                {ask ? (
-                  <Answer key={askKey(ask)} ask={ask} costs={sheet.costs} profit={c.accept.profit} onSave={save} />
-                ) : (
-                  <Link className="btn-primary" href={`/proposal?id=${p.id}&step=5`}>
-                    Open Pricing
-                  </Link>
-                )}
-              </div>
-            </Card>
-          )}
+          {parts.needed}
           <PathCards c={c} chosen={n.chosen} onChoose={n.choose} />
-          {(n.chosen === "counter" || !c.counter) && <CounterControls c={c} plan={t.plan} onPlan={(v) => n.update((x) => Object.assign(x.plan, v))} />}
-          <ReplyPanel n={n} />
+          {parts.shape}
+          {parts.reply}
         </>
       )}
       {!c && !n.question && !sheet.ready && <Spinner />}
     </div>
+  );
+}
+
+/** The comparison belongs to an earlier version of the quote. */
+function Stale({ n, onAgain }: { n: Negotiation; onAgain: () => void }) {
+  const t = n.talk!;
+  return (
+    <div className="space-y-4">
+      <Callout tone="warn" title="The quote changed after this was compared">
+        <p>The options were worked out for an earlier version, so they are no longer shown. The request is kept.</p>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <button className="btn-secondary !py-2.5 text-[13.5px]" disabled={n.reading} onClick={() => void n.read()}>
+            {n.reading ? <Spinner size={14} /> : <RotateCcw size={14} />} Compare again
+          </button>
+          <button className="btn-ghost !py-2.5 text-[13.5px]" onClick={onAgain}>
+            New request
+          </button>
+        </div>
+      </Callout>
+      {t.asked && <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink2">“{t.asked}”</p>}
+    </div>
+  );
+}
+
+/** The next cost that has to be known before the options can be compared. */
+function Needed({ p, n, sheet }: { p: Proposal; n: Negotiation; sheet: ReturnType<typeof useSheet> }) {
+  const c = n.comparison!;
+  const missing = c.missing[0];
+  const ask = askOf(missing);
+  // Time for work that is only being considered belongs to that change until it is applied.
+  const save = (fn: (c: Costs) => void) => {
+    if (ask?.field === "work" && n.talk!.reading!.moves.some((m) => m.id === ask.refId)) {
+      const tmp: Costs = {};
+      fn(tmp);
+      return n.update((x) => void (x.reading!.moves = x.reading!.moves.map((m) => (m.kind === "work" && m.id === ask.refId ? { ...m, minutes: tmp.work?.[m.id] ?? null } : m))));
+    }
+    void sheet.change((s) => fn(s.costs));
+  };
+  return (
+    <Card hud>
+      <div key={missing.id} className="msg-in" data-testid="profit-question">
+        <div className="hud-eyebrow mb-1.5">
+          Needed first · {c.missing.length} {c.missing.length === 1 ? "answer" : "answers"} to go
+        </div>
+        <h3 className="text-[16px] font-semibold leading-snug">{missing.question}</h3>
+        <p className="mb-3 mt-1 text-[13px] leading-snug text-ink3">{missing.hint}</p>
+        {ask ? (
+          <Answer key={askKey(ask)} ask={ask} costs={sheet.costs} profit={c.accept.profit} onSave={save} />
+        ) : (
+          <Link className="btn-primary" href={`/proposal?id=${p.id}&step=5`}>
+            Open Pricing
+          </Link>
+        )}
+      </div>
+    </Card>
   );
 }
 
@@ -308,9 +396,7 @@ function Done({ p, n, onAgain, onRefresh }: { p: Proposal; n: Negotiation; onAga
             <Check size={18} />
           </span>
           <div className="min-w-0">
-            <p className="text-[16px] font-semibold leading-snug">
-              {PATH_TITLE[a.path] === PATH_TITLE.counter ? "The counteroffer is in the proposal" : "The change is in the proposal"}
-            </p>
+            <p className="text-[16px] font-semibold leading-snug">{PATH_TITLE[a.path] === PATH_TITLE.counter ? "The counteroffer is in the proposal" : "The change is in the proposal"}</p>
             <p className="mt-1 text-[13.5px] leading-snug text-ink2">
               This is version {p.quote?.version ?? a.version}. The version before it is kept in the history.
               {a.removed.length ? " Some sentences no longer fit the deal and were taken out." : ""}

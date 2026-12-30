@@ -10,7 +10,7 @@ const talks = async (h, page) => (await h.table(page, "meta")).filter((r) => r.k
 const flat = (t) => t.replace(/\s+/g, " ").trim();
 
 /** Waits for the answer after `count` earlier ones. A problem card ends the wait. */
-async function answer(h, page, count) {
+export async function answer(h, page, count) {
   const fault = problem(page);
   for (const end = Date.now() + h.WAIT; Date.now() < end; await sleep(300)) {
     if ((await cards(page).count()) > count) break;
@@ -23,7 +23,7 @@ async function answer(h, page, count) {
 }
 
 /** What every answer has to be, whatever it is about. */
-function sound(h, got, { sources = true } = {}) {
+export function sound(h, got, { sources = true } = {}) {
   if (got.fault) return [h.pass("reply", "The question was answered", false, got.fault)];
   const { turn: t, shown } = got;
   return [

@@ -1,0 +1,283 @@
+/* The desktop look of the six Commercial screens. Every rule needs the attribute on the Commercial
+   workspace and a wide window with a mouse or trackpad. It is never on html, body, a dialog, a PDF
+   or Residential, so nothing here can reach them. */
+@media screen and (min-width: 1200px) and (hover: hover) and (pointer: fine) {
+  @font-face {
+    font-family: PSXBarlow; font-weight: 700; font-display: swap;
+    src: url("./assets/BarlowCondensed_700Bold.woff") format("woff");
+  }
+
+  /* ───── Tokens. The app's own parts pick these up, so one set of controls has both looks. ───── */
+  [data-psx-desktop] {
+    --psx-bg: #0c0c0f; --psx-rail: #111115; --psx-card: #16161a; --psx-edge: #2c2c32;
+    --psx-ink: #f8f8fb; --psx-dim: #b2b2bd; --psx-accent: #ff435d; --psx-action: #e4072c; --psx-ok: #66dfba; --psx-warn: #ffce88;
+    --psx-gap: clamp(18px, 1.45vw, 26px); --psx-hpad: clamp(28px, 3.3vw, 64px); --psx-pad: clamp(20px, 2vw, 32px);
+    --bg: 12 12 15; --surface: 22 22 26; --surface-2: 32 32 37; --surface-3: 48 48 55;
+    --ink: 248 248 251; --ink-2: 190 190 200; --ink-3: 163 163 174;
+    --red: 228 7 44; --red-text: 255 67 93; --red-press: 246 11 51; --ok: 102 223 186; --warn: 255 206 136; --info: 142 184 255;
+    --line-alpha: .095; --line-strong: .16;
+    min-height: 100dvh; padding-left: 226px; background: var(--psx-bg); color: var(--psx-ink);
+    font-size: 14px; line-height: 1.5; letter-spacing: -.014em; font-feature-settings: normal;
+  }
+  [data-psx-desktop].psx-folded { padding-left: 0; }
+  [data-psx-desktop].psx-folded > .psx-rail { display: none; }
+  /* The Residential entry stays the link it is everywhere else. */
+  [data-psx-desktop] .psx-original {
+    --surface: 20 20 23; --surface-2: 28 28 32; --surface-3: 40 40 46; --ink: 245 245 247; --ink-2: 168 168 176; --ink-3: 134 134 142; --red-text: 255 51 85; --line-alpha: .08;
+    letter-spacing: normal; font-feature-settings: "cv11", "ss01";
+  }
+  [data-psx-desktop] .psx-original .card { border-radius: 18px; box-shadow: var(--shadow); }
+  [data-psx-desktop] > .psx-rail .psx-original { margin-top: 3px; }
+
+  /* ───── Left navigation ───── */
+  [data-psx-desktop] > .psx-rail {
+    position: fixed; inset: 0 auto 0 0; z-index: 41; width: 226px; overflow-y: auto; scrollbar-width: none;
+    display: flex; flex-direction: column; padding: 27px 15px 18px; background: var(--psx-rail); border-right: 1px solid #25252c;
+  }
+  [data-psx-desktop] > .psx-rail::-webkit-scrollbar { display: none; }
+  [data-psx-desktop] .psx-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 12px 29px; border-radius: 4px; }
+  [data-psx-desktop] .psx-brand strong { font: 700 36px/.95 PSXBarlow, "Roboto Condensed", Impact, sans-serif; letter-spacing: -.01em; color: #fc1438; }
+  [data-psx-desktop] .psx-brand small { font-size: 10px; font-weight: 700; letter-spacing: .235em; text-transform: uppercase; color: #c0c0c9; }
+  [data-psx-desktop] .psx-new.btn-primary { flex: none; width: 100%; min-height: 43px; margin-bottom: 11px; font-size: 14px; }
+  [data-psx-desktop] .psx-label { margin: 24px 13px 9px; font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #9494a2; }
+  [data-psx-desktop] .psx-nav {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 43px; margin-top: 3px; padding: 10px 13px;
+    border-radius: 8px; color: #bcbcc6; font-size: 14px; line-height: 1.5; text-align: left;
+  }
+  [data-psx-desktop] .psx-nav svg { flex: none; }
+  [data-psx-desktop] .psx-nav:hover { background: #ffffff09; color: #fff; }
+  [data-psx-desktop] .psx-nav[aria-current=page] { background: #26262c; color: #fff; font-weight: 700; box-shadow: inset 3px 0 0 #f10931; }
+  [data-psx-desktop] .psx-nav[aria-current=page] svg { color: #ff3351; }
+  [data-psx-desktop] .psx-foot { margin-top: auto; padding-top: 18px; }
+  [data-psx-desktop] .psx-profile { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 20px 6px 3px; border-top: 1px solid var(--psx-edge); font-size: 13px; line-height: 1.45; }
+  [data-psx-desktop] .psx-profile b, [data-psx-desktop] .psx-profile b + span { display: block; overflow-wrap: anywhere; }
+  [data-psx-desktop] .psx-profile b + span { font-size: 11px; color: #acacb6; }
+  [data-psx-desktop] .psx-bubble { flex: none; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid #61313b; border-radius: 50%; background: #321b23; color: #ff8395; font-size: 12px; font-weight: 700; }
+
+  /* ───── Page ground, top bar, heading ───── */
+  [data-psx-desktop] .psx-body {
+    min-height: 100dvh;
+    background: radial-gradient(ellipse 76% 380px at 43% 0%, #47122030, transparent), linear-gradient(90deg, #ffffff03 1px, transparent 1px) 0 0 / 36px 36px, linear-gradient(#ffffff03 1px, transparent 1px) 0 0 / 36px 36px;
+  }
+  [data-psx-desktop] .psx-top {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    min-height: 62px; padding: 8px var(--psx-hpad); background: #0f0f12e0; backdrop-filter: blur(14px); border-bottom: 1px solid #ffffff12; font-size: 13px;
+  }
+  [data-psx-desktop] .psx-crumbs { display: flex; align-items: center; gap: 12px; min-width: 0; color: #acacb6; }
+  [data-psx-desktop] .psx-crumbs > svg { flex: none; width: 14px; height: 14px; color: #787880; }
+  [data-psx-desktop] .psx-crumbs > :is(span, a) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-psx-desktop] .psx-crumbs > a:hover { color: #fff; }
+  [data-psx-desktop] .psx-crumbs > b { flex: none; color: #fff; }
+  [data-psx-desktop] .psx-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; color: #b7b7c0; }
+  [data-psx-desktop] .psx-icon:hover { background: #323239; color: #fff; }
+  [data-psx-desktop] .psx-crumbs .psx-icon { margin-left: -9px; }
+  [data-psx-desktop] .psx-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+  [data-psx-desktop] .psx-state { display: inline-flex; align-items: center; gap: 7px; margin-right: 6px; font-size: 12px; color: #acacb6; white-space: nowrap; }
+  [data-psx-desktop] .psx-main { max-width: calc(1280px + 2 * var(--psx-hpad)); margin-inline: auto; padding: 30px var(--psx-hpad) 60px; }
+  [data-psx-desktop] .psx-head { margin-bottom: 24px; }
+  [data-psx-desktop] .psx-h1 { font-size: clamp(30px, 2.7vw, 42px); font-weight: 700; line-height: 1.18; letter-spacing: -.05em; overflow-wrap: anywhere; }
+  [data-psx-desktop] .psx-h1 span { color: #ff3452; }
+  [data-psx-desktop] .psx-date { margin-bottom: 6px; font-size: 13px; color: #bbbcc5; }
+  [data-psx-desktop] .psx-head .psx-sub { margin-top: 8px; }
+  [data-psx-desktop] .psx-sub { margin-top: 6px; color: var(--psx-dim); line-height: 1.6; }
+  [data-psx-desktop] .psx-dim { color: #acacb6; }
+  [data-psx-desktop] .psx-section { margin: 26px 0 14px; }
+  [data-psx-desktop] .psx-title { font-size: 19px; font-weight: 700; line-height: 1.3; letter-spacing: -.034em; }
+  [data-psx-desktop] .psx-small { font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: -.023em; }
+
+  /* ───── Building blocks ───── */
+  [data-psx-desktop] :is(.psx-row, .psx-spread) { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  [data-psx-desktop] .psx-spread { justify-content: space-between; gap: 18px; }
+  [data-psx-desktop] .psx-wrap { flex-wrap: wrap; }
+  [data-psx-desktop] .psx-columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(325px, 1fr); gap: var(--psx-gap); align-items: start; }
+  [data-psx-desktop] .psx-stack { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; min-width: 0; }
+  [data-psx-desktop] .psx-box { min-width: 0; border: 1px solid var(--psx-edge); border-radius: 15px; background: var(--psx-card); }
+  [data-psx-desktop] .psx-pad { padding: var(--psx-pad); }
+  [data-psx-desktop] .psx-line { height: 1px; margin: 19px 0; background: var(--psx-edge); border: 0; }
+  [data-psx-desktop] .psx-kicker { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 700; line-height: 1.4; letter-spacing: .14em; text-transform: uppercase; color: #acacb6; }
+  [data-psx-desktop] .psx-kicker::before { content: ""; flex: none; width: 17px; height: 2px; background: #f10931; }
+  [data-psx-desktop] .psx-square { flex: none; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 1px solid #313138; border-radius: 10px; background: #25252c; color: #d1d1dc; }
+  [data-psx-desktop] .psx-square.psx-hot { border-color: #47222c; background: #361b24; color: #ff5069; }
+  [data-psx-desktop] .psx-link { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: #d5d5dc; white-space: nowrap; }
+  [data-psx-desktop] .psx-link svg { width: 16px; height: 16px; flex: none; }
+  [data-psx-desktop] .psx-link:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+  [data-psx-desktop] .psx-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 6px; background: #2a2a31; color: #c6c6d1; font-size: 11.5px; line-height: 1.45; white-space: nowrap; }
+  [data-psx-desktop] .psx-tag svg { width: 14px; height: 14px; }
+  [data-psx-desktop] .psx-tag[data-tone=ok] { background: #17342c; color: #81e5bf; }
+  [data-psx-desktop] .psx-tag[data-tone=warn] { background: #352b1c; color: #ffce88; }
+  [data-psx-desktop] .psx-quote { border-left: 2px solid #f10931; padding-left: 14px; line-height: 1.62; color: #e7e7ec; }
+
+  /* ───── The app's own parts in this look ───── */
+  [data-psx-desktop] .card { border-radius: 15px; box-shadow: none; }
+  [data-psx-desktop] .card-pad { padding: var(--psx-pad); }
+  [data-psx-desktop] .card-hud::before, [data-psx-desktop] .card-hud::after { display: none; }
+  [data-psx-desktop] .font-display { font-family: inherit; letter-spacing: -.045em; }
+  [data-psx-desktop] .hud-mono { font-family: inherit; font-size: 12px; letter-spacing: -.01em; text-transform: none; }
+  [data-psx-desktop] .hud-section { gap: 0; font-family: inherit; font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: -.023em; text-transform: none; color: var(--psx-ink); }
+  [data-psx-desktop] .hud-section::before { display: none; }
+  [data-psx-desktop] .hud-eyebrow { display: flex; align-items: center; gap: 8px; font-family: inherit; font-size: 10.5px; font-weight: 700; line-height: 1.4; letter-spacing: .14em; color: #acacb6; }
+  [data-psx-desktop] .hud-eyebrow::before { content: ""; flex: none; width: 17px; height: 2px; background: #f10931; }
+  [data-psx-desktop] .field-label { font-size: 13px; font-weight: 400; color: #cccdd5; }
+  [data-psx-desktop] .input { border: 1px solid #34343e; border-radius: 8px; background: #0f0f13; font-size: 15px; }
+  [data-psx-desktop] .input:focus { border-color: #ff5069; }
+  [data-psx-desktop] :is(.btn-primary, .btn-secondary, .btn-ghost) { min-height: 41px; padding: 9px 16px; gap: 9px; border-radius: 9px; font-size: 13px; font-weight: 700; line-height: 1.3; letter-spacing: inherit; }
+  [data-psx-desktop] .btn-sm { min-height: 36px; padding: 7px 13px; }
+  [data-psx-desktop] .btn-primary { background: var(--psx-action); border: 1px solid #f2183b; box-shadow: inset 0 1px 0 #fff1, 0 2px 8px #0002; }
+  [data-psx-desktop] .btn-primary:hover { background: #fa0c35; border-color: #ff3b5d; }
+  [data-psx-desktop] .btn-secondary { background: #202024; border-color: #38383f; }
+  [data-psx-desktop] .btn-secondary:hover { background: #323239; border-color: #59595f; }
+  [data-psx-desktop] .chip { min-height: 34px; padding: 6px 13px; border-color: #38383f; border-radius: 8px; background: #202024; color: #c6c6d1; }
+  [data-psx-desktop] .chip:hover { background: #323239; }
+  [data-psx-desktop] .chip-on { border-color: #61313b; background: #321b23; color: #ff8395; }
+  [data-psx-desktop] .pill { padding: 4px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 400; line-height: 1.45; letter-spacing: inherit; text-transform: none; }
+  [data-psx-desktop] .pill.bg-surface3 { background: #2a2a31; color: #c6c6d1; }
+  [data-psx-desktop] .pill.text-ok { background: #17342c; color: #81e5bf; }
+  [data-psx-desktop] .pill.text-warn { background: #352b1c; color: #ffce88; }
+  [data-psx-desktop] .pill.text-red { background: #321b23; color: #ff8395; }
+  [data-psx-desktop] [role=tablist] { padding: 4px; border-color: #323239; border-radius: 10px; background: #111114; }
+  [data-psx-desktop] [role=tablist] > .seg-thumb { left: 4px; top: 4px; bottom: 4px; border-radius: 6px; background: #303037; box-shadow: 0 1px 3px #0007; }
+  [data-psx-desktop] [role=tablist] > [role=tab] { padding: 8px 15px; border-radius: 6px; font-size: 13px; font-weight: 700; line-height: 1.3; color: #b8b8c2; }
+  [data-psx-desktop] [role=tablist] > [role=tab]:hover, [data-psx-desktop] [role=tablist] > [role=tab][aria-selected=true] { color: #fff; }
+  [data-psx-desktop] :is(a, button, input, textarea, select, summary):focus-visible { outline: 2px solid #ff8094; outline-offset: 3px; }
+  [data-psx-desktop] :is(.input, .psx-compose textarea):focus-visible { outline: none; }
+
+  /* ───── Dashboard ───── */
+  [data-psx-desktop] .psx-hero {
+    position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
+    min-height: clamp(228px, 17.6vw, 292px); padding: clamp(24px, 2.25vw, 40px); border-color: #39343a;
+    background: radial-gradient(ellipse 38% 100% at 70% 82%, #780c1d2a, transparent), linear-gradient(108deg, #1e1c21 0%, #161619 29%, #0c0c0f 70%);
+  }
+  [data-psx-desktop] .psx-drawing { position: absolute; z-index: -1; top: 50%; right: -1.5%; width: 64%; transform: translateY(-50%); mix-blend-mode: screen; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); }
+  [data-psx-desktop] .psx-art { display: block; width: 100%; height: auto; filter: brightness(1.29) contrast(1.03); }
+  [data-psx-desktop] .psx-hero .psx-kicker { font-size: 11px; color: #dcdce0; }
+  [data-psx-desktop] .psx-hero.psx-drawn > .psx-words { max-width: 47%; }
+  [data-psx-desktop] .psx-account { margin: 15px 0 5px; font-size: clamp(25px, 2.2vw, 36px); font-weight: 700; line-height: 1.3; letter-spacing: -.043em; overflow-wrap: anywhere; }
+  [data-psx-desktop] .psx-hero .psx-sub { margin-top: 0; color: #c8c8d1; }
+  [data-psx-desktop] .psx-cta { margin-top: 24px; }
+  [data-psx-desktop] .psx-hero .btn-secondary { background: #222226e6; border-color: #49484f; }
+  [data-psx-desktop] .psx-hero .btn-secondary:hover { background: #38383f; }
+  [data-psx-desktop] .psx-compose { display: block; padding: 17px 18px 14px; border-color: #36363f; box-shadow: 0 4px 16px #0001; transition: border-color .16s ease; }
+  [data-psx-desktop] .psx-compose:focus-within { border-color: #ce5064; box-shadow: 0 4px 16px #0001; }
+  [data-psx-desktop] .psx-compose textarea { display: block; width: 100%; min-height: 49px; max-height: 320px; padding: 0; background: transparent; resize: none; field-sizing: content; font-size: 15px; line-height: 1.6; }
+  [data-psx-desktop] .psx-compose textarea::placeholder { color: #a8a8b4; }
+  [data-psx-desktop] .psx-recent > a { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 15px 20px; border-bottom: 1px solid var(--psx-edge); }
+  [data-psx-desktop] .psx-recent > a:last-child { border-bottom: 0; }
+  [data-psx-desktop] .psx-recent > a:first-child { border-radius: 14px 14px 0 0; }
+  [data-psx-desktop] .psx-recent > a:last-child { border-radius: 0 0 14px 14px; }
+  [data-psx-desktop] .psx-recent > a:hover { background: #ffffff07; }
+  [data-psx-desktop] .psx-recent > a > svg { flex: none; width: 16px; height: 16px; color: #9999a3; }
+
+  /* ───── Figures ───── */
+  [data-psx-desktop] .psx-major { font-size: clamp(38px, 3.5vw, 54px); font-weight: 700; line-height: 1.16; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+  [data-psx-desktop] .psx-major[data-tone=none] { color: #575762; }
+  [data-psx-desktop] .psx-major[data-tone=loss] { color: var(--psx-accent); }
+  [data-psx-desktop] .psx-major[data-tone=good] { color: var(--psx-ok); }
+  [data-psx-desktop] .psx-num { margin-top: 3px; font-size: 23px; font-weight: 700; line-height: 1.16; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+  [data-psx-desktop] .psx-track { height: 9px; margin-top: 9px; overflow: hidden; border-radius: 8px; background: #303038; }
+  [data-psx-desktop] .psx-fill { height: 100%; border-radius: 8px; background: #a3a4b2; }
+  [data-psx-desktop] .psx-fill[data-tone=good] { background: var(--psx-ok); }
+  [data-psx-desktop] .psx-fill[data-tone=loss] { background: #ff3857; }
+  [data-psx-desktop] .psx-grid { display: grid; gap: 7px; margin-top: 20px; }
+  [data-psx-desktop] .psx-grid i { aspect-ratio: 1.55; max-height: 16px; min-width: 0; border-radius: 3px; background: #35353f; }
+  [data-psx-desktop] .psx-grid i[data-is=same] { background: #eeeef3; }
+  [data-psx-desktop] .psx-grid i[data-is=extra] { background: #ff4764; }
+  [data-psx-desktop] .psx-grid i[data-is=removed] { background: transparent; outline: 1px dashed #ffce88; outline-offset: -1px; }
+  [data-psx-desktop] .psx-dot { width: 6px; height: 6px; border-radius: 50%; background: #575762; }
+  [data-psx-desktop] .psx-dot[data-is=same] { background: #eeeef3; }
+  [data-psx-desktop] .psx-dot[data-is=extra] { background: #ff4764; }
+  [data-psx-desktop] .psx-dot[data-is=removed] { background: #ffce88; }
+  [data-psx-desktop] .psx-fact { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--psx-edge); }
+  [data-psx-desktop] .psx-fact:last-child { border-bottom: 0; padding-bottom: 0; }
+  [data-psx-desktop] .psx-fact > dd { font-weight: 700; text-align: right; }
+
+  /* ───── Lines that open, worksheet entries, lists ───── */
+  [data-psx-desktop] .psx-facts { margin-top: 4px; }
+  [data-psx-desktop] .psx-fold { border-bottom: 1px solid var(--psx-edge); }
+  [data-psx-desktop] .psx-fold > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 12px 0; }
+  [data-psx-desktop] .psx-fold > button:hover .psx-dim { color: #fff; }
+  [data-psx-desktop] .psx-fold :is(ul, div) { border-color: transparent; }
+  [data-psx-desktop] .psx-fold li, [data-psx-desktop] .psx-fold .px-4 { padding-left: 0; padding-right: 0; }
+  [data-psx-desktop] .psx-entry { border-bottom: 1px solid var(--psx-edge); }
+  [data-psx-desktop] .psx-entry > :is(button, div:first-child) { display: flex; align-items: baseline; gap: 12px; width: 100%; min-height: 48px; padding: 13px 0; text-align: left; line-height: 1.5; }
+  [data-psx-desktop] .psx-entry > button:hover .psx-dim { color: #fff; }
+  [data-psx-desktop] .psx-formula { color: #8f8f9b; font-size: 13px; }
+  [data-psx-desktop] .psx-formula::before { content: "\00a0· "; }
+  [data-psx-desktop] .psx-pencil { flex: none; align-self: center; color: #8f8f9b; opacity: 0; transition: opacity .16s ease; }
+  [data-psx-desktop] .psx-entry > button:is(:hover, :focus-visible, [aria-expanded=true]) .psx-pencil { opacity: 1; }
+  [data-psx-desktop] .psx-list { display: grid; gap: 14px; margin-top: 16px; }
+  [data-psx-desktop] .psx-list > li { display: flex; align-items: flex-start; gap: 13px; line-height: 1.5; }
+  [data-psx-desktop] .psx-no { flex: none; padding-top: 2px; font-size: 12px; font-weight: 700; color: #ff536b; }
+
+  /* ───── Negotiation ───── */
+  [data-psx-desktop] .psx-question { margin-top: 14px; font-size: clamp(20px, 1.75vw, 27px); font-weight: 700; line-height: 1.37; letter-spacing: -.034em; overflow-wrap: anywhere; }
+  [data-psx-desktop] .psx-say { display: block; width: 100%; padding: 1px 0 1px 14px; border-left: 2px solid #f10931; background: transparent; color: #e7e7ec; font-size: 14px; line-height: 1.62; resize: none; outline: none; field-sizing: content; }
+  [data-psx-desktop] .psx-say:focus { background: #ffffff06; }
+
+  /* ───── Review: the customer's page, the bar over a proposal ───── */
+  [data-psx-desktop] .psx-paper { display: block; width: 100%; overflow: hidden; border: 1px solid #d1d1d5; border-radius: 14px; background: #fff; cursor: zoom-in; }
+  [data-psx-desktop] .psx-paper.doc-skeleton { border-color: var(--psx-edge); cursor: default; }
+  [data-psx-desktop] .psx-pager { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  [data-psx-desktop] .psx-pager .psx-icon:disabled { opacity: .35; }
+  [data-psx-desktop] .psx-thumbs { display: flex; gap: 8px; min-width: 0; overflow-x: auto; padding: 3px; scrollbar-width: none; }
+  [data-psx-desktop] .psx-thumbs > button { flex: none; width: 46px; overflow: hidden; border: 1px solid #3a3a42; border-radius: 5px; opacity: .55; }
+  [data-psx-desktop] .psx-thumbs > button:hover { opacity: 1; }
+  [data-psx-desktop] .psx-thumbs > button[aria-current=true] { border-color: var(--psx-accent); opacity: 1; }
+  [data-psx-desktop] .psx-menu { position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); display: grid; width: 216px; padding: 7px; border: 1px solid #38383f; border-radius: 12px; background: #1b1b20; box-shadow: 0 18px 50px #000a; }
+  [data-psx-desktop] .psx-menu > button { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 7px 10px; border-radius: 7px; color: #c6c6d1; text-align: left; }
+  [data-psx-desktop] .psx-menu > button:hover { background: #ffffff0d; color: #fff; }
+  [data-psx-desktop] .psx-menu > button[aria-current=step] { background: #2b2b32; color: #fff; font-weight: 700; }
+  [data-psx-desktop] .psx-menu > button > span { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #303037; font-size: 11px; font-weight: 700; }
+  [data-psx-desktop] .psx-menu > button[aria-current=step] > span { background: var(--psx-action); }
+  [data-psx-desktop] [role=radiogroup][aria-label="Proposal length"] { gap: 3px; padding: 4px; border: 1px solid #323239; border-radius: 10px; background: #111114; }
+  [data-psx-desktop] [role=radiogroup][aria-label="Proposal length"] > .seg-thumb { left: 4px; top: 4px; bottom: 4px; width: calc((100% - 8px - 12px) / 5) !important; border-radius: 6px; background: #303037; box-shadow: 0 1px 3px #0007; }
+  [data-psx-desktop] [role=radiogroup][aria-label="Proposal length"] > button { padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 700; line-height: 1.3; }
+
+  /* ───── Handoff, research ───── */
+  [data-psx-desktop] .psx-inset { padding: 18px 15px 12px; background: linear-gradient(110deg, #131319, #0a0a0e); }
+  [data-psx-desktop] .psx-inset .psx-art { mix-blend-mode: screen; }
+  [data-psx-desktop] .psx-choices { display: flex; gap: 3px; padding: 4px; border: 1px solid #323239; border-radius: 10px; background: #111114; }
+  [data-psx-desktop] .psx-choices > button { padding: 8px 15px; border-radius: 6px; font-size: 13px; font-weight: 700; line-height: 1.3; color: #b8b8c2; white-space: nowrap; }
+  [data-psx-desktop] .psx-choices > button:hover { background: #26262c; color: #fff; }
+  [data-psx-desktop] .psx-choices > button[aria-pressed=true] { background: #303037; box-shadow: 0 1px 3px #0007; color: #fff; }
+  [data-psx-desktop] .psx-turn { scroll-margin-top: 86px; }
+  /* Next to a long conversation the notes stay in view and scroll by themselves. */
+  [data-psx-desktop] .psx-side { position: sticky; top: 86px; max-height: calc(100dvh - 110px); overflow-y: auto; border-radius: 15px; scrollbar-width: none; }
+  [data-psx-desktop] .psx-ask { padding-top: 6px; }
+  [data-psx-desktop] .psx-starts { gap: 4px; margin: 10px -12px -12px; }
+  [data-psx-desktop] .psx-starts > li > button { display: flex; gap: 13px; width: 100%; padding: 10px 12px; border-radius: 9px; text-align: left; }
+  [data-psx-desktop] .psx-starts > li > button:hover { background: #ffffff09; }
+  [data-psx-desktop] .psx-details { padding: 0 21px; }
+  [data-psx-desktop] .psx-details > summary { padding: 18px 0; font-weight: 700; cursor: pointer; }
+  [data-psx-desktop] .psx-updates .card { background: #1c1c21; }
+  [data-psx-desktop] .psx-updates .card-pad { padding: 16px; }
+  [data-psx-desktop] .psx-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+  [data-psx-desktop] .psx-pick > svg { flex: none; color: #acacb6; }
+  [data-psx-desktop] .psx-pick > select { position: absolute; inset: -4px; width: calc(100% + 8px); opacity: 0; cursor: pointer; }
+  [data-psx-desktop] .psx-pick:focus-within { outline: 2px solid #ff8094; outline-offset: 4px; border-radius: 4px; }
+  /* The conversation keeps its own frame. Here it gets the width of the page, and the box sits under the left column. */
+  [data-psx-desktop=research] .psx-body > main { max-width: calc(1280px + 2 * var(--psx-hpad)); padding: 30px var(--psx-hpad) 0; }
+  [data-psx-desktop=research] .psx-body > .dock-fade { left: 226px; background: none; pointer-events: none; }
+  [data-psx-desktop=research].psx-folded .psx-body > .dock-fade { left: 0; }
+  [data-psx-desktop=research] .dock-fade > div { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(325px, 1fr); column-gap: var(--psx-gap); max-width: calc(1280px + 2 * var(--psx-hpad)); padding: 0 var(--psx-hpad); }
+  [data-psx-desktop=research] .dock-fade > div > * { grid-column: 1; pointer-events: auto; }
+  [data-psx-desktop=research] .dock-fade > div > :first-child { margin-top: 26px; }
+  [data-psx-desktop=research] .dock-fade > div::before { content: ""; grid-column: 1; grid-row: 1 / span 3; margin: 0 -2px; background: linear-gradient(180deg, transparent, var(--psx-bg) 34px); }
+  [data-psx-desktop=research] .dock-fade > div > :nth-child(1) { grid-row: 1; }
+  [data-psx-desktop=research] .dock-fade > div > :nth-child(2) { grid-row: 2; }
+
+  @media (max-width: 1339px) {
+    [data-psx-desktop] .psx-long { display: none; }
+  }
+  @media (max-height: 860px) {
+    [data-psx-desktop] > .psx-rail { padding-top: 20px; }
+    [data-psx-desktop] .psx-brand { margin-bottom: 18px; }
+    [data-psx-desktop] .psx-label { margin: 15px 13px 5px; }
+    [data-psx-desktop] .psx-nav { min-height: 36px; margin-top: 1px; padding-block: 7px; }
+    [data-psx-desktop] > .psx-rail .psx-original { margin-top: 1px; }
+    [data-psx-desktop] .psx-foot { padding-top: 10px; }
+    [data-psx-desktop] .psx-profile { margin-top: 8px; padding-top: 14px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-psx-desktop] :is(.psx-nav, .psx-link, .psx-icon, .psx-recent > a) { transition: background-color .16s ease, color .16s ease; }
+  }
+}

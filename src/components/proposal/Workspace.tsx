@@ -24,6 +24,13 @@ import { RefreshLine } from "@/components/negotiation/RefreshLine";
 import type { Start } from "@/components/negotiation/useNegotiation";
 import { Assistant } from "./Assistant";
 import { LiveEstimateBar, LiveEstimatePanel } from "./LiveEstimate";
+import { ProposalTop } from "@/components/desktop/ProposalTop";
+import { nameOf } from "@/components/desktop/Frame";
+import { useDesktopLook } from "@/components/desktop/useDesktopLook";
+import type { DesktopSurface } from "@/components/desktop/eligibility";
+import { useFrame } from "@/lib/desktop/view";
+import { openQuestion } from "@/lib/quote/understood";
+import { useCustomerPdf } from "@/lib/useCustomerPdf";
 import { STEPS, type StepProps } from "./types";
 
 // IDs are persisted and linked in existing quotes. Display order may change independently.
@@ -40,9 +47,16 @@ export function Workspace() {
   const [step, setStep] = useState(() => known(params.get("step")) ?? -1);
   const [programIdx, setProgramIdx] = useState(0);
   const [assistant, setAssistant] = useState(false);
-  const [talking, setTalking] = useState<{ start?: Start } | null>(null);
+  const [talking, setTalking] = useState<{ start?: Start } | null>(() => (params.get("view") === "negotiate" ? {} : null));
+  const [handoff, setHandoff] = useState<StepProps["handoff"]>(() => (params.get("view") === "handoff" ? "sheet" : null));
+  // On a computer, four views of a proposal have the desktop look. Everything else here keeps the one it has.
+  const wide = useDesktopLook("review");
+  const at: DesktopSurface | null = talking ? "negotiate" : step === 7 ? (handoff ? "handoff" : "review") : step === 8 ? "profit" : null;
+  const desk = wide ? at : null;
+  // Made once for all four. In the other look the review makes its own.
+  const doc = useCustomerPdf(wide && step === 7 ? proposal : null, { width: 1240 });
   // The comparison works on the saved quote, so an edit still on its way to storage goes first.
-  const negotiate = (start?: Start) => void flush().then(() => setTalking({ start }));
+  const negotiate = (start?: Start) => (wide ? show("negotiate", { start }) : void flush().then(() => setTalking({ start })));
   const commit: StepProps["commit"] = async (run) => {
     await flush();
     const next = await run();
@@ -79,13 +93,65 @@ export function Workspace() {
     document.querySelector(".step-on")?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [step, !!proposal]);
 
+  /** Desktop: each view of the proposal is a page with its own address, so Back, Forward and a refresh work. */
+  const address = (s: number, view: DesktopSurface | null, push = true) => {
+    const u = new URL(window.location.href);
+    u.searchParams.set("step", String(s));
+    if (view === "negotiate" || view === "handoff") u.searchParams.set("view", view);
+    else u.searchParams.delete("view");
+    if (u.href !== window.location.href) window.history[push ? "pushState" : "replaceState"](null, "", u);
+  };
+  const show = (to: DesktopSurface | null, more: { start?: Start; sale?: boolean } = {}) =>
+    void flush().then(() => {
+      // A negotiation goes back to the step it was opened on.
+      const s = to === "profit" ? 8 : to === "review" || to === "handoff" ? 7 : step;
+      setTalking(to === "negotiate" ? { start: more.start } : null);
+      setHandoff(to === "handoff" ? (more.sale ? "sale" : "sheet") : null);
+      if (s !== step) {
+        dir.current = ORDER.indexOf(s) < pos ? "prev" : "next";
+        setStep(s);
+        update((d) => void (d.wizardStep = s));
+      }
+      address(s, to);
+      window.scrollTo({ top: 0 });
+    });
+  // Back and Forward change the address first. The view follows.
+  const [urlStep, urlView] = [known(params.get("step")), params.get("view")];
+  const followed = useRef(`${urlStep}|${urlView}`);
+  useEffect(() => {
+    const now = `${urlStep}|${urlView}`;
+    if (followed.current === now) return;
+    followed.current = now;
+    if (!wide || urlStep == null) return;
+    setStep(urlStep);
+    setTalking((t) => (urlView === "negotiate" ? (t ?? {}) : null));
+    setHandoff((h) => (urlView === "handoff" ? (h ?? "sheet") : null));
+  }, [wide, urlStep, urlView]);
+  // A window that is made wider or narrower keeps what is open, and the address says so.
+  useEffect(() => {
+    if (step >= 0 && (at === "negotiate" || at === "handoff")) address(step, wide ? at : null, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide]);
+  useFrame(!id || missing ? null : proposal || at ? at : undefined, proposal ? { id: proposal.id, name: nameOf(proposal), negotiable: !openQuestion(proposal)?.blocking } : null, show);
+
   const goStep = (n: number) => {
     const s = Math.max(0, Math.min(STEPS.length - 1, n));
+    // Leaving a desktop view adds a page to go back to.
+    if (desk) {
+      if (s === 7 || s === 8) return show(s === 7 ? "review" : "profit");
+      setTalking(null);
+      setHandoff(null);
+      setStep(s);
+      update((d) => void (d.wizardStep = s));
+      address(s, null);
+      return window.scrollTo({ top: 0 });
+    }
     dir.current = ORDER.indexOf(s) < pos ? "prev" : "next";
     setStep(s);
     update((d) => void (d.wizardStep = s));
     const u = new URL(window.location.href);
     u.searchParams.set("step", String(s));
+    u.searchParams.delete("view");
     router.replace(`/proposal${u.search}`, { scroll: false });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -107,47 +173,53 @@ export function Workspace() {
     );
 
   const pi = Math.min(programIdx, proposal.programs.length - 1);
-  const props: StepProps = { proposal, update, replace, pricing, programIdx: pi, setProgramIdx, goStep, negotiate, commit };
+  const props: StepProps = { proposal, update, replace, pricing, programIdx: pi, setProgramIdx, goStep, negotiate, commit, handoff, setHandoff: wide ? (v) => show(v ? "handoff" : "review", { sale: v === "sale" }) : setHandoff, desk: desk ? doc : null };
   const r = pricing[pi];
   const showEstimate = step >= 1 && step <= 5;
   const View = [StepCustomer, StepServices, StepConditions, StepEquipment, StepLabor, StepPricing, StepDocument, StepReview, StepProfitability][step];
 
+  const saved = rewriting ? `${AI} is updating the wording` : saveState === "saving" ? "Saving" : saveState === "error" ? "Not saved" : "Saved on this device";
+
   return (
     <>
-      <PageHeader
-        vtTarget
-        back="/library"
-        eyebrow={
-          <span className="flex items-center gap-2">
-            {["approved", "sent"].includes(proposal.status) && approvalState(proposal) === "superseded" ? <Badge tone="warn">Needs new approval</Badge> : <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>}
-            <span className="flex items-center gap-1 normal-case tracking-normal">
-              {rewriting || saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
-              {rewriting ? `${AI} is updating the wording` : saveState === "saving" ? "Saving" : saveState === "error" ? "Not saved" : "Saved on this device"}
+      {desk ? (
+        <ProposalTop p={proposal} at={desk} saving={rewriting || saveState === "saving" ? "busy" : saveState === "error" ? "failed" : "saved"} said={saved} AI={AI} onShow={show} onAsk={() => setAssistant(true)} steps={ORDER.map((id) => ({ id, label: STEPS[id] }))} step={step} onStep={goStep} />
+      ) : (
+        <PageHeader
+          vtTarget
+          back="/library"
+          eyebrow={
+            <span className="flex items-center gap-2">
+              {["approved", "sent"].includes(proposal.status) && approvalState(proposal) === "superseded" ? <Badge tone="warn">Needs new approval</Badge> : <Badge tone={STATUS_TONE[proposal.status]}>{STATUS_LABEL[proposal.status]}</Badge>}
+              <span className="flex items-center gap-1 normal-case tracking-normal">
+                {rewriting || saveState === "saving" ? <Spinner size={11} /> : saveState === "error" ? <CloudOff size={12} className="text-red" /> : justSaved ? <Check key={savedTick} size={12} className="save-pop text-ok" /> : <Cloud size={12} />}
+                {saved}
+              </span>
             </span>
-          </span>
-        }
-        title={proposal.customer.name || proposal.property.name || proposal.title}
-        actions={
-          <>
-            <Link href={`/compose?id=${proposal.id}`} className="btn-secondary btn-sm" aria-label="Open in the proposal engine chat">
-              <MessageSquare size={15} className="text-red" /> <span className="hidden sm:inline">Chat</span>
-            </Link>
-            <button className="btn-secondary btn-sm" onClick={() => setAssistant(true)} aria-label={`Ask ${AI}`}>
-              <Sparkles size={15} className="text-red" /> <span className="hidden sm:inline">Ask {AI}</span>
-            </button>
-          </>
-        }
-      >
-        <nav className="scrollbar-none px-safe mx-auto flex max-w-6xl gap-1 overflow-x-auto pb-2.5" aria-label="Proposal steps">
-          {ORDER.map((i, index) => (
-            <button key={i} aria-current={i === step ? "step" : undefined} onClick={() => goStep(i)} className={clsx("flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold transition", i === step ? "step-on bg-red text-white" : index < pos ? "text-ink2 hover:bg-surface2" : "text-ink3 hover:bg-surface2")}>
-              <span className={clsx("flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px]", i === step ? "bg-white/25" : "bg-surface3")}>{index < pos ? <Check size={11} /> : index + 1}</span>
-              {STEPS[i]}
-            </button>
-          ))}
-        </nav>
-      </PageHeader>
-      <Page className={showEstimate ? "!pb-56 lg:!pb-16" : ""}>
+          }
+          title={proposal.customer.name || proposal.property.name || proposal.title}
+          actions={
+            <>
+              <Link href={`/compose?id=${proposal.id}`} className="btn-secondary btn-sm" aria-label="Open in the proposal engine chat">
+                <MessageSquare size={15} className="text-red" /> <span className="hidden sm:inline">Chat</span>
+              </Link>
+              <button className="btn-secondary btn-sm" onClick={() => setAssistant(true)} aria-label={`Ask ${AI}`}>
+                <Sparkles size={15} className="text-red" /> <span className="hidden sm:inline">Ask {AI}</span>
+              </button>
+            </>
+          }
+        >
+          <nav className="scrollbar-none px-safe mx-auto flex max-w-6xl gap-1 overflow-x-auto pb-2.5" aria-label="Proposal steps">
+            {ORDER.map((i, index) => (
+              <button key={i} aria-current={i === step ? "step" : undefined} onClick={() => goStep(i)} className={clsx("flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold transition", i === step ? "step-on bg-red text-white" : index < pos ? "text-ink2 hover:bg-surface2" : "text-ink3 hover:bg-surface2")}>
+                <span className={clsx("flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px]", i === step ? "bg-white/25" : "bg-surface3")}>{index < pos ? <Check size={11} /> : index + 1}</span>
+                {STEPS[i]}
+              </button>
+            ))}
+          </nav>
+        </PageHeader>
+      )}
+      <Page className={desk ? `psx-main${desk === "negotiate" ? " hidden" : ""}` : showEstimate ? "!pb-56 lg:!pb-16" : ""}>
         <div className={clsx(showEstimate && "lg:grid lg:grid-cols-[1fr_320px] lg:gap-6")}>
           <div key={step} className={clsx("min-w-0", dir.current === "prev" ? "step-prev" : "step-next")}>
             {refreshed?.state === "failed" && !talking && (
@@ -156,16 +228,18 @@ export function Workspace() {
               </div>
             )}
             <View {...props} />
-            <div className="mt-8 flex justify-between gap-3">
-              <button className="btn-secondary" disabled={step === 0} onClick={() => goStep(ORDER[pos - 1])}>
-                <ChevronLeft size={18} /> {STEPS[ORDER[pos - 1]] ?? "Back"}
-              </button>
-              {pos < ORDER.length - 1 && (
-                <button className="btn-primary" onClick={() => goStep(ORDER[pos + 1])}>
-                  {STEPS[ORDER[pos + 1]]} <ChevronRight size={18} />
+            {desk !== "handoff" && (
+              <div className="mt-8 flex justify-between gap-3">
+                <button className="btn-secondary" disabled={step === 0} onClick={() => goStep(ORDER[pos - 1])}>
+                  <ChevronLeft size={18} /> {STEPS[ORDER[pos - 1]] ?? "Back"}
                 </button>
-              )}
-            </div>
+                {pos < ORDER.length - 1 && (
+                  <button className="btn-primary" onClick={() => goStep(ORDER[pos + 1])}>
+                    {STEPS[ORDER[pos + 1]]} <ChevronRight size={18} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {showEstimate && r && (
             <aside className="hidden lg:block">
@@ -179,21 +253,24 @@ export function Workspace() {
           )}
         </div>
       </Page>
-      {showEstimate && r && <LiveEstimateBar r={r} program={proposal.programs[pi]} onProfit={() => goStep(8)} />}
+      {showEstimate && r && !desk && <LiveEstimateBar r={r} program={proposal.programs[pi]} onProfit={() => goStep(8)} />}
       <Assistant open={assistant} onClose={() => setAssistant(false)} {...props} />
       {talking && (
         <NegotiationSheet
           proposal={proposal}
           start={talking.start}
-          onClose={() => setTalking(null)}
+          desk={desk === "negotiate"}
+          onClose={() => (wide ? show(null) : setTalking(null))}
           onStored={adopt}
           onWorksheet={
-            step === 8
-              ? undefined
-              : () => {
-                  setTalking(null);
-                  goStep(8);
-                }
+            desk
+              ? () => show("profit")
+              : step === 8
+                ? undefined
+                : () => {
+                    setTalking(null);
+                    goStep(8);
+                  }
           }
           onBeforeStore={flush}
         />

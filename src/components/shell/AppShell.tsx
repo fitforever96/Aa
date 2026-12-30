@@ -14,6 +14,10 @@ import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
 import { ResidentialIcon } from "../residential/ResidentialIcon";
 import { BUILD_ID } from "@/lib/build";
+import { Rail } from "../desktop/Rail";
+import { useDesktopLook } from "../desktop/useDesktopLook";
+import type { DesktopSurface } from "../desktop/eligibility";
+import { useFolded, useFrameState } from "@/lib/desktop/view";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
@@ -39,6 +43,13 @@ function active(path: string, href: string) {
   return path.startsWith(href);
 }
 
+/** One entry of the side navigation. */
+const sideLink = (n: (typeof NAV)[number], path: string) => (
+  <Link key={n.href} href={n.href} className={clsx("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition", active(path, n.href) ? "bg-surface2 text-ink" : "text-ink2 hover:bg-surface2/60 hover:text-ink")}>
+    <n.icon size={18} className={active(path, n.href) ? "text-red" : ""} /> {n.label}
+  </Link>
+);
+
 export function AppShell({ children }: { children: ReactNode }) {
   const AI = useAI().name;
   const path = usePathname() || "/";
@@ -50,6 +61,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const prevPath = useRef(path);
   const poppedBack = useRef(false);
   const [dir, setDir] = useState<"forward" | "back" | "same">("same");
+  // Six Commercial screens have their own desktop frame. Every other address, Residential above all, keeps this one.
+  const frame = useFrameState();
+  const folded = useFolded();
+  const lastSurface = useRef<DesktopSurface | null>(null);
+  // While a proposal opens, the frame stays the way it was until the proposal says what it shows.
+  const surface = path === "/" ? "dashboard" : path === "/intel" ? "research" : path !== "/proposal" ? null : frame?.at === undefined ? lastSurface.current : frame.at;
+  lastSurface.current = surface;
+  const desk = useDesktopLook(surface) ? surface : null;
 
   useEffect(() => {
     const onPop = () => (poppedBack.current = true);
@@ -115,31 +134,40 @@ export function AppShell({ children }: { children: ReactNode }) {
       <UpdateBanner />
       {/* Faint HUD grid behind every screen. */}
       <div className="hud-backdrop pointer-events-none fixed inset-0 -z-10" aria-hidden />
-      <div className={clsx("lg:pl-[232px]", entered && "app-enter")}>
-        <aside className="pt-safe fixed inset-y-0 left-0 z-40 hidden w-[232px] flex-col border-r hairline bg-surface/60 px-3 pb-4 backdrop-blur-xl lg:flex">
-          <div className="px-3 pb-6 pt-6">
-            <Wordmark size={28} />
-            <div className="mt-1 text-[11px] font-semibold uppercase tracking-[0.28em] text-ink3">Proposal Studio</div>
-          </div>
-          <Link href="/compose" className="btn-primary mb-4 w-full">
-            <Plus size={18} /> New Proposal
-          </Link>
-          <nav className="flex flex-col gap-0.5">
-            {NAV.filter((n) => !n.primary).map((n) => (
-              <Link key={n.href} href={n.href} className={clsx("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition", active(path, n.href) ? "bg-surface2 text-ink" : "text-ink2 hover:bg-surface2/60 hover:text-ink")}>
-                <n.icon size={18} className={active(path, n.href) ? "text-red" : ""} /> {n.label}
-              </Link>
-            ))}
-            <Link href="/settings" className={clsx("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition", path.startsWith("/settings") ? "bg-surface2 text-ink" : "text-ink2 hover:bg-surface2/60 hover:text-ink")}>
-              <Cog size={18} className={path.startsWith("/settings") ? "text-red" : ""} /> Settings
+      <div className={clsx(desk ? "psx-shell" : "lg:pl-[232px]", desk && folded && "psx-folded", entered && "app-enter")} {...(desk ? { "data-psx-desktop": desk } : {})}>
+        {desk ? (
+          <Rail
+            at={desk}
+            frame={frame}
+            residential={sideLink(
+              NAV.find((n) => n.href === "/residential")!,
+              path,
+            )}
+            name={settings?.profile.name ?? ""}
+            title={settings?.profile.title ?? ""}
+          />
+        ) : (
+          <aside className="pt-safe fixed inset-y-0 left-0 z-40 hidden w-[232px] flex-col border-r hairline bg-surface/60 px-3 pb-4 backdrop-blur-xl lg:flex">
+            <div className="px-3 pb-6 pt-6">
+              <Wordmark size={28} />
+              <div className="mt-1 text-[11px] font-semibold uppercase tracking-[0.28em] text-ink3">Proposal Studio</div>
+            </div>
+            <Link href="/compose" className="btn-primary mb-4 w-full">
+              <Plus size={18} /> New Proposal
             </Link>
-          </nav>
-          <div className="mt-auto px-3 text-[12px] leading-snug text-ink3">
-            {settings?.profile.name}
-            <br />
-            {settings?.profile.title}
-          </div>
-        </aside>
+            <nav className="flex flex-col gap-0.5">
+              {NAV.filter((n) => !n.primary).map((n) => sideLink(n, path))}
+              <Link href="/settings" className={clsx("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition", path.startsWith("/settings") ? "bg-surface2 text-ink" : "text-ink2 hover:bg-surface2/60 hover:text-ink")}>
+                <Cog size={18} className={path.startsWith("/settings") ? "text-red" : ""} /> Settings
+              </Link>
+            </nav>
+            <div className="mt-auto px-3 text-[12px] leading-snug text-ink3">
+              {settings?.profile.name}
+              <br />
+              {settings?.profile.title}
+            </div>
+          </aside>
+        )}
         {!online && (
           <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
             <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
@@ -148,7 +176,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
         {ready ? (
-          <div key={path} className={dir === "forward" ? "page-forward" : dir === "back" ? "page-back" : "page-enter"}>
+          <div key={path} className={clsx(dir === "forward" ? "page-forward" : dir === "back" ? "page-back" : "page-enter", desk && "psx-body")}>
             {children}
           </div>
         ) : null}

@@ -1,6 +1,7 @@
 import type { Proposal, ServiceProgram } from "@/lib/types";
 import type { ProgramPricingResult } from "@/lib/engine/pricing";
 import type { Start } from "@/components/negotiation/useNegotiation";
+import type { CustomerPdf } from "@/lib/useCustomerPdf";
 
 export type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
 
@@ -16,6 +17,11 @@ export interface StepProps {
   commit: Commit;
   /** Opens the Negotiation Assistant over the current step. */
   negotiate: (start?: Start) => void;
+  /** The operations handoff, over or instead of the review. */
+  handoff: "sheet" | "sale" | null;
+  setHandoff: (v: "sheet" | "sale" | null) => void;
+  /** The desktop look, and the PDF its screens share so that it is made once. */
+  desk?: CustomerPdf | null;
 }
 
 export function prog(p: Proposal, i: number): ServiceProgram {

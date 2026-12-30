@@ -41,7 +41,7 @@ export function ClaudeProblem({ f, onRetry, instead, onInstead, note }: { f: Fau
 }
 
 /** Three ways to say what was asked: the customer's own message, a discount, or a change in the rep's words. */
-export function RequestForm({ p, n }: { p: Proposal; n: Negotiation }) {
+export function RequestForm({ p, n, bare }: { p: Proposal; n: Negotiation; /** The page says what this is for in its own place. */ bare?: boolean }) {
   const AI = useAI().name;
   const t = n.talk!;
   const all = pricesOf(p);
@@ -49,7 +49,7 @@ export function RequestForm({ p, n }: { p: Proposal; n: Negotiation }) {
   const way = (v: Way) => n.update((x) => void (x.way = v));
   return (
     <div className="space-y-4">
-      <p className="text-[14px] leading-relaxed text-ink2">See what each answer costs before you give one. Nothing here changes the proposal until you apply it.</p>
+      {!bare && <p className="text-[14px] leading-relaxed text-ink2">See what each answer costs before you give one. Nothing here changes the proposal until you apply it.</p>}
       <Card className="space-y-4">
         <Segmented value={t.way} onChange={way} options={[{ value: "message", label: "Message" }, { value: "discount", label: "Discount" }, { value: "change", label: "Describe" }]} />
         {t.way === "message" && <TextArea label="What did the customer write?" rows={5} value={t.message} onChange={(v) => n.update((x) => void (x.message = v))} placeholder="Paste their message here." />}

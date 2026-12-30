@@ -338,6 +338,31 @@ Object.assign(SCENARIOS, {
       { id: "Q5", name: "Delete", document: false, intel: "remove" },
     ],
   },
+  // The figures of the approved design, so the finished screens can be held against it.
+  R: {
+    claudeOnly: true,
+    title: "The desktop screens: from notes on the Dashboard to the branch handoff",
+    device: "desktop",
+    turns: [
+      {
+        id: "R1", name: "Notes on the Dashboard", expect: "R", names: PLAIN, desk: "start",
+        notes: "Proposal for Alder Creek Distribution, a distribution warehouse in Toledo, Ohio, for the warehouse manager. I saw daylight under the door at Dock 4. They reported two damaged cartons after overnight deliveries. The cause isn't confirmed. Service the 80 existing exterior bait stations twice a month, 40 at the first visit and the other 40 at the second. $600 per visit, no setup fee, 12 months.",
+      },
+      { id: "R2", name: "The Dashboard afterwards", document: false, desk: "home", customer: "Alder Creek Distribution", row: ["Alder Creek Distribution", "$600", "per visit", "Draft"] },
+      { id: "R3", name: "Proposal review", document: false, desk: "review" },
+      { id: "R4", name: "Profitability", document: false, desk: "profit", costs: { wage: 40, fixed: 74, each: 2, supplies: 60, sales: 15, travel: 45 }, shows: ["$14,400", "$2,464", "$1,440", "$1,080", "$2,160", "$7,144", "$7,256", "50.39%", "40 exterior bait stations at each visit"] },
+      {
+        id: "R5", name: "Negotiation", document: false, asksClaude: true, desk: "negotiate", message: "Can you check all 80 stations both times for the same $600 per service?",
+        asked: ["80 stations both times", "\u2212$1,280", "50.39%", "41.5%", "+32 h", "$5,976", "Price held", "40 original", "40 additional"], marks: [40, 40], price: "$600", hold: "Price 80 to keep margin", kept: ["50.39%", "+32 h"],
+      },
+      { id: "R6", name: "Back, Forward and a refresh", document: false, desk: "history" },
+      { id: "R7", name: "The window changes while typing", document: false, desk: "resize", add: "insect.jpg" },
+      { id: "R8", name: "Operations handoff", document: false, desk: "handoff", contact: "Lee Sample, receiving desk", shows: ["Monthly rotation", "80 of 80 stations", "Covered once per month", "Meet the site contact", "Confirm before scheduling"] },
+      { id: "R9", name: "Pest Intelligence", document: false, asksClaude: true, desk: "research", customer: "Alder Creek", observed: /daylight/i, reported: /carton/i },
+      { id: "R10", name: "A sentence from the field goes into the proposal", expect: "R", names: PLAIN, keepsFacts: true, changesText: true, say: "Add one sentence: we will compare our Dock 4 inspection records with their receiving log and go over it together after 60 days." },
+      { id: "R11", name: "Every other screen", document: false, desk: "apart" },
+    ],
+  },
   M: {
     claudeOnly: true,
     title: "A city bid with a required order and an alternate",
@@ -357,6 +382,7 @@ const PRODUCTION = { customer: "Willow Bend Foods", pages: [2, 6], squareFeet: f
 
 /** What must be true of the saved job and the finished PDF. Amounts are in cents. */
 export const EXPECT = {
+  R: { pages: [1, 4], customer: "Alder Creek Distribution", amounts: [60000], recurring: 60000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 80, perVisit: 40, existing: true }, rotation: [40, 80], strip: "80 existing stations · 40 per visit · 2 visits a month · $600 per visit · No setup fee", concern: /dock 4/i, ...NONE, once: false },
   G: { pages: [1, 4], amounts: [20500, 90000], charges: { recurring: ["$205 per visit"], once: [90000] }, schedules: ["twice_monthly"], counts: { interior: 16, exterior: 20 }, frequency: "twice_monthly", squareFeet: false, totals: false, concern: /receiving/i, duties: [/visit log/i], once: false },
   H: { pages: [1, 4], amounts: [39000], recurring: 39000, unit: "visit", frequency: "twice_monthly", devices: { total: 104, perVisit: 52, existing: true }, rotation: [52, 104], ...NONE, once: false },
   I: { pages: [1, 4], amounts: [14500], charges: { recurring: ["$145 per visit"] }, schedules: ["weekly", "monthly"], anyPrograms: true, squareFeet: false, duties: [/\bwebs?\b/i, /visit log/i], never: [/\$\d+[^.]{0,20}per month/i], once: false },
