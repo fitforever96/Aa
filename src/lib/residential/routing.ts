@@ -9,6 +9,8 @@ const revisionNoun =
 const commands =
   /^(?:change|correct|correction|edit|update|keep|remove|add|revise|rewrite|resend|repeat|lock|unlock|vendor|final|same|replace|delete|include|exclude|switch|instead|reword|leave|undo|make it|price|cost|approved price|wording|actually|also|only|turn this|that should be|use the same)\b/i;
 const formats = /\b(?:FCB|CB|code\s*block|RAC(?:\s*(?:12|24|36|48|60))?)\b/i;
+const smallTalk =
+  /^(?:hi|hey|hello|thanks|thank you|thx|ok(?:ay)?|great|perfect|nice|got it|never ?mind|good (?:morning|afternoon|evening))\b[\s!.,]*$/i;
 const question =
   /^(?:what|when|where|why|how|does|do|which|explain|who|can|could|would|should|may|is|are|will|did|tell me about|help me understand)\b/i;
 const request =
@@ -73,6 +75,7 @@ export function classify(text: string, previous?: Kind): Kind {
     )
   )
     return "forms";
+  if (smallTalk.test(t)) return "general";
   if (question.test(t) && !request.test(t)) return "general";
   if (
     /^(?:release[ -](?:files?|notes?)|inspector guide|help|instructions|show (?:the )?release files?)\b/i.test(

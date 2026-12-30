@@ -2,6 +2,7 @@ import { revisionErrors, workOrderErrors } from "./revisions.ts";
 import { classify, isFresh, bareNew, isIntake, intakeText, allowsSeparate } from "./routing.ts";
 export { classify, isFresh, bareNew } from "./routing.ts";
 import { review } from "./guard.ts";
+import { askClaude, Stop } from "./claude.ts";
 export type Pair = { master: string; builder: string };
 export type Kind = "proposal" | "workOrder" | "bms" | "forms" | "general";
 export type Entry = { role: "user" | "assistant"; content: string };
@@ -28,6 +29,63 @@ export function prompt(pair: Pair, kind: Kind | "auto", messages: Entry[]) {
     (messages.length === 1 ? " No previous residential job is in scope." : "")
   );
 }
+/** Everything a job needs to go on later. It is kept on this device only. */
+export type Saved = {
+  priceLocked: boolean;
+  history: Entry[];
+  lastProposal: string;
+  lastKind?: Kind;
+  intake: string;
+};
+export type Reply = {
+  raw: string;
+  actual: Kind;
+  checked: { errors: string[]; warnings: string[] };
+  question: boolean;
+  fresh: boolean;
+  model: string;
+  usage: { input: number; output: number };
+};
+/** A request on its way, with all that is needed to check the answer, also a repaired one. */
+type Attempt = {
+  text: string;
+  said: string;
+  confirmed: boolean;
+  target: Kind | "auto";
+  kind: Kind;
+  fresh: boolean;
+  alone: boolean;
+  messages: Entry[];
+  raw?: string;
+  errors?: string[];
+};
+
+const fenced = (raw: string) => raw.includes("```");
+/** One focused question instead of a document, as Master 1 allows when a conflict can't be shown with a placeholder. */
+const asks = (raw: string) =>
+  !fenced(raw) &&
+  raw.trim().endsWith("?") &&
+  raw.length <= 700 &&
+  !/^[♦•]/mu.test(raw);
+/** What the answer is, whatever was expected: a correction after BMS comments is BMS comments again. */
+function shapeOf(raw: string, expected: Kind): Kind {
+  if (/^```\r?\nWORK ORDER\b/i.test(raw)) return "workOrder";
+  if (/^♦/m.test(raw)) return "proposal";
+  if (/\nContact [^\n]+ at [^\n]+\r?\n```$/i.test(raw)) return "bms";
+  if (!fenced(raw) && /^\s*[•*-][^\n]*\b(?:(?:AG|FM) ?\d{4}|\d{6})\b/im.test(raw))
+    return "forms";
+  return expected;
+}
+const prices = (s: string) =>
+  s
+    .split(/^RAC Financing\b/m)[0]
+    .match(/\$[\d,]+(?:\.\d+)?/g)
+    ?.map((t) => t.replaceAll(",", "")) || [];
+/** Master 12: repair only the failing fields and the values that depend on them, then recheck the complete output. */
+const repairRequest = (errors: string[]) =>
+  "The app checked your last reply and did not accept it. Repair only the points below and the values that depend on them. Keep everything else exactly as it was. Return the complete output again in its required format, with nothing before or after it. If a point cannot be settled from the job, use the placeholder or the one focused question the documents allow.\n" +
+  errors.map((e) => "- " + e).join("\n");
+
 export class Residential {
   private priceLocked = false;
   private history: Entry[] = [];
@@ -37,211 +95,233 @@ export class Residential {
   private generation = 0;
   private active?: AbortController;
   private pending = false;
+  private attempt?: Attempt;
   reset() {
     ++this.generation;
     this.active?.abort();
     this.active = undefined;
     this.pending = false;
+    this.attempt = undefined;
     this.priceLocked = false;
     this.history = [];
     this.lastProposal = "";
     this.lastKind = undefined;
     this.intake = "";
   }
+  /** Stops the request on its way. The job stays as it was. */
+  stop() {
+    this.active?.abort();
+  }
+  save(): Saved {
+    return {
+      priceLocked: this.priceLocked,
+      history: [...this.history],
+      lastProposal: this.lastProposal,
+      lastKind: this.lastKind,
+      intake: this.intake,
+    };
+  }
+  open(saved: Partial<Saved>) {
+    this.reset();
+    this.priceLocked = saved.priceLocked ?? false;
+    this.history = [...(saved.history ?? [])];
+    this.lastProposal = saved.lastProposal ?? "";
+    this.lastKind = saved.lastKind;
+    this.intake = saved.intake ?? "";
+  }
   get hasJob() {
     return this.history.length > 0;
+  }
+  /** An answer to Claude's own question is read together with the request it was about. */
+  private context(text: string): { said: string; confirmed: boolean } {
+    let i = this.history.length - 1;
+    const before: string[] = [];
+    while (
+      i > 0 &&
+      this.history[i].role === "assistant" &&
+      asks(this.history[i].content)
+    ) {
+      before.unshift(this.history[i - 1].content);
+      i -= 2;
+    }
+    if (!before.length) return { said: text, confirmed: false };
+    return {
+      said: [...before, text].join(" "),
+      confirmed:
+        /^\s*(?:yes|yep|yeah|correct|confirm(?:ed)?|approved?|go ahead|do it|sure|ok(?:ay)?|please do|right)\b/i.test(
+          text,
+        ),
+    };
   }
   async send(
     text: string,
     target: Kind | "auto",
     sources: Pair,
     credentials: ModelOptions,
-  ) {
+    onText?: (chars: number) => void,
+  ): Promise<Reply> {
     if (!text.trim() || this.pending)
-      throw Error("Complete one request at a time.");
+      throw new Stop("input", "Complete one request at a time.");
     if (
       !credentials.key.trim() ||
       !/^claude-[a-z0-9.-]+$/.test(credentials.model)
     )
-      throw Error("Check Claude settings.");
+      throw new Stop("key", "Check Claude settings.");
     const fresh = isFresh(text),
       alone = bareNew(text);
     if (alone && !this.intake)
-      throw Error(
+      throw new Stop(
+        "input",
         "What are the verified findings and requested services for the new job?",
       );
     const mode = classify(text, fresh ? undefined : this.lastKind);
     const user = alone ? (mode==="proposal" ? "NEW. " : "NEW. "+(mode==="workOrder"?"WORK ORDER":mode.toUpperCase())+". ") + this.intake : text;
-    const kind =
-      target === "auto"
-        ? mode
-        : target;
-    const seq = this.generation;
     const messages: Entry[] = [
       ...(fresh ? [] : this.history),
       { role: "user", content: user },
     ];
     if (JSON.stringify(messages).length > 115000)
-      throw Error(
-        "This job is too long for this pilot. Check the last draft and start a fresh intake. Nothing was sent.",
+      throw new Stop(
+        "input",
+        "This job is too long to go on. Check the last draft and start a fresh intake. Nothing was sent.",
       );
+    const { said, confirmed } = fresh
+      ? { said: text, confirmed: false }
+      : this.context(text);
+    this.attempt = {
+      text,
+      said,
+      confirmed,
+      target,
+      kind: target === "auto" ? mode : target,
+      fresh,
+      alone,
+      messages,
+    };
+    return this.answer(this.attempt, messages, sources, credentials, onText);
+  }
+  /** The last reply did not pass. Claude repairs the points that failed, and the whole reply is checked again. */
+  async repair(
+    sources: Pair,
+    credentials: ModelOptions,
+    onText?: (chars: number) => void,
+  ): Promise<Reply> {
+    const a = this.attempt;
+    if (this.pending) throw new Stop("input", "Complete one request at a time.");
+    if (!a?.raw || !a.errors?.length)
+      throw new Stop("input", "There is nothing to repair.");
+    return this.answer(
+      a,
+      [
+        ...a.messages,
+        { role: "assistant", content: a.raw },
+        { role: "user", content: repairRequest(a.errors) },
+      ],
+      sources,
+      credentials,
+      onText,
+    );
+  }
+  private async answer(
+    a: Attempt,
+    messages: Entry[],
+    sources: Pair,
+    credentials: ModelOptions,
+    onText?: (chars: number) => void,
+  ): Promise<Reply> {
+    const seq = this.generation;
     const ctl = new AbortController();
     this.active = ctl;
     this.pending = true;
-    const timer = setTimeout(() => ctl.abort(), 120000);
     try {
-      let res: Response;
-      try {
-        res = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          credentials: "omit",
-          mode: "cors",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-          cache: "no-store",
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key": credentials.key,
-            "anthropic-version": "2023-06-01",
-            "anthropic-dangerous-direct-browser-access": "true",
-          },
-          body: JSON.stringify({
-            model: credentials.model,
-            max_tokens: 8192,
-            system: prompt(sources, target, messages),
-            messages,
-          }),
-          signal: ctl.signal,
-        });
-      } catch {
-        throw Error(
-          ctl.signal.aborted
-            ? "Request stopped. Your previous draft is unchanged."
-            : "Claude could not be reached. Check network and browser access. No automatic retry.",
-        );
-      }
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403)
-          throw Error(
-            "Claude rejected the key or account permissions. Check settings.",
-          );
-        if (res.status === 429)
-          throw Error("Claude rate limit reached. Wait before trying again.");
-        if (res.status === 404 || res.status === 400)
-          throw Error(
-            "Claude did not accept the model or request. Confirm the model ID and account access.",
-          );
-        throw Error(
-          "Claude returned HTTP " +
-            res.status +
-            ". No draft was saved or retried.",
-        );
-      }
-      const body = await res.json().catch(() => null);
-      if (
-        seq !== this.generation ||
-        ctl.signal.aborted ||
-        body?.stop_reason !== "end_turn" ||
-        !Array.isArray(body?.content)
-      )
-        throw Error(
+      const said = await askClaude(
+        {
+          key: credentials.key,
+          model: credentials.model,
+          system: prompt(sources, a.target, messages),
+          messages,
+        },
+        ctl,
+        onText,
+      );
+      if (seq !== this.generation || ctl.signal.aborted)
+        throw new Stop(
+          "stopped",
           "Claude did not finish a complete response. The prior job is unchanged.",
         );
-      const blocks = body.content.filter(
-        (b: { type: string }) => b.type === "text",
-      );
-      if (
-        blocks.length !== 1 ||
-        typeof blocks[0]?.text !== "string" ||
-        !blocks[0].text.trim()
-      )
-        throw Error(
-          "Expected one complete text response. The previous job is unchanged.",
-        );
-      const raw: string = blocks[0].text;
-      const actual: Kind =
-        target !== "auto"
-          ? target
-          : /^```\r?\nWORK ORDER\b/i.test(raw)
-            ? "workOrder"
-            : /^♦/m.test(raw)
-              ? "proposal"
-              : kind;
-      const blocksRequested=actual==="proposal" && allowsSeparate(text);
-      const pieces=blocksRequested ? raw.split(/(?<=\n```)\r?\n(?:[ \t]*\r?\n)*(?=```\r?\n)/) : [raw];
-      const checks=pieces.map(p=>review(actual,p,(fresh||pieces.length>1)?undefined:this.lastProposal||undefined));
-      const checked={errors:checks.flatMap(c=>c.errors),warnings:checks.flatMap(c=>c.warnings)};
-      if(blocksRequested && pieces.length<2 && raw.includes("```"))checked.errors.push("Separate proposals were requested. Check that every requested proposal is present.");
-      const question =
-        !raw.includes("```") &&
-        raw.trim().endsWith("?") &&
-        !["forms", "general"].includes(actual);
-      if (!question && actual === "bms") {
-        const contact = sources.builder.match(
-          /^Closing contact line: (.+)$/m,
-        )?.[1];
-        const lines = raw.split(/\r?\n/);
-        if (
-          !contact ||
-          lines.at(-2) !== contact ||
-          lines.filter((line) => line === contact).length !== 1
-        )
-          checked.errors.push(
-            "The closing contact does not match the verified Builder.",
-          );
-      }
-      if (
-        !question &&
-        actual === "proposal" &&
-        !fresh &&
-        this.lastProposal &&
-        /keep (?:the )?(?:approved )?price unchanged|same price|do not (?:change|alter) (?:the )?price|wording only/i.test(
-          text,
-        )
-      ) {
-        const prices = (s: string) =>
-          s.match(/\$[\d,]+(?:\.\d+)?/g)?.map((t) => t.replaceAll(",", "")) ||
-          [];
-        if (
-          JSON.stringify(prices(raw)) !==
-          JSON.stringify(prices(this.lastProposal))
-        )
-          checked.errors.push(
-            "The dollar figures changed despite the requested price hold.",
-          );
-      }
-      const unlock=/\bUNLOCK(?: PRICE)?\b/i.test(text);
-      const hold=(this.priceLocked && !fresh && !unlock) || /\bLOCK PRICE\b/i.test(text);
-      if (!fresh && !question && this.lastProposal){
-        if(actual==="proposal" && pieces.length===1) checked.errors.push(...revisionErrors(this.lastProposal,raw,text,sources.builder,hold));
-        if(actual==="workOrder") checked.errors.push(...workOrderErrors(this.lastProposal,raw,text));
-      }
-      if (!checked.errors.length) {
-        this.priceLocked=hold;
-        const nextIntake=alone?this.intake:isIntake(text)?intakeText(text):fresh?"":this.intake;
-        if (fresh) {
-          this.lastProposal = "";
-          this.lastKind = undefined;
-        }
-        this.intake = nextIntake;
-        this.history = [...messages, { role: "assistant", content: raw }];
-        if (!question && actual === "proposal") this.lastProposal = raw;
-        if (actual !== "general") this.lastKind = actual;
-      }
-      return {
-        raw,
-        actual,
-        checked,
-        question,
-        fresh,
-        model: String(body.model || credentials.model),
-      };
+      const reply = this.check(a, said.text, sources);
+      a.raw = said.text;
+      a.errors = reply.checked.errors;
+      if (!reply.checked.errors.length) this.accept(a, reply);
+      return { ...reply, fresh: a.fresh, model: said.model, usage: said.usage };
     } finally {
-      clearTimeout(timer);
       if (seq === this.generation) {
         this.active = undefined;
         this.pending = false;
       }
     }
   }
+  /** Every check a reply has to pass before it becomes part of the job. */
+  private check(a: Attempt, raw: string, sources: Pair) {
+    const { text, said, fresh } = a;
+    const actual: Kind = a.target !== "auto" ? a.target : shapeOf(raw, a.kind);
+    const question = asks(raw) && !["forms", "general"].includes(actual);
+    if (question)
+      return { raw, actual, question, checked: { errors: [], warnings: [] } };
+    const blocksRequested=actual==="proposal" && allowsSeparate(text);
+    const pieces=blocksRequested ? raw.split(/(?<=\n```)\r?\n(?:[ \t]*\r?\n)*(?=```\r?\n)/) : [raw];
+    const checks=pieces.map(p=>review(actual,p,(fresh||pieces.length>1)?undefined:this.lastProposal||undefined));
+    const checked={errors:checks.flatMap(c=>c.errors),warnings:checks.flatMap(c=>c.warnings)};
+    if(blocksRequested && pieces.length<2 && raw.includes("```"))checked.errors.push("Separate proposals were requested. Check that every requested proposal is present.");
+    if (actual === "bms") {
+      const contact = sources.builder.match(
+        /^Closing contact line: (.+)$/m,
+      )?.[1];
+      const lines = raw.split(/\r?\n/);
+      if (
+        !contact ||
+        lines.at(-2) !== contact ||
+        lines.filter((line) => line === contact).length !== 1
+      )
+        checked.errors.push(
+          "The closing contact does not match the verified Builder.",
+        );
+    }
+    if (
+      actual === "proposal" &&
+      !fresh &&
+      this.lastProposal &&
+      /keep (?:the )?(?:approved )?price unchanged|same price|do not (?:change|alter) (?:the )?price|wording only/i.test(
+        said,
+      ) &&
+      JSON.stringify(prices(raw)) !== JSON.stringify(prices(this.lastProposal))
+    )
+      checked.errors.push(
+        "The dollar figures changed despite the requested price hold.",
+      );
+    // A lock holds from the reply after it was set, until it is lifted or the change is confirmed.
+    const hold = this.priceLocked && !a.confirmed && !unlocks(said);
+    if (!fresh && this.lastProposal){
+      if(actual==="proposal" && pieces.length===1) checked.errors.push(...revisionErrors(this.lastProposal,raw,said,sources.builder,hold));
+      if(actual==="workOrder") checked.errors.push(...workOrderErrors(this.lastProposal,raw,said));
+    }
+    checked.errors = [...new Set(checked.errors)];
+    return { raw, actual, question, checked };
+  }
+  private accept(a: Attempt, r: { raw: string; actual: Kind; question: boolean }) {
+    this.priceLocked =
+      (this.priceLocked && !a.fresh && !unlocks(a.text)) ||
+      /\bLOCK PRICE\b/i.test(a.text);
+    const nextIntake=a.alone?this.intake:isIntake(a.text)?intakeText(a.text):a.fresh?"":this.intake;
+    if (a.fresh) {
+      this.lastProposal = "";
+      this.lastKind = undefined;
+    }
+    this.intake = nextIntake;
+    this.history = [...a.messages, { role: "assistant", content: r.raw }];
+    if (!r.question && r.actual === "proposal") this.lastProposal = r.raw;
+    if (r.actual !== "general") this.lastKind = r.actual;
+    this.attempt = undefined;
+  }
 }
+const unlocks = (text: string) => /\bUNLOCK(?: PRICE)?\b/i.test(text);

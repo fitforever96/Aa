@@ -84,6 +84,56 @@ function permitsPriceChange(
   });
 }
 
+/** The services a request names. A combined code also counts when every part of it is named: "EX and SAN". */
+const mentions = (s: Service, text: string) =>
+  targets(s).test(text) ||
+  (s.code.includes("/") &&
+    s.code
+      .split("/")
+      .every((c) =>
+        new RegExp("(?:^|[^\\w])" + escape(c.trim()) + "(?=$|[^\\w])", "i").test(
+          text,
+        ),
+      ));
+
+/**
+ * Master 2 and 6: a corrected measurement changes the prices that are calculated from it. Fumigation and localized
+ * termite prices go by M, others by LF or square feet. "The house is 42 M, not 38" is such a correction.
+ */
+const measurement =
+  /\d\s*(?:M|LF|SQ\.?\s*FT|CU\.?\s*FT|feet|sqft|linear feet|square feet|cubic feet)\b/i;
+const correction =
+  /\b(?:recalculate|reprice|recompute|correct(?:ed|ion)?|change[ds]?|update[ds]?|adjust|should be|actually|instead|not|measure[ds]?|measurements?|footage|make it)\b|^\W*\d[\d,.]*\s*[a-z. ]{1,14}$/i;
+const resized = (user: string) =>
+  measurement.test(user) && correction.test(user) && !holdsPrice.test(user);
+const holdsPrice =
+  /\b(?:keep|same|unchanged|hold)\b[^.;\n]*\bprices?\b|\bprices?\b[^.;\n]*\b(?:unchanged|the same|as (?:it|they) (?:is|are))\b/i;
+
+/** Master 6: a discount or an increase is applied when the inspector asks for it. The new price has to match it. */
+function adjusted(s: Service, next: Service, user: string): boolean {
+  const before = Number(money(s.price)),
+    after = Number(money(next.price));
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return false;
+  const down = /\b(?:off|discount(?:ed)?|reduce[ds]?|lower(?:ed)?|knock|deduct|less|subtract)\b/i.test(user),
+    up = /\b(?:increase[ds]?|raise[ds]?|bump|add|plus|more)\b/i.test(user);
+  if (!down && !up) return false;
+  const percent = user.match(/(\d+(?:\.\d+)?)\s*(?:%|percent\b)/i);
+  if (percent) {
+    const exact = before * (1 + ((down ? -1 : 1) * Number(percent[1])) / 100);
+    return down === after < before && Math.abs(after - exact) < 100;
+  }
+  return [...user.matchAll(/\$\s*([\d,]+(?:\.\d+)?)/g)].some(
+    (m) =>
+      Math.abs(
+        before + (down ? -1 : 1) * Number(m[1].replaceAll(",", "")) - after,
+      ) < 0.005,
+  );
+}
+
+/** "Change EX to EX/OT", "they want AR instead": one service takes the place of another. */
+const replaces =
+  /\b(?:change|switch|convert|upgrade|downgrade|turn|make|move|use|go with|wants?|prefers?|instead|rather|replace|swap|combine|split|bundle)\b/i;
+
 const door = /\b(?:crawl[ -]?space\s+)?access door\b/i;
 function checkDoor(
   before: Service,
@@ -142,11 +192,15 @@ export function revisionErrors(
     remaining = services(raw);
   const errors: string[] = [];
   const count = Math.max(before.length, remaining.length);
+  // LOCK PRICE holds from the next reply on: "Change WR to $3,600. LOCK PRICE" sets the price first.
   const hold =
     priceLocked ||
-    /\b(?:wording only|same price|unchanged price|lock prices?|prices? unchanged|do not (?:change|alter) (?:the )?prices?)\b/i.test(
+    /\b(?:wording only|same price|unchanged price|prices? unchanged|do not (?:change|alter) (?:the )?prices?)\b/i.test(
       user,
     );
+  const named = before.filter((s) => mentions(s, user));
+  const about = (s: Service) => !named.length || named.includes(s);
+  const added = remaining.filter((n) => !before.some((s) => s.code === n.code));
   for (const s of before) {
     const i = remaining.findIndex((n) => n.code === s.code);
     if (i < 0) {
@@ -160,7 +214,13 @@ export function revisionErrors(
             !/\b(?:do not|don['’]t|never)\b/i.test(c) &&
             targets(s).test(c),
         );
-      if (!removal)
+      const replaced =
+        about(s) &&
+        (named.length > 0 || before.length === 1) &&
+        replaces.test(user) &&
+        !/\b(?:do not|don['’]t|never)\b/i.test(user) &&
+        added.some((n) => mentions(n, user));
+      if (!removal && !replaced)
         errors.push(
           "The revised proposal dropped or renamed a service without an explicit request.",
         );
@@ -168,7 +228,11 @@ export function revisionErrors(
     }
     const [next] = remaining.splice(i, 1);
     const changed = money(s.price) !== money(next.price);
-    if (changed && (hold || !permitsPriceChange(s, next, user, count)))
+    const allowed =
+      permitsPriceChange(s, next, user, count) ||
+      (about(s) &&
+        ((s.code !== "WR" && resized(user)) || adjusted(s, next, user)));
+    if (changed && (hold || !allowed))
       errors.push(
         "A service price changed without a matching unlocked customer price correction.",
       );
@@ -178,7 +242,9 @@ export function revisionErrors(
       (hold ||
         (!changed &&
           !(
-            /\b(?:renewal|extension|term|plan|discount)\b/i.test(user) &&
+            /\b(?:renewals?|extension|terms?|plan|discount|warranty|(?:5|five)[ -]years?)\b/i.test(
+              user,
+            ) &&
             (before.length === 1 || targets(s).test(user))
           )))
     )
