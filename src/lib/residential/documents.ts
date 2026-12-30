@@ -1,20 +1,14 @@
 "use client";
 
 import { unzipSync } from "fflate";
-import { withBase } from "../base";
-import { decryptPack, type EncryptedPack } from "../privatePack";
 import type { Pair } from "./engine.ts";
 import { loadPair } from "./sources.ts";
 import { getFiles, setFiles, type StoredFile } from "./store.ts";
 
 /**
- * The Master and the Builder come with the app, encrypted, because the app itself is public. The access code opens
- * them once on a device. From then on they load by themselves, and both files are verified byte for byte every time.
+ * The Master and the Builder are private, and the app is public, so they never come with it. They are chosen once on a
+ * device and stay there. From then on they load by themselves, and both files are verified byte for byte every time.
  */
-const PACK = "/residential.enc.json";
-/** What is inside. scripts/residential-pack.ts makes it. */
-export type Packed = { format: "residential-documents"; files: { name: string; data: string }[] };
-
 let pair: Promise<Pair | null> | null = null;
 const asFiles = (files: StoredFile[]) => files.map((f) => new File([f.bytes], f.name));
 
@@ -22,28 +16,14 @@ const asFiles = (files: StoredFile[]) => files.map((f) => new File([f.bytes], f.
 export const openDocuments = (): Promise<Pair | null> =>
   (pair ??= getFiles()
     .then((files) => (files?.length ? loadPair(asFiles(files)) : null))
-    .catch(async () => {
-      // A newer version of the app brings newer documents. The old ones don't match any more and are asked for again.
-      await setFiles(null);
-      return null;
-    }));
+    // They don't belong to this version of the app: it asks for them again, and the new ones take their place.
+    .catch(() => null));
 
 async function keep(files: StoredFile[]): Promise<Pair> {
   const loaded = await loadPair(asFiles(files));
   await setFiles(files);
   pair = Promise.resolve(loaded);
   return loaded;
-}
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
-
-export const packHere = () => fetch(withBase(PACK), { method: "HEAD", cache: "no-store" }).then((r) => r.ok, () => false);
-
-/** Opens the encrypted documents with the access code and keeps them on this device. */
-export async function unlockDocuments(code: string): Promise<Pair> {
-  const res = await fetch(withBase(PACK), { cache: "no-store" }).catch(() => null);
-  if (!res?.ok) throw new Error("The documents couldn’t be downloaded. Check your connection and try again.");
-  const packed = (await decryptPack((await res.json()) as EncryptedPack, code)) as Packed;
-  return keep(packed.files.map((f) => ({ name: f.name, bytes: unb64(f.data) })));
 }
 
 /** The two original Word files, or the ZIP they came in, chosen on this device. */

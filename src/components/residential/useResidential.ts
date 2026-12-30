@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useOnline } from "@/lib/client";
 import { checkKey, Stop, type StopKind } from "@/lib/residential/claude";
-import { openDocuments, packHere } from "@/lib/residential/documents";
+import { openDocuments } from "@/lib/residential/documents";
 import type { Pair } from "@/lib/residential/engine";
 import { getAccess, getFiles, setAccess, type Access } from "@/lib/residential/store";
 
@@ -12,8 +12,6 @@ export interface ResidentialState {
   /** Everything has been looked up on this device. */
   known: boolean;
   pair: Pair | null;
-  /** The encrypted documents came with this copy of the app. */
-  packed: boolean;
   access: Access | null;
   online: boolean;
   link: "checking" | "up" | "down";
@@ -33,14 +31,12 @@ export function useResidential(): ResidentialState {
   const files = useLiveQuery(async () => (await getFiles())?.length ?? 0, []);
   const access = useLiveQuery(async () => (await getAccess()) ?? null, []);
   const [pair, setPair] = useState<Pair | null>();
-  const [packed, setPacked] = useState<boolean>();
   const [link, setLink] = useState<{ link: ResidentialState["link"]; problem: ResidentialState["problem"] }>({ link: "checking", problem: null });
 
   useEffect(() => {
     if (files === undefined) return;
     let gone = false;
     void openDocuments().then((p) => !gone && setPair(p));
-    if (!files) void packHere().then((p) => !gone && setPacked(p));
     return () => void (gone = true);
   }, [files]);
 
@@ -71,8 +67,8 @@ export function useResidential(): ResidentialState {
     };
   }, [check]);
 
-  const known = pair !== undefined && access !== undefined && (!!pair || packed !== undefined);
-  return { known, pair: pair ?? null, packed: !!packed, access: access ?? null, online, ...link, ready: !!pair && !!access, recheck: () => void check(true) };
+  const known = pair !== undefined && access !== undefined;
+  return { known, pair: pair ?? null, access: access ?? null, online, ...link, ready: !!pair && !!access, recheck: () => void check(true) };
 }
 
 /** Tries a key first and only keeps it when Claude accepts it for the model. */

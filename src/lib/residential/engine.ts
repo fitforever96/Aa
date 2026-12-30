@@ -67,14 +67,17 @@ const asks = (raw: string) =>
   raw.trim().endsWith("?") &&
   raw.length <= 700 &&
   !/^[♦•]/mu.test(raw);
-/** What the answer is, whatever was expected: a correction after BMS comments is BMS comments again. */
+/**
+ * What the answer is, whatever was expected: a correction after BMS comments is BMS comments again. A document that only
+ * lacks its fence is still that document, so it is checked and repaired. Words without any of it are an answer in words.
+ */
 function shapeOf(raw: string, expected: Kind): Kind {
-  if (/^```\r?\nWORK ORDER\b/i.test(raw)) return "workOrder";
+  const bare = raw.replace(/^```.*$/gm, "").trim();
+  if (/^WORK ORDER\b/.test(bare)) return "workOrder";
   if (/^♦/m.test(raw)) return "proposal";
-  if (/\nContact [^\n]+ at [^\n]+\r?\n```$/i.test(raw)) return "bms";
-  if (!fenced(raw) && /^\s*[•*-][^\n]*\b(?:(?:AG|FM) ?\d{4}|\d{6})\b/im.test(raw))
-    return "forms";
-  return expected;
+  if (/(?:^|\n)Contact [^\n]+ at [^\n]+$/i.test(bare)) return "bms";
+  if (fenced(raw) || expected === "forms") return expected;
+  return /^\s*[•*-][^\n]*\b(?:(?:AG|FM) ?\d{4}|\d{6})\b/im.test(raw) ? "forms" : "general";
 }
 const prices = (s: string) =>
   s
@@ -264,8 +267,9 @@ export class Residential {
   /** Every check a reply has to pass before it becomes part of the job. */
   private check(a: Attempt, raw: string, sources: Pair) {
     const { text, said, fresh } = a;
-    const actual: Kind = a.target !== "auto" ? a.target : shapeOf(raw, a.kind);
-    const question = asks(raw) && !["forms", "general"].includes(actual);
+    const question = asks(raw) && !["forms", "general"].includes(a.kind);
+    const actual: Kind =
+      a.target !== "auto" ? a.target : question ? a.kind : shapeOf(raw, a.kind);
     if (question)
       return { raw, actual, question, checked: { errors: [], warnings: [] } };
     const blocksRequested=actual==="proposal" && allowsSeparate(text);

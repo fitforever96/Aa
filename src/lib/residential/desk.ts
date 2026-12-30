@@ -24,17 +24,19 @@ export interface Problem {
 }
 export interface DeskState {
   working: Working | null;
+  /** The request that was answered last. Its reply is saved first and on the screen a moment later. */
+  answered: Working | null;
   problem: Problem | null;
 }
 
-let state: DeskState = { working: null, problem: null };
+let state: DeskState = { working: null, answered: null, problem: null };
 let engine: Residential | null = null;
 const listeners = new Set<() => void>();
 const set = (next: Partial<DeskState>) => {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
 };
-const idle: DeskState = { working: null, problem: null };
+const idle: DeskState = { working: null, answered: null, problem: null };
 export const useDesk = () =>
   useSyncExternalStore(
     (l) => (listeners.add(l), () => void listeners.delete(l)),
@@ -114,7 +116,7 @@ async function run(started: Working): Promise<void> {
       j.turns.push(reply);
       if (!held) j.state = e.save();
     });
-    set({ working: null });
+    set({ working: null, answered: started });
   } catch (e) {
     const stop = e instanceof Stop ? e : new Stop("incomplete", e instanceof Error ? e.message : "The request failed.");
     set({ working: null, problem: { jobId, turnId: asked.id, kind: stop.kind, message: stop.message } });

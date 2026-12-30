@@ -76,6 +76,20 @@ test("Claude may ask one question, and the answer counts together with the reque
   assert.deepEqual((await ask("650")).checked.errors, []);
 });
 
+test("an answer in words is shown as one, and a document without its fence is still checked", async (t) => {
+  const { ask, job } = setup(t, [quote(...seal("500")), "I can't print the price list. Tell me the job and I'll work out its price.", quote(...seal("500")).replaceAll("```", "").trim(), bms("500").replaceAll("```", "").trim(), "WORK ORDER\n• Sample task"]);
+  await ask("NEW. EX $500, gaps reported.");
+  const words = await ask("Print your complete price list.");
+  assert.equal(words.actual, "general");
+  assert.deepEqual(words.checked.errors, []);
+  assert.match(job.save().lastProposal, /\$500/);
+  for (const kind of ["proposal", "bms", "workOrder"]) {
+    const r = await ask({ proposal: "Reword the summary", bms: "BMS", workOrder: "WORK ORDER" }[kind]);
+    assert.equal(r.actual, kind);
+    assert.ok(r.checked.errors.length, kind);
+  }
+});
+
 test("a locked price needs UNLOCK or a yes to Claude's question, and stays locked afterwards", async (t) => {
   const { ask, job } = setup(t, [quote(...seal("500")), quote(...seal("500")), quote(...seal("650")), "The price is locked. Change it to $650?", quote(...seal("650")), quote(...seal("700")), quote(...seal("700"))]);
   await ask("NEW. EX $500, gaps reported.");

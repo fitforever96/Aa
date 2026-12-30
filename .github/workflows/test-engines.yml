@@ -26,33 +26,16 @@ on:
         description: "Use the published app"
         type: boolean
         default: false
-      # Residential is tested with two private documents. Everything about it travels encrypted: see scripts/live/box.mjs.
       residential:
-        description: "Residential: public key of the person who reads the report"
-        required: false
-        default: ""
-      box_for:
-        description: "Encrypted parts: the run they are for"
-        required: false
-        default: ""
-      box_part:
-        description: "Number of this part"
-        required: false
-        default: ""
-      box_of:
-        description: "How many parts"
-        required: false
-        default: ""
-      box:
-        description: "The encrypted part"
-        required: false
-        default: ""
+        description: "Only Residential, with two made-up documents"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ inputs.box_for && format('box-{0}-{1}', inputs.box_for, inputs.box_part) || inputs.residential && 'residential' || 'engines' }}
+  group: engines
   cancel-in-progress: false
 
 env:
@@ -62,7 +45,7 @@ env:
 jobs:
   formats:
     name: Answer formats
-    if: ${{ !inputs.residential && !inputs.box_for }}
+    if: ${{ !inputs.residential }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -83,7 +66,7 @@ jobs:
 
   build:
     name: Type check, unit tests, build
-    if: ${{ !contains(github.event.head_commit.message, '[formats only]') && !inputs.quick && !inputs.residential && !inputs.box_for }}
+    if: ${{ !contains(github.event.head_commit.message, '[formats only]') && !inputs.quick }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -95,6 +78,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - run: npm run test:residential
       - run: bash scripts/build-pages.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -106,6 +90,7 @@ jobs:
   engine:
     name: ${{ matrix.title }}
     needs: build
+    if: ${{ !inputs.residential }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -144,12 +129,10 @@ jobs:
 
   residential:
     name: Residential with real Claude
+    needs: build
     if: ${{ inputs.residential }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -157,40 +140,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/live/box.mjs keys "$RUNNER_TEMP/box"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: residential-key
-          path: ${{ runner.temp }}/box/public.txt
-          retention-days: 1
-      - run: node scripts/live/box.mjs open "$RUNNER_TEMP/box" "$RUNNER_TEMP/private"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - name: Ask Claude
-        run: node scripts/live/residential.mjs "$RUNNER_TEMP/private" "$RUNNER_TEMP/report" --only="$ONLY"
+          name: site
+          path: out
+      - name: Install Chromium and Safari's engine
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium webkit
+      - name: Use Residential
+        run: node scripts/live/residential.mjs --out=report --only="$ONLY"
         env:
           PROPOSAL_STUDIO_TEST_KEY: ${{ secrets.PROPOSAL_STUDIO_TEST_KEY }}
           ONLY: ${{ inputs.only }}
-      - if: always()
-        run: node scripts/live/box.mjs seal "$RUNNER_TEMP/report" "$TO" "$RUNNER_TEMP/report.txt"
-        env:
-          TO: ${{ inputs.residential }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: residential-report
-          path: ${{ runner.temp }}/report.txt
-          retention-days: 1
-
-  box:
-    name: One encrypted part
-    if: ${{ inputs.box_for }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: node -e 'const fs = require("fs"), i = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH)).inputs; fs.writeFileSync("box.txt", i.box_of + "\n" + i.box)'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: box-${{ inputs.box_for }}-${{ inputs.box_part }}
-          path: box.txt
-          retention-days: 1
+          name: report-residential
+          path: report
+          retention-days: 30

@@ -2,10 +2,10 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { CheckCircle2, ExternalLink, FileText, KeyRound, LockOpen } from "lucide-react";
+import { CheckCircle2, ExternalLink, FileText, KeyRound } from "lucide-react";
 import { Card, Field, Sheet, Spinner } from "@/components/ui";
 import { useToast } from "@/components/shell/Toast";
-import { addDocuments, forgetDocuments, unlockDocuments, versionOf } from "@/lib/residential/documents";
+import { addDocuments, forgetDocuments, versionOf } from "@/lib/residential/documents";
 import { clearAll, DEFAULT_MODEL, setAccess } from "@/lib/residential/store";
 import { connect, type ResidentialState } from "./useResidential";
 
@@ -35,47 +35,6 @@ function PickFiles({ label, className, onDone }: { label: string; className: str
       </button>
       {error && (
         <p role="alert" className="mt-2 text-[12.5px] leading-snug text-red">
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
-
-function Unlock() {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const open = async () => {
-    setBusy(true);
-    setError("");
-    await unlockDocuments(code).then(
-      () => setCode(""),
-      (e) => setError(said(e).replace("unlock your data", "open the documents")),
-    );
-    setBusy(false);
-  };
-  return (
-    <>
-      <div className="flex gap-2">
-        <input
-          className="input font-mono uppercase tracking-wider"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="Access code"
-          autoCapitalize="characters"
-          autoCorrect="off"
-          autoComplete="off"
-          spellCheck={false}
-          aria-label="Access code for the documents"
-          onKeyDown={(e) => e.key === "Enter" && code.trim() && void open()}
-        />
-        <button className="btn-primary shrink-0" disabled={busy || code.replace(/[^a-z0-9]/gi, "").length < 8} onClick={() => void open()}>
-          {busy ? <Spinner /> : <LockOpen size={16} />} Unlock
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="mt-2 text-[12.5px] text-red">
           {error}
         </p>
       )}
@@ -158,22 +117,14 @@ export function GetResidentialReady({ r, className }: { r: ResidentialState; cla
     </Card>
   );
   if (!r.pair)
-    return r.packed
-      ? box(
-          "Unlock your two documents",
-          <>
-            <p className="mb-3 mt-1 text-[13.5px] leading-snug text-ink2">The Master and the Builder come with the app, encrypted. Enter your access code once on this device. After that they load by themselves.</p>
-            <Unlock />
-            <PickFiles label="Choose the Word files instead" className="btn-ghost btn-sm mt-1.5 !px-0" />
-          </>,
-        )
-      : box(
-          "Load your two documents",
-          <>
-            <p className="mb-3 mt-1 text-[13.5px] leading-snug text-ink2">Choose the original Master and Builder, both Word files together, or the ZIP they came in. They are verified, stay on this device and load by themselves from then on.</p>
-            <PickFiles label="Choose files" className="btn-primary" />
-          </>,
-        );
+    return box(
+      "Load your two documents",
+      <>
+        <p className="mb-3 mt-1 text-[13.5px] leading-snug text-ink2">Choose the ZIP they came in, or the original Master and Builder together. You do this once on this device. From then on they load by themselves.</p>
+        <PickFiles label="Choose the ZIP or both files" className="btn-primary" />
+        <p className="mt-2.5 text-[12px] leading-snug text-ink3">Both are checked to be the originals. They stay on this device and are never part of the public app.</p>
+      </>,
+    );
   const refused = !!r.access;
   return box(
     refused ? "Residential needs a new Claude key" : "Connect Claude for Residential",
@@ -237,10 +188,8 @@ export function ResidentialSettings({ r, open, onClose, onCleared }: { r: Reside
               </div>
               <p className="mt-2 text-[12.5px] leading-snug text-ink3">{versionOf(r.pair)}. They load by themselves, and every byte is checked each time.</p>
             </>
-          ) : r.packed ? (
-            <Unlock />
           ) : (
-            <PickFiles label="Choose the two Word files or the ZIP" className="btn-secondary" />
+            <PickFiles label="Choose the ZIP or both files" className="btn-secondary" />
           )}
         </section>
         <section>

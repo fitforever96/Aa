@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { exportBackup, setDB, StudioDB } from "@/lib/db";
 import { ensureSeeded } from "@/lib/db";
-import { encryptPack } from "@/lib/privatePack";
 import { again, answer, deskState, send, stopNow, takeBack } from "@/lib/residential/desk";
 import * as documents from "@/lib/residential/documents";
 import { deleteJob, getAccess, getFiles, getJob, listJobs, residentialDb, setAccess, titleOf, useDatabase, type Job } from "@/lib/residential/store";
@@ -195,14 +194,6 @@ describe("The two documents", () => {
     await expect(documents.addDocuments([file("Master.docx", "a"), file("Builder.docx", "b")])).rejects.toThrow(/do not match/i);
     const zip = zipSync({ "originals/Master.docx": strToU8("a"), "originals/Builder.docx": strToU8("b"), "agent/src/x.ts": strToU8("c"), "__MACOSX/._Master.docx": strToU8("d") });
     await expect(documents.addDocuments([file("package.zip", zip)])).rejects.toThrow(/do not match/i);
-    expect(await getFiles()).toBeUndefined();
-  });
-
-  it("open with the access code only, and are not kept when they are not the originals", async () => {
-    const pack = await encryptPack(JSON.stringify({ format: "residential-documents", files: [{ name: "a.docx", data: btoa("a") }, { name: "b.docx", data: btoa("b") }] }), "RIGHT-CODE1", 1000);
-    vi.stubGlobal("fetch", async () => Response.json(pack));
-    await expect(documents.unlockDocuments("WRONG-CODE1")).rejects.toThrow(/passcode/);
-    await expect(documents.unlockDocuments("right code1")).rejects.toThrow(/do not match/i);
     expect(await getFiles()).toBeUndefined();
   });
 });

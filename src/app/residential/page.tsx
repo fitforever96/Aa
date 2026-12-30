@@ -74,7 +74,7 @@ function Residential() {
   const r = useResidential();
   const params = useSearchParams();
   const toast = useToast();
-  const { working, problem } = useDesk();
+  const { working, answered, problem } = useDesk();
 
   const [localId, setLocalId] = useState<string | null | undefined>(undefined);
   const id = localId === undefined ? params.get("id") : localId;
@@ -94,7 +94,10 @@ function Residential() {
 
   const turns = job?.turns ?? [];
   const last = turns.at(-1);
-  const open = !!job && last?.role === "user" && !mine;
+  // The progress stays until the reply is on the screen.
+  const arriving = !mine && last?.role === "user" && answered?.turnId === last.id ? answered : null;
+  const progress = mine ?? arriving;
+  const open = !!job && last?.role === "user" && !progress;
   const quotes = turns.filter((t) => t.kind === "proposal" && !t.held && !t.question).length;
   const inExample = job ? !!job.example : example;
   const steps = turns.filter((t) => t.role === "assistant" && !t.held && !t.question).length;
@@ -104,7 +107,7 @@ function Residential() {
     // The last request goes to the top of the screen, so a reply is read from its beginning.
     const t = setTimeout(() => asked.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
     return () => clearTimeout(t);
-  }, [turns.length, !!mine, open]);
+  }, [turns.length, !!progress, open]);
   // A short sound when the answer to this job arrives.
   const was = useRef<string | null>(null);
   useEffect(() => {
@@ -196,7 +199,7 @@ function Residential() {
                 </>
               ) : r.known && !r.ready ? (
                 "Finish the setup above to send. What you type stays here."
-              ) : !mine && unsettled(job) ? (
+              ) : !progress && unsettled(job) ? (
                 "What you write is added to your last request, which has no accepted reply yet."
               ) : (
                 "Live Claude, with your Master and Builder. Nothing from Commercial is used."
@@ -238,7 +241,7 @@ function Residential() {
                 />
               ),
             )}
-            {mine && <Progress w={mine} onStop={stopNow} />}
+            {progress && <Progress w={progress} onStop={stopNow} />}
             {open && (
               <NotAnswered
                 message={problem?.turnId === last!.id ? problem.message : "The app closed before this was answered."}
