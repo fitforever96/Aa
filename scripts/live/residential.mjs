@@ -2,10 +2,11 @@
  * Residential in the finished app, in real browsers, with the real Claude and two made-up documents.
  *
  *   node scripts/live/residential.mjs --out=report                needs PROPOSAL_STUDIO_TEST_KEY
+ *   node scripts/live/residential.mjs --out=report --site=URL     the published app instead of the one in out/
  *   node scripts/live/residential.mjs --out=report --simulated    prepared replies, to test this script. Never a live test.
  *
- * The app takes nothing but the two originals, which are private and never here. So the server of this test swaps their
- * four fingerprints in the app's code for those of the made-up ones. Nothing else of the app is changed.
+ * The app takes nothing but the two originals, which are private and never here. So this test swaps their four
+ * fingerprints in the code a browser gets for those of the made-up ones. Nothing else of the app is changed.
  */
 import http from "node:http";
 import { createHash } from "node:crypto";
@@ -16,7 +17,7 @@ import { CONTACT, DOOR, papers, RATE, WOOD } from "./residential-papers.mjs";
 
 const { chromium, devices, webkit } = createRequire(import.meta.url)("playwright");
 const arg = (n, d = "") => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
-const SIMULATED = process.argv.includes("--simulated"), OUT = arg("out", "report"), PORT = Number(arg("port", "4381")), ONLY = arg("only").split(",").filter(Boolean);
+const SIMULATED = process.argv.includes("--simulated"), OUT = arg("out", "report"), PORT = Number(arg("port", "4381")), ONLY = arg("only").split(",").filter(Boolean), PUBLISHED = arg("site").replace(/\/$/, "");
 const KEY = SIMULATED ? "sk-ant-simulated" : process.env.PROPOSAL_STUDIO_TEST_KEY;
 if (!KEY) throw new Error("PROPOSAL_STUDIO_TEST_KEY is missing. Without it Residential can't be tested with the real Claude.");
 mkdirSync(OUT, { recursive: true });
@@ -26,6 +27,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), flat = (s) => s.rep
 const real = [...readFileSync("src/lib/residential/sources.ts", "utf8").matchAll(/"([0-9a-f]{64})"/g)].map((m) => m[1]);
 const ours = [papers.master.file, papers.master.text, papers.builder.file, papers.builder.text];
 let swapped = 0;
+const swap = (text) => {
+  swapped++;
+  real.forEach((h, i) => (text = text.replaceAll(h, ours[i])));
+  return text;
+};
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".txt": "text/plain", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml" };
 const server = http.createServer((q, r) => {
   let f = join("out", decodeURIComponent(q.url.split("?")[0]).replace(/^\/Aa/, "") || "/");
@@ -33,16 +39,11 @@ const server = http.createServer((q, r) => {
   if (!existsSync(f)) f += ".html";
   if (!existsSync(f)) return r.writeHead(404).end();
   let body = readFileSync(f);
-  if (f.endsWith(".js") && body.includes(real[0])) {
-    let text = body.toString("utf8");
-    real.forEach((h, i) => (text = text.replaceAll(h, ours[i])));
-    body = Buffer.from(text);
-    swapped++;
-  }
+  if (f.endsWith(".js") && body.includes(real[0])) body = Buffer.from(swap(body.toString("utf8")));
   r.writeHead(200, { "content-type": TYPES[extname(f)] ?? "application/octet-stream" }).end(q.method === "HEAD" ? undefined : body);
 });
-await new Promise((ok) => server.listen(PORT, ok));
-const SITE = `http://localhost:${PORT}/Aa`;
+if (!PUBLISHED) await new Promise((ok) => server.listen(PORT, ok));
+const SITE = PUBLISHED || `http://localhost:${PORT}/Aa`;
 
 // ─────────────────────────── What the made-up documents ask for, worked out here ───────────────────────────
 const $ = (n) => `$${n.toLocaleString("en-US")}`, up = (x, to) => Math.ceil(Math.round(x * 100) / 100 / to) * to, down = (x, to) => Math.floor(Math.round(x * 100) / 100 / to) * to;
@@ -114,7 +115,7 @@ function judge(want, t, before) {
 }
 
 // ─────────────────────────── The app, used by hand ───────────────────────────
-const report = { live: !SIMULATED, startedAt: new Date().toISOString(), build: JSON.parse(readFileSync("out/build.json", "utf8")).build, documents: "made up", cases: [] };
+const report = { live: !SIMULATED, startedAt: new Date().toISOString(), site: SITE, build: PUBLISHED ? (await (await fetch(`${SITE}/build.json?${Date.now()}`)).json()).build : JSON.parse(readFileSync("out/build.json", "utf8")).build, documents: "made up", cases: [] };
 const safari = process.env.WEBKIT || webkit.executablePath(), started = {};
 const browser = (device) => (started[device] ??= device === "phone" && existsSync(safari) ? webkit.launch({ executablePath: safari }) : chromium.launch());
 const jobs = (page) =>
@@ -163,6 +164,11 @@ async function run(id, c) {
     usage.input += Number(text.match(/"input_tokens":\s*(\d+)/)?.[1] ?? 0);
     usage.output += Number([...text.matchAll(/"output_tokens":\s*(\d+)/g)].at(-1)?.[1] ?? 0);
   });
+  if (PUBLISHED)
+    await ctx.route(`${SITE}/**/*.js`, async (r) => {
+      const got = await r.fetch(), text = await got.text();
+      return r.fulfill({ response: got, body: text.includes(real[0]) ? swap(text) : text });
+    });
   if (SIMULATED)
     await ctx.route("https://api.anthropic.com/**", async (r) => {
       const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
@@ -235,7 +241,7 @@ async function run(id, c) {
     pass("No request carried anything of Commercial or the key", !all.includes("commercial-canary-8842") && !all.includes(KEY));
     pass("What Commercial keeps on the device did not change", before.hash === after.hash);
     pass("Commercial doesn't have the key", !after.key);
-    pass("Nothing but the app and Claude was contacted", [...hosts].every((h) => h === `localhost:${PORT}` || h === "api.anthropic.com"), [...hosts].join(", "));
+    pass("Nothing but the app and Claude was contacted", [...hosts].every((h) => h === new URL(SITE).host || h === "api.anthropic.com"), [...hosts].join(", "));
     pass("No error on the page", !errors.length, errors.join(" | "));
   } catch (e) {
     pass("The conversation could be finished", false, String(e).replaceAll(KEY, "[key]"));
@@ -249,7 +255,7 @@ async function run(id, c) {
 
 await Promise.all(Object.entries(CASES).filter(([id]) => !ONLY.length || ONLY.includes(id)).map(([id, c]) => run(id, c)));
 await Promise.all(Object.values(started).map(async (b) => (await b).close()));
-server.close();
+if (!PUBLISHED) server.close();
 const checks = report.cases.flatMap((c) => [...c.checks, ...c.turns.flatMap((t) => t.checks)]), turns = report.cases.flatMap((c) => c.turns);
 const used = report.cases.reduce((u, c) => ({ input: u.input + c.usage.input, output: u.output + c.usage.output }), { input: 0, output: 0 });
 report.totals = { answers: turns.filter((t) => t.text).length, repaired: turns.filter((t) => t.repaired).length, checks: checks.length, failed: checks.filter((x) => !x.ok).length, ...used, dollars: Number(((used.input * 2 + used.output * 10) / 1e6).toFixed(3)), fingerprintsSwapped: swapped };

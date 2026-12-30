@@ -149,7 +149,7 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.63.0
           npx playwright install --with-deps chromium webkit
       - name: Use Residential
-        run: node scripts/live/residential.mjs --out=report --only="$ONLY"
+        run: node scripts/live/residential.mjs --out=report --only="$ONLY" ${{ inputs.live && '--site=https://fitforever96.github.io/Aa' || '' }}
         env:
           PROPOSAL_STUDIO_TEST_KEY: ${{ secrets.PROPOSAL_STUDIO_TEST_KEY }}
           ONLY: ${{ inputs.only }}
