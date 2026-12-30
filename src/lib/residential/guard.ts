@@ -339,7 +339,17 @@ function forms(lines: string[], out: Review) {
     out.warnings.push(
       "Check each agreement name and identifier against the current matrix.",
     );
-  if (numbered.some((line) => !/^\s*(?:[•*-]|\d+[.)])\s*\S/.test(line)))
+  // A form may be named again below the list, for example with where it goes.
+  const ids = (line: string) =>
+    (line.match(/\b(?:(?:AG|FM)\s*\d{4}|\d{6})\b/gi) ?? []).map((id) =>
+      id.toUpperCase().replace(/\s+/g, ""),
+    );
+  const listed = new Set(
+    numbered
+      .filter((line) => /^\s*(?:[•*-]|\d+[.)])\s*\S/.test(line))
+      .flatMap(ids),
+  );
+  if (numbered.flatMap(ids).some((id) => !listed.has(id)))
     out.warnings.push(
       "Put each agreement identifier and its full name in a bullet.",
     );

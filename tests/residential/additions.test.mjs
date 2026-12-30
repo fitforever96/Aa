@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Residential, classify } from "../../src/lib/residential/engine.ts";
+import { review } from "../../src/lib/residential/guard.ts";
 import { revisionErrors } from "../../src/lib/residential/revisions.ts";
 import { askClaude, checkKey } from "../../src/lib/residential/claude.ts";
 
@@ -132,6 +133,12 @@ test("a job goes on where it was left", async (t) => {
   next.job.open(JSON.parse(JSON.stringify(job.save())));
   assert.ok((await next.ask("Reword the summary")).checked.errors.length);
   assert.equal(next.calls[0].body.messages.length, 5);
+});
+
+test("a form that is listed once may be named again with where it goes", () => {
+  const list = "- Sample agreement (AG 9001)\n- Sample notice (FM 9002)\n\nWork order: yes\nGraph: yes\n";
+  assert.deepEqual(review("forms", `${list}Routing: AG 9001 to the branch; FM 9002 to the vendor`), { errors: [], warnings: [] });
+  assert.match(review("forms", `${list}Routing: AG 9003 to the branch`).warnings.join(" "), /bullet/);
 });
 
 test("small talk is no request for a document", () => {
