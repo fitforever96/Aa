@@ -164,8 +164,8 @@ export function checkPdf(text, pages, x) {
   if (x.white) add(out, "pdf_white", "White pages", pages.every((q) => q.white >= 0.6), pages.map((q, i) => `page ${i + 1}: ${Math.round(q.white * 100)}% white`).join("; "));
   (x.never ?? []).forEach((re, i) => add(out, `pdf_never_${i}`, `Nothing about ${re.source.replace(/\\b|\\/g, "").slice(0, 60)}`, !re.test(t), t.match(re)?.[0] ?? "none"));
   if (x.order) {
-    // Short lines that start with a capital and don't end like a sentence are the headings.
-    const heads = text.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => /^[A-Z]/.test(l) && !/[.,;:]$/.test(l) && l.split(" ").length <= 6 && !/\$/.test(l));
+    // Short lines that start with a capital and don't end like a sentence are the headings. One that runs on may end with a colon.
+    const heads = text.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => /^[A-Z]/.test(l) && !/[.,;]$/.test(l) && l.split(" ").length <= 6 && !/\$/.test(l));
     // Each one is looked for after the one before it, so a label on the cover doesn't count as the part itself.
     let from = -1;
     const at = x.order.map((re) => {

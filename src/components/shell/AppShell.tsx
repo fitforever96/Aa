@@ -12,6 +12,7 @@ import { useKeepConnected, useOnline, useSeeded, useSettings, useAI } from "@/li
 import { Wordmark } from "../ui";
 import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
+import { ResidentialIcon } from "../residential/ResidentialIcon";
 import { BUILD_ID } from "@/lib/build";
 
 const NAV = [
@@ -20,6 +21,7 @@ const NAV = [
   { href: "/compose", label: "New", icon: Plus, primary: true },
   // The phone's bar is full; there it opens from the home screen.
   { href: "/intel", label: "Pest Intelligence", icon: Radar, wide: true },
+  { href: "/residential", label: "Residential", icon: ResidentialIcon, wide: true },
   { href: "/library", label: "Library", icon: FolderOpen },
   { href: "/knowledge", label: "Knowledge", icon: BookOpen },
 ];
@@ -152,7 +154,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : null}
       </div>
       {/* Conversations have their own dock at the bottom, like a messaging app. */}
-      <nav className={clsx("pb-safe fixed inset-x-0 bottom-0 z-40 border-t hairline bg-bg/85 backdrop-blur-xl lg:hidden", /^\/(compose|intel)/.test(path) && "hidden")} aria-label="Primary">
+      <nav className={clsx("pb-safe fixed inset-x-0 bottom-0 z-40 border-t hairline bg-bg/85 backdrop-blur-xl lg:hidden", /^\/(compose|intel|residential)/.test(path) && "hidden")} aria-label="Primary">
         <div className="mx-auto flex max-w-xl items-stretch justify-around px-2 pt-1.5">
           {NAV.filter((n) => !n.wide).map((n) =>
             n.primary ? (

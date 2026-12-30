@@ -8,6 +8,7 @@ import { ArrowUp, Calculator, ChevronRight, FileUp, Plus, Radar, Settings as Cog
 import { db } from "@/lib/db";
 import { relTime, useEngine, useSettings } from "@/lib/client";
 import { Badge, Page, SectionTitle, Wordmark } from "@/components/ui";
+import { ResidentialIcon } from "@/components/residential/ResidentialIcon";
 import { AIPicker } from "@/components/AIPicker";
 import { GetReady } from "@/components/GetReady";
 import { STATUS_LABEL, STATUS_TONE, createProposal } from "@/lib/actions";
@@ -96,6 +97,14 @@ export default function Dashboard() {
             <span className="min-w-0 flex-1">
               <span className="block text-[14px] font-semibold leading-tight">Pest Intelligence</span>
               <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Pest questions, photo ID, customer research and industry news</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-ink3" />
+          </Link>
+          <Link href="/residential" className="card press col-span-3 flex items-center gap-3.5 p-3.5">
+            <ResidentialIcon size={22} className="shrink-0 text-red" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold leading-tight">Residential</span>
+              <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Home proposals, BMS comments, work orders and forms</span>
             </span>
             <ChevronRight size={18} className="shrink-0 text-ink3" />
           </Link>

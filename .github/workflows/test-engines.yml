@@ -26,6 +26,10 @@ on:
         description: "Use the published app"
         type: boolean
         default: false
+      residential:
+        description: "Only Residential, with two made-up documents"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +45,7 @@ env:
 jobs:
   formats:
     name: Answer formats
+    if: ${{ !inputs.residential }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -73,6 +78,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - run: npm run test:residential
       - run: bash scripts/build-pages.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -84,6 +90,7 @@ jobs:
   engine:
     name: ${{ matrix.title }}
     needs: build
+    if: ${{ !inputs.residential }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -117,5 +124,38 @@ jobs:
         if: always()
         with:
           name: report-${{ matrix.engine }}
+          path: report
+          retention-days: 30
+
+  residential:
+    name: Residential with real Claude
+    needs: build
+    if: ${{ inputs.residential }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: out
+      - name: Install Chromium and Safari's engine
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium webkit
+      - name: Use Residential
+        run: node scripts/live/residential.mjs --out=report --only="$ONLY"
+        env:
+          PROPOSAL_STUDIO_TEST_KEY: ${{ secrets.PROPOSAL_STUDIO_TEST_KEY }}
+          ONLY: ${{ inputs.only }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-residential
           path: report
           retention-days: 30
