@@ -132,7 +132,13 @@ export function Workspace() {
     if (step >= 0 && (at === "negotiate" || at === "handoff")) address(step, wide ? at : null, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
-  useFrame(!id || missing ? null : proposal || at ? at : undefined, proposal ? { id: proposal.id, name: nameOf(proposal), negotiable: !openQuestion(proposal)?.blocking } : null, show);
+  // A proposal opened without a step gets the one it shows, so Back finds its way to it.
+  const opened = !!proposal && step >= 0;
+  useEffect(() => {
+    if (wide && opened && urlStep == null) address(step, at, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide, opened, urlStep]);
+  useFrame(!id || missing ? null : proposal || at ? at : undefined, wide && proposal ? { id: proposal.id, name: nameOf(proposal), negotiable: !openQuestion(proposal)?.blocking } : null, show);
 
   const goStep = (n: number) => {
     const s = Math.max(0, Math.min(STEPS.length - 1, n));
@@ -260,6 +266,7 @@ export function Workspace() {
           proposal={proposal}
           start={talking.start}
           desk={desk === "negotiate"}
+          back={step === 7 ? "Back to proposal" : `Back to ${STEPS[step]}`}
           onClose={() => (wide ? show(null) : setTalking(null))}
           onStored={adopt}
           onWorksheet={

@@ -61,7 +61,7 @@
   }
   [data-psx-desktop] .psx-top {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 18px;
-    min-height: 62px; padding: 8px var(--psx-hpad); background: #0f0f12e0; backdrop-filter: blur(14px); border-bottom: 1px solid #ffffff12; font-size: 13px;
+    min-height: 62px; padding: 8px var(--psx-hpad); background: #0f0f12f5; backdrop-filter: blur(14px); border-bottom: 1px solid #ffffff12; font-size: 13px;
   }
   [data-psx-desktop] .psx-crumbs { display: flex; align-items: center; gap: 12px; min-width: 0; color: #acacb6; }
   [data-psx-desktop] .psx-crumbs > svg { flex: none; width: 14px; height: 14px; color: #787880; }
@@ -240,8 +240,8 @@
   [data-psx-desktop] .psx-choices > button:hover { background: #26262c; color: #fff; }
   [data-psx-desktop] .psx-choices > button[aria-pressed=true] { background: #303037; box-shadow: 0 1px 3px #0007; color: #fff; }
   [data-psx-desktop] .psx-turn { scroll-margin-top: 86px; }
-  /* Next to a long conversation the notes stay in view and scroll by themselves. */
-  [data-psx-desktop] .psx-side { position: sticky; top: 86px; max-height: calc(100dvh - 110px); overflow-y: auto; border-radius: 15px; scrollbar-width: none; }
+  /* Next to a long conversation the notes stay in view and scroll by themselves. The margin lets them reach down beside the message box. */
+  [data-psx-desktop] .psx-side { position: sticky; top: 86px; max-height: calc(100dvh - 110px); margin-bottom: -170px; overflow-y: auto; border-radius: 15px; scrollbar-width: none; }
   [data-psx-desktop] .psx-ask { padding-top: 6px; }
   [data-psx-desktop] .psx-starts { gap: 4px; margin: 10px -12px -12px; }
   [data-psx-desktop] .psx-starts > li > button { display: flex; gap: 13px; width: 100%; padding: 10px 12px; border-radius: 9px; text-align: left; }

@@ -47,6 +47,7 @@ export function DeskNegotiation({
   onAgain,
   onWorksheet,
   onClose,
+  back,
   notice,
   parts,
   stale,
@@ -66,6 +67,7 @@ export function DeskNegotiation({
   onAgain: () => void;
   onWorksheet?: () => void;
   onClose: () => void;
+  back: string;
   notice: ReactNode;
   parts: Parts;
   stale: ReactNode;
@@ -105,7 +107,7 @@ export function DeskNegotiation({
             </button>
           ) : (
             <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
-              <ArrowLeft size={15} aria-hidden /> Back to proposal
+              <ArrowLeft size={15} aria-hidden /> {back}
             </button>
           )}
         </Head>

@@ -82,6 +82,7 @@ const steps = {
       out.push(h.pass("pages", "The next page is one tap away", (await page.getByRole("button", { name: "Open page 2" }).count()) === 1));
       await page.getByRole("button", { name: "Show page 1" }).click();
     }
+    await page.evaluate(() => scrollTo(0, 0));
     await h.shot(s, `${name}-review`, false);
     await page.getByRole("button", { name: "Customer preview" }).click();
     await sleep(700);
@@ -129,6 +130,7 @@ const steps = {
     const text = await until(() => flat(box), (t) => !lacking(turn.shows, t).length);
     out.push(h.pass("figures", `The worksheet shows ${turn.shows.join(", ")}`, !lacking(turn.shows, text).length, `missing: ${lacking(turn.shows, text).join(", ") || "none"} · ${await flat(figs)}`));
     out.push(await wide(h, page));
+    await page.evaluate(() => scrollTo(0, 0));
     await h.shot(s, `${name}-profitability`, false);
     out.push(same(h, before, await saved(h, page, memo)));
     return out;
@@ -186,6 +188,13 @@ const steps = {
     await h.settled(page);
     const price = await until(async () => /Price per visit (\$[\d,.]+)/.exec(await flat(panel(page)))?.[1] ?? "", (x) => x === memo.negotiation.price);
     out.push(h.pass("reload", "After a refresh the same comparison is there", price === memo.negotiation.price && (await look(page)) === "negotiate", price));
+    // Opened from the library the address has no step. Back still finds the way.
+    await h.go(s, `proposal?id=${memo.job.id}`);
+    const first = await until(() => look(page), Boolean);
+    await rail(page, first === "review" ? "Profitability" : "Proposal review").click();
+    await until(() => look(page), (x) => x && x !== first);
+    await page.goBack();
+    out.push(h.pass("back_plain", "Back also works in a proposal opened from the library", !!first && (await until(() => look(page), (x) => x === first)) === first, `${first} · ${await look(page)}`));
     for (const [link, at] of [["Proposal review", "review"], ["Operations handoff", "handoff"], ["Profitability", "profit"], ["Negotiation", "negotiate"]]) {
       await rail(page, link).click();
       out.push(h.pass(`rail_${at}`, `The navigation opens ${link}`, (await until(() => look(page), (x) => x === at)) === at && (await rail(page, link).getAttribute("aria-current")) === "page"));

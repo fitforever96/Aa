@@ -33,13 +33,15 @@ interface Props {
   onBeforeStore?: () => Promise<void>;
   /** A page of its own in the desktop look, instead of a panel over the screen. */
   desk?: boolean;
+  /** Where closing that page leads. */
+  back?: string;
 }
 
 /**
  * Negotiation Assistant. A request is read, compared three ways and answered before anything in the
  * proposal changes. The analysis stays here; only the reply is for the customer.
  */
-export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onBeforeStore, desk }: Props) {
+export function NegotiationSheet({ proposal, start, onClose, onStored, onWorksheet, onBeforeStore, desk, back = "Back" }: Props) {
   const toast = useToast();
   const sheet = useSheet(proposal);
   const n = useNegotiation(proposal, sheet, start, onStored, desk);
@@ -146,6 +148,7 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
           onAgain={again}
           onWorksheet={onWorksheet}
           onClose={onClose}
+          back={back}
           notice={notice}
           stale={n.stale && <Stale n={n} onAgain={again} />}
           done={view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
