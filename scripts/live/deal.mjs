@@ -26,7 +26,8 @@ async function until(read, good, ms = 15_000) {
 const has = (list) => (t) => list.every((x) => t.includes(x));
 /** A plain text has to be there word for word. Where Claude chooses the words, a pattern says what has to be there. */
 const lacking = (list, t) => list.filter((x) => (x instanceof RegExp ? !x.test(t) : !t.toLowerCase().includes(x.toLowerCase())));
-const sheet = (page) => page.getByRole("dialog").last();
+/** A panel over the screen, or a page of its own where the desktop look has one. */
+const sheet = (page) => page.locator('[role="dialog"], [data-testid="desk-panel"]').last();
 /** A step that stopped halfway must not take the following ones with it. */
 async function clear(page) {
   for (let i = 0; i < 4 && (await page.getByRole("dialog").count()); i++) {
@@ -35,6 +36,8 @@ async function clear(page) {
   }
 }
 async function close(page) {
+  const back = page.getByTestId("desk-panel").getByRole("button", { name: "Back to proposal" }).first();
+  if (await back.isVisible().catch(() => false)) return back.click();
   await sheet(page).getByRole("button", { name: "Close" }).first().click();
   await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
 }
@@ -325,7 +328,8 @@ async function handoff(s, name, memo, turn, h) {
   look("kickoff", `Kickoff sheet: ${turn.sheet.join(", ")}`, await flat(box.getByTestId("kickoff")), turn.sheet, never);
   if (turn.asks) {
     // What the quote doesn't say is asked, never made up.
-    await box.getByRole("button", { name: /\d+ open questions?/ }).click();
+    const folded = box.getByRole("button", { name: /\d+ open questions?/ });
+    if (await folded.count()) await folded.click();
     await sleep(500);
     look("asks", `Open questions: ${turn.asks.join(", ")}`, await flat(box), turn.asks);
   }

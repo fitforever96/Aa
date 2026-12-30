@@ -12,6 +12,7 @@ import type { EditResult } from "@/lib/composer/edit";
 import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { CustomerPdf } from "@/lib/useCustomerPdf";
 import type { DocLength, Proposal } from "@/lib/types";
+import { Paper } from "@/components/desktop/Paper";
 
 type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
 
@@ -49,9 +50,39 @@ export function DocumentStatus({ proposal, doc }: { proposal: Proposal; doc: Cus
   );
 }
 
-/** The finished document wherever it is shown: its pages, what holds it back, and one way to send it. */
-export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle = "below", commit, children }: { proposal: Proposal; doc: CustomerPdf; fresh?: boolean; onLength: (l: DocLength) => void; /** A last question before the file leaves the app. */ mayExport?: () => boolean; /** Where the points that hold it back are listed. */ settle?: string; /** Set where the proposal on screen is a working copy: saves it first and takes over the result. */ commit?: Commit; children?: ReactNode }) {
+/** The one way to send the PDF or save it. */
+export function useSend(doc: CustomerPdf, mayExport?: () => boolean) {
   const toast = useToast();
+  return async (mode: "share" | "download") => {
+    if (mayExport && !mayExport()) return;
+    const r = await doc.exportPdf(mode);
+    if (mode === "share" && r === "downloaded") toast("Sharing isn’t available here. The PDF was downloaded instead.", "info");
+  };
+}
+
+/** The finished document wherever it is shown: its pages, what holds it back, and one way to send it. */
+export function DocumentCard({
+  proposal,
+  doc,
+  fresh,
+  onLength,
+  mayExport,
+  settle = "below",
+  commit,
+  desk,
+  children,
+}: {
+  /** The large page of the desktop review. Sending is in its heading. */ desk?: boolean;
+  proposal: Proposal;
+  doc: CustomerPdf;
+  fresh?: boolean;
+  onLength: (l: DocLength) => void;
+  /** A last question before the file leaves the app. */ mayExport?: () => boolean;
+  /** Where the points that hold it back are listed. */ settle?: string;
+  /** Set where the proposal on screen is a working copy: saves it first and takes over the result. */ commit?: Commit;
+  children?: ReactNode;
+}) {
+  const send = useSend(doc, mayExport);
   const [viewer, setViewer] = useState<number | null>(null);
   const pages = doc.pdf?.previews ?? [];
   // What contradicts the quote is listed under Matches your instructions. Any other reason is said here.
@@ -61,26 +92,8 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
   const over = fit && !fit.fits ? (layout === "designed" ? "auto" : NEXT_LENGTH[length]) : undefined;
   const left = fit?.fits ? (fit.leftOut ?? []) : [];
   const own = doc.pdf?.qa.pageCount ?? pages.length;
-
-  const send = async (mode: "share" | "download") => {
-    if (mayExport && !mayExport()) return;
-    const r = await doc.exportPdf(mode);
-    if (mode === "share" && r === "downloaded") toast("Sharing isn’t available here. The PDF was downloaded instead.", "info");
-  };
-
-  return (
-    <Card hud pad={false} className="overflow-hidden">
-      {children}
-      <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3 [scrollbar-width:none]">
-        {pages.length === 0 && !doc.error && [0, 1].map((i) => <div key={i} className="doc-skeleton relative aspect-[8.5/11] w-[46%] shrink-0 overflow-hidden rounded-lg bg-surface2 sm:w-[32%]" />)}
-        {pages.map((src, i) => (
-          <button key={`${doc.pdf?.key}:${i}`} onClick={() => setViewer(i)} className={clsx("doc-page relative w-[46%] shrink-0 snap-start overflow-hidden rounded-lg border border-white/10 bg-white sm:w-[32%]", fresh && "doc-scan")} style={{ animationDelay: `${i * 90}ms` }} aria-label={`Open page ${i + 1}`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt={`Page ${i + 1}`} className={clsx("block w-full transition-opacity duration-300", !doc.current && "opacity-40")} />
-            <span className="hud-mono absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white/85">{String(i + 1).padStart(2, "0")}</span>
-          </button>
-        ))}
-      </div>
+  const said = (
+    <>
       {doc.error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t hairline px-4 py-3 text-[13.5px] text-warn">
           <span className="min-w-0 flex-1">{doc.error}</span>
@@ -111,6 +124,57 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
       )}
       <PicturesRow proposal={proposal} used={doc.pdf?.used ?? null} commit={commit} />
       {proposal.document.options.show?.agreement && <AgreementRow proposal={proposal} commit={commit} />}
+    </>
+  );
+  const waits = doc.current && doc.blocking.length > 0 && (
+    <div role="status" data-testid="held" className="space-y-1 border-t hairline px-4 py-2.5 text-[12.5px] leading-snug">
+      <p className="text-warn">You can read the draft, but it can’t be sent until {held.length === doc.blocking.length ? (held.length === 1 ? "this is settled:" : "these are settled:") : `the points ${settle} are settled.`}</p>
+      {held.map((c) => (
+        <p key={c.id} className="text-ink2">
+          {c.label}. {c.detail}
+        </p>
+      ))}
+    </div>
+  );
+  const full = viewer != null && pages.length > 0 && <PageViewer pages={pages} start={viewer} title={proposal.customer.name || proposal.title} onClose={() => setViewer(null)} />;
+
+  if (desk)
+    return (
+      <div className="psx-stack">
+        <Paper pages={pages} current={doc.current} failed={!!doc.error} onOpen={setViewer} />
+        <Card pad={false} className="overflow-hidden">
+          {children}
+          {said}
+          <div className="flex items-center justify-between gap-2 border-t hairline p-3">
+            <DocumentStatus proposal={proposal} doc={doc} />
+            <div className="psx-row">
+              <button className="btn-secondary btn-sm" disabled={!doc.canExport} onClick={() => void send("download")}>
+                <Download size={15} /> Download PDF
+              </button>
+              <button className="btn-secondary btn-sm" disabled={!doc.pdf} onClick={() => setViewer(0)}>
+                <Maximize2 size={15} /> Customer preview
+              </button>
+            </div>
+          </div>
+          {waits}
+        </Card>
+        {full}
+      </div>
+    );
+  return (
+    <Card hud pad={false} className="overflow-hidden">
+      {children}
+      <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3 [scrollbar-width:none]">
+        {pages.length === 0 && !doc.error && [0, 1].map((i) => <div key={i} className="doc-skeleton relative aspect-[8.5/11] w-[46%] shrink-0 overflow-hidden rounded-lg bg-surface2 sm:w-[32%]" />)}
+        {pages.map((src, i) => (
+          <button key={`${doc.pdf?.key}:${i}`} onClick={() => setViewer(i)} className={clsx("doc-page relative w-[46%] shrink-0 snap-start overflow-hidden rounded-lg border border-white/10 bg-white sm:w-[32%]", fresh && "doc-scan")} style={{ animationDelay: `${i * 90}ms` }} aria-label={`Open page ${i + 1}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src} alt={`Page ${i + 1}`} className={clsx("block w-full transition-opacity duration-300", !doc.current && "opacity-40")} />
+            <span className="hud-mono absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white/85">{String(i + 1).padStart(2, "0")}</span>
+          </button>
+        ))}
+      </div>
+      {said}
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-t hairline p-3">
         <button className="btn-primary !py-3" disabled={!doc.canExport} onClick={() => void send("share")}>
           <Share size={17} /> Send PDF
@@ -122,17 +186,8 @@ export function DocumentCard({ proposal, doc, fresh, onLength, mayExport, settle
           <Maximize2 size={17} />
         </button>
       </div>
-      {doc.current && doc.blocking.length > 0 && (
-        <div role="status" data-testid="held" className="space-y-1 border-t hairline px-4 py-2.5 text-[12.5px] leading-snug">
-          <p className="text-warn">You can read the draft, but it can’t be sent until {held.length === doc.blocking.length ? (held.length === 1 ? "this is settled:" : "these are settled:") : `the points ${settle} are settled.`}</p>
-          {held.map((c) => (
-            <p key={c.id} className="text-ink2">
-              {c.label}. {c.detail}
-            </p>
-          ))}
-        </div>
-      )}
-      {viewer != null && pages.length > 0 && <PageViewer pages={pages} start={viewer} title={proposal.customer.name || proposal.title} onClose={() => setViewer(null)} />}
+      {waits}
+      {full}
     </Card>
   );
 }

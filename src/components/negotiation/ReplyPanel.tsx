@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { MessagesSquare, Sparkles } from "lucide-react";
 import { Badge, Callout, Card, SectionTitle, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { fault } from "@/lib/ai/meta";
@@ -11,18 +11,22 @@ import type { Negotiation } from "./useNegotiation";
 import { useAI } from "@/lib/client";
 
 /** The words for the customer, and only those. Figures, targets and reasons stay out of this panel. */
-export function ReplyPanel({ n }: { n: Negotiation }) {
+export function ReplyPanel({ n, desk }: { n: Negotiation; /** The desktop look, with the buttons that go under the words. */ desk?: ReactNode }) {
   const AI = useAI().name;
   const [asking, setAsking] = useState(false);
   const [wish, setWish] = useState("");
   const r = n.reply;
   // The box is as tall as the reply, so nothing in it is hidden.
   const box = useRef<HTMLTextAreaElement>(null);
+  const inPage = !!desk;
   useLayoutEffect(() => {
     if (!box.current) return;
+    box.current.style.height = "";
+    // The browser fits it by itself where it can, also when the window changes.
+    if (inPage && CSS.supports("field-sizing", "content")) return;
     box.current.style.height = "auto";
     box.current.style.height = `${box.current.scrollHeight + 2}px`;
-  }, [r?.text, n.chosen, n.writing]);
+  }, [r?.text, n.chosen, n.writing, inPage]);
   const f = n.replyFault ?? (n.engine.known && n.engine.blocked ? fault(n.engine.blocked, "", null, n.engine.ai.id) : null);
   const rewrite = (w: string) => {
     setAsking(false);
@@ -31,7 +35,17 @@ export function ReplyPanel({ n }: { n: Negotiation }) {
   };
   return (
     <Card>
-      <SectionTitle action={<Badge>{PATH_TITLE[n.chosen]}</Badge>}>Reply to the customer</SectionTitle>
+      {desk ? (
+        <div className="mb-5 flex items-center gap-2.5">
+          <span className="psx-square psx-hot" aria-hidden>
+            <MessagesSquare size={18} strokeWidth={1.8} />
+          </span>
+          <h2 className="psx-title flex-1">What to say</h2>
+          <Badge>{PATH_TITLE[n.chosen]}</Badge>
+        </div>
+      ) : (
+        <SectionTitle action={<Badge>{PATH_TITLE[n.chosen]}</Badge>}>Reply to the customer</SectionTitle>
+      )}
       {n.writing ? (
         <div role="status" className="space-y-2.5 py-1">
           <p className="flex items-center gap-2.5 text-[14px]">
@@ -43,7 +57,7 @@ export function ReplyPanel({ n }: { n: Negotiation }) {
         </div>
       ) : r?.text ? (
         <>
-          <textarea ref={box} key={n.chosen} aria-label="Reply to the customer" className="input resize-none leading-relaxed" rows={3} value={r.text} onChange={(e) => n.edit(e.target.value)} />
+          <textarea ref={box} key={n.chosen} aria-label="Reply to the customer" className={desk ? "psx-say" : "input resize-none leading-relaxed"} rows={3} value={r.text} onChange={(e) => n.edit(e.target.value)} />
           {r.outdated && <p className="mt-2 text-[13px] leading-snug text-warn">The option changed after you edited this. Check the wording, or have {AI} write it again.</p>}
           {r.problems.length > 0 && (
             <ul role="status" className="mt-2 space-y-1 text-[13px] leading-snug text-warn">
@@ -84,6 +98,7 @@ export function ReplyPanel({ n }: { n: Negotiation }) {
           </div>
         </Callout>
       )}
+      {desk}
     </Card>
   );
 }

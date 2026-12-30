@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf, sharedSentences } from "./checks.mjs";
+import { DESK } from "./desk.mjs";
 import { DEAL } from "./deal.mjs";
 import { INTEL } from "./intel.mjs";
 import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
@@ -545,6 +546,11 @@ async function doTurn(s, sc, turn, memo) {
     } else if (turn.offlineRetry) {
       r.checks.push(...(await offlineRetry(s, name, before)));
       memo.job = await jobOf(page);
+    } else if (turn.desk) {
+      r.checks.push(...(await DESK[turn.desk](s, name, memo, turn, kit)));
+      if (!memo.job) return r;
+      // Not every one of these screens has the proposal in its address.
+      memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
     } else if (turn.deal) {
       r.checks.push(...(await DEAL[turn.deal](s, name, memo, turn, kit)));
       memo.job = await jobOf(page);
@@ -617,7 +623,7 @@ async function doTurn(s, sc, turn, memo) {
     await Promise.allSettled(s.pending);
     r.calls = s.calls.slice(from);
     r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
-    if ((turn.say || turn.asksClaude || turn.style || turn.import || turn.ask || turn.file || turn.who) && usesClaude) {
+    if ((turn.say || turn.notes || turn.asksClaude || turn.style || turn.import || turn.ask || turn.file || turn.who) && usesClaude) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : `${AI.name} answered: HTTP 200 with a request ID`, good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }

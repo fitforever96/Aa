@@ -12,14 +12,38 @@ import type { TalkTurn } from "@/lib/intel/talks";
 
 /** "*Supella longipalpa*": names of species come in italics. */
 const italic = (s: string) => s.split(/\*([^*\s](?:[^*\n]*[^*\s])?)\*/).map((p, i) => (i % 2 ? <em key={i}>{p}</em> : p));
-const bold = (s: string) => s.split("**").map((p, i) => (i % 2 ? <strong key={i} className="font-semibold text-white">{italic(p)}</strong> : <Fragment key={i}>{italic(p)}</Fragment>));
+const bold = (s: string) =>
+  s.split("**").map((p, i) =>
+    i % 2 ? (
+      <strong key={i} className="font-semibold text-white">
+        {italic(p)}
+      </strong>
+    ) : (
+      <Fragment key={i}>{italic(p)}</Fragment>
+    ),
+  );
 
 /** Paragraphs, lists and bold words. Everything else stays the plain text it is. */
-export function RichText({ text }: { text: string }) {
+export function RichText({ text, ask }: { text: string; /** A list of questions gets this line above it. */ ask?: string }) {
   const out: ReactNode[] = [];
   let items: { n: string; text: string }[] = [];
   const close = () => {
-    if (items.length)
+    const questions = !!ask && items.length > 1 && items.every((x) => /\?["”*]*\s*$/.test(x.text));
+    if (questions)
+      out.push(
+        <div key={out.length} className="psx-ask">
+          <div className="psx-kicker">{ask}</div>
+          <ol className="psx-list">
+            {items.map((x, i) => (
+              <li key={i}>
+                <span className="psx-no num" aria-hidden>{String(i + 1).padStart(2, "0")}</span>
+                <span className="min-w-0">{bold(x.text)}</span>
+              </li>
+            ))}
+          </ol>
+        </div>,
+      );
+    else if (items.length)
       out.push(
         <ul key={out.length} className="space-y-1.5">
           {items.map((x, i) => (
@@ -67,7 +91,7 @@ export function SourceLink({ url, title }: { url: string; title?: string }) {
   );
 }
 
-export function Answer({ t, fresh }: { t: TalkTurn; fresh: boolean }) {
+export function Answer({ t, fresh, desk }: { t: TalkTurn; fresh: boolean; /** Inside the card of its question, in the desktop look. */ desk?: boolean }) {
   const toast = useToast();
   const [text, revealed] = useReveal(t.text, fresh, false);
   const [all, setAll] = useState(false);
@@ -77,12 +101,12 @@ export function Answer({ t, fresh }: { t: TalkTurn; fresh: boolean }) {
       () => toast("Copied", "ok"),
       () => toast("Couldn't copy. Select the text instead.", "warn"),
     );
-  return (
-    <AssistantShell label={madeBy(t.source?.model).name.toUpperCase()} time={new Date(t.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}>
-      <RichText text={text} />
+  const inside = (
+    <>
+      <RichText text={text} ask={desk ? "Start the conversation" : undefined} />
       {revealed && (
         <div className={clsx(fresh && "stagger")}>
-          {t.note && (
+          {t.note && !desk && (
             <div className="mt-3.5 rounded-xl border border-white/10 bg-surface2/70 p-3">
               <div className="hud-mono text-[10px] uppercase text-ink3">For a proposal</div>
               <p className="mt-1 text-[13.5px] leading-snug text-ink2">{t.note}</p>
@@ -116,6 +140,13 @@ export function Answer({ t, fresh }: { t: TalkTurn; fresh: boolean }) {
           </div>
         </div>
       )}
+    </>
+  );
+  return desk ? (
+    inside
+  ) : (
+    <AssistantShell label={madeBy(t.source?.model).name.toUpperCase()} time={new Date(t.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}>
+      {inside}
     </AssistantShell>
   );
 }

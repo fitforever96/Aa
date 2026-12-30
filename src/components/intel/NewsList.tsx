@@ -17,9 +17,8 @@ import { SourceLink } from "./Answer";
 
 const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
-/** Industry Updates: what changed lately, why it matters to a customer, and where it says so. */
-export function NewsList({ web, onAsk }: { web: boolean; onAsk: (question: string) => void }) {
-  const AI = useAI().name;
+/** The saved updates and a new search for them. A search stops when the list is no longer `shown`. */
+export function useNews(shown: boolean) {
   const engine = useEngine();
   const toast = useToast();
   const news = useLiveQuery(savedNews, []);
@@ -27,7 +26,13 @@ export function NewsList({ web, onAsk }: { web: boolean; onAsk: (question: strin
   const [failed, setFailed] = useState<Fault | null>(null);
   const stop = useRef<AbortController | null>(null);
   useWakeLock(!!step);
-  useEffect(() => () => stop.current?.abort(), []);
+  useEffect(() => {
+    if (!shown) return;
+    return () => {
+      stop.current?.abort();
+      setFailed(null);
+    };
+  }, [shown]);
 
   const load = async () => {
     if (step) return;
@@ -47,22 +52,23 @@ export function NewsList({ web, onAsk }: { web: boolean; onAsk: (question: strin
       setStep(null);
     }
   };
+  return { news, step, failed, load, stop: () => stop.current?.abort() };
+}
 
+/** Industry Updates: what changed lately, why it matters to a customer, and where it says so. */
+export function NewsList({ web, onAsk, bare, from: { news, step, failed, load, stop } }: { /** The place it stands in has the title. */ bare?: boolean; web: boolean; onAsk: (question: string) => void; from: ReturnType<typeof useNews> }) {
+  const AI = useAI().name;
   if (news === undefined) return null;
+  const refresh =
+    news && !step && web ? (
+      <button className="flex min-h-[36px] items-center gap-1.5 text-[13px] font-medium text-red" onClick={() => void load()}>
+        <RefreshCw size={13} /> Refresh
+      </button>
+    ) : undefined;
   return (
     <section aria-label="Industry updates">
-      <SectionTitle
-        action={
-          news && !step && web ? (
-            <button className="flex min-h-[36px] items-center gap-1.5 text-[13px] font-medium text-red" onClick={() => void load()}>
-              <RefreshCw size={13} /> Refresh
-            </button>
-          ) : undefined
-        }
-      >
-        Industry updates
-      </SectionTitle>
-      {step && <WorkingCard working={searching(AI, step, "Looking for what’s new", "is choosing what matters")} onStop={() => stop.current?.abort()} />}
+      {bare ? refresh && <div className="-mt-2 mb-1.5 flex justify-end">{refresh}</div> : <SectionTitle action={refresh}>Industry updates</SectionTitle>}
+      {step && <WorkingCard working={searching(AI, step, "Looking for what’s new", "is choosing what matters")} onStop={stop} />}
       {failed && (
         <Card hud className="msg-in mb-2.5 border-red/40">
           <div role="alert">

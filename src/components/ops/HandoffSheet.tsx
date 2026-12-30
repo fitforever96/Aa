@@ -17,6 +17,8 @@ import { baseOf, cancelSale, confirmSale, emptyHandoff, handoffState, releasedCh
 import { understood, understoodStrip } from "@/lib/quote/understood";
 import type { HandoffRecord, Proposal } from "@/lib/types";
 import type { StepProps } from "@/components/proposal/types";
+import { DeskHandoff } from "@/components/desktop/Handoff";
+import { keep, useHost } from "@/components/desktop/keep";
 import { KickoffView } from "./KickoffView";
 
 type View = "sheet" | "sale" | "release" | "undo";
@@ -27,7 +29,7 @@ const TITLE: Record<Exclude<View, "sheet">, string> = { sale: "Record the sale",
  * Operations handoff: the kickoff sheet and email for the branch, made from the accepted quote.
  * It can be read before the sale. Nothing is sent, scheduled or ordered from here.
  */
-export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet", onClose }: Pick<StepProps, "proposal" | "update" | "commit"> & { /** Why a sale or a release can't be recorded right now. */ held: string | null; start?: View; onClose: () => void }) {
+export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet", desk, onClose }: Pick<StepProps, "proposal" | "update" | "commit"> & { /** A page of its own in the desktop look, instead of a panel over the screen. */ desk?: boolean; /** Why a sale or a release can't be recorded right now. */ held: string | null; start?: View; onClose: () => void }) {
   const toast = useToast();
   const [view, setView] = useState<View>(start === "sale" && p.sold ? "sheet" : start);
   const [tab, setTab] = useState<"sheet" | "email">("sheet");
@@ -35,8 +37,12 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
   const [busy, setBusy] = useState<"save" | "print" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const deskNow = useRef(desk);
+  deskNow.current = desk;
+  const hosts = [useHost(), useHost()];
   useEffect(() => {
-    top.current?.scrollIntoView({ block: "start" });
+    if (deskNow.current) window.scrollTo({ top: 0 });
+    else top.current?.scrollIntoView({ block: "start" });
     setSure(false);
     setProblem(null);
   }, [view]);
@@ -119,97 +125,132 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
         <button
           className="btn-primary flex-1 !px-3"
           disabled={busy === "save" || (needsWord && !sure) || (view !== "undo" && !!held)}
-          onClick={() =>
-            void (view === "sale"
-              ? act(confirmSale, `Sale recorded for version ${k.version}.`)
-              : view === "release"
-                ? act(releaseHandoff, `Version ${k.version} is released. Share the sheet or copy the email.`)
-                : act(cancelSale, "The sale record was removed."))
-          }
+          onClick={() => void (view === "sale" ? act(confirmSale, `Sale recorded for version ${k.version}.`) : view === "release" ? act(releaseHandoff, `Version ${k.version} is released. Share the sheet or copy the email.`) : act(cancelSale, "The sale record was removed."))}
         >
           {busy === "save" && <Spinner size={16} />} {view === "sale" ? "Record sale" : view === "release" ? `Release version ${k.version}` : "Remove the record"}
         </button>
       </div>
     );
 
-  return (
-    <Sheet
-      open
-      side
-      wide
-      tall
-      onClose={onClose}
-      footer={footer}
-      title={
-        view === "sheet" ? (
-          <span className="flex items-center gap-2.5">
-            Operations handoff <Badge className="max-[359px]:hidden">Internal</Badge>
-          </span>
-        ) : (
-          <button className="-ml-2 flex min-h-[40px] items-center gap-2 rounded-full px-2 hover:bg-surface2" onClick={() => setView("sheet")}>
-            <ArrowLeft size={18} /> {TITLE[view]}
-          </button>
-        )
-      }
-    >
-      <div ref={top} className="scroll-mt-4" />
-      {problem && (
-        <div role="alert" className="mb-4">
-          <Callout tone="warn">{problem}</Callout>
-        </div>
-      )}
-      {view === "sheet" ? (
-        <div className="space-y-4">
-          <Where p={p} k={k} state={state} change={change} base={base} />
-          {held && state !== "released" && <Callout tone="warn">{held}</Callout>}
-          <Segmented value={tab} onChange={setTab} options={[{ value: "sheet", label: "Kickoff sheet" }, { value: "email", label: "Email" }]} />
-          {tab === "sheet" ? (
-            <>
-              <Questions k={k} answers={p.handoff?.answers ?? {}} edit={edit} />
-              <KickoffView k={k} />
-            </>
+  const decision = (
+    <div className="space-y-4">
+      {view === "sale" && <Accepted p={p} k={k} />}
+      {view === "release" && (
+        <>
+          {state === "amended" ? (
+            <Changes change={change} base={base} />
           ) : (
-            <Email p={p} email={email} edited={!!p.handoff?.email} edit={edit} onCopySubject={() => void copy(email.subject, "Subject")} />
+            <p className="text-[14.5px] leading-relaxed text-ink2">
+              Version {k.version} was sold on {day(p.sold!.at)} and has not changed since. Releasing it marks the sheet and the email as final. The app doesn’t send, schedule or order anything.
+            </p>
           )}
-          <Past p={p} />
-          {p.sold && (
-            <button className="min-h-[40px] text-[13px] font-medium text-ink3 hover:text-ink" onClick={() => setView("undo")}>
-              The sale was recorded by mistake
-            </button>
+          {open > 0 && (
+            <Callout tone="warn" title={`${open} ${open === 1 ? "question is" : "questions are"} still open`}>
+              They stay on the sheet and in the email as open points for the branch.
+            </Callout>
           )}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {view === "sale" && <Accepted p={p} k={k} />}
-          {view === "release" && (
-            <>
-              {state === "amended" ? (
-                <Changes change={change} base={base} />
-              ) : (
-                <p className="text-[14.5px] leading-relaxed text-ink2">Version {k.version} was sold on {day(p.sold!.at)} and has not changed since. Releasing it marks the sheet and the email as final. The app doesn’t send, schedule or order anything.</p>
-              )}
-              {open > 0 && (
-                <Callout tone="warn" title={`${open} ${open === 1 ? "question is" : "questions are"} still open`}>
-                  They stay on the sheet and in the email as open points for the branch.
-                </Callout>
-              )}
-            </>
-          )}
-          {view === "undo" && <p className="text-[14.5px] leading-relaxed text-ink2">The proposal goes back to {approvalState(p) === "current" ? "approved" : "a draft"} and the handoff becomes a preview again. The saved copy of version {p.sold?.version} stays in the version history. Tell the branch yourself if they already have the sheet.</p>}
-          {needsWord && (
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border hairline px-4 py-3.5">
-              <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--red))]" checked={sure} onChange={(e) => setSure(e.target.checked)} />
-              <span>
-                <span className="block text-[14px] font-semibold leading-snug">
-                  {view === "sale" ? `The customer accepted version ${k.version}, and I’m authorized to record the sale.` : view === "release" ? "The customer agreed to these changes, and I’m authorized to release them." : "This version was not sold."}
-                </span>
-                {view !== "undo" && <span className="mt-1 block text-[12.5px] leading-snug text-ink3">The app has no sign-in, so this is your word, not a verified approval.</span>}
-              </span>
-            </label>
-          )}
-        </div>
+        </>
       )}
-    </Sheet>
+      {view === "undo" && (
+        <p className="text-[14.5px] leading-relaxed text-ink2">
+          The proposal goes back to {approvalState(p) === "current" ? "approved" : "a draft"} and the handoff becomes a preview again. The saved copy of version {p.sold?.version} stays in the version history. Tell the branch yourself if they already have the sheet.
+        </p>
+      )}
+      {needsWord && (
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border hairline px-4 py-3.5">
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[rgb(var(--red))]" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+          <span>
+            <span className="block text-[14px] font-semibold leading-snug">{view === "sale" ? `The customer accepted version ${k.version}, and I’m authorized to record the sale.` : view === "release" ? "The customer agreed to these changes, and I’m authorized to release them." : "This version was not sold."}</span>
+            {view !== "undo" && <span className="mt-1 block text-[12.5px] leading-snug text-ink3">The app has no sign-in, so this is your word, not a verified approval.</span>}
+          </span>
+        </label>
+      )}
+    </div>
+  );
+  const where = <Where p={p} k={k} state={state} change={change} base={base} />;
+  const waits = held && state !== "released" && <Callout tone="warn">{held}</Callout>;
+  const tabs = (
+    <Segmented
+      value={tab}
+      onChange={setTab}
+      options={[
+        { value: "sheet", label: "Kickoff sheet" },
+        { value: "email", label: "Email" },
+      ]}
+    />
+  );
+  const [questions, keptQuestions] = keep(hosts[0], view === "sheet" && (desk || tab === "sheet") && <Questions k={k} answers={p.handoff?.answers ?? {}} edit={edit} desk={desk} />);
+  const [mail, keptMail] = keep(hosts[1], view === "sheet" && tab === "email" && <Email p={p} email={email} edited={!!p.handoff?.email} edit={edit} onCopySubject={() => void copy(email.subject, "Subject")} />);
+  const kept = (
+    <>
+      {keptQuestions}
+      {keptMail}
+    </>
+  );
+  const past = <Past p={p} />;
+  const wrong = p.sold && (
+    <button className="min-h-[40px] text-[13px] font-medium text-ink3 hover:text-ink" onClick={() => setView("undo")}>
+      The sale was recorded by mistake
+    </button>
+  );
+  const failed = problem && (
+    <div role="alert" className="mb-4">
+      <Callout tone="warn">{problem}</Callout>
+    </div>
+  );
+  if (desk)
+    return (
+      <>
+        <DeskHandoff p={p} k={k} title={view === "sheet" ? null : TITLE[view]} failed={failed} decision={view === "sheet" ? null : decision} footer={footer} where={where} waits={waits} questions={questions} tabs={tabs} sheet={tab === "sheet" ? <KickoffView k={k} /> : mail} past={past} wrong={wrong} onBack={view === "sheet" ? onClose : () => setView("sheet")} />
+        {kept}
+      </>
+    );
+
+  return (
+    <>
+      <Sheet
+        open
+        side
+        wide
+        tall
+        onClose={onClose}
+        footer={footer}
+        title={
+          view === "sheet" ? (
+            <span className="flex items-center gap-2.5">
+              Operations handoff <Badge className="max-[359px]:hidden">Internal</Badge>
+            </span>
+          ) : (
+            <button className="-ml-2 flex min-h-[40px] items-center gap-2 rounded-full px-2 hover:bg-surface2" onClick={() => setView("sheet")}>
+              <ArrowLeft size={18} /> {TITLE[view]}
+            </button>
+          )
+        }
+      >
+        <div ref={top} className="scroll-mt-4" />
+        {failed}
+        {view === "sheet" ? (
+          <div className="space-y-4">
+            {where}
+            {waits}
+            {tabs}
+            {tab === "sheet" ? (
+              <>
+                {questions}
+                <KickoffView k={k} />
+              </>
+            ) : (
+              mail
+            )}
+            {past}
+            {wrong}
+          </div>
+        ) : (
+          decision
+        )}
+      </Sheet>
+      {kept}
+    </>
   );
 }
 
@@ -219,7 +260,10 @@ type Base = { version: number; released: boolean } | null | undefined;
 /** Where the handoff stands, in one card. */
 function Where({ p, k, state, change, base }: { p: Proposal; k: Kickoff; state: HandoffState; change: Change; base: Base }) {
   const say = {
-    preview: p.status === "active" ? { tag: "No sale recorded", tone: "warn", head: "Which version was sold?", text: "This account is marked active, but no version of the quote is on record as sold. Record the sale to release a handoff." } : { tag: "Preview, not sold", tone: "warn", head: "The customer has not accepted this yet", text: "Read it now and answer what you can. The branch gets nothing until you record the sale and share it yourself." },
+    preview:
+      p.status === "active"
+        ? { tag: "No sale recorded", tone: "warn", head: "Which version was sold?", text: "This account is marked active, but no version of the quote is on record as sold. Record the sale to release a handoff." }
+        : { tag: "Preview, not sold", tone: "warn", head: "The customer has not accepted this yet", text: "Read it now and answer what you can. The branch gets nothing until you record the sale and share it yourself." },
     sold: { tag: "Sold, not released", tone: "info", head: `Version ${k.version} is sold and ready to release`, text: `Sold on ${p.sold ? day(p.sold.at) : ""}.` },
     amended: { tag: "Changed since the sale", tone: "warn", head: change && !change.work.length ? "The work is the same" : `Version ${k.version} changes the work`, text: "" },
     released: { tag: "Released", tone: "ok", head: `Version ${k.version} is final for the branch`, text: `Released on ${p.handoff?.released ? day(p.handoff.released.at) : ""}. The app doesn’t send it. Share the sheet or copy the email.` },
@@ -257,8 +301,12 @@ function Changes({ change, base }: { change: Change; base: Base }) {
 }
 
 /** What is still unknown. The app never fills these in. */
-function Questions({ k, answers, edit }: { k: Kickoff; answers: Record<string, string>; edit: (fn: (h: HandoffRecord) => void) => void }) {
-  const [shown, setShown] = useState(false);
+function Questions({ k, answers, edit, desk }: { k: Kickoff; answers: Record<string, string>; edit: (fn: (h: HandoffRecord) => void) => void; /** Part of the desktop's first-visit card. */ desk?: boolean }) {
+  const [shown, setShown] = useState(!!desk);
+  // On the desktop page they are always in view, and stay so when the window gets narrower.
+  useEffect(() => {
+    if (desk) setShown(true);
+  }, [desk]);
   const [next, setNext] = useState("");
   const open = openQuestions(k).length;
   const add = () => {
@@ -266,6 +314,35 @@ function Questions({ k, answers, edit }: { k: Kickoff; answers: Record<string, s
     edit((h) => void h.extra.push({ id: uid("q"), text: next.trim().replace(/\?*$/, "?") }));
     setNext("");
   };
+  const form = (
+    <>
+      <ul className="space-y-3.5">
+        {k.questions.map((q) => (
+          <li key={q.id}>
+            <div className="flex items-start gap-2">
+              {q.answer ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-ok" aria-label="Answered" /> : <CircleHelp size={16} className="mt-0.5 shrink-0 text-warn" aria-label="Open" />}
+              <label htmlFor={`q-${q.id}`} className="min-w-0 flex-1 text-[14px] font-medium leading-snug">
+                {q.text}
+              </label>
+              {q.own && (
+                <button className="-my-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink3 hover:bg-surface2 hover:text-ink" aria-label={`Remove the question: ${q.text}`} onClick={() => edit((h) => void ((h.extra = h.extra.filter((x) => x.id !== q.id)), delete h.answers[q.id]))}>
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+            <TypedInput id={`q-${q.id}`} className="input mt-1.5" placeholder="Not known yet" value={answers[q.id] ?? ""} onChange={(v) => edit((h) => void (v.trim() ? (h.answers[q.id] = v) : delete h.answers[q.id]))} />
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex gap-2 border-t hairline pt-4">
+        <input className="input min-w-0 flex-1" aria-label="Another question for the branch" placeholder="Add a question for the branch" value={next} onChange={(e) => setNext(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <button className="btn-secondary !px-3.5" disabled={!next.trim()} onClick={add} aria-label="Add the question">
+          <Plus size={17} />
+        </button>
+      </div>
+    </>
+  );
+  if (desk) return form;
   return (
     <Card pad={false} className={clsx("overflow-hidden", open > 0 && "border-warn/40")}>
       <button className="flex w-full items-center gap-3 px-4 py-3.5 text-left" aria-expanded={shown} onClick={() => setShown(!shown)}>
@@ -277,32 +354,7 @@ function Questions({ k, answers, edit }: { k: Kickoff; answers: Record<string, s
         <ChevronDown size={17} className={clsx("shrink-0 text-ink3 transition-transform duration-300", shown && "rotate-180")} />
       </button>
       <Collapse open={shown}>
-        <div className="border-t hairline px-4 py-4">
-          <ul className="space-y-3.5">
-            {k.questions.map((q) => (
-              <li key={q.id}>
-                <div className="flex items-start gap-2">
-                  {q.answer ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-ok" aria-label="Answered" /> : <CircleHelp size={16} className="mt-0.5 shrink-0 text-warn" aria-label="Open" />}
-                  <label htmlFor={`q-${q.id}`} className="min-w-0 flex-1 text-[14px] font-medium leading-snug">
-                    {q.text}
-                  </label>
-                  {q.own && (
-                    <button className="-my-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink3 hover:bg-surface2 hover:text-ink" aria-label={`Remove the question: ${q.text}`} onClick={() => edit((h) => void ((h.extra = h.extra.filter((x) => x.id !== q.id)), delete h.answers[q.id]))}>
-                      <X size={15} />
-                    </button>
-                  )}
-                </div>
-                <TypedInput id={`q-${q.id}`} className="input mt-1.5" placeholder="Not known yet" value={answers[q.id] ?? ""} onChange={(v) => edit((h) => void (v.trim() ? (h.answers[q.id] = v) : delete h.answers[q.id]))} />
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 flex gap-2 border-t hairline pt-4">
-            <input className="input min-w-0 flex-1" aria-label="Another question for the branch" placeholder="Add a question for the branch" value={next} onChange={(e) => setNext(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <button className="btn-secondary !px-3.5" disabled={!next.trim()} onClick={add} aria-label="Add the question">
-              <Plus size={17} />
-            </button>
-          </div>
-        </div>
+        <div className="border-t hairline px-4 py-4">{form}</div>
       </Collapse>
     </Card>
   );
