@@ -46,7 +46,7 @@ const done = async () => {
   await vi.waitFor(() => expect(deskState().working).toBeNull(), { timeout: 4000 });
 };
 const ask = async (job: Job | null, text: string) => {
-  const id = await send(job, text, "auto");
+  const id = await send(job?.id ?? null, text, "auto");
   await done();
   return (await getJob(id))!;
 };
@@ -115,6 +115,35 @@ describe("Residential jobs", () => {
     expect(deskState().problem?.kind).toBe("stopped");
     expect((await takeBack(id))?.empty).toBe(true);
     expect(await getJob(id)).toBeUndefined();
+  });
+
+  it("adds what follows a request without an accepted reply to it, so Claude gets both", async () => {
+    answers = [new TypeError("Failed to fetch"), quote("500"), quote("550"), quote("560"), quote("650")];
+    let job = await ask(null, "NEW. EX $500, gaps reported.");
+    job = await ask(job, "The house is blue.");
+    expect(job.turns.map((t) => t.text)).toEqual(["NEW. EX $500, gaps reported.\nThe house is blue.", quote("500")]);
+    expect(sent.at(-1)!.messages).toEqual([{ role: "user", content: "NEW. EX $500, gaps reported.\nThe house is blue." }]);
+    job = await ask(job, "Reword the summary");
+    expect(job.turns.at(-1)!.held).toBeDefined();
+    job = await ask(job, "And change EX to $650.");
+    expect(job.turns).toHaveLength(4);
+    expect(job.turns.at(-1)).toMatchObject({ text: quote("650"), held: undefined });
+    expect(sent.at(-1)!.messages.at(-1)!.content).toBe("Reword the summary\nAnd change EX to $650.");
+    // "NEW" is a job of its own, whatever is still open in this one.
+    answers = [new TypeError("Failed to fetch"), quote("900")];
+    job = await ask(job, "Shorter");
+    const next = await ask(job, "NEW. EX $900, other house.");
+    expect(next.id).not.toBe(job.id);
+    expect((await getJob(job.id))!.turns.at(-1)).toMatchObject({ role: "user", text: "Shorter" });
+  });
+
+  it("goes by the job as it is stored, not as a screen last saw it", async () => {
+    answers = [quote("500"), quote("650")];
+    const job = await ask(null, "NEW. EX $500, gaps reported.");
+    job.turns.length = 0; // what a screen might still show
+    const after = await ask(job, "Change EX to $650");
+    expect(after.turns).toHaveLength(4);
+    expect(sent.at(-1)!.messages).toHaveLength(3);
   });
 
   it("answers nothing without internet, documents or key", async () => {

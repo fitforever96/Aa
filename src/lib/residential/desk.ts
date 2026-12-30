@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { Stop, type StopKind } from "./claude.ts";
 import { openDocuments } from "./documents.ts";
 import { bareNew, isFresh, Residential, type Kind, type Reply } from "./engine.ts";
-import { change, getAccess, getJob, newJob, residentialDb, turn, type Job } from "./store.ts";
+import { change, getAccess, getJob, newJob, residentialDb, turn, type Job, type Turn } from "./store.ts";
 
 /**
  * Runs one request at a time, outside the screen: it goes on while the rep looks at another tab. The request is
@@ -43,25 +43,39 @@ export const useDesk = () =>
   );
 export const deskState = () => state;
 
-/** Saves the request and sends it. Resolves with the job it belongs to: "NEW" starts one of its own. */
-export async function send(current: Job | null, text: string, target: Kind | "auto", extra: Partial<Job> = {}): Promise<string> {
+/** A request without an accepted reply: it failed, or its reply was held. Claude has not taken it into the job. */
+export function unsettled(job: Job | null | undefined): Turn | undefined {
+  const last = job?.turns.at(-1);
+  return last?.role === "user" ? last : last?.held ? job!.turns.at(-2) : undefined;
+}
+
+/**
+ * Saves the request and sends it. Resolves with the job it belongs to: "NEW" starts one of its own. Words that follow
+ * a request without an accepted reply are added to it, so Claude gets both.
+ */
+export async function send(jobId: string | null, text: string, target: Kind | "auto", extra: Partial<Job> = {}): Promise<string> {
   if (state.working) throw new Stop("input", "Claude is still working on another request.");
-  const alone = bareNew(text);
-  if (alone && !current?.state.intake) throw new Stop("input", "What are the verified findings and requested services for the new job?");
-  let job = current;
-  if (!job || (isFresh(text) && job.turns.length)) job = newJob(alone ? current!.state.intake! : text, { ...extra, state: alone ? { intake: current!.state.intake } : {} });
-  const asked = turn({ role: "user", text, target });
   // From here on nothing else can be sent, also while the request is still being saved.
-  const started: Working = { jobId: job.id, turnId: asked.id, startedAt: Date.now(), phase: "asking" };
-  set({ working: started, problem: null });
+  set({ working: { jobId: jobId ?? "", turnId: "", startedAt: Date.now(), phase: "asking" } });
+  let started: Working;
   try {
-    await residentialDb().jobs.put({ ...job, turns: [...job.turns, asked], updatedAt: asked.at });
+    // The job as it is stored now, not as a screen saw it last.
+    const current = jobId ? ((await getJob(jobId)) ?? null) : null;
+    const alone = bareNew(text), fresh = isFresh(text);
+    if (alone && !current?.state.intake) throw new Stop("input", "What are the verified findings and requested services for the new job?");
+    let job = current;
+    if (!job || (fresh && job.turns.length)) job = newJob(alone ? current!.state.intake! : text, { ...extra, state: alone ? { intake: current!.state.intake } : {} });
+    const open = unsettled(job);
+    const asked = turn({ role: "user", text: open ? `${open.text}\n${text}` : text, target: target === "auto" ? (open?.target ?? "auto") : target });
+    await residentialDb().jobs.put({ ...job, turns: [...(open ? job.turns.slice(0, job.turns.indexOf(open)) : job.turns), asked], updatedAt: asked.at });
+    started = { jobId: job.id, turnId: asked.id, startedAt: Date.now(), phase: "asking" };
   } catch (e) {
     set({ working: null });
     throw e;
   }
+  set({ working: started, problem: null });
   void run(started);
-  return job.id;
+  return started.jobId;
 }
 
 /** Answers the last request of a job. */

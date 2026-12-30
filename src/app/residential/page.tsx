@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import clsx from "clsx";
 import { FileText, GraduationCap, NotebookPen, Settings2, SquarePen, Trash2 } from "lucide-react";
@@ -16,9 +16,10 @@ import { useResidential, type ResidentialState } from "@/components/residential/
 import { useToast } from "@/components/shell/Toast";
 import { PageHeader, SectionTitle, Spinner } from "@/components/ui";
 import { playBuildStep, unlockBuildSounds } from "@/lib/chime";
+import { withBase } from "@/lib/base";
 import { relTime } from "@/lib/client";
 import { caseSteps } from "@/lib/residential/checks";
-import { again, answer, send, stopNow, takeBack, useDesk } from "@/lib/residential/desk";
+import { again, answer, send, stopNow, takeBack, unsettled, useDesk } from "@/lib/residential/desk";
 import { deleteJob, getJob, listJobs } from "@/lib/residential/store";
 
 const STARTS = [
@@ -71,7 +72,6 @@ function Status({ r, onOpen }: { r: ResidentialState; onOpen: () => void }) {
 
 function Residential() {
   const r = useResidential();
-  const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
   const { working, problem } = useDesk();
@@ -115,9 +115,10 @@ function Residential() {
   const show = useCallback(
     (next: string | null) => {
       setLocalId(next);
-      router.replace(next ? `/residential?id=${next}` : "/residential");
+      // Only the address changes. Nothing is loaded for it, so a bad connection can't reload the page and lose a request.
+      window.history.replaceState(null, "", withBase(next ? `/residential?id=${next}` : "/residential"));
     },
-    [router],
+    [],
   );
   const put = (text: string, t: Target = "auto") => {
     setDraft(text);
@@ -132,7 +133,7 @@ function Residential() {
     // Sounds must start inside the tap for iPhone to allow them later.
     unlockBuildSounds();
     try {
-      const to = await send(job, text.trim(), t, inExample ? { example: true, title: EXAMPLE_TITLE } : {});
+      const to = await send(job?.id ?? null, text.trim(), t, inExample ? { example: true, title: EXAMPLE_TITLE } : {});
       setDraft("");
       setTarget("auto");
       if (to !== id) show(to);
@@ -195,6 +196,8 @@ function Residential() {
                 </>
               ) : r.known && !r.ready ? (
                 "Finish the setup above to send. What you type stays here."
+              ) : !mine && unsettled(job) ? (
+                "What you write is added to your last request, which has no accepted reply yet."
               ) : (
                 "Live Claude, with your Master and Builder. Nothing from Commercial is used."
               )}
