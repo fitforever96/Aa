@@ -115,6 +115,7 @@ const SEARCHES: Record<FieldSearch["action"], readonly string[]> = {
   health: ["kind", "state", "city", "name", "zip", "ccn", "pestOnly", "sanitationOnly"],
   bids: ["state", "city", "days"],
   renewals: ["state", "city", "within"],
+  property: ["kind", "state", "city", "name", "zip", "days"],
   discover: ["topic", "query", "where"],
 };
 const READS: Record<PublicRead["action"], readonly string[]> = {
@@ -142,7 +143,7 @@ function jobOf(action: unknown, input: unknown, can: FieldSetup, { handlers: to,
       const { action: what, input: raw } = input;
       check(to.field && typeof what === "string" && Object.hasOwn(SEARCHES, what) && object(raw));
       const search = what as FieldSearch["action"];
-      check({ food: can.field, health: can.field, bids: can.sam, renewals: can.renewals, discover: can.configured }[search]);
+      check({ food: can.field, health: can.field, bids: can.sam, renewals: can.renewals, property: can.field, discover: can.configured }[search]);
       const values = Object.entries(raw);
       check(values.every(([k, v]) => SEARCHES[search].includes(k) && (text(v, 160) || typeof v === "boolean" || numeric(v))));
       const x = { action: search, input: Object.fromEntries(values) } as unknown as FieldSearch;

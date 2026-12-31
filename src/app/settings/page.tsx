@@ -20,6 +20,8 @@ import { maySend, setAccess } from "@/lib/ai/who";
 import { SellRate } from "@/components/settings/SellRate";
 import { IntroSoundToggle } from "@/components/IntroSoundToggle";
 import { readBackup, RestoreSheet, type BackupFile } from "@/components/settings/RestoreSheet";
+import { FieldSettings } from "@/components/field/FieldSettings";
+import { fieldOn } from "@/lib/field/on";
 import type { Settings } from "@/lib/types";
 
 /** Built into the writer and the checks of both engines. */
@@ -272,6 +274,14 @@ export default function SettingsPage() {
             </div>
           </More>
         </div>
+
+        {fieldOn() && (
+          <>
+            <Anchor id="field" />
+            <SectionTitle>Field Intelligence</SectionTitle>
+            <FieldSettings />
+          </>
+        )}
 
         <SectionTitle>This device</SectionTitle>
         <div className="space-y-2.5">
