@@ -30,13 +30,18 @@ export const hasUnits = (p: Pick<Proposal, "property" | "kind">, pr: Pick<Servic
 
 /**
  * How this service is priced: as the rep chose, or as the account and what was entered suggest. An amount of
- * the rep's own stands next to that and never changes it, or a rotation would lose its doors with one discount.
+ * the rep's own stands next to the time or the doors and never replaces them, or a rotation would lose its
+ * doors with one discount. Only where neither was entered is it a fixed price.
  */
 export function modeOf(p: Pick<Proposal, "property" | "kind">, pr: ServiceProgram): PriceMode {
   const plan = pr.labor;
   if (plan?.mode) return plan.mode;
   if (plan?.minutes != null) return "hourly";
-  return unitBased(p) && pr.chargeType === "recurring" ? "doors" : "hourly";
+  const units = unitBased(p) && pr.chargeType === "recurring";
+  if (units && doorsOf(pr)) return "doors";
+  const own = pr.chargeType === "one_time" ? pr.pricing.initialOverride : pr.pricing.recurringOverride;
+  if (own && !own.assumed) return "fixed";
+  return units ? "doors" : "hourly";
 }
 
 // ───────────────────────── What was entered, checked ─────────────────────────

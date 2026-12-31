@@ -323,6 +323,19 @@ describe("apartments and care facilities", () => {
     p.property.apartmentCount = 25;
     expect(exportConflicts(runQC(p)).map((c) => c.id)).toContain(`fin_doors_${pr.id}`);
   });
+  it("a price without a time or doors is a fixed price, and one beside them leaves them alone", () => {
+    const [p, pr] = apartments();
+    delete pr.labor!.mode;
+    pr.pricing.recurringOverride = { cents: 60000, locked: true, lockedAt: "", note: "" };
+    expect(modeOf(p, pr)).toBe("doors");
+    setDoors(pr, null);
+    expect(modeOf(p, pr)).toBe("fixed");
+    const [q, one] = job();
+    one.pricing.recurringOverride = { cents: 50000, locked: true, lockedAt: "", note: "" };
+    expect(modeOf(q, one)).toBe("fixed");
+    one.labor!.minutes = 60;
+    expect(modeOf(q, one)).toBe("hourly");
+  });
   it("an agreed flat or monthly price is never replaced by the doors", () => {
     const [p, pr] = apartments("twice_monthly");
     pr.pricing.recurringOverride = { cents: 90000, locked: true, lockedAt: "", note: "", basis: "month" };

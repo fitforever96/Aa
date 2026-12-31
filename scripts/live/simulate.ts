@@ -234,7 +234,7 @@ const wordsF = (text: string) => {
 function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blocks: BlockWireT[] } {
   const now = after(text, "REQUEST NOW:\n");
   const wire = (s: StoryOutput) => ({ reply: s.reply, hero: s.hero, blocks: s.blocks.map(blockToWire) });
-  const given = /CURRENT TEXT:\n([\s\S]*?)\n\n(?:CONVERSATION SO FAR|LENGTH):/.exec(text)?.[1];
+  const given = /CURRENT TEXT:\n([\s\S]*?)\n\n(?:NO LONGER TRUE|CONVERSATION SO FAR|LENGTH)\b/.exec(text)?.[1];
   const job = customer(text) ? null : industry(text);
   if (job) {
     if (!given) return wire(job.words);
