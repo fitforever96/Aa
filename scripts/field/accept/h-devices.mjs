@@ -80,6 +80,8 @@ export default async function run(t, { engine, profile }) {
 
     // ── Every screen of the three tools
     await screen("radar");
+    const day = await w.f.evaluate(() => { const e = [...document.querySelectorAll("#scope, #scopeShort")].find((x) => { const r = x.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(x).visibility !== "hidden"; }); return e?.textContent ?? ""; });
+    await t.ok(`The Radar says from what day its list is (${size})`, /captured Dec 31, 2026/i.test(day), day || "no day on the screen");
     for (const [name, open] of [["filters", "[data-a=filters]"], ["settings", ".head [data-a=settings]"], ["data sources", "[data-a=status]"], ["guide", "[data-a=guide]"], ["how ranking works", "#foot [data-a=score]"]]) {
       if (!(await w.$(open).first().isVisible().catch(() => false))) continue;
       await tap(open);
