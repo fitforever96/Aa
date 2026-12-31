@@ -6,7 +6,7 @@ import { composeTurn } from "@/lib/composer/run";
 import { toFacts } from "@/lib/composer/facts";
 import { ensureSeeded, exportBackup, importBackup, restoreVersion, saveProposal, setDB, snapshotVersion, StudioDB, withMapsOf } from "@/lib/db";
 import { priceProposal } from "@/lib/engine/pricing";
-import { leaveOut, MAP_KINDS, MapConflict, mapDrafts, mapsOf, mayHold, ownMaps, removeMap, revisionOf, saveMap, soundMap, whyClosed } from "@/lib/maps/store";
+import { leaveOut, MAP_KINDS, MapConflict, mapDrafts, mapsOf, mayHold, ownMaps, putBack, removeMap, revisionOf, saveMap, soundMap, whyClosed } from "@/lib/maps/store";
 import type { PlacementMap } from "@/lib/maps/types";
 import { customerTerms } from "@/lib/negotiation/reply";
 import { commercialKey, documentKey } from "@/lib/quote/key";
@@ -86,6 +86,28 @@ describe("a map in a proposal", () => {
     // Nothing to remove, nothing to save.
     expect(await removeMap({ proposalId: p.id, expectedRevision: revisionOf(p), mapId: m.id })).toEqual(p);
     expect(mapsOf(await restoreVersion((await d.versions.where("proposalId").equals(p.id).toArray())[0].id))).toHaveLength(1);
+  });
+
+  it("comes back after a removal: same place, same state, once, and only where it may", async () => {
+    let p = await put(await put(await put(await quote()), perimeter()), blank({ id: "third", pins: [pin({})] }));
+    const at = 1;
+    const map = mapsOf(p)[at];
+    p = await leaveOut({ proposalId: p.id, expectedRevision: revisionOf(p), mapId: map.id, out: true });
+    const was = mapsOf(p);
+    const removed = await removeMap({ proposalId: p.id, expectedRevision: revisionOf(p), mapId: map.id });
+    p = await putBack({ proposalId: p.id, expectedRevision: revisionOf(removed), map: was[at], at });
+    expect(mapsOf(await stored(p.id))).toEqual(was);
+    expect(mapsOf(p)[at]).toMatchObject({ leftOut: true, savedAt: map.savedAt });
+    // A second tap changes nothing, not even the time of the last save.
+    expect(await putBack({ proposalId: p.id, expectedRevision: revisionOf(p), map: was[at], at })).toEqual(p);
+    // A place that is no longer there is the end of the list.
+    p = await removeMap({ proposalId: p.id, expectedRevision: revisionOf(p), mapId: map.id });
+    await expect(putBack({ proposalId: p.id, expectedRevision: revisionOf(removed), map: was[at], at })).rejects.toThrow(/changed after you opened the map/);
+    await expect(putBack({ proposalId: p.id, expectedRevision: revisionOf(p), map: { ...was[at], width: 1 }, at })).rejects.toThrow(MapConflict);
+    p = await putBack({ proposalId: p.id, expectedRevision: revisionOf(p), map: was[at], at: 9 });
+    expect(mapsOf(p).map((m) => m.id)).toEqual([was[0].id, was[2].id, was[1].id]);
+    const sent = await changeStatus(p.id, "sent");
+    await expect(putBack({ proposalId: p.id, expectedRevision: revisionOf(sent), map: receiving({ id: "other" }), at: 0 })).rejects.toThrow(/set it back to Draft/);
   });
 
   it("carries the site's name, and never what only tells two proposals apart in the list", async () => {
