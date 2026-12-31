@@ -2,7 +2,7 @@
    node scripts/field/copies.mjs                     into public/field-data. Copies younger than 12 hours are kept.
    node scripts/field/copies.mjs --force             fetches them in any case
    node scripts/field/copies.mjs --out FOLDER        into another folder
-   node scripts/field/copies.mjs --only notices      one of them: care, notices
+   node scripts/field/copies.mjs --only notices      one of them: care, notices, homes, contracts
    When a source doesn't answer, the copy that is published now stays, with its own date. This never stops a build:
    the worst that can happen is that one copy is missing, and the app then says so. */
 import fs from 'node:fs/promises';
@@ -10,6 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readCsv } from './csv.mjs';
 import { care } from './care.mjs';
+import { contracts } from './contracts.mjs';
+import { homes } from './homes.mjs';
 import { collector, COLUMNS } from './notices.mjs';
 
 const HOME = 'https://fitforever96.github.io/Aa/field-data/';
@@ -36,6 +38,8 @@ async function notices({ now }) {
 const COPIES = {
   care: { file: 'care-mi.json', make: care, enough: (d) => d.counts?.nursing > 300 && d.counts?.hospitals > 100 },
   notices: { file: 'notices.json', make: notices, enough: (d) => d.rows?.length > 0 },
+  homes: { file: 'homes-mi.json', make: homes, enough: (d) => d.rows?.length > 500 },
+  contracts: { file: 'contracts-mi.json', make: contracts, enough: (d) => d.counts?.read > 20 },
 };
 
 const read = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
