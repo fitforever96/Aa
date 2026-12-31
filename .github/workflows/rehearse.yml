@@ -36,6 +36,14 @@ jobs:
           path: out
           include-hidden-files: true
           retention-days: 3
+      # The same app with the maps switched off, to show that nothing else has changed.
+      - run: mv out on && NEXT_PUBLIC_PLACEMENT_MAPS=off bash scripts/build-pages.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-off
+          path: out
+          include-hidden-files: true
+          retention-days: 3
 
   talk:
     name: ${{ matrix.only }} ${{ matrix.ai }}
@@ -75,4 +83,42 @@ jobs:
         with:
           name: rehearsal-${{ steps.name.outputs.id }}
           path: report
+          retention-days: 7
+
+  maps:
+    name: Maps, part ${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b, c, d, e, f, g, h]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: on
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-off
+          path: off
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium webkit
+          command -v pdftoppm || sudo apt-get install -y -q poppler-utils
+      - run: |
+          ls scripts/maps/${{ matrix.part }}-*.mjs
+          node scripts/maps/accept.mjs --part=${{ matrix.part }} --on=on --off=off --out=map-report --loud
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maps-${{ matrix.part }}
+          path: map-report
           retention-days: 7
