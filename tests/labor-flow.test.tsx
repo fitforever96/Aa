@@ -211,6 +211,21 @@ describe("apartments, from the message to the PDF and the branch", () => {
     expect(branch).not.toMatch(/\$|210|per door/);
   });
 
+  it("a change shows the writer which sentences it made untrue, also when the rep only spoke of a number", async () => {
+    const opening = "We propose one general pest control visit each month: 30 apartments serviced in rotation, so every apartment is reached every four months.";
+    const shared = "The lobby, laundry and trash rooms are serviced at every visit.";
+    const p = await say(null, OAKS, oaks, words([paragraph(`${opening} ${shared}`), ...oaksText.blocks.slice(1)]));
+    expect(calls.find((c) => c.path === "/api/ai/story")!.body.outdated).toEqual([]);
+    const lead = p.story!.blocks.find((b) => b.kind === "paragraph")!;
+    const answer = facts({ programs: [program({ id: "p0", name: p.programs[0].name, services: ["general_pest"], frequency: "monthly", apartmentsPerVisit: 40, quote: "40 units at each service" })] });
+    const again = "Each month we service 40 of the 120 apartments, so every one of them is reached every three months.";
+    const kept = p.story!.blocks.filter((b) => b.id !== lead.id && b.kind !== "scope").map((b) => ({ kind: "keep" as const, id: b.id! }));
+    const q = await say(p, "Make it 40 units at each service instead.", answer, words([paragraph(`${again} ${shared}`, { id: lead.id }), ...kept] as StoryOutput["blocks"]));
+    expect(calls.filter((c) => c.path === "/api/ai/story").at(-1)!.body.outdated).toEqual([{ id: lead.id, text: opening }]);
+    expect(q.story!.blocks.find((b) => b.kind === "paragraph")).toMatchObject({ text: `${again} ${shared}` });
+    expect(money(q)[1]).toEqual([83500, "visit"]);
+  });
+
   it("a rotation with different numbers has a price for each service", async () => {
     const p = await say(null, OAKS.replace("120 units", "105 units").replace("30 units at each service", "40 units on the first service, 40 on the second and 25 on the third,"), facts({ ...oaks, details: [...oaks.details.slice(0, 3), detail("apartments", "105", "105 units")], programs: [{ ...oaks.programs[0], apartmentsPerVisit: 0 }], prices: [...oaks.prices, price("apartments_by_turn", 0, "40 units on the first service, 40 on the second and 25 on the third", { label: "40, 40, 25" })] }), oaksText);
     expect(money(p)).toEqual([[83500, "visit"], [83500, "visit"], [53500, "visit"]]);

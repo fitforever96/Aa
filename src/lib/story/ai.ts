@@ -497,6 +497,15 @@ export function upgradeStory(story: Story, p: Proposal, sections: ProposalSectio
 /** The pictures a text already holds. */
 export const photosOf = (story: Story): Set<ID> => new Set(story.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : [])));
 
+/**
+ * What the text so far says that the quote no longer says, block by block. The writer is shown these
+ * sentences, so it writes them again. One it leaves would be taken out, and the opening with it.
+ */
+export function outdatedIn(story: Story, p: Proposal): { id: ID; text: string }[] {
+  const q = quoteFacts(p);
+  return story.blocks.flatMap((b) => (b.id && !b.locked && !isAppBlock(b) && b.kind !== "scope" ? blockTexts(b).flatMap(sentences).filter((s) => sentenceConflict(q, s)).map((text) => ({ id: b.id!, text })) : []));
+}
+
 export function reconcileStory(story: Story, p: Proposal, sections: ProposalSection[], mentioned?: Set<number>): Finalized {
   const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story, photos: photosOf(story) }, appLines(p, sections));
   const emptied = new Set<StoryBlock>();
