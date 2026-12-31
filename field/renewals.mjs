@@ -1,6 +1,7 @@
 /* Pest control contracts that end soon: the federal ones from USAspending.gov, for Michigan also those of the City of
-   Detroit (local-contracts.mjs). Public, no key. The federal search lists contracts by the place where the work is done. The office, the options, the set-aside and the
-   number of offers are only on the award itself, so just the contracts that end first are opened.
+   Detroit and of one state department (local-contracts.mjs). Public, no key.
+   The federal search lists contracts by the place where the work is done. The office, the options, the set-aside and
+   the number of offers are only on the award itself, so just the contracts that end first are opened.
    An end date is a day to look into. It never proves that the work will be bid again. */
 import {IntelError} from './error.mjs';
 import {detroit,stateContract} from './local-contracts.mjs';
@@ -9,7 +10,7 @@ const api='https://api.usaspending.gov/api/v2/';
 const page='https://www.usaspending.gov/award/';
 const STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI'.split(' '));
 export const WITHIN=[30,90,120,180,365];
-const DAY=86400000, LIMIT=100, PAGES=3, DETAILS=20, SHOWN=60, PAST=120, PATIENCE=30000;
+const DAY=86400000, LIMIT=100, PAGES=5, DETAILS=20, SHOWN=60, PAST=120, PATIENCE=30000;
 const fields=['Award ID','Recipient Name','Start Date','End Date','Award Amount','Description','Awarding Agency','Awarding Sub Agency','NAICS','PSC','Primary Place of Performance','Contract Award Type'];
 // Three questions, because agencies file the same work differently: by industry, by service code, or only in words.
 const terms=['pest control','pest management','rodent control','insect control','bed bug','termite','extermination','exterminating','vermin','fumigation','mosquito control','wildlife control','bird control'];
@@ -136,7 +137,8 @@ export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date
    rows.push(...d.results);
    if(!d.page_metadata?.hasNext||!d.results.length||(asDay(d.results.at(-1)?.['End Date'])||today)<today)return rows;
   }
-  warnings.add('This state has more contracts than one search reads. Those that end last may be missing.');
+  // The list runs from the last end to the first, so what is cut off are the ones that end soonest.
+  warnings.add('This state has more contracts than one search reads. Some that end soon may be missing.');
   return rows;
  }
  const [answers,[city]]=await Promise.all([Promise.allSettled(lists.map(([,filter])=>list(filter))),Promise.allSettled([local?detroit(read,past):[]])]);
