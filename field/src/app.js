@@ -118,20 +118,21 @@
   const rows=radar.state.shown;if(!rows.length)return w.toast('There is nothing to export with these filters.');
   const cell=v=>{const t=String(v??'').replace(/[\u0000-\u001f]/g,' ');return '"'+(/^\s*[=+@-]/.test(t)?"'":'')+t.replaceAll('"','""')+'"'},join=a=>a.join(' | ');
   const reports=radar.state.tab==='reports';
-  const table=reports?[['Facility','Kind','Address','Agency ID','Topics','Report dates','Latest report','Capacity','Question','Map position','Sources'],...rows.map(({f,p})=>[f.name,p.kind,f.address,f.ccn||f.establishmentId||'',join(p.topics.map(t=>t.label+' '+t.count)),p.dates,p.topics.map(t=>t.last).sort().pop()||'',join(Signals.measures(f).map(([n,k])=>k+' '+n)),p.question,Number.isFinite(f.lat)?'In the record':'None in the record',join([...new Set([f.source,...(f.records||[]).map(r=>r.source)].map(x=>x?.url).filter(Boolean))])])]
+  const table=reports?[['Facility','Kind','Address','Agency ID','Topics','Report dates','Latest report','Capacity','Question','Map position','Records from','Day of the records','Sources'],...rows.map(({f,p,from})=>[f.name,p.kind,f.address,f.ccn||f.establishmentId||'',join(p.topics.map(t=>t.label+' '+t.count)),p.dates,p.topics.map(t=>t.last).sort().pop()||'',join(Signals.measures(f).map(([n,k])=>k+' '+n)),p.question,Number.isFinite(f.lat)?'In the record':'None in the record',from.text,from.day,join([...new Set([f.source,...(f.records||[]).map(r=>r.source)].map(x=>x?.url).filter(Boolean))])])]
    :[['Rank','Opportunity','Category','Address','City','Record date','Deadline','Event','Reason to call','Suggested contact','Suggested question','Floor or tenant sq ft','Area basis','Other measurements','Published business channels','Possible decision makers - verify authority','Roles to ask for','Since last scan','Sources'],...rows.map(l=>{
     const x=site.siteFor(l),p=Insight.profile(x,l);
     return [scored(l),x.name,categories[l.category],l.address,l.city,l.date,l.deadline,l.event,l.reason,l.role,l.opener,p.primary?.sqft||'',p.primary?.label||(p.conflict?'Conflicting records':'Unconfirmed'),
      join(p.areas.filter(a=>a!==p.primary).map(a=>a.label+' '+Insight.pretty(a))),join(p.contacts.map(c=>c.scope+' '+c.label+' '+c.value)),join(p.people.map(c=>c.name+' · '+c.role+' · '+c.scope)),join(p.roles),radar.state.mark.get(l.id)||'',join(x.sources.map(o=>o.url))];
    })];
   const url=URL.createObjectURL(new Blob(['\ufeff',table.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
-  a.href=url;a.download=(reports?'Agency-reports-':'Opportunities-')+radar.state.asOf+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  a.href=url;a.download=(reports?'Agency-reports-'+radar.ages(rows).file:'Opportunities-'+radar.state.asOf)+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
  function print(){
   const {focus:x,lead:l,when,notes}=site.state,visit=site.visit(),p=Insight.profile(x,l),refs=new Map(x.sources.map((s,i)=>[s.url,i+1])),cite=list=>(list||[]).map(s=>refs.get(s.url)?'['+refs.get(s.url)+']':'').join(' ');
-  const plan=Stage.picture(x),by=k=>Object.entries(x.fields).filter(([,f])=>f.status===k),said={documented:'On record',inferred:'Inferred'};
+  // Who works there already stands at the top of the page.
+  const plan=Stage.picture(x),by=k=>Object.entries(x.fields).filter(([name,f])=>f.status===k&&!(name==='people'&&p.people.length)),said={documented:'On record',inferred:'Inferred'};
   $('#paper').innerHTML='<small>AUTONOMOUS SITE INTELLIGENCE · INTERNAL FIELD BRIEF</small><h1>'+esc(x.name)+'</h1><p>'+esc(x.address)+' · '+esc(when)+'</p>'+
-   ContactUI.print(p,refs)+
+   ContactUI.print(p,refs,x)+
    (l?'<h2>Reason to call</h2><p>'+esc(l.event)+' '+esc(l.reason)+'</p><p class="ask">“'+esc(l.opener)+'”</p>':'')+
    (x.fieldRecord?'<p>Findings and fines in agency reports are history. They are not the result of a current inspection.</p>':'')+
    (plan?'<h2>Site plan</h2><img class="outline" alt="Site outline" src="'+plan+'"><p class="under">'+[x.parcel?.length?'Orange: parcel':'',x.footprints?.length?'Blue: mapped building footprint':''].filter(Boolean).join('. ')+'. North is up. From the assessor’s map, not a survey.</p>':'')+
@@ -163,7 +164,7 @@
    case 'showJob':{const x=site.state.focus;if(x&&site.matches(v,x.address))return w.go('site');return void withParcels(()=>site.lookup(v))}
    case 'agency':{const x=site.state.focus;if(w.view!=='site')return desk(null);const h=site.historyOf(x);return desk(h?{...x,fieldRecord:h.f}:x)}
    case 'placeDesk':{const p=radar.placeOf(v);return p&&desk({...Signals.site(p.f),fieldRecord:p.f})}
-   case 'placeBrief':{const p=radar.placeOf(v);return p&&openRecord(p.f,'Records captured '+fmt(stamp,true))}
+   case 'placeBrief':{const p=radar.placeOf(v);return p&&openRecord(p.f,radar.from(p.f))}
    case 'brief':{const l=lead(v);return void withParcels(()=>site.openLead(l))}
    case 'contacts':return void withParcels(()=>site.act(a,v,b));
    case 'record':{const l=lead(v);return l&&evidence(l)}
@@ -192,7 +193,7 @@
  function byName(text){
   const l=Find.best(radar.state.list,text,'',3),p=Find.best(radar.places().map(o=>o.f),text,'',3);
   if(l.length===1&&(!p.length||Insight.matchesCompany(l[0],p[0].name)))return site.openLead(l[0]);
-  if(!l.length&&p.length===1)return openRecord(p[0],'Records captured '+fmt(stamp,true));
+  if(!l.length&&p.length===1)return openRecord(p[0],radar.from(p[0]));
   $('#address').focus();site.hits();
  }
  document.addEventListener('keydown',e=>{

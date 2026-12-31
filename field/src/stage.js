@@ -12,7 +12,7 @@ window.Stage=(()=>{
 .psiCad canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;outline-offset:-3px}.psiCad canvas:focus-visible{outline:2px solid #fff}.psiCad.held canvas{cursor:grabbing}
 .pcKeys{position:absolute;z-index:1;left:16px;display:flex;flex-wrap:wrap;gap:4px 14px;pointer-events:none;text-shadow:0 1px 4px #000;max-width:calc(100% - 32px)}
 .pcKeys span{display:flex;align-items:center;gap:7px}.pcKeys i{width:16px;height:0;border-top:2.5px solid #ff6a45}.pcKeys .b i{height:9px;border:1.5px solid #8fe3ff;background:repeating-linear-gradient(135deg,#8fe3ff66 0 1px,#1b3d4d 1px 4px)}.pcKeys .p i{width:10px;height:10px;border:1.5px dashed #fff;border-radius:50%}
-.pcTip{position:absolute;z-index:1;left:16px;pointer-events:none;color:#c1ccd8;font-size:11px;line-height:1.3;text-shadow:0 1px 3px #000}@media(max-width:519px){.pcTip{font-size:10.5px;white-space:nowrap;letter-spacing:-.01em}}.pcTip a{pointer-events:auto;color:inherit}
+.pcTip{position:absolute;z-index:1;left:16px;pointer-events:none;color:#c1ccd8;font-size:11px;line-height:1.3;text-shadow:0 1px 3px #000}@media(max-width:519px){.pcTip{font-size:10.5px;letter-spacing:-.01em}}@media(min-width:372px) and (max-width:519px){.pcTip{white-space:nowrap}}.pcKeys em{font-style:normal;margin-left:-7px}@media(max-width:371px){.pcTip{font-size:9.5px}.pcKeys em{display:none}}.pcTip a{pointer-events:auto;color:inherit}
 .psiCad .psm-light{z-index:0}`;
 
  /** Feet east and south of the first corner. WGS84 at this latitude, exact enough for the size of a parcel. */
@@ -163,7 +163,7 @@ window.Stage=(()=>{
   if(!document.getElementById('psiCadCss'))document.head.append(Object.assign(document.createElement('style'),{id:'psiCadCss',textContent:css}));
   const g=ground(site);if(!g)return null;
   const root=document.createElement('div');root.className='psiCad';
-  root.innerHTML='<canvas tabindex="0" role="img"></canvas><div class="pcKeys">'+(g.parcel.length?'<span><i></i>Parcel</span>':'')+(g.building.length?'<span class="b"><i></i>Building footprint</span>':'')+(g.spot?'<span class="p"><i></i>Approximate address</span>':'')+'</div><div class="pcTip"></div>';
+  root.innerHTML='<canvas tabindex="0" role="img"></canvas><div class="pcKeys">'+(g.parcel.length?'<span><i></i>Parcel</span>':'')+(g.building.length?'<span class="b"><i></i>Building<em>&nbsp;footprint</em></span>':'')+(g.spot?'<span class="p"><i></i>Approximate address</span>':'')+'</div><div class="pcTip"></div>';
   el.replaceChildren(root);
   const canvas=root.querySelector('canvas'),c=canvas.getContext('2d',{alpha:false}),keys=root.querySelector('.pcKeys'),tip=root.querySelector('.pcTip');
   let W=0,H=0,dpr=1,frame=0,last=0,gone=false,inset={t:0,r:0,b:0,l:0,...pad},kind=mode,sharp=null,when=null,asked=null,failed=false;
@@ -276,7 +276,7 @@ window.Stage=(()=>{
   return Object.assign(dispose,{root,look,zoom,mode:()=>kind,flat:!g.spot,reset:()=>look(kind),pad(p){inset={...inset,...p};rims();wake()},settled:()=>!frame});
  }
  /** The plan for the printed brief: on white, north up. */
- function picture(site,W=1500,H=760){
+ function picture(site,W=1500,H=590){
   const g=ground(site);if(!g||g.spot)return '';
   const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;const c=canvas.getContext('2d'),v={yaw:0,tilt:0,photo:0,zoom:0,x:0,y:0},dpr=2;
   const {l}=render(c,g,v,{W:W/dpr,H:H/dpr,dpr,area:{x:W/dpr/2,y:H/dpr/2-6,w:W/dpr-110,h:H/dpr-86},ink:PAPER,paper:true});marks(c,l,v,W/dpr-18,H/dpr-14,PAPER);

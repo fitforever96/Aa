@@ -14,6 +14,8 @@ const MAP = { version: 1, id: "m1", title: "Birch Street Diner", area: "Kitchen"
 /** Waits until nothing on the page moves any more, then takes the whole page. */
 async function still(page) {
   await page.evaluate(async () => (await document.fonts.ready, await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))));
+  // The row of steps was scrolled to the current one when the page opened, on one of the two before its font was there.
+  await page.evaluate(() => void document.querySelector(".step-on")?.scrollIntoView({ inline: "center", block: "nearest" }));
   let last = "";
   for (let n = 0; n < 24; n++, await sleep(180)) {
     const now = await page.evaluate(() => `${document.documentElement.scrollHeight} ${document.images.length} ${document.body.innerText.length} ${document.querySelectorAll("svg.animate-spin, .doc-skeleton").length}`);
@@ -147,6 +149,8 @@ export default async function run(t, { profileAt }) {
   await o.keyboard.press("Escape");
   await e.attach();
   await e.gone();
+  // The editor goes a moment before its address does. Nobody reloads within that moment.
+  await o.waitForFunction(() => !/[?&]map=/.test(location.search), null, { timeout: 10_000 });
   await o.reload();
   await t.reads("After a reload without a connection the map is there", () => o.getByTestId("maps").innerText(), /3 points/, 15_000);
   const alone = await download(o, "g-offline");

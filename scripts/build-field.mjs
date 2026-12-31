@@ -19,7 +19,7 @@ function file(name,body){
 }
 
 const all=values(),json=v=>JSON.stringify(v);
-const pictures=(set,kind)=>Object.fromEntries(Object.entries(set).map(([key,uri])=>[key,file('map/'+kind+'-'+key.replaceAll('/','-')+'.jpg',Buffer.from(uri.slice(uri.indexOf(',')+1),'base64'))]));
+const pictures=(set,kind)=>Object.fromEntries(Object.entries(set).map(([key,uri])=>[key,file('map/'+kind+'-'+key.replaceAll('/','-')+'.'+/^data:image\/(\w+)/.exec(uri)[1].replace('jpeg','jpg'),Buffer.from(uri.slice(uri.indexOf(',')+1),'base64'))]));
 const later={records:file('records.json',json(all.Records.leads)),parcels:file('parcels.json',json(all.Cadastre)),reports:file('reports.json',json(all.FieldCapture))};
 // The same names as in the single page, empty at first. files.js fills them.
 const before='window.Records='+json({date:all.Records.date,leads:[]})+';window.Cadastre={};window.FieldCapture=[];\n'+

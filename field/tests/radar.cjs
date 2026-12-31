@@ -44,6 +44,7 @@ stage(async open=>{
   // The web search is another button, with its price beside it, asked for once.
   const u=await s.start({ai:'Example AI',slow:500});await u.tap('.headerRight [data-a=settings]');assert.match(await u.text('#modal'),/Search the web with Example AI One search, about 40 cents/);await u.$('#area').fill('Flint, MI');await u.tap('#setup [value=free]');assert.match(await u.text('#setError'),/free city sources cover Detroit/);
   await u.tap('#setup [value=web]');await u.$('#jobs').waitFor();assert.match(await u.text('#jobs'),/Searching the web for Flint, MI/);await u.f.waitForFunction(()=>/Meridian Works/.test(document.querySelector('#leads').textContent));assert.equal((await u.asked('radar')).length,1);assert.equal((await u.asked('radar'))[0][1].territory,'Flint, MI');assert.equal(await u.$('#leads .lead').count(),1);
+  assert.match(await u.text('#scan'),/1 record from the web 1 lead found\./);assert.equal(await u.$('#leads .news').count(),0,'Nothing is new when there was no list before');
   assert.deepEqual(s.errors,[]);await s.close();done('scan on opening once a day, web search with its price and once');
  }
  {
@@ -63,6 +64,33 @@ stage(async open=>{
   await $('#filter').fill('218 Birch St, Detroit, MI');assert.match(await text('#further'),/Look up this address Free\..*Research with Example AI .*It asks first/);await tap('#further [data-a=researchAddress]');assert.match(await text('#modal'),/about 30 cents/);await tap('#modal [data-a=close]');assert.equal((await s.asked('site')).length,0);
   assert.deepEqual(s.errors,[]);await s.close();done('reports layer: same places, same selection in the desk and back, CSV, one search field');
  }
+ {
+  // A scan never asks for reports, so they keep their own day beside the day of the scan: in the header, the key, the card and the file.
+  const s=await open({more:rows(),plan:{newer:'2027-01-20T15:05:00.000Z',copies:{health:{date:'2026-12-02'}}}}),{f,p,$,tap,text}=s;await f.waitForFunction(()=>FieldCapture.length>0);const all=await f.evaluate(()=>FieldCapture.length);
+  await tap('[data-a=scan]');await f.waitForFunction(()=>!FieldWorkspace.radar.running());assert.match(await text('#scope'),/Scanned /);await tap('.layerBtn');assert.match(await text('.layerBtn'),/Reports captured Dec 31, 2026/);assert.match(await text('#scope'),/Scanned /);
+  await tap('#tabs [data-v=reports]');assert.match(await text('#scope'),/^Detroit, MI · Reports captured Dec 31, 2026$/);assert.match(await text('#detail'),/Records captured Dec 31, 2026\. A report is history/);
+  const file=async()=>{const [d]=await Promise.all([p.waitForEvent('download'),tap('#foot [data-a=csv]')]);return [d.suggestedFilename(),(await fs.readFile(await d.path(),'utf8')).trim().split('\r\n')]};
+  let [name,lines]=await file();assert.equal(name,'Agency-reports-captured-2026-12-31.csv');assert.match(lines[0],/"Records from","Day of the records"/);assert(lines.slice(1).every(l=>l.includes('"captured Dec 31, 2026","2026-12-31"')));
+  // The desk reads the city's own list. Those places come along under the same number, each with the day it is from.
+  await tap('.nav [data-v=field]');await f.waitForFunction(()=>FieldDesk.layer().live&&FieldDesk.layer().facilities.length===2);await tap('.nav [data-v=radar]');assert.equal(await $('#leads .place').count(),all+2);
+  assert.match(await text('#scope'),/Reports: Detroit as of Jan 20, .*, CMS copy Dec 2, 2026, others captured Dec 31, 2026$/);
+  const card=async name=>{await $('#filter').fill(name);await $('#leads [data-a=choose]').first().click();return text('#detail')};
+  assert.match(await card('Harbor Lane'),/Harbor Lane Deli .*Detroit as of Jan 20, .*\. A report is history/);assert.match(await text('#scope'),/Reports: Detroit as of [^,]*, [^,]*$/);assert.match(await card('Alder Grove'),/CMS copy Dec 2, 2026\. A report is history/);
+  await tap('#detail [data-a=placeBrief]');await $('#overview').waitFor();assert.match(await f.evaluate(()=>FieldWorkspace.site.state.when),/^CMS copy Dec 2, 2026$/);await tap('.nav [data-v=radar]');await $('#filter').fill('');[name,lines]=await file();assert.equal(name,'Agency-reports-2026-12-02-to-2027-01-20.csv');assert.equal(lines.length,all+3);
+  assert.deepEqual(s.errors,[]);await s.close();done('reports keep their own day beside a scan, in the header, the key, the card and the file, also the newer ones of the desk');
+ }
+ {
+  // Another territory: Detroit's reports never stand under its name, and a first scan has nothing to be compared with.
+  const notice={id:'n1',number:'EX-27-1',title:'Pest control services',agency:'Example Agency',city:'Toledo',state:'OH',address:'',posted:day(3),deadline:day(-20)+'T14:00:00-05:00',status:'Open',open:true,url:'https://example.org/n1'};
+  const s=await open({plan:{sam:true,notices:[notice]}}),{f,$,tap,text}=s,pins=()=>$('.psGeoPin[aria-label*="agency reports"]').count();await f.waitForFunction(()=>FieldCapture.length>0);
+  await tap('.layerBtn');assert(await pins()>5);const move=async to=>{await tap('.headerRight [data-a=settings]');await $('#area').fill(to);await tap('#setup [value=free]');await f.waitForFunction(()=>!FieldWorkspace.radar.running())};
+  await move('Toledo, OH');assert.match(await text('#scan'),/1 record from 1 source 1 lead found\. The next scan shows what has changed\./);assert.doesNotMatch(await text('#scan'),/since|Dec 31/);assert.equal(await $('#leads .lead').count(),1);
+  assert.equal(await pins(),0);assert.equal(await $('.layerBtn').getAttribute('aria-pressed'),'false');await tap('.layerBtn');assert.match(await text('#toast'),/These reports cover Detroit\. Look in Reports & bids for other places\./);
+  await tap('#tabs [data-v=reports]');assert.equal(await $('#leads .place').count(),0);assert.equal(await pins(),0);assert.match(await text('#leads'),/No reports for Toledo, OH These reports cover Detroit\. Look in Reports & bids for other places\. Open Reports & bids/);assert.doesNotMatch(await text('#scope'),/Scanned|captured/);
+  await tap('#leads [data-a=agency]');await $('.fd').waitFor();await tap('.nav [data-v=radar]');await tap('#tabs [data-v=all]');await tap('[data-a=scan]');await f.waitForFunction(()=>!FieldWorkspace.radar.running());assert.match(await text('#scan'),/No change since /);
+  await move('Detroit, MI');assert(await pins()>5);assert.deepEqual(s.errors,[]);await s.close();
+  const t=await open({plan:{sam:true,fail:true}});await t.tap('.headerRight [data-a=settings]');await t.$('#area').fill('Toledo, OH');await t.tap('#setup [value=free]');await t.f.waitForFunction(()=>!FieldWorkspace.radar.running());assert.match(await t.text('#scope'),/^Toledo, OH · Not scanned yet$/);assert.deepEqual(t.errors,[]);await t.close();done('another territory: no Detroit reports in list, map and key, the way to the desk, and a first scan counts instead of comparing');
+ }
  for(const size of ['desktop','tablet','phone']){
   // Map, row and card always show the same one, by pointer and by keyboard.
   const s=await open({size,plan:{ai:'Example AI'}}),{f,p,$,tap,text}=s,same=async()=>{await f.waitForFunction(()=>{const id=FieldWorkspace.radar.state.selected;return document.querySelector('.psGeoPin[aria-pressed=true]')?.dataset.uid===id&&document.querySelector('.lead.on')?.dataset.id===id});return text(size==='phone'?'.lead.on .rowBtn>div b':'#detail h2')};
@@ -76,6 +104,10 @@ stage(async open=>{
    await touch('touchStart',g.y+10);for(let i=1;i<=8;i++)await touch('touchMove',g.y+10+i*40);await touch('touchEnd');await f.waitForFunction(()=>FieldWorkspace.radar.state.sheet==='low');
    await f.evaluate(()=>[...document.querySelectorAll('.psGeoPin[aria-pressed=false]')][0].click());assert.equal(await f.evaluate(()=>FieldWorkspace.radar.state.sheet),'half');await same();
   }
+  // A scroll that is still running when the page is left breaks nothing and doesn't forget the place.
+  await f.evaluate(()=>{const l=document.querySelector('#leads');l.scrollTop=600;l.dispatchEvent(new Event('scroll'));document.querySelector('.nav [data-v=site]').click();l.scrollTop=0;l.dispatchEvent(new Event('scroll'))});await p.waitForTimeout(150);await tap('.nav [data-v=radar]');assert.equal(await f.evaluate(()=>Math.round(document.querySelector('#leads').scrollTop)),600);await f.evaluate(()=>{document.querySelector('#leads').scrollTop=0});
+  // Without a connection the map says so where nothing lies over it.
+  await f.evaluate(()=>{document.querySelector('.psGeoState').textContent='Map pictures unavailable'});assert(await f.evaluate(()=>{const e=document.querySelector('.psGeoState'),r=e.getBoundingClientRect();return [[r.left+4,r.top+r.height/2],[r.right-4,r.top+r.height/2]].every(([x,y])=>{const t=document.elementsFromPoint(x,y)[0];return t===e||t.contains(e)||e.contains(t)})}),'the message about the map is covered');
   assert(await f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1),'One scroll area');
   // The tour, from the rep's own state: back, escape, again, and everything is where it was. It asks nobody.
   await $('#filter').fill('Ave');await $('#leads').evaluate(n=>{n.scrollTop=160});await p.waitForTimeout(80);const kept=()=>f.evaluate(()=>[document.querySelector('#filter').value,FieldWorkspace.radar.state.selected,Math.round(document.querySelector('#leads').scrollTop),document.querySelectorAll('.lead').length,FieldWorkspace.radar.state.tab]),mine=await kept(),was=await p.evaluate(()=>window.states.length);

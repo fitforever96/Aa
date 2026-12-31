@@ -107,13 +107,15 @@ const detail = (r) => ({
 
 const id = (c) => c.repeat(32);
 const notice = (over) => ({ NoticeId: id("a"), Title: "Pest Control Services", "Sol#": "MADE-26-Q-0001", "Department/Ind.Agency": "EXAMPLES, DEPARTMENT OF", "Sub-Tier": "EXAMPLES, DEPARTMENT OF", Office: "NETWORK OFFICE 12", PostedDate: `${day(-6)} 10:00:00`, Type: "Solicitation", ArchiveDate: day(60), SetASide: "", ResponseDeadLine: `${day(9)}T17:00:00-05:00`, NaicsCode: "561710", ClassificationCode: "S207", PopStreetAddress: "100 Birch Street", PopCity: "Marquette", PopState: "MI", PopZip: "49855", PopCountry: "USA", Active: "Yes", AwardNumber: "", AwardDate: "", "Award$": "", Awardee: "", Description: "The contractor shall provide pest control services at the clinic. A site visit is scheduled for January 5, 2027. All questions are due on or before January 6, 2027.", ...over });
+/** A notice that names no other date. */
+const PLAIN = "The contractor shall provide pest control services at the clinic.";
 export const NOTICES = [
   // Open, posted twice: the second time the deadline moved.
   notice({ NoticeId: id("b"), PostedDate: `${day(-20)} 09:00:00`, ResponseDeadLine: `${day(4)}T17:00:00-05:00` }), notice({}),
   notice({ NoticeId: id("c"), "Sol#": "MADE-26-Q-0002", Title: "Rodent Control Services, Harbor Station", ResponseDeadLine: `${day(-5)}T17:00:00-05:00`, PostedDate: `${day(-30)} 10:00:00` }),
   notice({ NoticeId: id("d"), "Sol#": "MADE-26-Q-0003", Title: "CANCELED - Bed Bug Treatment Services", PostedDate: `${day(-4)} 10:00:00` }),
-  notice({ NoticeId: id("e"), "Sol#": "MADE-26-Q-0004", Title: "Integrated Pest Management, day only", ResponseDeadLine: day(15) }),
-  notice({ NoticeId: id("f"), "Sol#": "MADE-26-Q-0005", Title: "Insect Control Services, no zone", ResponseDeadLine: `${day(16)}T14:00:00` }),
+  notice({ NoticeId: id("e"), "Sol#": "MADE-26-Q-0004", Title: "Integrated Pest Management, day only", ResponseDeadLine: day(15), Description: PLAIN }),
+  notice({ NoticeId: id("f"), "Sol#": "MADE-26-Q-0005", Title: "Insect Control Services, no zone", ResponseDeadLine: `${day(16)}T14:00:00`, Description: PLAIN }),
   notice({ NoticeId: id("1"), "Sol#": "MADE-26-R-0006", Title: "Pest Control Services, market research", Type: "Sources Sought", ResponseDeadLine: `${day(25)}T12:00:00-05:00` }),
   notice({ NoticeId: id("2"), "Sol#": "MADE-26-Q-0007", Title: "Pest Control Services, Toledo", PopState: "OH", PopCity: "Toledo", PopZip: "43601" }),
 ];
@@ -174,8 +176,8 @@ const usual = {
   census: (p) => ({ result: { addressMatches: [{ matchedAddress: String(p.get("address")).toUpperCase().replace(/ AVENUE/, " AVE").replace(/, MI$/, ", MI, 48104").replace(/, MI (\d{5})$/, ", MI, $1"), coordinates: { x: -83.74, y: 42.28 } }] } }),
   contracts: (p, body) => ({ results: body.filters?.naics_codes ? AWARDS : [], page_metadata: { hasNext: false } }), award: (p, body, url) => detail(AWARDS.find((a) => url.pathname.includes(a.generated_internal_id)) ?? AWARDS[0]),
 };
-/** A small grey square, so that a map has something to show. */
-const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYGBoAAAAigCBv3rUJwAAAABJRU5ErkJggg==", "base64");
+/** A small piece of white paper, so that a map has ground to show. */
+const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP49esXAAXgAu+YSct+AAAAAElFTkSuQmCC", "base64");
 const OPEN = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS" };
 
 /**
@@ -184,11 +186,13 @@ const OPEN = { "access-control-allow-origin": "*", "access-control-allow-headers
  */
 export function sources({ answers = {}, notices, made } = {}) {
   const asked = [], own = { ...answers };
+  let cut = false;
   let files = copies({ notices, made });
   const outside = async (route, q) => {
     const url = new URL(q.url());
     // A file the page makes for itself. Safari's engine asks for those too.
     if (!/^https?:$/.test(url.protocol)) return route.continue();
+    if (cut) return route.abort("internetdisconnected");
     const text = q.postData() ?? "", form = text && !text.startsWith("{") ? new URLSearchParams(text) : url.searchParams, body = text.startsWith("{") ? JSON.parse(text) : {};
     if (q.method() === "OPTIONS") return route.fulfill({ status: 204, headers: OPEN });
     const name = named(url, form);
@@ -208,6 +212,8 @@ export function sources({ answers = {}, notices, made } = {}) {
   return {
     asked,
     outside,
+    /** No connection: nobody out there answers any more. */
+    cut: (on) => (cut = on),
     /** Changes what one source says from now on. Without a function it is as usual again. */
     set: (name, how) => (how ? (own[name] = how) : delete own[name]),
     copies: (more) => (files = copies(more)),
