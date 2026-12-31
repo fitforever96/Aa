@@ -235,6 +235,9 @@ describe("When it doesn't work", () => {
     });
     it(`${AIS[ai].name}: without permission or a key nothing is sent`, async () => {
       answers(ai);
+      const off = using(ai);
+      off.ai.researchEnabled = false;
+      for (const kind of KINDS) expect(() => RUNS[kind].go({ settings: off })).toThrow(`${AIS[ai].name} may not look things up on the web. Turn web lookups on in Settings first.`);
       const s = using(ai);
       if (ai === "openai") s.ai.openai!.consent = false;
       else s.ai.consent = false;
@@ -263,7 +266,7 @@ describe("When it doesn't work", () => {
         answers(ai, silent);
         const run = failure(RUNS.brief.go({ settings: using(ai) }));
         for (let i = 0; i < 100 && !sent.length; i++) await vi.advanceTimersByTimeAsync(10);
-        await vi.advanceTimersByTimeAsync(240_000);
+        await vi.advanceTimersByTimeAsync(220_000);
         const e = await run;
         expect([e.fault.kind, e.message]).toEqual(["timeout", `${AIS[ai].name} took too long to answer. Retry. If it happens again, look up the business on its own website. What was already searched may be on your account’s bill.`]);
         expect([sent.length, sent[0].signal!.aborted]).toEqual([1, true]);
