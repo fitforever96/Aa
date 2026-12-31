@@ -70,7 +70,7 @@ window.Site=w=>{
  const inDetroit=a=>/,\s*Detroit(?:\s*,?\s*(?:MI|Michigan)(?:\s+\d{5}(?:-\d{4})?)?)?$/i.test(a)||!a.includes(','),abroad=()=>w.cap.us||w.cap.local,free=a=>inDetroit(a)||abroad();
 
  // ───────── The free lookup ─────────
- const step=text=>{doing=text;const el=$('#doing');if(el){el.querySelector('p').textContent=text}};
+ const step=text=>{doing=text;const el=$('#doing p');if(el)el.textContent=text};
  function busy(){
   const el=$('#doing');if(!el)return;el.hidden=!job;
   if(job)el.innerHTML='<div class="bar"></div><p>'+esc(doing||'')+'</p>'+btn('stopLookup','Cancel','','miniLink');

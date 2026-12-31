@@ -902,7 +902,7 @@ window.FieldDesk = (() => {
     Object.assign(fit(), { result: null, err: '', step: 'list', edit: true, form: food ? { query: line1, days: '365', signal: 'sanitation' } : { query: named || line1, topic: 'surveys', where: address.split(',').slice(1).join(',').trim() || 'MI' } });
   }
   function render(root, callbacks, seed) {
-    host = callbacks; touched = !!seed;
+    host = callbacks; touched ||= !!seed;
     if (seed) seeded(seed);
     root.innerHTML = '<div class="fd"></div>'; wrap = root.firstElementChild;
     if (!small()) fit().step = 'list';

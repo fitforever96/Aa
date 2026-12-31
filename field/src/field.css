@@ -589,6 +589,7 @@
  .fdName{padding:17px 2px 18px;background:none}
  .fdBody{padding:15px 0 34px;gap:12px}
  .fd button,.fd .button,.fd button.sm,.fd button.miniLink,.fd .fdPortals .button{min-height:44px}
+ .fd .fdTourTop .icon{width:44px;min-height:44px;margin:-9px -12px -5px 0}
  .fd .fdFilters button{min-height:40px;padding:0 13px}
  .fdFilters{order:3;flex:1 0 100%;margin:0 -13px;padding:0 13px}
  .fdBar{flex-wrap:wrap}
@@ -620,6 +621,7 @@
  .fdUrgent.is-wait p{display:none}
  .fd .fdUrgent.is-wait h2{font-size:14px;font-weight:500;color:var(--t2)}
  .fdLeadLine.is-wait{min-height:0;padding:9px 14px}
+ .fdToday:has(.fdLeadLine.is-wait){min-height:0}
  .fdLeadLine.is-wait>b{font-size:15px}
  .fd .fdLeadLine.is-wait p{font-size:14px;font-weight:500;color:var(--t2)}
  .fdLeadLine.is-wait small,.fdLeadLine.is-wait+.fdCells{display:none}
