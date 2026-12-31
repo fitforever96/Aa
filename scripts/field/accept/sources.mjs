@@ -174,8 +174,8 @@ const usual = {
   census: (p) => ({ result: { addressMatches: [{ matchedAddress: String(p.get("address")).toUpperCase().replace(/ AVENUE/, " AVE").replace(/, MI$/, ", MI, 48104").replace(/, MI (\d{5})$/, ", MI, $1"), coordinates: { x: -83.74, y: 42.28 } }] } }),
   contracts: (p, body) => ({ results: body.filters?.naics_codes ? AWARDS : [], page_metadata: { hasNext: false } }), award: (p, body, url) => detail(AWARDS.find((a) => url.pathname.includes(a.generated_internal_id)) ?? AWARDS[0]),
 };
-/** A small grey square, so that a map has something to show. */
-const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYGBoAAAAigCBv3rUJwAAAABJRU5ErkJggg==", "base64");
+/** A small piece of white paper, so that a map has ground to show. */
+const TILE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP49esXAAXgAu+YSct+AAAAAElFTkSuQmCC", "base64");
 const OPEN = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS" };
 
 /**
@@ -184,11 +184,13 @@ const OPEN = { "access-control-allow-origin": "*", "access-control-allow-headers
  */
 export function sources({ answers = {}, notices, made } = {}) {
   const asked = [], own = { ...answers };
+  let cut = false;
   let files = copies({ notices, made });
   const outside = async (route, q) => {
     const url = new URL(q.url());
     // A file the page makes for itself. Safari's engine asks for those too.
     if (!/^https?:$/.test(url.protocol)) return route.continue();
+    if (cut) return route.abort("internetdisconnected");
     const text = q.postData() ?? "", form = text && !text.startsWith("{") ? new URLSearchParams(text) : url.searchParams, body = text.startsWith("{") ? JSON.parse(text) : {};
     if (q.method() === "OPTIONS") return route.fulfill({ status: 204, headers: OPEN });
     const name = named(url, form);
@@ -208,6 +210,8 @@ export function sources({ answers = {}, notices, made } = {}) {
   return {
     asked,
     outside,
+    /** No connection: nobody out there answers any more. */
+    cut: (on) => (cut = on),
     /** Changes what one source says from now on. Without a function it is as usual again. */
     set: (name, how) => (how ? (own[name] = how) : delete own[name]),
     copies: (more) => (files = copies(more)),

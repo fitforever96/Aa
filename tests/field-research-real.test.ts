@@ -149,6 +149,32 @@ describe("A real convention center", () => {
     };
     expect(await areas("Our Dayton plant has 84,000 square feet.")).toEqual([0, ["84,000 sq ft stands on birchhallfoods.example.com, not clearly for this address. Check the page."]]);
     expect(await areas("Our plant in Toledo has 84,000 square feet.")).toEqual([1, []]);
+    // The address stands on another page of the same website, and this one speaks of no other place.
+    expect(await areas("The building has 84,000 square feet.")).toEqual([1, []]);
+    expect(await areas("The building in Dayton has 84,000 square feet.")).toEqual([0, ["84,000 sq ft stands on birchhallfoods.example.com, not clearly for this address. Check the page."]]);
     expect(await areas("The plant at 9 Other Street, Dayton, OH has 84,000 square feet.")).toEqual([0, []]);
+  });
+
+  describe("the same rule at other places, all made up", () => {
+    const ask = async (ai: "claude" | "openai", name: string, address: string, pages: [url: string, title: string, words: string][], over: Partial<BriefDraft>) => {
+      answers(ai, { findings: pages.map(([url, title, words]) => ({ url, title, said: `${name}: ${words}`, words })) }, { sort: draft({ name, ...over }) });
+      const { site } = await siteBrief({ address }, { settings: using(ai) });
+      return { contacts: site.contacts.map((c) => `${c.kind} ${c.scope} ${c.kind === "website" ? c.value.split("/")[2] : c.value}`), people: site.decisionMakers.map((p) => `${p.name}, ${p.role}`), areas: site.areas.map((a) => `${a.sqft} ${a.kind}`), check: site.toCheck.map((x) => x.value ?? x.what) };
+    };
+    const phone = (value: string, ref: number) => ({ contacts: [{ kind: "phone" as const, scope: "site" as const, value, refs: [ref] }] });
+    const person = (name: string, role: string, ref: number) => ({ decisionMakers: [{ name, role, scope: "organization" as const, refs: [ref] }] });
+    const cases: [string, Parameters<typeof ask> extends [unknown, ...infer R] ? R : never, Awaited<ReturnType<typeof ask>>][] = [
+      ["a school district under its initials", ["Toledo Birch Schools", "20 Maple Row, Toledo, OH 43604", [["https://www.tbs.example.org/contact", "Contact Us | Toledo Birch Schools", "20 Maple Row, Toledo, OH 43604 | 419-555-0123"], ["https://www.tbs.example.org/operations", "Operations | Toledo Birch Schools", "Dana Sample, Director of Facilities"]], { ...phone("4195550123", 1), ...person("Dana Sample", "Director of Facilities", 2) }], { contacts: ["phone site (419) 555-0123", "website site www.tbs.example.org"], people: ["Dana Sample, Director of Facilities"], areas: [], check: [] }],
+      ["a nursing home, with letters behind the name", ["Juniper Bend Nursing & Rehabilitation", "7 Juniper Lane, Ember, MI 48000", [["https://juniperbend.example.com/", "Juniper Bend Nursing & Rehabilitation", "7 Juniper Lane, Ember, MI 48000. Phone: 313.555.0190"], ["https://juniperbend.example.com/team", "Our team", "Robin Example, MSN, RN, LNHA, Administrator"]], { ...phone("313-555-0190", 1), ...person("Robin Example", "Administrator", 2) }], { contacts: ["phone site (313) 555-0190", "website site juniperbend.example.com"], people: ["Robin Example, Administrator"], areas: [], check: [] }],
+      ["a hotel on the page of its chain", ["Maple Row Inn Toledo", "88 Lake Road, Toledo, OH 43604", [["https://www.bigchain.example.com/hotels/toledo", "Maple Row Inn Toledo", "Maple Row Inn Toledo, 88 Lake Road, Toledo, OH 43604. Front desk 419-555-0166"]], phone("419-555-0166", 1)], { contacts: [], people: [], areas: [], check: ["(419) 555-0166"] }],
+      ["a business in an agency's record", ["Birch Street Diner", "14 Birch Street, Toledo, OH", [["https://health.example.gov/r/1", "Inspection report", "Birch Street Diner, 14 Birch Street, Toledo, OH. Phone 419-555-0188."]], phone("419-555-0188", 1)], { contacts: ["phone site (419) 555-0188"], people: [], areas: [], check: [] }],
+      ["the agency's own number on that record", ["Birch Street Diner", "14 Birch Street, Toledo, OH", [["https://health.example.gov/r/1", "Inspection report", "Birch Street Diner, 14 Birch Street, Toledo, OH."], ["https://health.example.gov/r/1", "Inspection report", "County health office, 5 Court Street, Toledo, OH. Phone 419-555-0100."]], phone("419-555-0100", 2)], { contacts: [], people: [], areas: [], check: [] }],
+      ["an office building with its size", ["Harbor Point Tower", "1 Harbor Point Drive, Toledo, OH", [["https://harborpointtower.example.com/", "Harbor Point Tower", "Harbor Point Tower, 1 Harbor Point Drive, Toledo, OH, is a 320,000-square-foot office building."]], { areas: [{ sqft: 320_000, kind: "building", refs: [1] }] }], { contacts: ["website site harborpointtower.example.com"], people: [], areas: ["320000 building"], check: [] }],
+      ["somebody else's job in front of a name", ["Birch Hall Foods", "1200 Birch Hall Road, Toledo, OH", [["https://birchhallfoods.example.com/", "Birch Hall Foods", "Birch Hall Foods, 1200 Birch Hall Road, Toledo, OH."], ["https://birchhallfoods.example.com/team", "Team", "Jamie Placeholder Plant Manager Birch Hall Foods Dana Sample Director of Sales"]], person("Dana Sample", "Plant Manager", 2)], { contacts: ["website site birchhallfoods.example.com"], people: [], areas: [], check: ["person"] }],
+    ];
+    for (const [what, args, want] of cases)
+      it(what, async () => {
+        for (const ai of ["claude", "openai"] as const) expect(await ask(ai, ...args), ai).toEqual(want);
+      });
   });
 });

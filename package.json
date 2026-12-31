@@ -6,7 +6,7 @@
   "description": "Orkin Proposal Studio — commercial pest-management proposal, labor estimation and PDF generation PWA for Anthony Acosta.",
   "scripts": {
     "build:maps": "node maps/build.mjs",
-    "predev": "node maps/build.mjs",
+    "predev": "node maps/build.mjs && node scripts/build-field.mjs",
     "dev": "next dev",
     "prebuild": "node maps/build.mjs",
     "build": "next build",

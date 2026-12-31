@@ -376,30 +376,32 @@ function townOf(q: FieldQuery) {
   };
 }
 function siteOf(address: string): { findings: Finding[]; draft: BriefDraft } {
-  const home = "https://birchhallcenter.example.com", title = "Birch Hall Center";
-  const page = (path: string, words: string, said = words): Finding => ({ url: `${home}${path}`, title, said, words });
+  const home = "https://birchhallcenter.example.com", name = "Birch Hall Center";
+  const page = (path: string, title: string, words: string, said = words): Finding => ({ url: `${home}${path}`, title, said, words });
   return {
+    // As a real center writes it: the name only in the title, a bare size, and one name that only the AI's own sentence has.
     findings: [
-      page("/contact", `Birch Hall Center, ${address}. Main office (614) 555-0142.`),
-      page("/about", `The building at ${address} has 310,000 square feet of floor area.`),
-      page("/team", "Birch Hall Center team: Dana Sample, Facilities Director."),
-      { url: "https://health.example.gov/reports/birch-hall-center", title: "Inspection reports: Birch Hall Center", said: `Birch Hall Center, ${address}: food debris in the main kitchen on ${isoDay(-200)} and on ${isoDay(-60)}, corrected.`, words: `Birch Hall Center, ${address}. Food debris, main kitchen: ${isoDay(-200)}, ${isoDay(-60)}. Corrected.` },
+      page("/contact", `Contact - ${name}`, `${address} (614) 555-0142`, `${name} is at ${address}.`),
+      page("/about", `About - ${name}`, "1.8 million square feet", `${name} covers 1.8 million square feet.`),
+      page("/dana-sample-new-general-manager", `${name} Appoints Dana Sample as New General Manager`, `${name} announced the appointment today.`, `Dana Sample is General Manager of ${name}.`),
+      page("/services", `Services - ${name}`, "Our operations team is there for every event.", `Jamie Placeholder is Director of Operations at ${name}.`),
+      { url: "https://health.example.gov/reports/birch-hall-center", title: `Inspection reports: ${name}`, said: `${name}, ${address}: food debris in the main kitchen on ${isoDay(-200)} and on ${isoDay(-60)}, corrected.`, words: `${name}, ${address}. Food debris, main kitchen: ${isoDay(-200)}, ${isoDay(-60)}. Corrected.` },
     ],
     draft: {
-      name: "Birch Hall Center",
+      name,
       others: [],
       identityRefs: [1],
       fields: [
-        { key: "operations", status: "documented", text: "A convention center with kitchens.", refs: [1, 4] },
-        { key: "building", status: "documented", text: "The building has 310,000 square feet of floor area.", refs: [2] },
-        { key: "history", status: "documented", text: `Food debris in the main kitchen was recorded on two dates, ${isoDay(-200)} and ${isoDay(-60)}, and corrected.`, refs: [4] },
+        { key: "operations", status: "documented", text: "A convention center with kitchens.", refs: [1, 5] },
+        { key: "building", status: "documented", text: "The center covers 1.8 million square feet.", refs: [2] },
+        { key: "history", status: "documented", text: `Food debris in the main kitchen was recorded on two dates, ${isoDay(-200)} and ${isoDay(-60)}, and corrected.`, refs: [5] },
         // The evidence doesn't say this. It has to stay a question.
         { key: "docks", status: "documented", text: "There are 14 loading docks.", refs: [1] },
       ],
       strategy: [{ title: "Start in the main kitchen", detail: "Ask how the floor and the drains are checked after an event." }, { title: "Walk the loading area", detail: "With permission, look at how waste leaves the building." }],
-      contacts: [{ kind: "phone", scope: "site", value: "(614) 555-0142", refs: [1] }, { kind: "website", scope: "site", value: "", refs: [1] }],
-      decisionMakers: [{ name: "Dana Sample", role: "Facilities Director", scope: "organization", refs: [3] }],
-      areas: [{ sqft: 310_000, kind: "building", refs: [2] }],
+      contacts: [{ kind: "phone", scope: "site", value: "(614) 555-0142", refs: [1] }],
+      decisionMakers: [{ name: "Dana Sample", role: "General Manager", scope: "organization", refs: [3] }, { name: "Jamie Placeholder", role: "Director of Operations", scope: "organization", refs: [4] }],
+      areas: [{ sqft: 1_800_000, kind: "building", refs: [2] }],
       suggestedRoles: ["Facilities manager", "Food safety manager"],
     },
   };

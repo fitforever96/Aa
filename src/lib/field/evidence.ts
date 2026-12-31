@@ -455,7 +455,8 @@ function channel(c: BriefDraft["contacts"][number], snippet: string): string | "
   return snippet.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)?.includes(mail) ? mail : undefined;
 }
 
-const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii".split(" ");
+/** Words that may stand between a name and its job, and the letters some people have behind their name. */
+const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii rn msn bsn lnha nha mba mha mph phd edd md do cpa pe cfm cec fache".split(" ");
 /** The page puts this name and this job side by side: "Jordan Sample, General Manager" or "… as General Manager of the Center: Jordan Sample". */
 function pairs(text: string, name: string, role: string, business: string): boolean {
   const words = norm(text).split(" ");
@@ -466,6 +467,9 @@ function pairs(text: string, name: string, role: string, business: string): bool
     spots(r).some((j) => {
       const [from, to] = i < j ? [i + n.length, j] : [j + r.length, i];
       if (to < from || to - from > 12 || !words.slice(from, to).every((w) => between.has(w))) return false;
+      // "… General Manager Birch Hall Dana Sample Director of Sales": her own job follows, the one before is somebody else's.
+      const next = words.slice(i + n.length, i + n.length + 3);
+      if (j < i && to > from && !SMALL.includes(next[0]) && RELEVANT.test(next.join(" "))) return false;
       // Somebody who had the job before isn't the one to ask for.
       return !FORMER.test(words.slice(Math.max(0, Math.min(i, j) - 3), Math.max(i + n.length, j + r.length) + 2).join(" "));
     }),
@@ -647,6 +651,12 @@ function enrich(site: SiteBrief, draft: BriefDraft, q: BriefQuery, rows: Row[], 
     else unread("person", p.refs, `A name for the job “${jobs.at(-1)}”`);
   }
 
+  /** The words speak of a plant, a store or a city that isn't this one: "our Dayton plant". */
+  const otherPlace = (text: string) => {
+    const known = new Set([...norm(name).split(" "), ...placeWords, ...LABELS, ...norm(town).split(" ")]);
+    const places = [...text.matchAll(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s+(?:plant|warehouse|facility|store|location|building|campus|site|hotel|hospital|office|branch|kitchen|market)\b|\bin\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)|\b([A-Z][a-z]+),\s*[A-Z]{2}\b/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+    return places.some((x) => norm(x).split(" ").some((w) => w.length > 2 && !known.has(w)));
+  };
   const town = q.address.split(",").slice(1).map((x) => x.trim()).find((x) => !/^(?:suite|unit|ste|floor|#)|^\d/i.test(x))?.replace(/\s+[A-Z]{2}(?:\s+\d.*)?$/, "") ?? "";
   for (const a of few(draft.areas)) {
     if (!Number.isSafeInteger(a?.sqft) || a.sqft <= 0 || a.sqft > 500_000_000) continue;
@@ -658,8 +668,8 @@ function enrich(site: SiteBrief, draft: BriefDraft, q: BriefQuery, rows: Row[], 
       const claimed = said.kind ? undefined : sizeIn(a.sqft, row.claim.replace(/[“"][^“”"]*[”"]/g, " "));
       const how = claimed?.how === "other" ? "other" : said.how;
       const kind = said.kind ?? claimed?.kind ?? (claimed && names(row.claim) ? "building" : undefined);
-      // This property: its address stands there, or it is the business's own page, names the city and knows no other address.
-      const mine = here(row.snippet) || here(pageOf(row)) || (isOwn(row) && oneSite(hosts.get(at(row)) ?? "") && hasWords(pageWords(row), town));
+      // This property: its address stands there, or on another page of the business's own website, which knows no other place.
+      const mine = here(row.snippet) || here(pageOf(row)) || (isOwn(row) && rows.some((r) => at(r) === at(row) && here(r.snippet)) && oneSite(hosts.get(at(row)) ?? "") && !otherPlace(`${row.snippet} | ${row.source.title}`));
       return [{ row, how, kind, mine }];
     });
     const good = settled ? seen.find((x) => x.how === "exact" && x.kind === a.kind && x.mine) : undefined;
