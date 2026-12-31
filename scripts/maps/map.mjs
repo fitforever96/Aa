@@ -20,7 +20,8 @@ export function editor(page) {
     text: async () => flat(await f.locator("body").innerText({ timeout: 1500 }).catch(() => "")),
     async ready(ms = 20_000) {
       await page.locator(FRAME).waitFor({ timeout: ms });
-      await f.locator("dialog[open], #meta span").first().waitFor({ timeout: ms });
+      // The name of the site comes with the data, and a first question at the same moment.
+      await f.locator("#site span").first().waitFor({ timeout: ms });
     },
     gone: (ms = 15_000) => page.locator(FRAME).waitFor({ state: "detached", timeout: ms }),
     /** What is on the plan, from the list under Type changes. Opens it and closes it again. */

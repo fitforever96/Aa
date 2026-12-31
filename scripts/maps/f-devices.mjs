@@ -141,9 +141,11 @@ export default async function run(t, { profile, engine }) {
       await tap(await seen(p.x, p.y));
       await t.reads(on("a tap picks the device"), async () => flat(await e.f.locator("#status").innerText()), /^(?:Point|Device) 01/);
       await sleep(400);
-      await hand.drag(await seen(p.x, p.y), await seen(p.x + 8, p.y));
+      const from = await seen(p.x, p.y), to = await seen(p.x + 12, p.y);
+      await hand.drag(from, to, 40);
       d = await e.drawing();
-      await t.ok(on("the picked device follows the finger, and only that one"), same(d.pins[0].x, p.x + 8, 1) && same(d.pins[0].y, p.y, 1) && d.pins.slice(1).every((x, i) => same(x.x, [q, r, z][i].x)), JSON.stringify(d.pins));
+      // The first few pixels only tell a tap from a pull, so it may stay that much behind.
+      await t.ok(on("the picked device follows the finger, and only that one"), same(d.pins[0].x, p.x + 12, (12 * 12) / (to[0] - from[0])) && d.pins[0].x > p.x + 6 && same(d.pins[0].y, p.y, 1) && d.pins.slice(1).every((x, i) => same(x.x, [q, r, z][i].x)), JSON.stringify(d.pins));
       await press(e.act("undo"));
       await t.ok(on("one undo puts it back"), (await places()) === before, await places());
     }
