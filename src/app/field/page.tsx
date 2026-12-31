@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Radar } from "lucide-react";
 import { FieldWorkspace } from "@/components/field/FieldWorkspace";
-import { viewOf } from "@/components/field/tools";
+import { placeIn } from "@/components/field/tools";
 import { EmptyState, Page, PageHeader } from "@/components/ui";
 import { fieldOn } from "@/lib/field/on";
 
@@ -13,9 +13,7 @@ export default function FieldPage() {
 }
 
 function Field() {
-  const params = useSearchParams();
-  const view = viewOf(params.get("view"));
-  return <FieldWorkspace view={view} address={view === "site" ? (params.get("address") ?? "").trim().slice(0, 240) : ""} />;
+  return <FieldWorkspace {...placeIn(useSearchParams())} />;
 }
 
 /** An old link while the feature is switched off. */
