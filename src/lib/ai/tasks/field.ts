@@ -67,7 +67,7 @@ Search wide first, then check the best ones on their official page. Skip whateve
 3. Upkeep: the latest official inspections, state surveys, audits and penalties of this operator at this address. Sanitation, waste, drains, storage and entry points first. Say which subject came up on more than one date and what was corrected.
 4. Who decides: people whose published job here covers facilities, operations, environmental services, food safety, sanitation, property management or purchasing, from the operator's own staff or leadership page, with name and title exactly as written there. How the organization buys, when it has a purchasing page, and when a public contract for pest control there ends. A title is no proof that someone may sign.
 5. The site: loading docks, waste area, water nearby, neighbors, and other places with the same owner or operator.
-At least one line names the operator together with the full street address, city and state.`,
+At least one line names the operator together with the full street address, city and state. The office phone, the size of the whole building and each person get a line of their own, from the page that shows them in its own words. For a size, say what was measured.`,
   documents: (q: { topic: Topic }) => `LOOK FOR ${TOPIC[q.topic]}
 Give the documents that fit the place and the words of the request: the official page or file itself, not a page about it. Name corrections, follow-ups, appeals and cancellations. Never link a penalty to a finding unless the document does, and never say that a bid is open or a contract is free.`,
 };

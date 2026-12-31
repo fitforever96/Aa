@@ -25,7 +25,7 @@ window.Geo=(()=>{
 .psGeoFoot a{color:inherit;text-decoration:none;text-shadow:0 1px 3px #000}.psGeoFoot a:hover{color:#fff;text-decoration:underline}.psGeoFoot a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .psGeo.tight .psGeoRead{display:none}
 .psGeoRead{font:500 10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums;color:#8d9bab;text-shadow:0 1px 3px #000}
-.psGeoScale{display:block;height:5px;border:1px solid #aab6c4;border-top:0;font:500 10px/1 Inter,system-ui,sans-serif;text-align:center;position:relative}.psGeoScale span{position:absolute;left:0;right:0;bottom:4px;text-shadow:0 1px 3px #000}
+.psGeoScale{display:block;height:5px;border:1px solid #aab6c4;border-top:0;font:500 10px/1 Inter,system-ui,sans-serif;text-align:center;position:relative}@media(max-width:359px){.psGeoScale{display:none}}.psGeoScale span{position:absolute;left:0;right:0;bottom:4px;text-shadow:0 1px 3px #000}
 .psGeoState{position:absolute;left:16px;top:calc(var(--top,0px) - 6px);max-width:calc(100% - 32px);padding:5px 10px;border-radius:8px;background:#0d1117f2;border:1px solid #ffb32e66;color:#ffcf8a;font-size:12px}.psGeoState:empty{display:none}
 .psGeoEmpty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;padding:24px;text-align:center;cursor:auto;background:linear-gradient(#ffffff0a 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#ffffff0a 1px,transparent 1px) 0 0/44px 44px}
 .psGeoEmpty strong{font-size:17px;letter-spacing:-.02em}.psGeoEmpty span{max-width:330px;color:#aab6c4;font-size:14px;line-height:1.5}
@@ -123,7 +123,7 @@ window.Geo=(()=>{
   function names(){
    const singles=nodes.filter(n=>n.items.length===1).sort((a,b)=>(b.alone-a.alone)||b.top.rank-a.top.rank),taken=[];
    taken.push([W-(W<960?210:330),H-inset.b-(W<700?30:0),W,H,null]);
-   if(W<700)taken.push([0,H-inset.b-58,170,H-inset.b,null]);
+   const key=W<700?H-inset.b-58:H;if(W<700)taken.push([0,key,186,H-inset.b,null]);
    for(const n of nodes){n.name=null;const [x,y]=spot({...n,from:null}),r=n.items.length>1?19:11;taken.push([x-r,y-r,x+r,y+r,n])}
    // From far away only the chosen one has a name. More of them would compete with it.
    const far=W<700?now.z<13||nodes.length>9:now.z<12.4&&nodes.length>14;
@@ -139,7 +139,8 @@ window.Geo=(()=>{
      if(taken.some(q=>q[4]!==n&&a<q[2]&&a+w>q[0]&&b<q[3]&&b+18>q[1]))continue;
      n.name={text,dx:a-x,dy:b-y};taken.push([a,b,a+w,b+18,null]);left--;break;
     }
-    if(n.alone&&!n.name){const a=lim(x-w/2,inset.l+4,Math.max(inset.l+4,W-inset.r-w-4));n.name={text,dx:a-x,dy:r-2}}
+    // The chosen one has its name in any case, over other symbols if need be, but not under the key.
+    if(n.alone&&!n.name){const a=lim(x-w/2,inset.l+4,Math.max(inset.l+4,W-inset.r-w-4));n.name={text,dx:a-x,dy:y+r+16>key?-r-16:r-2}}
    }
   }
   const words=new Map();

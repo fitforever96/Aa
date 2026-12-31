@@ -129,14 +129,15 @@
  }
  function print(){
   const {focus:x,lead:l,when,notes}=site.state,visit=site.visit(),p=Insight.profile(x,l),refs=new Map(x.sources.map((s,i)=>[s.url,i+1])),cite=list=>(list||[]).map(s=>refs.get(s.url)?'['+refs.get(s.url)+']':'').join(' ');
-  // Who works there already stands at the top of the page.
+  // The first page is for the call, the second one goes along on the walk. Who works there already stands at the top.
   const plan=Stage.picture(x),by=k=>Object.entries(x.fields).filter(([name,f])=>f.status===k&&!(name==='people'&&p.people.length)),said={documented:'On record',inferred:'Inferred'};
   $('#paper').innerHTML='<small>AUTONOMOUS SITE INTELLIGENCE · INTERNAL FIELD BRIEF</small><h1>'+esc(x.name)+'</h1><p>'+esc(x.address)+' · '+esc(when)+'</p>'+
    ContactUI.print(p,refs,x)+
    (l?'<h2>Reason to call</h2><p>'+esc(l.event)+' '+esc(l.reason)+'</p><p class="ask">“'+esc(l.opener)+'”</p>':'')+
    (x.fieldRecord?'<p>Findings and fines in agency reports are history. They are not the result of a current inspection.</p>':'')+
-   (plan?'<h2>Site plan</h2><img class="outline" alt="Site outline" src="'+plan+'"><p class="under">'+[x.parcel?.length?'Orange: parcel':'',x.footprints?.length?'Blue: mapped building footprint':''].filter(Boolean).join('. ')+'. North is up. From the assessor’s map, not a survey.</p>':'')+
-   '<h2 class="nextPage">Inspection plan</h2><p>'+esc(x.address)+'</p>'+x.strategy.map(t=>'<article><b>'+(visit.done.includes(t.title)?'[x]':'[   ]')+' '+esc(t.title)+'</b><p>'+esc(t.detail)+'</p></article>').join('')+
+   '<h2 class="nextPage">Inspection plan</h2><p>'+esc(x.address)+'</p>'+
+   (plan?'<img class="outline" alt="Site outline" src="'+plan+'"><p class="under">'+[x.parcel?.length?'Orange: parcel':'',x.footprints?.length?'Blue: mapped building footprint':''].filter(Boolean).join('. ')+'. North is up. From the assessor’s map, not a survey.</p>':'')+
+   x.strategy.map(t=>'<article><b>'+(visit.done.includes(t.title)?'[x]':'[   ]')+' '+esc(t.title)+'</b><p>'+esc(t.detail)+'</p></article>').join('')+
    (visit.notes?.trim()?'<h2>Field notes</h2><pre>'+esc(visit.notes)+'</pre>':'<h2>Field notes</h2><div class="lines"><i></i><i></i><i></i><i></i></div>')+
    '<h2>Site records</h2>'+[...by('documented'),...by('inferred')].map(([k,f])=>'<article><b>'+esc(titles[k])+' · '+said[f.status]+'</b><p>'+esc(tidy(f.text))+' '+cite(f.sources)+'</p></article>').join('')+
    '<h2>Still to check on site</h2><ul>'+by('unknown').map(([,f])=>'<li>'+esc(f.text)+'</li>').join('')+'</ul>'+
@@ -181,7 +182,8 @@
  });
  document.addEventListener('input',e=>{if(e.target.id==='filter')radar.type(e.target.value);else site.input(e)});
  document.addEventListener('change',e=>{site.change(e)});
- document.addEventListener('focusin',e=>{if(w.view==='site'&&(e.target.id==='address'||!e.target.closest?.('#addressForm')))setTimeout(()=>site.hits())});
+ document.addEventListener('focusin',e=>{if(w.view==='site'&&(e.target.id==='address'||!e.target.closest?.('#addressForm')))setTimeout(()=>site.hits(e.target.id!=='address'))});
+ document.addEventListener('pointerdown',e=>{if(w.view==='site'&&!e.target.closest?.('#addressForm'))site.hits(true)});
  document.addEventListener('submit',e=>{
   if(!['filters','setup','addressForm'].includes(e.target.id))return;
   e.preventDefault();
