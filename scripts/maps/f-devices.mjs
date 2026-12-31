@@ -50,10 +50,12 @@ async function fingers(page, engine) {
   };
 }
 
-/** What is wrong with the layout in the editor right now: cut off, too small for a finger, or a field an iPhone would zoom into. */
+/** What is wrong with the layout in the editor once it rests: not to be seen, cut off, too small for a finger, or a field an iPhone would zoom into. */
 const layout = (page, touch) =>
-  page.frames().find((f) => /map-editor/.test(f.url())).evaluate((touch) => {
+  page.frames().find((f) => /map-editor/.test(f.url())).evaluate(async (touch) => {
+    await Promise.race([Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))), new Promise((ok) => setTimeout(ok, 3000))]);
     const out = [], W = innerWidth, H = innerHeight, root = document.querySelector("dialog[open]") ?? document.body;
+    if (getComputedStyle(root).opacity !== "1") out.push(`it can’t be seen: ${getComputedStyle(root).opacity} of 1`);
     if (document.documentElement.scrollWidth > W + 1) out.push(`the page is ${document.documentElement.scrollWidth - W} px too wide`);
     for (const b of root.querySelectorAll("button, input, select, textarea, a")) {
       const r = b.getBoundingClientRect(), css = getComputedStyle(b), name = (b.getAttribute("aria-label") || b.textContent || b.id).trim().slice(0, 30);
