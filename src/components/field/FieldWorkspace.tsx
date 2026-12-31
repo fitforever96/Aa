@@ -53,7 +53,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
 
   // It is told once which AI answers, so this waits until the app knows it. From then on nothing closes it but the rep.
   const seen = useRef(false);
-  seen.current ||= engine.known;
+  seen.current ||= engine.known && !!settings;
   const known = seen.current;
   useEffect(() => {
     if (!known || !slot.current) return;
