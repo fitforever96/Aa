@@ -37,7 +37,8 @@ for (const how of ["pushState", "replaceState"] as const) {
   window.history[how] = (...x) => (real(...x), told.forEach((f) => f()));
 }
 window.addEventListener("popstate", () => told.forEach((f) => f()));
-Element.prototype.scrollIntoView = vi.fn();
+// Newer browsers give back a promise here. An effect that hands it on to React brings the page down when it closes.
+Element.prototype.scrollIntoView = vi.fn(async () => {}) as never;
 window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

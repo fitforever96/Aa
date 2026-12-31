@@ -23,7 +23,7 @@ const render=(lead,record,web)=>{
   const site=Insight.decorate(Domain.assemble(lead,record,web),lead);
   const p=Insight.profile(site,lead);
   const refs=new Map(site.sources.map((s,i)=>[s.url,i+1]));
-  return {site,p,panel:ContactUI.panel(p,site,lead,{configured:true}),summary:ContactUI.overview(p),
+  return {site,p,panel:ContactUI.panel(p,site,lead,{configured:true,ai:'Example AI'}),summary:ContactUI.overview(p),
     printed:ContactUI.print(p,refs),sizes:ContactUI.sizes(p,site),compact:ContactUI.compact(p,lead?.id)};
 };
 const view=id=>render(leadFor(id),Cadastre[id]);
@@ -141,7 +141,9 @@ test('Web-only institutional contacts, candidates and measurements use their evi
   assert.match(text(summary),/50,000 sq ft/);
   assert.match(text(panel),/Web research/);
   assert.match(text(panel),/Sam Shapiro/);
-  assert.match(text(panel),/paid Claude web search/);
+  // The cost line names the AI the app has sent, and no other one.
+  assert.match(text(panel),/Uses your own Example AI account/);
+  assert.doesNotMatch(text(panel),/Claude|OpenAI/);
   assert.match(text(printed),/Suggested roles/);
   assert.doesNotMatch(text(panel),/Public directory/);
 });

@@ -172,7 +172,8 @@ test('What can\u2019t wait, what is ours, and only the purchasing channel', () =
   for (const x of [c('2027-01-19'), c('2027-01-19', { level: 'state' }), c('2027-01-19', { level: 'federal', setAside: 'Small business', solicitation: 'Q-1' })]) { const s = B.steps(x, today).join(' '); assert.match(s, /only the purchasing office/); assert.doesNotMatch(s, /call the site|manager at/i); }
   assert.match(B.steps(c('2027-08-01', { incumbent: 'Orkin' }), today).join(' '), /service record/); assert.match(B.steps(c('2027-01-19', { successor: { number: 'N9' } }), today)[0], /N9/);
   assert.equal(B.holder({ level: 'federal', agency: 'Department of Veterans Affairs', site: '515-BATTLE CREEK', office: '250-NETWORK CONTRACT OFFICE 10 (36C250)' }).name, 'Veterans Affairs, Battle Creek');
-  assert.equal(B.scope('PEST CONTROL SERVICES FOR THE CDS BUILDING'), 'Pest control services for the CDS building'); assert.equal(B.title('LAKES VA CENTER, LLC'), 'Lakes VA Center, LLC');
+  assert.equal(B.scope('PEST CONTROL SERVICES FOR THE CDS BUILDING'), 'Pest control services for the CDS building'); assert.equal(B.scope('100% Fund-AMEND 2- 90- day extension GSD -To provide pest control services in the city.'), 'Pest control services in the city');
+  assert.equal(B.stretch({ scope: 'AMEND 2- 90- day extension' }), 'It was extended by 90 days.'); assert.equal(B.stretch({ scope: 'x' }), 'It was extended.'); assert.equal(B.title('LAKES VA CENTER, LLC'), 'Lakes VA Center, LLC');
 });
 
 test('Filters: topics add up, the other groups narrow, and corrected histories leave with one switch', () => {

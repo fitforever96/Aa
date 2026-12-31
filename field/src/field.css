@@ -104,12 +104,13 @@
 .fd .fdCells b.hot{color:#fff;text-shadow:0 0 18px #e4002bcc}
 .fd .fdCells b.warm{color:var(--amb)}
 .fd .fdCells small{font-size:12.5px;color:var(--t2);white-space:nowrap}
-.wait>b,.wait>small{opacity:.55}
-.fdLeadLine.wait>b{animation:fdPulse 1.1s ease-in-out infinite alternate}
+.fdToday .is-wait>b,.fdToday .is-wait>small{opacity:.55}
+.fdLeadLine.is-wait>b{animation:fdPulse 1.1s ease-in-out infinite alternate}
 .fdUrgent.calm{border-color:var(--l1);background:var(--s1)}
 .fdUrgent.calm h2{font-weight:600}
 .fdUrgent.calm .fdDays b{font-size:30px}
 #fdUrgentBox:empty,#fdTodayBox:empty{display:none}
+.fdHold .fdSplit,.fdHold #fdUrgentBox,.fdHold #fdTodayBox{visibility:hidden}
 
 /* source, toolbar */
 .fdSource{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--t3)}
@@ -157,7 +158,7 @@
 #fdList,#fdRight{overflow:auto;scrollbar-color:#ffffff26 transparent;scrollbar-width:thin;overscroll-behavior:contain}
 #fdList{flex:1;min-height:0}
 .fd .fdGroup{font:600 11px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--t3);padding:13px 18px 8px;background:var(--s1);position:sticky;top:0;z-index:1}
-.fd .fdItem{display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--l1);border-radius:0;padding:13px 14px 13px 18px;min-height:78px;font-weight:400;position:relative;line-height:1.35}
+.fd .fdItem{height:auto;display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--l1);border-radius:0;padding:13px 14px 13px 18px;min-height:78px;font-weight:400;position:relative;line-height:1.35}
 .fd .fdItem:hover{background:#ffffff08}
 .fd .fdItem[aria-pressed=true]{background:linear-gradient(90deg,#e4002b2b,#e4002b0a 60%,transparent)}
 .fdItem[aria-pressed=true]:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--red)}
@@ -171,13 +172,16 @@
 .fdSize{text-align:right;display:grid}
 .fdSize b{font-size:19px;font-weight:600;letter-spacing:-.02em}
 .fdMark{display:inline-block;font-size:11px;font-weight:600;border-radius:6px;padding:1px 6px;margin-right:7px;vertical-align:1px;background:#ffffff14;color:var(--t1)}
-.fdMark.new{background:var(--red);color:#fff}
-.fdMark.soon{background:#ffb02026;color:var(--amb)}
-.fdMark.changed{background:#64a0ff26;color:#a9caff}
+.fdMark.is-new{background:var(--red);color:#fff}
+.fdMark.is-soon{background:#ffb02026;color:var(--amb)}
+.fdMark.is-changed{background:#64a0ff26;color:#a9caff}
 .fdDoc{font-size:12px;font-weight:500;color:var(--t2);border:1px solid var(--l2);border-radius:7px;padding:3px 8px;white-space:nowrap}
-.fdDoc.checked{color:var(--t1);background:#ffffff14}
-.fdDoc.other{opacity:.55;text-decoration:line-through}
-.fdDoc.due{color:var(--amb);border-color:#ffb02066}
+.fdDoc.is-checked{color:var(--t1);background:#ffffff14}
+.fdDoc.is-other{opacity:.55;text-decoration:line-through}
+.fdDoc.is-due{color:var(--amb);border-color:#ffb02066}
+
+.fdNear{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fd .fdNear button{min-height:30px;padding:0 10px;border-radius:20px;font-size:12.5px;font-weight:500;background:#ffffff0d;gap:7px}
 
 /* small report line in a row */
 .fdMini{display:grid;gap:7px;width:92px}
@@ -229,10 +233,10 @@
 .fd a.fdLink:hover{color:#fff;text-decoration:underline;text-underline-offset:3px}
 .fdTags{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
 .fdTag{display:inline-flex;align-items:center;font-size:12px;font-weight:600;padding:3px 9px;border-radius:7px;background:#ffffff12;color:var(--t2);line-height:1.35}
-.fdTag.good{color:var(--t1)}
-.fdTag.wait{color:var(--amb);background:#ffb0201c}
-.fdTag.early{color:#a9caff;background:#64a0ff22}
-.fdTag.open{background:var(--red);color:#fff}
+.fdTag.is-good{color:var(--t1)}
+.fdTag.is-wait{color:var(--amb);background:#ffb0201c}
+.fdTag.is-early{color:#a9caff;background:#64a0ff22}
+.fdTag.is-open{background:var(--red);color:#fff}
 
 /* why this place: the one bracketed card */
 .fdWhyCard,.fdLaunch{position:relative;padding:17px 19px 14px;background:linear-gradient(180deg,#171a22,#11151c);border-radius:4px}
@@ -246,8 +250,8 @@
 .fdLevel{display:inline-flex;gap:3px}
 .fdLevel i{width:13px;height:5px;border-radius:2px;background:#ffffff1f}
 .fdLevel i.on{background:var(--blu);box-shadow:0 0 8px #64a0ff80}
-.fdLevel.wide{display:flex;margin:8px 0}
-.fdLevel.wide i{flex:1;height:6px}
+.fdLevel.is-wide{display:flex;margin:8px 0}
+.fdLevel.is-wide i{flex:1;height:6px}
 
 /* report dates by topic */
 .fdLane,.fdAxis{display:grid;grid-template-columns:minmax(96px,148px) minmax(0,1fr) 52px;align-items:center;gap:12px}
@@ -273,9 +277,9 @@
 .fd .fdAxisTrack .end{left:auto;right:-9px;transform:none}
 .fdKey{display:flex;flex-wrap:wrap;gap:5px 16px;margin-top:11px;padding-top:10px;border-top:1px solid var(--l1);font-size:12.5px;color:var(--t3)}
 .fdKey span{display:inline-flex;align-items:center;gap:7px}
-.k{display:inline-block;width:10px;height:10px;border-radius:50%;background:#a8adb7;flex:none}
-.k.ok{background:none;box-shadow:inset 0 0 0 2px #a8adb7}
-.k.line{width:18px;height:2px;border-radius:2px;background:#ffb020}
+.fdK{display:inline-block;width:10px;height:10px;border-radius:50%;background:#a8adb7;flex:none}
+.fdK.is-ok{background:none;box-shadow:inset 0 0 0 2px #a8adb7}
+.fdK.is-line{width:18px;height:2px;border-radius:2px;background:#ffb020}
 
 /* latest report and follow-up */
 .fdPanel.fdPair{display:grid;grid-template-columns:1fr 1fr;padding:0}
@@ -289,8 +293,8 @@
 .fdState{display:flex;gap:9px;align-items:center;font-size:14px;color:var(--t1);line-height:1.35}
 .fdState+.fdState{margin-top:7px}
 .fdState i{width:10px;height:10px;border-radius:50%;flex:none;background:var(--t3)}
-.fdState.ok i{background:none;box-shadow:inset 0 0 0 2px var(--t1)}
-.fdState.wait i{background:var(--amb)}
+.fdState.is-ok i{background:none;box-shadow:inset 0 0 0 2px var(--t1)}
+.fdState.is-wait i{background:var(--amb)}
 .fd .fdQuestion{font-size:17px;line-height:1.45;color:var(--t1);letter-spacing:-.01em;text-wrap:pretty}
 .fdAsk{background:linear-gradient(110deg,#141d2b,var(--s2) 55%)}
 .fdAskFoot{display:flex;align-items:center;flex-wrap:wrap;gap:8px 13px}
@@ -330,7 +334,7 @@
 .fdVersions b{font-weight:600}
 .fdVersions small{grid-column:2}
 .fdVersions .fdTag{grid-row:1;grid-column:3}
-.fdDoc.ours{color:#a9caff;border-color:#64a0ff73}
+.fdDoc.is-ours{color:#a9caff;border-color:#64a0ff73}
 .fdEnds.hot{border-color:#e4002b73;background:radial-gradient(90% 150% at 0 20%,#e4002b29,transparent 62%),var(--s2)}
 
 /* fines keep their stages apart */
@@ -420,10 +424,10 @@
 .fd .fdMarks button{display:grid;justify-items:start;justify-content:stretch;align-content:start;gap:1px;padding:10px 11px;min-height:78px;background:var(--s1);text-align:left}
 .fdMarks b{font-size:20px;font-weight:600;letter-spacing:-.02em}
 .fdMarks em{font-style:normal;font-size:12px;color:var(--t2);font-weight:500}
-.fd .fdMarks .due{border-color:#ffb02080;background:#ffb02012}
-.fdMarks .due em{color:var(--amb)}
-.fdMarks .done b,.fdMarks .skip b{color:var(--t3)}
-.fd .fdMarks .skip{border-style:dashed}
+.fd .fdMarks .is-due{border-color:#ffb02080;background:#ffb02012}
+.fdMarks .is-due em{color:var(--amb)}
+.fdMarks .is-done b,.fdMarks .is-skip b{color:var(--t3)}
+.fd .fdMarks .is-skip{border-style:dashed}
 .fdCall{border-left:2px solid var(--t2);padding:1px 0 1px 13px;margin-bottom:13px}
 .fdCall.pursue{border-color:var(--red)}.fdCall.review{border-color:var(--amb)}
 .fdCall b{font-size:15px;font-weight:600}
@@ -514,7 +518,7 @@
 .fdHelpText p{font-size:14px;color:var(--t2)}
 .fdHelpText p b{color:var(--t1);font-weight:600}
 .fdLegend{display:grid;grid-template-columns:20px 1fr;gap:11px;align-items:start}
-.fdLegend .k{margin-top:6px;justify-self:center}
+.fdLegend .fdK{margin-top:6px;justify-self:center}
 .fdHelpText button{margin-top:10px}
 .fdLinks{display:grid}
 .fdLinks>small{margin-bottom:11px}
@@ -596,6 +600,7 @@
  .fd .fdSwitch{min-height:44px}
  .fd .fdSince button:not(.miniLink),.fd .fdActive button:not(.miniLink){min-height:40px;padding:0 12px}
  .fd .fdId{min-height:34px}
+ .fd .fdNear button{min-height:40px}
  .fd .fdItem{padding:14px 13px}
  .fdSource details>div{position:fixed;left:13px;right:13px;top:auto;bottom:18px;width:auto}
  .fdSource summary,.fd a.fdLink{min-height:32px}
@@ -610,6 +615,14 @@
  .fdUrgent{display:grid;grid-template-columns:auto 1fr;gap:12px 15px;padding:15px;min-height:155px;align-content:center}
  .fdUrgent .fdDays{width:52px;align-self:start}
  .fdUrgent .fdDays b{font-size:35px}
+ .fdUrgent.is-wait{min-height:0;padding:9px 14px;gap:10px}
+ .fdUrgent.is-wait .fdDays{width:20px;height:22px;align-self:center}
+ .fdUrgent.is-wait p{display:none}
+ .fd .fdUrgent.is-wait h2{font-size:14px;font-weight:500;color:var(--t2)}
+ .fdLeadLine.is-wait{min-height:0;padding:9px 14px}
+ .fdLeadLine.is-wait>b{font-size:15px}
+ .fd .fdLeadLine.is-wait p{font-size:14px;font-weight:500;color:var(--t2)}
+ .fdLeadLine.is-wait small,.fdLeadLine.is-wait+.fdCells{display:none}
  .fdUrgentText h2{font-size:17px}
  .fdUrgentText p>span{display:none}
  .fdUrgent .actions{grid-column:1/-1;flex-wrap:nowrap}
