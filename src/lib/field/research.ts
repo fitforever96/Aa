@@ -43,7 +43,8 @@ export const radarScan = (input: { territory: string; categories: string[]; days
 
 export const siteBrief = (input: { address: string; geocode?: boolean }, ctx: ResearchCtx) => {
   const address = publicText(input.address, 240);
-  need(address.length >= 5 && /\d/.test(address), "Enter a commercial street address with city and state, and nothing else.");
+  // The rules for a match start with the street number, so a name in front of it would weaken them.
+  need(address.length >= 5 && /^(?:\d+\S*|one|two|three|four|five|six|seven|eight|nine|ten)\s+\S/i.test(address), "Enter a commercial street address with city and state. Start with the street number, and add nothing else.");
   return ask<{ site: SiteBrief; warnings: string[] }>("brief", { address }, ctx, input.geocode ? (r) => [r.site] : undefined);
 };
 

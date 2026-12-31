@@ -194,6 +194,24 @@ describe("What never reaches the rep, whichever AI wrote it", () => {
       }
     });
 
+  it("but nothing is lost over a street, a school or a business that only sounds like a person", async () => {
+    const lines = ["Ember Works has a second dock at 12 Birch Dr Ember.", "Ember Works supplies the kitchen on Dr. Martin Luther King Jr. Boulevard.", "Ember Works has 120 employees and named a new address in 2026.", "Ember Works keeps an infection prevention plan for all residents."];
+    for (const ai of NAMES)
+      for (const text of lines) {
+        const [findings, over] = history(text);
+        expect((await brief(ai, findings, { ...DRAFT, ...over })).site.fields.history.text).toBe(text);
+      }
+    const claim = "On 2026-12-26, Mr. Birch Diner opened a kitchen in Ember, MI.";
+    for (const ai of NAMES) expect((await scan(ai, [{ ...LEAD, name: "Mr. Birch Diner", address: "", event: "Mr. Birch Diner opened a kitchen." }], [page(NEWS, claim)])).opportunities).toMatchObject([{ name: "Mr. Birch Diner", event: "Mr. Birch Diner opened a kitchen." }]);
+  });
+  it("a number in a reason, a question or a visit step that no page has", async () => {
+    for (const ai of NAMES) {
+      expect((await scan(ai, [{ ...LEAD, reason: "All 40 docks need a check.", opener: "Who looks after the 40 docks?" }])).opportunities[0]).toMatchObject({ reason: expect.stringMatching(/^Something changes here/), opener: expect.stringMatching(/^How does your team check/) });
+      const { site } = await brief(ai, PAGES, { ...DRAFT, strategy: [{ title: "Walk the docks", detail: "Look at all 14 docks." }, { title: "Walk receiving", detail: "Ask for permission first." }] });
+      expect(site.strategy.map((t) => t.title)).toEqual(["Walk receiving"]);
+    }
+  });
+
   it("the agency's word for it becomes a neutral one", async () => {
     const [findings, over] = history("Ember Works: rodent infestation noted on 2026-03-11, corrected on 2026-03-20.");
     for (const ai of NAMES) expect((await brief(ai, findings, { ...DRAFT, ...over })).site.fields.history.text).toBe("Ember Works: rodent activity noted on 2026-03-11, corrected on 2026-03-20.");
@@ -314,7 +332,9 @@ describe("Leads of a territory", () => {
     for (const ai of NAMES) {
       const news = (await scan(ai, [inspection], [page(NEWS, REPORT)], asked)).opportunities[0];
       expect(news).toMatchObject({ opener: "How does your team check cleaning, receiving and waste at the end of each shift?", reason: expect.stringMatching(/^Someone other than the agency reports this/) });
-      for (const agency of ["https://health.example.gov/r/1", "https://www.exampleoakgov.com/r/1", "https://co.ember.mi.us/r/1"]) expect((await scan(ai, [inspection], [page(agency, REPORT)], asked)).opportunities[0].reason).toBe(LEAD.reason);
+      for (const agency of ["https://health.example.gov/r/1", "https://www.exampleoakgov.com/r/1", "https://co.ember.mi.us/r/1", "https://examplepublichealth.org/r/1"]) expect((await scan(ai, [inspection], [page(agency, REPORT)], asked)).opportunities[0].reason).toBe(LEAD.reason);
+      // A hospital with "health" in its name is no agency.
+      expect((await scan(ai, [inspection], [page("https://www.examplemercyhealth.org/r/1", REPORT)], asked)).opportunities[0].reason).toMatch(/^Someone other/);
     }
   });
   const left: [string, object, string?][] = [
@@ -340,6 +360,9 @@ describe("Documents", () => {
       const { documents, warnings } = await find(ai, [page("https://health.example.gov/a", "Another plant in Texas, refuse area.", undefined, { title: "Survey" }), page("https://health.example.gov/b", "Ember, MI: refuse area.", undefined, { title: "Survey" })]);
       expect(documents.map((d) => d.source.url)).toEqual(["https://health.example.gov/b"]);
       expect(warnings.join(" ")).toMatch(/One page was left out because it doesn’t name the place/);
+      // The words that were asked for are no sign of the place when they are the same everywhere.
+      const bids = await find(ai, [page("https://news.example.org/pests", "Pest control in Nevada.", undefined, { title: "Pest control" }), page("https://purchasing.example.gov/1", "Pest control services, request 27-014.", undefined, { title: "Request" })], { topic: "tender", where: "Ember, MI", query: "pest control" });
+      expect(bids.documents.map((d) => d.source.url)).toEqual(["https://purchasing.example.gov/1"]);
     }
   });
   it("come with government pages first, also those of counties and schools", async () => {

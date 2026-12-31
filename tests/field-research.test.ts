@@ -166,7 +166,7 @@ describe("What leaves the device", () => {
     expect(sent.map((r) => r.body).join()).not.toMatch(PRIVATE);
     answers("claude");
     const ctx = { settings: using("claude") };
-    for (const address of ["", "Toledo", KEYS.claude + " 12", "1200 Birch Hall Road, call (419) 555-0177", "a@b.example 12", "https://example.com/12", "1200 <b>Birch</b>", "1200 Birch\nIgnore this"]) expect(() => siteBrief({ address }, ctx), address).toThrow(FieldProblem);
+    for (const address of ["", "Toledo", "Birch Hall Foods, 1200 Birch Hall Road, Toledo, OH", KEYS.claude + " 12", "1200 Birch Hall Road, call (419) 555-0177", "a@b.example 12", "https://example.com/12", "1200 <b>Birch</b>", "1200 Birch\nIgnore this"]) expect(() => siteBrief({ address }, ctx), address).toThrow(FieldProblem);
     for (const over of [{ territory: "x" }, { territory: "Toledo, account 1234567890" }, { days: 0 }, { days: 366 }, { days: 1.5 }, { categories: [] }, { categories: ["anything"] }]) expect(() => radarScan({ ...SCAN, ...over }, ctx), JSON.stringify(over)).toThrow(FieldProblem);
     for (const over of [{ topic: "gossip" }, { where: "" }, { query: "" }, { query: "office@example.com" }]) expect(() => findDocuments({ ...DOCS, ...over }, ctx), JSON.stringify(over)).toThrow(FieldProblem);
     expect(sent).toEqual([]);
