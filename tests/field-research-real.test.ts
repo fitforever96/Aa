@@ -149,6 +149,9 @@ describe("A real convention center", () => {
     };
     expect(await areas("Our Dayton plant has 84,000 square feet.")).toEqual([0, ["84,000 sq ft stands on birchhallfoods.example.com, not clearly for this address. Check the page."]]);
     expect(await areas("Our plant in Toledo has 84,000 square feet.")).toEqual([1, []]);
+    // The address stands on another page of the same website, and this one speaks of no other place.
+    expect(await areas("The building has 84,000 square feet.")).toEqual([1, []]);
+    expect(await areas("The building in Dayton has 84,000 square feet.")).toEqual([0, ["84,000 sq ft stands on birchhallfoods.example.com, not clearly for this address. Check the page."]]);
     expect(await areas("The plant at 9 Other Street, Dayton, OH has 84,000 square feet.")).toEqual([0, []]);
   });
 });
