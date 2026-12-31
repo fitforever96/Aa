@@ -4,7 +4,7 @@ name: Rehearse everything
 # No AI is asked, no key is used and nothing is published. Runs only when the commit says [rehearse].
 on:
   push:
-    branches: [dev/placement-maps]
+    branches: [dev/placement-maps, dev/field-intelligence]
 
 permissions:
   contents: read

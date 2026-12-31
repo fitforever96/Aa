@@ -57,7 +57,9 @@ const {once}=require('node:events');
    assert.deepEqual(actions.sort(),['inspections','permits','sales']);
    console.log('Live Detroit records',await ui.locator('#cnt').textContent());
   }
-  await ui.locator('[data-a=exit]').click();
+  // Inside the app there is no cross of its own any more. The message behind it still closes the frame.
+  assert.equal(await ui.locator('[data-a=exit]').count(),0);
+  await p.frames()[1].evaluate(()=>IntelBridge.close());
   await p.locator('iframe').waitFor({state:'detached'});
   assert.deepEqual(errors,[]);console.log('PASS same-origin frame, notes review cancellation and acceptance, cleanup');
  }finally{await b?.close();server.closeAllConnections();server.close()}

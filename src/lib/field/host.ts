@@ -1,6 +1,9 @@
 import { withBase } from "../base";
+import { FieldProblem } from "./problem";
 import { isShelf } from "./shelves";
 import type { FieldSearch, FieldSetup, FieldShelf } from "./types";
+
+export { FieldProblem };
 
 /**
  * Opens the Field Intelligence workspace in a frame of this app and speaks with it. The workspace is a page of its own,
@@ -12,11 +15,6 @@ import type { FieldSearch, FieldSetup, FieldShelf } from "./types";
 
 export type FieldView = FieldSetup["view"];
 export const VIEWS: readonly FieldView[] = ["radar", "site", "field"];
-
-/** A reason the rep reads as it is. */
-export class FieldProblem extends Error {
-  override name = "FieldProblem";
-}
 
 /** How a request is stopped, and what it says while it works. */
 export interface Ask {

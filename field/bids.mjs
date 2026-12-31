@@ -3,7 +3,7 @@
  * Never log request URLs (the API requires the key in the query string).
  * Source contract and blind spots are in BIDS.md.
  */
-import { IntelError } from './engine.mjs';
+import { IntelError } from './error.mjs';
 
 const STATES = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI'.split(' '));
 const URL_BASE='https://api.sam.gov/opportunities/v2/search';
@@ -122,7 +122,7 @@ function collect(rows,q,now,partial,warnings,key){
     }
     const stage=stageOf(r,title);
     const tags=[String(r.naicsCode)==='561710'?'NAICS 561710':'',String(r.classificationCode).toUpperCase()==='S207'?'PSC S207':''].filter(Boolean);
-    if(!tags.length&&!recognized.test(title)&&!['Canceled','Award','Archived'].includes(stage)){
+    if(!tags.length&&!r.match&&!recognized.test(title)&&!['Canceled','Award','Archived'].includes(stage)){
       if(number) {
         const k=number.toUpperCase();
         if(!unmatched.has(k)||posted>unmatched.get(k))unmatched.set(k,posted);
@@ -138,7 +138,7 @@ function collect(rows,q,now,partial,warnings,key){
     const address=street&&city?[street,city,[state,postal].filter(Boolean).join(' ')].join(', '):'';
     const setAside=printable(r.typeOfSetAsideDescription,250)||printable(r.setAside,250)||printable(r.typeOfSetAside,40)||printable(r.setAsideCode,40);
     const record={id,number,title,agency,city,state,address,posted,deadline,stage,status,setAside,
-      scope:tags.join(' · ')||'Check the notice scope',url:'https://sam.gov/opp/'+id+'/view',
+      scope:tags.join(' · ')||(r.match?'Pest control is named in the notice':'Check the notice scope'),url:'https://sam.gov/opp/'+id+'/view',
       open:status==='Open',nextStep:nextStep(stage,status)};
     if(key.length>5&&JSON.stringify(record).includes(key)){omitted=true;continue;}
     keep(byId,id,record);
@@ -159,6 +159,33 @@ function collect(rows,q,now,partial,warnings,key){
   }
   return result.sort((a,b)=>priority[a.status]-priority[b.status]||
       (a.open&&b.open?Date.parse(a.deadline)-Date.parse(b.deadline):b.posted.localeCompare(a.posted))||a.title.localeCompare(b.title));
+}
+
+/* The same reading for SAM.gov's public daily file, kept as a dated copy by scripts/field/notices.mjs. There, the versions
+   of one solicitation are already one record, with every deadline it had. The day of the question decides what has closed. */
+const FRESH=7;
+const extras=r=>{
+  const out={copy:true};
+  for(const k of ['office','text','facts','versions','actions','match','award','placeFrom'])if(r[k]!==undefined&&r[k]!=='')out[k]=r[k];
+  if(r.placeOfPerformance?.zip)out.zip=r.placeOfPerformance.zip;
+  return out;
+};
+export function fromCopy(input,copy,{now=Date.now()}={}){
+  const q=query(input,now),age=Math.floor((now-Date.parse(copy.date))/DAY),old=age>FRESH;
+  const warnings=new Set(['Federal notices only, from the daily file SAM.gov publishes. Check the notice itself for changes since then.']);
+  if(old)warnings.add('This copy is '+age+' days old, so nothing in it is called open. Open the notice to see where it stands.');
+  const about=new Map(copy.rows.map(r=>[String(r.noticeId).toLowerCase(),r]));
+  const read=(rows,where,notes=new Set())=>collect(rows,where,now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
+  const placed=copy.rows.filter(r=>r.placeOfPerformance?.state?.code),nowhere=copy.rows.filter(r=>!r.placeOfPerformance?.state?.code);
+  const notices=read(placed,q,warnings);
+  // Some agencies forget to say where the work is. Those are shown apart, never as a match for a state.
+  const unplaced=read(nowhere.map(r=>({...r,placeOfPerformance:{state:{code:q.state}}})),{...q,city:''}).filter(n=>n.match!=='text'&&['Open','Verify','Watch'].includes(n.status)).map(n=>({...n,state:'',city:'',address:''}));
+  const elsewhere=[...new Set(placed.map(r=>r.placeOfPerformance.state.code))].filter(s=>s!==q.state).map(state=>{
+    const all=read(placed,{...q,state,city:''});
+    return {state,open:all.filter(n=>n.status==='Open'||old&&n.status==='Verify').length,watch:all.filter(n=>n.status==='Watch').length};
+  }).filter(s=>s.open||s.watch).sort((a,b)=>b.open-a.open||b.watch-a.watch||a.state.localeCompare(b.state));
+  if(!notices.length)warnings.add('No matches in this copy. Try the state without the city, or check the purchasing portals.');
+  return {notices,unplaced,elsewhere,warnings:[...warnings],checkedAt:copy.retrieved,asOf:copy.date,from:'copy',partial:old};
 }
 
 /** Each search is explicit. Returns only selected public fields. No outreach or submissions. */

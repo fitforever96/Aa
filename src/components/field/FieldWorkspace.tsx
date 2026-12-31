@@ -11,12 +11,16 @@ import { withBase } from "@/lib/base";
 import { useEngine, useSettings } from "@/lib/client";
 import { openField, type Ask, type FieldFrame, type FieldHandlers, type FieldState, type FieldView } from "@/lib/field/host";
 import * as records from "@/lib/field/records";
+import type { NationalAnswer, ReadOptions } from "@/lib/field/records";
 import { findDocuments, radarScan, siteBrief } from "@/lib/field/research";
 import { askCompanion, companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { shelf } from "@/lib/field/store";
 import type { FieldSearch } from "@/lib/field/types";
 import { FIELD_TOOLS, fieldHref } from "./tools";
 import { useStay } from "./useStay";
+
+/** The reader for addresses in the whole country. The workspace is told when there is none. */
+const national = (records as { national?: (x: { address: string }, o: ReadOptions) => Promise<NationalAnswer> }).national;
 
 /** What happens while the workspace opens, for each tool. */
 const OPENING: Record<FieldView, string> = {
@@ -62,8 +66,8 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
     let server: CompanionStatus | null = null;
 
     const setup = (async () => {
-      const [own, copies] = await Promise.all([fieldOwn(), soon(records.copies(), {})]);
-      server = own.companion ? await soon(companionStatus(own.companion), null) : null;
+      const mine = fieldOwn();
+      const [own, copies] = await Promise.all([mine, soon(records.copies(), {}), mine.then(async ({ companion: c }) => void (server = c && (await soon(companionStatus(c), null))))]);
       const { engine: ai, settings: s } = now.current;
       const connected = (!ai.blocked || ai.blocked === "offline") && s?.ai.researchEnabled !== false;
       return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server });
@@ -90,7 +94,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
     };
     const handlers: FieldHandlers = {
       field: search,
-      us: (x, { signal }) => records.national(x, { signal }),
+      us: national && ((x, { signal }) => national(x, { signal })),
       radar: (x, ask) => paid(ask, (ctx) => radarScan(x, ctx)),
       site: (x, ask) => paid(ask, (ctx) => siteBrief(x, ctx)),
       store: (x) => shelf(x),

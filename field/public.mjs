@@ -2,7 +2,7 @@
    mutating globalThis or following redirects to caller-selected targets. */
 import {readFileSync} from 'node:fs';
 import {compileFunction} from 'node:vm';
-import {IntelError} from './engine.mjs';
+import {IntelError} from './error.mjs';
 
 // Only these checked-in source files are compiled. No request fields or
 // remote responses can select a filename or become executable code.

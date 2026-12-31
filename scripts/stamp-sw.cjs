@@ -12,30 +12,24 @@ let sw = fs.readFileSync("out/sw.js", "utf8");
 // The map editor's files have no version in their name, so the worker names them itself. One that is missing there would only open online.
 const built = fs.readdirSync("out/map-editor").map((f) => `/map-editor/${f}`), stored = [...new Set(sw.match(/\/map-editor\/[\w-]+\.\w+/g))];
 if (String(built.sort()) !== String(stored.sort())) throw new Error(`public/sw.js stores ${stored} and the build made ${built}`);
-// Field Intelligence: a phone stores its page and what is small with the app. The large files come when somebody opens it, and stay.
-const SMALL = 300 * 1024, PAGE = 1.5 * 1024 * 1024;
-const field = [];
+// Field Intelligence: a phone stores its page, its fonts and the dated records with the app. The property outlines and the pictures
+// of the map come when somebody opens it, and stay. All but the page have their content in their name.
+const size = (f) => fs.statSync("out" + f).size, field = [];
 (function walk(dir) {
-  if (!fs.existsSync(dir)) return;
-  for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.posix.join(dir, f.name);
-    if (f.isDirectory()) walk(p);
-    else field.push({ file: p.slice("out".length), size: fs.statSync(p).size });
-  }
+  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir, { withFileTypes: true })) f.isDirectory() ? walk(path.posix.join(dir, f.name)) : field.push(path.posix.join(dir, f.name).slice("out".length));
 })("out/intelligence");
-const small = ({ file, size }) => size <= (file.endsWith("/index.html") ? PAGE : SMALL);
-const names = (list) => JSON.stringify(list.map((f) => f.file).sort());
-// Only a large file with its content in its name can go along from one release to the next.
-const early = field.filter(small), large = field.filter((f) => !small(f) && /[.-][0-9a-f]{8,}\.\w+$/.test(f.file));
-if (early.reduce((n, f) => n + f.size, 0) > 2 * PAGE) throw new Error(`Field Intelligence would store too much on a phone with every update: ${names(early)}`);
+const early = field.filter((f) => f.endsWith("/index.html") || (path.posix.dirname(f) === "/intelligence" && size(f) < 300 * 1024)), later = field.filter((f) => !early.includes(f));
+const loose = field.filter((f) => !f.endsWith("/index.html") && !/[.-][0-9a-f]{8,}\.\w+$/.test(f)), weight = early.reduce((n, f) => n + size(f), 0);
+if (loose.length) throw new Error(`These files would keep their old content after an update, because it isn't in their name: ${loose}`);
+if (weight > 1.5 * 1024 * 1024) throw new Error(`Field Intelligence would store ${Math.round(weight / 1024)} KB on every phone with every update: ${early}`);
 for (const [from, to] of [
   ['const BUILD = "dev";', `const BUILD = ${JSON.stringify(process.env.NEXT_PUBLIC_BUILD_ID)};`],
   ["const FILES = [];", `const FILES = ${JSON.stringify(files.sort())};`],
-  ["const FIELD = [];", `const FIELD = ${names(early)};`],
-  ["const FIELD_LARGE = [];", `const FIELD_LARGE = ${names(large)};`],
+  ["const FIELD = [];", `const FIELD = ${JSON.stringify(early.sort())};`],
+  ["const FIELD_LATER = [];", `const FIELD_LATER = ${JSON.stringify(later.sort())};`],
 ]) {
   if (!sw.includes(from)) throw new Error(`public/sw.js no longer contains: ${from}`);
   sw = sw.replace(from, () => to);
 }
 fs.writeFileSync("out/sw.js", sw);
-console.log(`${files.length} files listed for offline use${field.length ? `, and ${early.length} of ${field.length} of Field Intelligence` : ""}`);
+console.log(`${files.length} files listed for offline use${field.length ? `. Field Intelligence: ${early.length} with ${Math.round(weight / 1024)} KB now, ${later.length} when it is opened` : ""}`);
