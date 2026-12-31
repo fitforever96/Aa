@@ -1,6 +1,8 @@
 // Server-only adapter. No SDK, storage, cookies, API key forwarding or user-controlled fetch destinations.
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { IntelError } from './error.mjs';
+export { IntelError };
 
 const categories = {
   construction: 'new commercial construction and permits',
@@ -51,9 +53,6 @@ const dayMs = 86400000;
 const day = t => new Date(t).toISOString().slice(0,10);
 const validDay = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && day(d)===d;
 const object = o => !!o && typeof o==='object' && !Array.isArray(o);
-export class IntelError extends Error {
-  constructor(status,message){super(message); this.status=status;}
-}
 function check(test,msg,status=400){if(!test) throw new IntelError(status,msg)}
 const plain = (s,n=500) => typeof s==='string' ? s.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,n) : '';
 const safeText = (s,n=500) => typeof s==='string' && s.length<=n && !/[<>]|(?:https?:\/\/|www\.)|[\w.-]+@[\w.-]+\.\w+|(?:\+?1[. -]?)?\(?\d{3}\)?[. -]\d{3}[. -]\d{4}/i.test(s) ? plain(s,n) : '';

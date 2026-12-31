@@ -1,14 +1,15 @@
-/* Federal pest control contracts that end soon, from USAspending.gov. Public, no key.
-   The search lists contracts by the place where the work is done. The office, the options, the set-aside and the
+/* Pest control contracts that end soon: the federal ones from USAspending.gov, for Michigan also those of the City of
+   Detroit (local-contracts.mjs). Public, no key. The federal search lists contracts by the place where the work is done. The office, the options, the set-aside and the
    number of offers are only on the award itself, so just the contracts that end first are opened.
    An end date is a day to look into. It never proves that the work will be bid again. */
 import {IntelError} from './error.mjs';
+import {detroit,stateContract} from './local-contracts.mjs';
 
 const api='https://api.usaspending.gov/api/v2/';
 const page='https://www.usaspending.gov/award/';
 const STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI'.split(' '));
 export const WITHIN=[30,90,120,180,365];
-const DAY=86400000, LIMIT=100, PAGES=3, DETAILS=20, SHOWN=60;
+const DAY=86400000, LIMIT=100, PAGES=3, DETAILS=20, SHOWN=60, PAST=120;
 const fields=['Award ID','Recipient Name','Start Date','End Date','Award Amount','Description','Awarding Agency','Awarding Sub Agency','NAICS','PSC','Primary Place of Performance','Contract Award Type'];
 // Three questions, because agencies file the same work differently: by industry, by service code, or only in words.
 const terms=['pest control','pest management','rodent control','insect control','bed bug','termite','extermination','exterminating','vermin','fumigation','mosquito control','wildlife control','bird control'];
@@ -67,7 +68,7 @@ function listed(r,state){
   agency:text(r['Awarding Agency'],160)||'Agency not named',branch:text(r['Awarding Sub Agency'],160),amount:money(r['Award Amount']),
   city:text(place.city_name,90),state,zip:/^\d{5}$/.test(place.zip5)?place.zip5:'',county:text(place.county_name,60),match:coded?'code':'words',
   // Agencies also file cleaning and grounds work under the pest code, and pest control under cleaning.
-  mixed:broad.test(scope),named:pest.test(scope)};
+  mixed:broad.test(scope),named:pest.test(scope),level:'federal'};
 }
 
 function detailed(c,d){
@@ -86,21 +87,24 @@ function detailed(c,d){
 
 /** Another contract for the same place that starts when this one ends: the work may already be taken. */
 function successor(c,all){
- const next=all.filter(o=>o.id!==c.id&&o.named&&o.branch===c.branch&&(o.zip&&o.zip===c.zip||cityKey(o.city)===cityKey(c.city))&&o.start&&o.end>c.end&&Date.parse(o.start)>=Date.parse(c.end)-60*DAY).sort((a,b)=>a.start.localeCompare(b.start))[0];
- return next&&{number:next.number,incumbent:next.incumbent,start:next.start,end:next.end,url:page+next.id+'/'};
+ const next=all.filter(o=>o.id!==c.id&&o.named&&o.branch===c.branch&&(o.level==='federal'||o.level===c.level&&o.office===c.office)&&(o.zip&&o.zip===c.zip||cityKey(o.city)===cityKey(c.city))&&o.start&&o.end>c.end&&Date.parse(o.start)>=Date.parse(c.end)-60*DAY).sort((a,b)=>a.start.localeCompare(b.start))[0];
+ return next&&{number:next.number,incumbent:next.incumbent,start:next.start,end:next.end,url:next.source?.url??page+next.id+'/'};
 }
 
-function told(c,all){
+function told(c,all,today){
  const next=successor(c,all);
  const notes=[];
+ if(c.extended)notes.push('The '+(c.level==='city'?'city':'agency')+' writes that this contract was extended. Ask its procurement office what follows.');
+ if(/\borkin\b/i.test(c.incumbent))notes.push('Orkin holds this contract today, so this is a renewal to defend.');
+ if(c.end<today&&!next)notes.push('This contract has ended, and no newer one was found in the same list. Ask who does the work now.');
  if(next)notes.push('A newer contract at this place starts '+next.start+' and ends '+next.end+'. Check whether it replaces this one.');
  if(c.setAside&&c.setAside!=='None')notes.push('This contract was reserved: '+c.setAside+'. Check who may bid next time.');
  if(c.match==='code'&&!c.named&&c.mixed)notes.push('Filed under insect and rodent control, but the description names other work. Read the scope first.');
  else if(c.named&&c.mixed)notes.push('Pest control is one part of a larger package. The contractor may buy it from somebody else.');
- return known({id:c.id,number:c.number,agency:c.agency,branch:c.branch===c.agency?'':c.branch,office:c.office,site:c.site,incumbent:c.incumbent,scope:c.scope,start:c.start,end:c.end,endWithOptions:c.endWithOptions,
-  amount:c.amount,amountWithOptions:c.amountWithOptions,city:c.city,state:c.state,zip:c.zip,county:c.county,setAside:c.setAside,competed:c.competed,offers:c.offers,solicitation:c.solicitation,parent:c.parent,kind:c.kind,changed:c.changed,
-  match:c.match,complete:c.office!==undefined,successor:next,notes,
-  source:{title:'USAspending.gov · Contract '+c.number,url:page+c.id+'/',...(c.changed?{date:c.changed}:{})}});
+ return known({id:c.id,level:c.level,number:c.number,agency:c.agency,branch:c.branch===c.agency?'':c.branch,office:c.office,site:c.site,incumbent:c.incumbent,scope:c.scope,start:c.start,end:c.end,endWithOptions:c.endWithOptions,
+  amount:c.amount,amountWithOptions:c.amountWithOptions,city:c.city,state:c.state,zip:c.zip,county:c.county,setAside:c.setAside,competed:c.competed,offers:c.offers,solicitation:c.solicitation,parent:c.parent,kind:c.kind,changed:c.changed,status:c.status,
+  match:c.match,complete:c.level!=='federal'||c.office!==undefined,successor:next,notes,document:c.paper,
+  source:c.source??{title:'USAspending.gov · Contract '+c.number,url:page+c.id+'/',...(c.changed?{date:c.changed}:{})}});
 }
 
 async function every(items,atOnce,run){
@@ -109,10 +113,14 @@ async function every(items,atOnce,run){
  return out;
 }
 
-export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={}){
+/** `state` is the dated copy of the state's own contracts, when there is one. */
+export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),state}={}){
  const q=query(input),today=day(now),until=day(now+q.within*DAY);
  signal?.throwIfAborted();
- const warnings=new Set(['Federal contracts only. An end date is a day to look into. It doesn’t prove that the work will be bid again.']);
+ const local=q.state==='MI'&&(!q.city||q.city==='DETROIT'),past=day(now-PAST*DAY);
+ const own=q.state==='MI'&&!q.city&&state?.rows?state.rows.map(r=>stateContract(r,state)).filter(Boolean):[];
+ const warnings=new Set([(local?'Federal contracts and those of the City of Detroit'+(own.length?' and of Michigan’s military and veterans department':'')+'.':'Federal contracts only.')+' An end date is a day to look into. It doesn’t prove that the work will be bid again.']);
+ if(own.length)warnings.add('The department’s contracts are from a copy of '+state.date+'. The others were read just now.');
  async function read(url,body){
   const timer=AbortSignal.timeout(20000);
   const r=await fetchImpl(url,{method:body?'POST':'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([timer,signal]):timer,...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});
@@ -131,23 +139,30 @@ export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date
   warnings.add('This state has more contracts than one search reads. Those that end last may be missing.');
   return rows;
  }
- const answers=await Promise.allSettled(lists.map(([,filter])=>list(filter)));
+ const [answers,[city]]=await Promise.all([Promise.allSettled(lists.map(([,filter])=>list(filter))),Promise.allSettled([local?detroit(read,past):[]])]);
  signal?.throwIfAborted();
- const failed=answers.flatMap((a,i)=>a.status==='rejected'?[lists[i][0]]:[]);
- if(failed.length===lists.length)throw new IntelError(502,'USAspending.gov isn’t answering right now. Nothing was found or ruled out. Try again later.');
- if(failed.length)warnings.add('The search '+failed.join(' and ')+' didn’t answer, so contracts may be missing. Search again to complete the list.');
- const all=new Map();
+ const failed=answers.flatMap((a,i)=>a.status==='rejected'?[lists[i][0]]:[]),silent=failed.length===lists.length;
+ if(silent&&(!local||city.status==='rejected'))throw new IntelError(502,'USAspending.gov isn’t answering right now. Nothing was found or ruled out. Try again later.');
+ if(silent)warnings.add('USAspending.gov didn’t answer, so no federal contract is shown. Search again to complete the list.');
+ else if(failed.length)warnings.add('The search '+failed.join(' and ')+' didn’t answer, so federal contracts may be missing. Search again to complete the list.');
+ if(city.status==='rejected')warnings.add('Detroit’s contract list didn’t answer, so the city’s own contracts are missing. Search again to complete the list.');
+ const all=new Map([...(city.value??[]),...own].map(c=>[c.id,c]));
  for(const a of answers)if(a.status==='fulfilled')for(const r of a.value){const c=listed(r,q.state);if(c&&!all.has(c.id))all.set(c.id,c)}
- const due=[...all.values()].filter(c=>c.end>=today&&c.end<=until&&(!q.city||cityKey(c.city)===q.city)).sort((a,b)=>a.end.localeCompare(b.end)||a.number.localeCompare(b.number));
+ const soonest=(a,b)=>a.end.localeCompare(b.end)||a.number.localeCompare(b.number),here=[...all.values()].filter(c=>!q.city||cityKey(c.city)===q.city);
+ const due=here.filter(c=>c.end>=today&&c.end<=until).sort(soonest);
  let missing=0;
  const opened=await every(due.slice(0,DETAILS),4,async c=>{
   signal?.throwIfAborted();
+  if(c.level!=='federal')return c;
   try{return detailed(c,await read(api+'awards/'+encodeURIComponent(c.id)+'/'))}catch{signal?.throwIfAborted();missing++;return c}
  });
  signal?.throwIfAborted();
  if(missing)warnings.add('Office, options and offers of '+missing+(missing===1?' contract':' contracts')+' couldn’t be read. Open the award for them.');
  if(due.length>DETAILS)warnings.add('Office, options and offers are shown for the '+DETAILS+' contracts that end first.');
- const contracts=[...opened,...due.slice(DETAILS)].filter(c=>c.end<=until).sort((a,b)=>a.end.localeCompare(b.end)||a.number.localeCompare(b.number)).map(c=>told(c,[...all.values()]));
+ const everything=[...all.values()];
+ const contracts=[...opened,...due.slice(DETAILS)].filter(c=>c.end<=until).sort(soonest).map(c=>told(c,everything,today));
+ // Work whose contract ran out without a visible successor: somebody still does it, or nobody.
+ const ended=here.filter(c=>c.named&&c.end<today&&c.end>=past&&!successor(c,everything)).sort((a,b)=>soonest(b,a)).slice(0,10).map(c=>told(c,everything,today));
  if(contracts.length>SHOWN)warnings.add('Showing the '+SHOWN+' that end first of '+contracts.length+'. Choose fewer days or a city.');
- return {checkedAt:new Date(now).toISOString(),partial:failed.length>0,warnings:[...warnings],contracts:contracts.slice(0,SHOWN)};
+ return {checkedAt:new Date(now).toISOString(),partial:failed.length>0||city.status==='rejected',warnings:[...warnings],contracts:contracts.slice(0,SHOWN),ended};
 }

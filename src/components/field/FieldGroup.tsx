@@ -1,5 +1,6 @@
 "use client";
 
+import "./group.css";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -8,7 +9,7 @@ import { FIELD_TOOLS, fieldHref, viewOf } from "./tools";
 /** The three tools in the computer's side menu. The open one is marked by the page's address. */
 export function FieldGroup({ here }: { here: boolean }) {
   return (
-    <nav aria-label="Field Intelligence">
+    <nav aria-label="Field Intelligence" className="field-group">
       <h2 className="psx-label">Field Intelligence</h2>
       <Suspense>
         <Links here={here} />

@@ -1,15 +1,17 @@
 import { withBase } from "@/lib/base";
 import { FieldProblem } from "../problem";
 import type { FieldCopies } from "../types";
-import type { CareCopy, CopyIndex, NoticesCopy, ReadOptions } from "./types";
+import type { CareCopy, ContractsCopy, CopyIndex, HomesCopy, NoticesCopy, ReadOptions } from "./types";
 
 /** The dated copies of agency files that answer no browser. scripts/field/copies.mjs makes them, the app publishes them with itself. */
-const files = { index: "index.json", care: "care-mi.json", notices: "notices.json" };
-type Files = { index: CopyIndex; care: CareCopy; notices: NoticesCopy };
+const files = { index: "index.json", care: "care-mi.json", notices: "notices.json", homes: "homes-mi.json", contracts: "contracts-mi.json" };
+type Files = { index: CopyIndex; care: CareCopy; notices: NoticesCopy; homes: HomesCopy; contracts: ContractsCopy };
 
 const missing = {
   index: "The app's copies of the agency files couldn't be opened.",
   care: "The copy of the Medicare records isn't on this site yet. Open the CMS directory under Agency links instead.",
+  homes: "The copy of the state's license list isn't on this site yet. Open the state's own search under Agency links instead.",
+  contracts: "The copy of the state's contracts isn't on this site yet.",
   notices: "The copy of the federal notices isn't on this site yet. Open SAM.gov under Agency links instead.",
 };
 

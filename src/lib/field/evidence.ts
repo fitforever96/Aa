@@ -11,14 +11,16 @@ import type { FieldSource } from "./types";
 
 /**
  * One citation. `claim` is what the AI wrote, `snippet` what the page says in its own words, or "" when no
- * words came with it. `copied` means that the AI copied these words from a page it opened, because its
- * service hands over no excerpt.
+ * words came with it. `line` is the whole line when only part of it is cited: it helps to understand the
+ * claim and proves nothing. `copied` means that the AI copied the page's words from a page it opened,
+ * because its service hands over no excerpt.
  */
 export interface Row {
   id: number;
   source: FieldSource;
   claim: string;
   snippet: string;
+  line?: string;
   copied?: true;
 }
 
@@ -229,7 +231,7 @@ export interface Findings {
   /** Every page the search found or opened. */
   pages: { url: string; title?: string; date?: string }[];
   /** Every citation in the answer, in its order. `excerpt` holds the page's own words. */
-  cited: { url: string; title?: string; claim: string; excerpt: string; copied?: boolean }[];
+  cited: { url: string; title?: string; claim: string; excerpt: string; line?: string; copied?: boolean }[];
 }
 export const MOST_ROWS = 60;
 
@@ -255,9 +257,10 @@ export function rowsFrom(found: Findings, today: string, warnings: string[]): Ro
     const claim = plain(c.claim, 900);
     if (!page || !claim) return [];
     const source: FieldSource = { url: page.url, title: page.title || plain(c.title, 180) || hostOf(page.url), ...(page.date ? { date: page.date } : {}) };
-    return [{ source, claim, snippet: plain(c.excerpt, 300), ...(c.copied ? { copied: true as const } : {}) }];
+    const line = plain(c.line, 900);
+    return [{ source, claim, snippet: plain(c.excerpt, 300), ...(line && line !== claim ? { line } : {}), ...(c.copied ? { copied: true as const } : {}) }];
   });
-  const bad = new Set(cited.filter((c) => ORDERS.test(`${c.source.title} ${c.claim} ${c.snippet}`)).map((c) => c.source.url));
+  const bad = new Set(cited.filter((c) => ORDERS.test(`${c.source.title} ${c.line ?? c.claim} ${c.snippet}`)).map((c) => c.source.url));
   if (bad.size) warnings.push(`${bad.size === 1 ? "One page was" : `${bad.size} pages were`} left out because ${bad.size === 1 ? "it contains" : "they contain"} instructions for AI tools.`);
   const good = cited.filter((c) => !bad.has(c.source.url));
   if (good.length > MOST_ROWS) warnings.push(`Only the first ${MOST_ROWS} cited findings were considered.`);
@@ -461,12 +464,15 @@ function enrich(site: SiteBrief, draft: BriefDraft, q: BriefQuery, rows: Row[], 
   }
   const named = site.name !== UNNAMED && identity.some((r) => hasWords(r.snippet, site.name));
   const brand = norm(site.name).split(" ").filter((t) => !["the", "group", "inc", "corp", "ltd", "llc", "company", "city", "department", "services", "corporation"].includes(t));
+  // The name of the city alone is no sign of the business: the local newspaper has it in its address too.
+  const place = norm(`${q.address.split(",").slice(1).join(" ")} ${STATES[state ?? ""] ?? ""}`).split(" ");
+  const telling = brand.filter((t) => t.length >= 4 && !place.includes(t));
   /** The business's own website. */
   const own = (row: Row) => {
     const host = hostOf(row.source.url);
     if (!named || DIRECTORY.test(host)) return false;
     const labels = host.split(".").slice(0, -1).map((t) => t.replace(/-/g, ""));
-    return labels.some((l) => brand.some((t) => t.length >= 4 && l.includes(t)) || (brand.join("").length >= 3 && l === brand.join(""))) && (hasWords(pageOf(row), site.name) || hasWords(row.source.title, site.name));
+    return labels.some((l) => telling.some((t) => l.includes(t)) || (brand.join("").length >= 3 && l === brand.join(""))) && (hasWords(pageOf(row), site.name) || hasWords(row.source.title, site.name));
   };
   const holds = (x: { scope: string }, row: Row) => own(row) && (x.scope === "site" ? here(row.snippet) || (here(pageOf(row)) && oneSite(pageOf(row))) : x.scope === "organization" && !(streetWords(row.snippet).match(STREET) ?? []).length);
 
@@ -610,7 +616,7 @@ export function documentsResult(rows: Row[], q: DocumentQuery, warnings: string[
     const host = hostOf(source.url);
     const gov = isGovernment(host);
     // Social pages prove nothing, and a page named after a patient, a resident or a mailbox isn't for a sales call.
-    if (SOCIAL.test(host) || /[\w.+-]+@[\w-]+\.|\b(?:medical record|resident|patient)\s*(?:no\.?|#|id)\s*[:\d]/i.test(`${source.title} ${source.url}`)) continue;
+    if (SOCIAL.test(host) || isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
     if (!docs.has(source.url) && !aboutPlace(q.where, q.query, row)) {
       elsewhere.add(source.url);
       continue;
