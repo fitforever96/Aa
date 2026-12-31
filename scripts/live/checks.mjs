@@ -163,8 +163,11 @@ export function checkPdf(text, pages, x) {
     const words = { 28: "twenty-eight", 52: "fifty-two", 54: "fifty-four", 60: "sixty" }[part];
     const partRe = new RegExp(`\\b(?:${part}|${words})\\b`, "i");
     add(out, "pdf_rotation", `${part} of ${all} per visit is explained`, sentences(t).some((s) => partRe.test(s) && /\b(?:visit|rotat|alternat|group|remaining|other)\w*/i.test(s)) && new RegExp(`\\b${all}\\b`).test(t), "");
-    const wrong = promised(t, new RegExp(`\\ball ${all}\\b[^.]{0,60}\\b(?:each|every|per) visit\\b|(?<!of )(?<!of the )\\b${all} (?:exterior |existing |rodent |bait )*stations (?:each|every|per) visit`, "i"));
+    const wrong = promised(t, new RegExp(`\\ball ${all}\\b(?:(?!\\b(?:${part}|${words})\\b)[^.]){0,60}\\b(?:each|every|per) visit\\b|(?<!of )(?<!of the )\\b${all} (?:exterior |existing |rodent |bait )*stations (?:each|every|per) visit`, "i"));
     add(out, "pdf_rotation_right", `Never promises all ${all} at every visit`, !wrong.length, wrong[0] ?? "none");
+    // The visits come twice a month, each station doesn't.
+    const pace = x.frequency === "twice_monthly" && part * 2 === all ? promised(t, new RegExp(`\\b(?:all ${all}|every|each)\\b(?: [\\w-]+){0,6} (?:stations?|devices?)(?: [\\w-]+){0,3} (?:twice|two times) (?:a|per|each|every) month`, "i")) : [];
+    add(out, "pdf_rotation_pace", `Never promises all ${all} twice a month`, !pace.length, pace[0] ?? "none");
   }
   if (x.everyVisit) {
     const all = sentences(t).some((s) => new RegExp(`\\ball ${x.everyVisit}\\b`, "i").test(s) && /\b(?:each|every|both|per)\b[^.]{0,20}\bvisits?\b/i.test(s));

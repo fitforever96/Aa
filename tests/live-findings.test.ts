@@ -8,7 +8,8 @@ import { fillPrice, replyIssues } from "@/lib/negotiation/reply";
 import { writeReplies } from "@/lib/negotiation/read";
 import { tasksOf } from "@/lib/ops/tasks";
 import { termsOf } from "@/lib/quote/ledger";
-import { matchReport, quoteFacts, sentenceConflict, withShare } from "@/lib/quote/match";
+import { matchReport, quoteFacts, sentenceConflict, withReach, withShare } from "@/lib/quote/match";
+import { correctionFor } from "@/lib/composer/correct";
 import { correct } from "@/lib/quote/understood";
 import { readinessOf } from "@/lib/desktop/readiness";
 import { readFacts } from "@/lib/quote/read";
@@ -69,6 +70,54 @@ describe("the number of a place is not a count", () => {
     expect(covers("Check Dock 4 at every service. Inspect 40 stations at each service.")).toEqual([40]);
     expect(covers("Look at doors 5 and 6 on the first visit.")).toEqual([]);
   });
+});
+
+describe("all of them, twice a month", () => {
+  // Real Claude wrote the first two on December 31, 2026, for 120 stations of which each visit takes 60.
+  const right: [string, string][] = [
+    ["We will service all 80 existing exterior bait stations twice a month.", "We will service all 80 existing exterior bait stations once a month, 40 at each visit."],
+    ["We will service all 80 existing exterior bait stations twice a month, 40 at each visit, so every station is inspected once a month.", "We will service all 80 existing exterior bait stations, 40 at each visit, so every station is inspected once a month."],
+    ["All 80 bait stations around the building are serviced twice a month in two groups of 40, so every station is inspected once a month.", "All 80 bait stations around the building are serviced in two groups of 40, so every station is inspected once a month."],
+    ["Every station is checked twice a month.", "Every station is checked once a month, 40 at each visit."],
+    ["We inspect all 80 stations two times per month and record what we find.", "We inspect all 80 stations once a month, 40 at each visit, and record what we find."],
+    ["We will service all 80 stations twice a month, with no new equipment.", "We will service all 80 stations once a month, 40 at each visit, with no new equipment."],
+  ];
+  const fine = ["Every station is inspected once a month.", "Service comes twice a month and takes 40 of the 80 stations each time.", "Two visits a month cover all 80 stations.", "We check Dock 4 twice a month.", "Rodent monitoring twice a month"];
+  const onlySaid = ["We visit twice a month and inspect all 80 stations once a month.", "Not every station is checked twice a month.", "Checking all 80 stations twice a month would take 48 more hours."];
+  for (const desk of [true, false])
+    describe(desk ? "on the desktop" : "on a phone", () => {
+      beforeEach(() => pretendDesktop(desk));
+      it("becomes how often each one is reached", () => {
+        const q = quoteFacts(job());
+        for (const [said, put] of right) expect(withReach(q, said), said).toBe(put);
+        for (const s of [...fine, ...onlySaid]) expect(withReach(q, s), s).toBeNull();
+      });
+      it("never gets into a proposal, whichever AI writes", () => {
+        const p = job();
+        const r = finalizeAIStory({ reply: "Done.", hero: { eyebrow: "", subtitle: "", tagline: "" }, blocks: [{ kind: "paragraph", id: "", priority: 1, text: right[0][0] }] } as never, p, p.document.sections.filter((s) => s.enabled), { mode: "new", request: ASK, prev: null });
+        const pages = JSON.stringify(r.story.blocks);
+        expect(pages).toContain(right[0][1]);
+        expect(pages).not.toContain(right[0][0]);
+        expect(r.removed).toEqual([`Made clear: “${right[0][1]}” Each device isn’t checked at every visit.`]);
+      });
+      it("holds the PDF when the rep typed it, and one tap corrects it", () => {
+        expect(titles(job(), [right[0][0], right[3][0]])).toEqual(["More coverage than the quote", "More coverage than the quote"]);
+        expect(titles(job(), [...fine, ...right.map(([, put]) => put), ...(desk ? [] : onlySaid)]).filter((t) => t !== "ok")).toEqual([]);
+        const p = job();
+        p.story = finalizeAIStory({ reply: "Done.", hero: { eyebrow: "", subtitle: "", tagline: "" }, blocks: [{ kind: "paragraph", id: "", priority: 1, text: "Daylight was found under the door at Dock 4." }] } as never, p, p.document.sections.filter((s) => s.enabled), { mode: "new", request: ASK, prev: null }).story;
+        (p.story!.blocks.find((b) => b.kind === "paragraph") as { text: string }).text = right[0][0];
+        const f = matchReport(p).findings.find((x) => x.sentence === right[0][0]);
+        expect([f?.title, f?.severity]).toEqual(["More coverage than the quote", "fail"]);
+        expect(correctionFor(p, f!)).toBe(right[0][1]);
+      });
+      it("is right as it stands when every visit takes all of them", () => {
+        const p = job();
+        p.programs[0].equipment = p.programs[0].equipment.map((e) => ({ ...e, perVisit: null, groups: undefined, servicedFraction: 1 }));
+        const q = quoteFacts(p);
+        expect(q.rotates).toBe(false);
+        expect([withReach(q, right[0][0]), sentenceConflict(q, right[0][0])]).toEqual([null, null]);
+      });
+    });
 });
 
 describe("who saw it", () => {
@@ -190,11 +239,13 @@ describe("what each station gets, and how many groups take turns", () => {
     expect(r.removed).toEqual(["Made clear: “Exterior stations checked twice a month, 40 at each visit” Each device isn’t checked at every visit."]);
   });
   it("the writer is told before it writes", () => {
-    const facts = JSON.stringify(storyFacts(two(), []));
-    expect(facts).toContain('"groupsThatTakeTurns":2');
-    expect(facts).toContain("Each one is checked once per month, not at every service. Never write that the stations are checked or serviced twice monthly.");
-    pretendDesktop(false);
-    expect(JSON.stringify(storyFacts(two(), []))).not.toContain("groupsThatTakeTurns");
+    // On a phone as well. Without it real Claude promised all 120 stations twice a month there.
+    for (const desk of [true, false]) {
+      pretendDesktop(desk);
+      const facts = JSON.stringify(storyFacts(two(), []));
+      expect(facts).toContain('"groupsThatTakeTurns":2');
+      expect(facts).toContain("Each one is checked once per month, not at every service. Never write that the stations are checked or serviced twice monthly.");
+    }
   });
 });
 
@@ -258,7 +309,13 @@ describe("phones and tablets keep what they had", () => {
     expect(titles(p, ["We will check Dock 4 at every service."])).toEqual(["Coverage doesn't match the quote"]);
     expect(titles(p, ["Exterior stations checked twice a month", "Both routes are reviewed together."])).toEqual(["ok", "ok"]);
     expect(termsOf(p).find((t) => t.kind === "concern")?.basis).toBe("reported");
-    expect(lines(offers(p, 20).counter!.proposal)).toHaveLength(2);
+  });
+  it("but a line that a change made untrue goes, as on the desktop", () => {
+    // Real OpenAI had put the rotation into a line of its own. After the deal for all of them it held up the PDF on a phone.
+    pretendDesktop(false);
+    const p = job();
+    expect(lines(p)).toHaveLength(2);
+    expect(lines(offers(p, 20).counter!.proposal)).toEqual(["We will check Dock 4 at every service."]);
   });
 });
 

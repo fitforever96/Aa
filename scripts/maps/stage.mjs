@@ -97,7 +97,8 @@ export async function profile(browser, site, { size = "desktop", worker = false,
   });
   const { host } = new URL(site.base);
   await ctx.route(
-    (u) => u.host !== host,
+    // What a page starts from its own memory has no host. It goes nowhere.
+    (u) => u.host !== host && !/^(?:blob|data):$/.test(u.protocol),
     async (route) => {
       const q = route.request();
       if (q.method() === "POST") sent.push({ url: q.url(), body: q.postData() ?? "" });

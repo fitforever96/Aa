@@ -178,7 +178,7 @@ window.Stage=(()=>{
     if(!sharp&&asked&&!failed)W>520&&parts.push('A sharper one is on its way');
     if(seen?.missing&&!seen.ok&&!sharp)parts.splice(0,9,'Photograph unavailable. The outlines come from the records');
    }else parts.push('Outlines from the assessor’s map, not a survey');
-   const text=parts.join('. ')+'.';if(tip.dataset.text!==text){tip.dataset.text=text;tip.innerHTML=text.replace(/</g,'&lt;')+(photo?' <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener noreferrer">USDA, USGS</a>':'')}
+   const text=parts.join('. ')+'.';if(tip.dataset.text!==text){tip.dataset.text=text;tip.innerHTML=text.replace(/</g,'&lt;')+(photo?' <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener noreferrer">USDA, USGS</a>':'');above()}
    canvas.setAttribute('aria-label',({orbit:'Site plan seen from the side. Drag or use the arrow keys to turn it.',plan:'Site plan from above, north is up. Drag or use the arrow keys to move it.',aerial:'Photograph from above, north is up. Drag or use the arrow keys to move it.'})[kind]+' Plus and minus zoom, Home shows the whole site.');
   }
   function tick(t){
@@ -269,7 +269,9 @@ window.Stage=(()=>{
    else if(e.key==='Home')look(kind);else if(e.key==='+'||e.key==='=')zoom(.7);else if(e.key==='-')zoom(-.7);else return;
    e.preventDefault();e.stopPropagation();
   });
-  function rims(){const small=root.clientWidth<520;keys.style.left=tip.style.left=inset.l+(small?14:16)+'px';keys.style.bottom=inset.b+(small?31:33)+'px';tip.style.bottom=inset.b+(small?9:12)+'px';tip.style.maxWidth=small?'none':'calc(100% - '+(inset.l+inset.r+200)+'px)'}
+  function rims(){const small=root.clientWidth<520;keys.style.left=tip.style.left=inset.l+(small?14:16)+'px';tip.style.bottom=inset.b+(small?9:12)+'px';tip.style.maxWidth=small?'none':'calc(100% - '+(inset.l+inset.r+200)+'px)';above()}
+  // The key stands above the note, however many lines the note has.
+  function above(){keys.style.bottom=inset.b+(root.clientWidth<520?31:33)+Math.max(0,tip.offsetHeight-16)+'px'}
   function measure(){
    const w=root.clientWidth,h=root.clientHeight,d=Math.min(3,window.devicePixelRatio||1);if(!w||!h||w===W&&h===H&&d===dpr&&canvas.width)return;
    W=w;H=h;dpr=d;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);cancelAnimationFrame(frame);frame=0;rims();tick(performance.now());

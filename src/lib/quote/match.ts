@@ -319,6 +319,51 @@ function groupConflict(q: QuoteFacts, sentence: string): Conflict | null {
   return { kind: "turns", title: "Rotation doesn't match the quote", source: q.source("coverage"), consequence: `The ${num(r.total)} ${r.short} take turns in ${countWord(groups)} groups.`, fixes: ["wording", "manual"], expected: quoteSays([x], true) };
 }
 
+/** The one service whose devices take turns. With several, a sentence can't say which one it means. */
+const onlyTurn = (q: QuoteFacts) => {
+  const all = turningIn(q);
+  return all.length === 1 ? all[0] : null;
+};
+const saysShare = (s: string) => SHARES.test(normalizeNumberWords(s).toLowerCase());
+/** "All 120 stations …" right in front of the time: "we visit twice a month and inspect all 120" speaks of the visits. */
+const ALL_BEFORE = /\b(?:all|every|each)\b[^,.;:]*$/i;
+const NOT_SO = /\b(?:not|never|isn't|aren't|won't|doesn't|don't|cannot|can't)\b/i;
+/** "All 120 stations twice a month", while each of them is reached once a month: the pace of the visits, promised for every device. */
+function paceForAll(q: QuoteFacts, s: string): boolean {
+  const turn = onlyTurn(q);
+  if (!turn) return false;
+  const { x, r } = turn,
+    f = x.pr.frequency,
+    text = normalizeNumberWords(s).toLowerCase();
+  return periodsIn(s).some(
+    (p) =>
+      p.role === "coverage" && p.all && ALL_BEFORE.test(text.slice(0, p.start)) && !NOT_SO.test(p.clause) && !COMPARES.test(p.clause) &&
+      (!p.count || p.count === r.total) && (!p.device || fits(p.device, r.key)) && sameRhythm(pace(f), p, f) && !sameRhythm(reach(x, r), p, f),
+  );
+}
+/**
+ * "We will service all 120 stations twice a month" promises each of them twice, and every visit takes half of them.
+ * The same sentence with how often each one is reached: "once a month, 60 at each visit". Null when nothing is wrong
+ * or a few words can't put it right. On every device.
+ */
+export function withReach(q: QuoteFacts, sentence: string): string | null {
+  if (!paceForAll(q, sentence)) return null;
+  const { x, r } = onlyTurn(q)!,
+    { groups, cycle } = r.coverage;
+  // "…, so every station is inspected once a month" says it already. Then the wrong pace only has to go.
+  const said = periodsIn(sentence).some((p) => p.role === "coverage" && sameRhythm(reach(x, r), p, x.pr.frequency));
+  const often = said ? "" : ` ${cycle.replace(" per ", " a ")}`;
+  const share = saysShare(sentence) ? "" : new Set(groups).size === 1 ? `, ${num(groups[0])} at each visit` : `, in ${countWord(groups.length)} groups that take turns`;
+  for (const at of sentence.matchAll(new RegExp(OFTEN.source, "gi"))) {
+    const [head, tail] = [sentence.slice(0, at.index).trimEnd(), sentence.slice(at.index + at[0].length)];
+    // In front of its noun ("twice-monthly service") the sentence would have to be built anew.
+    if (!ALL_BEFORE.test(head) || /^\s*(?:services?|visits?|inspections?|checks?|schedule|program|routes?|rotation)\b/i.test(tail)) continue;
+    const put = `${head}${often}${share}${share && /^\s+\w/.test(tail) ? "," : ""}${tail}`;
+    if (!paceForAll(q, put) && !sentenceConflict(q, put)) return put;
+  }
+  return null;
+}
+
 /** How often every device is reached, and how a rotation comes round. `split` = the sentence also says how the visits share the route. */
 function reachConflict(q: QuoteFacts, s: string, split: boolean): Conflict | null {
   for (const p of periodsIn(s)) {
@@ -605,6 +650,11 @@ function dealConflict(q: QuoteFacts, s: string, scope: "all" | "strict", homes =
       return { kind: "coverage", severity: "warn", title: MORE_THAN_MEANT, source: q.source("coverage") || q.source("cover_all"), consequence: `Each visit takes ${num(Math.round(turn.r.coverage.perVisit))} of the ${num(turn.r.total)} ${turn.r.short}.`, fixes: ["wording", "manual"], expected: quoteSays([turn.x], true) };
     const c = reachConflict(q, s.replace(TURNED_DOWN, " "), of("coverage").some((f) => !f.all));
     if (c) return c;
+  }
+  // The desktop compares every rhythm above. A phone has to notice at least the pace that is promised for all of them.
+  if (!own && scope === "all" && paceForAll(q, s) && !saysShare(s)) {
+    const { r } = onlyTurn(q)!;
+    return { kind: "coverage", title: "More coverage than the quote", source: q.source("coverage") || q.source("cover_all"), consequence: `Each of the ${num(r.total)} ${r.short} is checked ${r.coverage.cycle}. Promising more adds labor on every visit.`, fixes: ["wording", "expand", "manual"], scope: { device: r.key, perVisit: "all" } };
   }
   // On the desktop only "over 3 visits" is left for this: everything with a week, a month or a year is compared above.
   for (const f of of("cover_all").filter((x) => !own || x.every.unit === "visit")) {

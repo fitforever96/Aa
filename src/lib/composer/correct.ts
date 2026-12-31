@@ -4,7 +4,7 @@ import { rotationText } from "../engine/coverage";
 import { formatMoney } from "../engine/money";
 import { nowISO } from "../ids";
 import { UNIT_LABEL } from "../quote/charges";
-import { documentSentences, mentionedAmounts, quoteFacts, sentenceConflict, statesSchedule, type Finding, type QuoteFacts } from "../quote/match";
+import { documentSentences, mentionedAmounts, quoteFacts, sentenceConflict, statesSchedule, type Finding, type QuoteFacts, withReach } from "../quote/match";
 import { periodsIn, said } from "../quote/periods";
 import { storyOf } from "../story/resolve";
 import type { FrequencySpec, ID, Proposal, StoryBlock } from "../types";
@@ -119,7 +119,7 @@ export function correctionFor(p: Proposal, f: Finding): string | null {
   const q = quoteFacts(p, mentionedAmounts(p));
   const rest = documentSentences(p).filter((s) => s !== f.sentence);
   const good = (s: string | null) => !!s && s !== f.sentence && !rest.includes(s) && !sentenceConflict(q, s);
-  const tries = [f.kind === "schedule" ? withSchedule(q, f.sentence, f.programId) : f.kind === "unit" ? withUnit(q, f.sentence) : f.kind === "count" ? withCount(q, f.sentence) : null, plain(q, f, rest)];
+  const tries = [f.kind === "schedule" ? withSchedule(q, f.sentence, f.programId) : f.kind === "unit" ? withUnit(q, f.sentence) : f.kind === "count" ? withCount(q, f.sentence) : withReach(q, f.sentence), plain(q, f, rest)];
   return tries.find(good) ?? null;
 }
 
