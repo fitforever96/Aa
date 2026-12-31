@@ -24,6 +24,7 @@ export function loadPdfjs() {
  */
 async function inMemory(url: string): Promise<string> {
   try {
+    if (!(await startsFromMemory())) return url;
     const stop = new AbortController(), late = setTimeout(() => stop.abort(), 20_000);
     const r = await fetch(url, { signal: stop.signal }).finally(() => clearTimeout(late));
     return r.ok ? URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "text/javascript" })) : url;
@@ -31,6 +32,27 @@ async function inMemory(url: string): Promise<string> {
     return url;
   }
 }
+
+/** A browser that somebody manages may forbid it. A tiny worker shows it in a moment, and then the file starts from its address as before. */
+const startsFromMemory = () =>
+  new Promise<boolean>((done) => {
+    const url = URL.createObjectURL(new Blob(["postMessage(1)"], { type: "text/javascript" }));
+    let worker: Worker | undefined;
+    const end = (works: boolean) => {
+      clearTimeout(late);
+      worker?.terminate();
+      URL.revokeObjectURL(url);
+      done(works);
+    };
+    const late = setTimeout(() => end(false), 3_000);
+    try {
+      worker = new Worker(url, { type: "module" });
+      worker.onmessage = () => end(true);
+      worker.onerror = () => end(false);
+    } catch {
+      end(false);
+    }
+  });
 
 /**
  * Opens a PDF, uses it and closes it again. An open file keeps a worker and all its pages in memory,
