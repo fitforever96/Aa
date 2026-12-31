@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
 const $=sel=>document.querySelector(sel),el=id=>document.getElementById(id),view=el('view'),modal=el('modal'),main=$('main');
-const {normalize,fit,check,id,limit,round,line,resize,saveProposal}=Model;
+const {normalize,fit,check,id,limit,round,line,resize}=Model;
 const icon=n=>'<svg aria-hidden="true" class="ico" viewBox="0 0 24 24"><use href="#i'+n+'"/></svg>';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(a,t,i='',cls='',attrs='')=>'<button data-a="'+a+'" class="'+cls+'" '+attrs+'>'+(i?icon(i):'')+esc(t)+'</button>';
@@ -9,341 +9,531 @@ const act=(a,t,sub,ic='Map',arg='',sel=false)=>'<button class="action '+(sel?'se
 const field=(k,t,value='',attrs='')=>'<label>'+esc(t)+'<input id="'+k+'" value="'+esc(value)+'" '+attrs+'></label>';
 const numField=(k,t,n,min=0,max=2000)=>field(k,t,round(n),'type="number" inputmode="decimal" step="any" min="'+min+'" max="'+max+'"');
 const area=(k,t,v,rows=2,max=240)=>'<label>'+esc(t)+'<textarea id="'+k+'" rows="'+rows+'" maxlength="'+max+'">'+esc(v)+'</textarea></label>';
-const sel=(k,opts,value,attrs='')=>'<select aria-label="'+k+'" id="'+k+'" '+attrs+'>'+opts.map(t=>{let [v,s]=Array.isArray(t)?t:[t,t];return '<option value="'+esc(v)+'" '+(v===value?' selected':'')+'>'+esc(s)+'</option>'}).join('')+'</select>';
-const val=k=>el(k)?.value.trim()||'',num=k=>{const n=Number(val(k));if(!val(k)||!el(k).checkValidity()||!Number.isFinite(n))throw Error('Check the highlighted number and its allowed range.');return n};
-const embedded=window.parent!==window&&new URLSearchParams(location.search).get('ps')==='1';
+const sel=(k,opts,value,attrs='')=>'<select id="'+k+'" '+attrs+'>'+opts.map(t=>{let [v,s]=Array.isArray(t)?t:[t,t];return '<option value="'+esc(v)+'" '+(v===value?' selected':'')+'>'+esc(s)+'</option>'}).join('')+'</select>';
+const val=k=>el(k)?.value.trim()||'',num=k=>{const n=Number(val(k));if(!val(k)||!el(k).checkValidity()||!Number.isFinite(n)){el(k)?.focus();throw Error('Check the highlighted number and its allowed range.')}return n};
 const media=matchMedia('(max-width:860px)'),reduce=matchMedia('(prefers-reduced-motion:reduce)');
-const pretty=n=>(''+n).padStart(2,'0'),cap=t=>t.charAt(0).toUpperCase()+t.slice(1),fmt=n=>Math.round(n*100)/100;
+// What runs a sheet from the keyboard, in the words of this computer.
+const MAC=/^(?:Mac|iP)/.test(navigator.platform||''),GO=MAC?'⌘ Return':'Ctrl + Enter';
+const pretty=n=>(''+n).padStart(2,'0'),cap=t=>t.charAt(0).toUpperCase()+t.slice(1),fmt=n=>Math.round(n*100)/100,many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
 const blank=()=>normalize({title:'Untitled site',area:'Floor plan',width:48,depth:30,objects:[],pins:[],assumptions:[],source:'Manual'});
-const tools=[['select','Select','MousePointer2'],['pin','Device','MapPinPlus'],['row','Row','GripHorizontal'],['wall','Wall','VectorSquare'],['object','Shape','Box'],['pan','Pan','Hand']];
-const $v={plan:false,angle:-16,pitch:52,zoom:1,panX:0,panY:0};
-let m=blank(),proposals=[],active='',editing='',tab='items',tool='select',selection=null,group='',device='Monitor',count=4,shape='room',first=null,hover=null,ai=false,aiChoice=false,lastCam=null;
-let undo=[],redo=[],reference=null,refOpacity=.52,firstFrame=0,toTimer,opening=false,busy=false,photos=[],uploadJob,hostPending=new Map(),rev=0,draftText='',draftTitle='',fromProposal=false;
-let dirty=false,relocating=null,aiName='';
-function toast(msg){clearTimeout(toTimer);const t=el('toast');t.hidden=false;t.textContent=msg;toTimer=setTimeout(()=>t.hidden=true,3800)}
-function show(title,content,lock=false){
- modal.innerHTML='<div class="mhead row between"><h2 id="modalTitle">'+esc(title)+'</h2>'+(lock?'':btn('cancel','','X','ghost icon','aria-label="Close"'))+'</div><div class="mbody stack">'+content+'<div hidden id="err" role="alert" class="error"></div></div>';if(!modal.open)modal.showModal();modal.scrollTop=0;
-}
-function alertMsg(e){let msg=e?.message||String(e);if(modal.open&&el('err')){el('err').hidden=false;el('err').textContent=msg;el('err').scrollIntoView({block:'nearest'})}else toast(msg)}
-function hide(){modal.close();modal.innerHTML='';photos=[]}
-function wait(label){busy=true;show(label,'<p>Keep this window open.</p>',true)}
+const tools=[['select','Select','MousePointer2','V'],['pin','Device','MapPinPlus','A'],['row','Row','GripHorizontal','R'],['wall','Wall','VectorSquare','W'],['object','Shape','Box','S'],['pan','Pan','Hand','H']];
+const inside=Frame.inside,{Stopped}=Frame;
+
+let m=blank(),proposals=[],active='',editing='',tab='items',tool='select',selection=null,group='',device='Monitor',count=4,shape='room';
+// first: where a wall, a row or a shape starts. hover: where it would go now. chain: the corners of the walls drawn so far.
+let first=null,hover=null,chain=[],cursor=null,relocating=null;
+let undo=[],redo=[],rev=0,dirty=false,busy=false,opening=false,base=null;
+let ai=false,aiName='',reference=null,refOpacity=.52,photos=[],uploadJob=null,brief='',draftText='',draftTitle='',fromProposal='';
+
+/* ───── Small parts of the page ───── */
+let toTimer=0;
+function toast(msg){clearTimeout(toTimer);const t=el('toast');t.hidden=false;t.textContent=msg;toTimer=setTimeout(()=>t.hidden=true,3800+msg.length*22)}
+/** For screen readers only: what a key or a tap has just done on the map. */
+const say=t=>{el('say').textContent=t};
 const state=t=>{el('saveState').textContent=t};
-function sync(){if(home)home.save();else state('In proposal editor')}
-function checkpoint(){undo.push(structuredClone(m));if(undo.length>45)undo.shift();redo=[];rev++}
-function changed(keep=false){if(!keep)m.verified=false;rev++;sync();refresh()}
-function apply(next,keep=false){const candidate=normalize(next);checkpoint();m=candidate;changed(keep)}
-function history(back){const a=back?undo:redo,b=back?redo:undo;if(!a.length)return;b.push(structuredClone(m));m=a.pop();rev++;selection=first=hover=null;group='';sync();refresh()}
-function resetCamera(plan=false){Object.assign($v,{plan,angle:m.angle,pitch:m.pitch,panX:0,panY:0,zoom:1});first=hover=null}
+/** A way to find a control again after its part of the page was written anew. */
+const mark=x=>!x||x===document.body?null:x.id?'#'+CSS.escape(x.id):x.dataset?.a?'[data-a="'+x.dataset.a+'"]'+(x.dataset.v===undefined?'':'[data-v="'+CSS.escape(x.dataset.v)+'"]'):null;
+const shown=x=>!!x&&!x.disabled&&x.getClientRects().length>0;
+/** New contents for a part of the page. The keyboard stays where it was. */
+function write(node,html,otherwise){
+ const at=document.activeElement,mine=node.contains(at)&&at!==node,key=mine?mark(at):null;
+ node.innerHTML=html;node.querySelectorAll('[data-rove]').forEach(rove);if(node.matches('[data-rove]'))rove(node);
+ if(!mine)return;
+ const same=key&&node.querySelector(key);(shown(same)?same:otherwise?.()||view).focus({preventScroll:true});
+}
+/** Tools, tabs and lists are one stop for the Tab key. Arrow keys move inside them. */
+function rove(box){
+ const all=[...box.querySelectorAll('button:not(:disabled)')],on=all.find(b=>b.matches('.on,.selected'))||all[0];
+ for(const b of all)b.tabIndex=b===on?0:-1;
+}
+function rovingKey(e){
+ const box=e.target.closest?.('[data-rove]');if(!box||e.target.tagName!=='BUTTON')return false;
+ const all=[...box.querySelectorAll('button:not(:disabled)')].filter(shown),i=all.indexOf(e.target);
+ let to=({ArrowRight:i+1,ArrowDown:i+1,ArrowLeft:i-1,ArrowUp:i-1,Home:0,End:all.length-1})[e.key];
+ if(to===undefined&&/^\d$/.test(e.key)&&box.dataset.rove==='list'){
+  // Typing a number in the list goes to that device.
+  typed=e.timeStamp-typedAt<900?typed+e.key:e.key;typedAt=e.timeStamp;to=all.findIndex(b=>b.dataset.v===String(Number(typed)-1));if(to<0)to=i;
+ }
+ if(to===undefined)return false;
+ to=(to+all.length)%all.length;all.forEach((b,k)=>b.tabIndex=k===to?0:-1);all[to].focus();all[to].scrollIntoView({block:'nearest'});return true;
+}
+let typed='',typedAt=0;
+
+/* ───── Sheets ───── */
+let opener=null;
+function show(title,content,{lock=false}={}){
+ if(!modal.open)opener=mark(document.activeElement);
+ modal.innerHTML='<div class="mhead row between"><h2 id="modalTitle" tabindex="-1">'+esc(title)+'</h2>'+(lock?'':btn('cancel','','X','ghost icon','aria-label="Close"'))+'</div><div class="mbody stack">'+content+'<div hidden id="err" role="alert" class="error"></div></div>';
+ modal.dataset.lock=lock?'1':'';if(!modal.open)modal.showModal();modal.scrollTop=0;modal.querySelectorAll('[data-rove]').forEach(rove);
+ // On glass a sheet opens without the keyboard. The first stop of the Tab key is its first control.
+ (modal.querySelector('[data-first]')||el('modalTitle')).focus({preventScroll:true});
+}
+function hide(to){
+ if(modal.open)modal.close();modal.innerHTML='';photos=[];
+ const back=to||opener&&document.querySelector(opener);opener=null;(shown(back)?back:view).focus({preventScroll:true});
+}
+function alertMsg(e){const msg=e?.message||String(e);if(modal.open&&el('err')){el('err').hidden=false;el('err').textContent=msg;el('err').scrollIntoView({block:'nearest'})}else toast(msg)}
+function wait(label){busy=true;show(label,'<div class="working"></div><p>Keep this window open.</p>',{lock:true})}
+
+/* ───── Changing the map ─────
+   A map is never changed in place, so a step back only needs the map from before. */
+function sync(){if(home)home.save();else keepSoon()}
+function commit(next){undo.push(m);if(undo.length>60)undo.shift();redo=[];m=next;rev++}
+/** The same map with one thing changed. */
+const having=(list,i,patch)=>({...m,verified:false,[list]:m[list].map((x,k)=>k===i?{...x,...patch}:x)});
+function apply(next){commit(normalize(next));sync();refresh()}
+function history(back){
+ const from=back?undo:redo,to=back?redo:undo;if(!from.length)return false;
+ to.push(m);m=from.pop();rev++;
+ if(selection&&!m[selection.list][selection.i])selection=null;
+ first=hover=null;group='';camera.home(m.angle,m.pitch);sync();refresh();say(back?'Undone':'Done again');return true;
+}
+/** Takes back the last step, corner by corner while walls are being drawn. */
+function step(back){
+ if(back&&tool==='wall'&&chain.length){
+  chain.pop();const at=chain.at(-1)||null;if(at)history(true);first=at;if(at)cursor=cursor&&{...at};refresh();return;
+ }
+ if(tool!=='select')take('select');if(!history(back))toast(back?'Nothing to undo':'Nothing to redo');
+}
+/** Whether there is something to lose. base is the mark of the map as the app has it. */
+const unsaved=()=>Keep.print(m)!==base;
+let keeping=0,kept=true;
+function keepSoon(){clearTimeout(keeping);keeping=setTimeout(keepNow,250);if(inside)state(unsaved()?'Not attached yet':editing?'As in the proposal':'')}
+function keepNow(){
+ clearTimeout(keeping);keeping=0;if(!inside||!opening||found||base===null)return;
+ if(!unsaved()){Keep.drop(active,editing);return}
+ kept=Keep.save(active,editing,m,base);
+ state(kept?'Not attached yet · kept on this device':'Not attached yet');
+ if(!kept&&!warned){warned=true;toast('This device has no room to keep the drawing. Attach it before you close the map.')}
+}
+let warned=false;
+
+/* ───── Opening and starting ───── */
 function openMap(obj,{pid='',mid='',save=true,ref=null,plan=false}={}){
  const next=normalize(obj);
- cancelMotion();chain=[];relocating=null;dirty=false;revisionTarget=null;revisionDraft='';m=next;active=pid;editing=mid;rev++;reference=ref;group='';tool='select';tab='items';selection=null;undo=[];redo=[];draftText='';first=hover=null;
- main.className='';resetCamera(plan);if(save)sync();refresh();hide();firstFrame=reduce.matches?0:performance.now();schedule()
+ m=next;active=pid;editing=mid;rev++;reference=ref;group='';tool='select';tab='items';selection=null;undo=[];redo=[];draftText='';revisionTarget=null;revisionDraft='';
+ first=hover=cursor=relocating=null;chain=[];dirty=false;main.className='';
+ camera.open(plan,m.angle,m.pitch);if(modal.open)hide(view);if(save)sync();refresh();reveal=reduce.matches?0:-1;draw();
 }
 function newDrawing(obj,ref=null,plan=false){
- if(embedded&&editing&&m.id!==obj.id)throw Error('Close this edit and use New map from the proposal to add another area.');
+ if(inside&&editing)throw Error('Close this map first, then add another one from the proposal.');
  const proposal=proposals.find(p=>p.id===active);if(draftTitle)obj.title=draftTitle;else if(proposal&&obj.title==='Untitled site')obj.title=proposal.title;
- openMap(obj,{pid:active,ref,plan});if(!obj.objects.length&&!obj.pins.length){switchTool('wall');toast('Tap corners to draw, or press E to type your layout.')}
+ openMap(obj,{pid:active,ref,plan});brief='';if(!obj.objects.length&&!obj.pins.length)take('wall');
 }
-function byId(){if(!selection)return null;return m[selection.list][selection.i]}
+
+/* ───── Site ───── */
 function details(){
- show('Map details',field('title','Site or business',m.title,'maxlength="120"')+field('ar','Area or floor',m.area,'maxlength="120"')+'<div class="grid">'+numField('width','Width in feet',m.width,8)+numField('depth','Depth in feet',m.depth,8)+'</div><p>Resizing scales the whole layout. Recheck positions after changing proportions.</p>'+area('scope','Customer-facing scope',m.scope,4,1800)+btn('saveDetails','Save changes','Check','primary'))
+ show('Map details',field('title','Site or business',m.title,'maxlength="120"')+field('ar','Area or floor',m.area,'maxlength="120"')+'<div class="grid">'+numField('width','Width in feet',m.width,8)+numField('depth','Depth in feet',m.depth,8)+'</div><p>A new size stretches the whole layout. Check the positions afterwards.</p>'+area('scope','What the customer reads about this map',m.scope,4,1800)+btn('saveDetails','Save changes','Check','primary'))
 }
 function updateDetails(){
  if(!val('title')||!val('ar'))throw Error('Enter the site and area names.');
- const w=num('width'),d=num('depth'),next=w===m.width&&d===m.depth?structuredClone(m):resize(m,w,d);
- Object.assign(next,{title:val('title'),area:val('ar'),scope:val('scope')});apply(next);hide();resetCamera($v.plan);schedule()
+ const w=num('width'),d=num('depth'),resized=w!==m.width||d!==m.depth;
+ apply({...(resized?resize(m,w,d):m),title:val('title'),area:val('ar'),scope:val('scope'),verified:false});hide();if(resized)camera.look(camera.plan,true);draw();
 }
-function setPick(list,i,update=true){
- selection=list?{list,i}:null;first=hover=null;if(list){tab='items';tool='select';main.className=''}
- if(update)refresh();
+
+/* ───── One thing on the map ───── */
+const picked=()=>selection&&m[selection.list][selection.i]||null;
+const named=s=>(s.list==='pins'?'Point ':'Shape ')+pretty(s.i+1);
+function setPick(list,i,byKeys=false){
+ selection=list?{list,i}:null;first=hover=cursor=null;if(list){tab='items';tool='select';if(media.matches)main.className=''}
+ refresh();
+ if(byKeys&&selection){view.focus({preventScroll:true});intoView(picked());const p=picked();say(named(selection)+', '+(p.type||p.label||p.kind)+', '+fmt(p.x)+' by '+fmt(p.y)+' feet. Arrow keys move it, Return edits it.')}
 }
 function inspect(){
- const p=byId();if(!p)return '';
- const isPin=selection.list==='pins';
- const material=isPin?field('type','Point type',p.type,'list="types" maxlength="80"')+area('where','Location on customer PDF',p.where,2)+
- '<label>Internal service group'+sel('grp',[['','All services'],['A','Group A'],['B','Group B']],p.group)+'</label>'+area('note','Private field instructions',p.note,2,1500):
- '<label>Shape'+sel('kind',MapScene.kinds.map(k=>[k,cap(k)]),p.kind)+'</label>'+field('label','Label',p.label,'maxlength="120"')+'<div class="grid">'+numField('w','Width (ft)',p.w,.01,3000)+numField('d','Depth (ft)',p.d,.01,3000)+'</div>'+numField('angle','Rotation (°)',p.angle,-360,360);
- return '<div class="row between"><h3>'+(isPin?'Point ':'Shape ')+pretty(selection.i+1)+'</h3>'+btn('clear','Back to list','List','ghost')+'</div>'+material+
- '<div class="grid">'+numField('xx','X from left (ft)',p.x,0,m.width)+numField('yy','Y from top (ft)',p.y,0,m.depth)+'</div>'+
- btn('editSave','Apply changes','Check','primary full')+
- (isPin?btn('relocate','Move to a spot on the map','MapPinPlus'):'')+btn('discard','Discard edits','','ghost')+'<div class="row fill">'+btn('dup','Duplicate','Copy')+btn('delete','Delete','Trash2','danger')+'</div><p>Coordinates refer to the center of the point or shape in Plan view.</p>'
+ const p=picked(),isPin=selection.list==='pins';
+ const material=isPin?field('type','What it is',p.type,'list="types" maxlength="80"')+area('where','Where it is, as the customer reads it',p.where,2)+
+ '<label>Service group (internal)'+sel('grp',[['','All services'],['A','Group A'],['B','Group B']],p.group)+'</label>'+area('note','Notes for the technician (private)',p.note,2,1500):
+ '<label>Shape'+sel('kind',MapScene.kinds.map(k=>[k,cap(k)]),p.kind)+'</label>'+field('label','Name',p.label,'maxlength="120"')+'<div class="grid">'+numField('w','Width in feet',p.w,.01,3000)+numField('d','Depth in feet',p.d,.01,3000)+'</div>'+numField('angle','Turned by degrees',p.angle,-360,360);
+ return '<div class="row between"><h3>'+named(selection)+'</h3>'+btn('clear','Back to list','List','ghost')+'</div>'+material+
+ '<div class="grid">'+numField('xx','Feet from the left',p.x,0,m.width)+numField('yy','Feet from the top',p.y,0,m.depth)+'</div>'+
+ '<div class="row fill">'+btn('editSave','Apply','Check','primary')+btn('discard','Discard','','','id="discard"')+'</div>'+
+ btn('relocate','Move to a spot on the map','MapPinPlus')+'<div class="row fill">'+btn('dup','Duplicate','Copy')+btn('delete','Delete','Trash2','danger')+'</div>'
 }
 function editSave(){
- const p=byId();if(!p)return;
+ const p=picked();if(!p)return;
  let t={...p,x:num('xx'),y:num('yy')};
  if(selection.list==='pins'){
-  if(!val('type'))throw Error('Enter a device type.');
+  if(!val('type'))throw Error('Enter what the device is.');
   Object.assign(t,{type:val('type'),where:val('where'),note:val('note'),group:val('grp')})
  }else{
   Object.assign(t,{kind:val('kind'),w:num('w'),d:num('d'),label:val('label'),angle:num('angle')});
-  const u=fit({...t},m);if(Math.hypot(t.x-u.x,t.y-u.y)>.01)throw Error('Part of this shape would be outside the site. Adjust the position or size.');
+  const u=fit({...t},m);if(Math.hypot(t.x-u.x,t.y-u.y)>.01)throw Error('Part of this shape would be outside the site. Change the position or the size.');
  }
- checkpoint();Object.assign(p,t);changed();toast('Saved')
+ dirty=false;apply(having(selection.list,selection.i,t));toast('Changed')
 }
 function duplicate(){
- const p=byId(),ls=selection.list;if(m[ls].length>=(ls==='pins'?500:300))throw Error('Map capacity reached.');
- const copy={...p,id:id()};copy.x=limit(p.x+Math.min(4,m.width*.05)*(p.x>m.width*.6?-1:1),0,m.width);
- if(ls==='objects')fit(copy,m);checkpoint();m[ls].push(copy);selection.i=m[ls].length-1;changed()
+ const p=picked(),list=selection.list;if(m[list].length>=(list==='pins'?500:300))throw Error('This map is full. Use a second map for more.');
+ const copy={...p,id:id()};copy.x=round(limit(p.x+Math.min(4,m.width*.05)*(p.x>m.width*.6?-1:1),0,m.width));
+ if(list==='objects')fit(copy,m);commit({...m,verified:false,[list]:[...m[list],copy]});selection={list,i:m[list].length-1};sync();refresh();toast('Duplicated. Move it to its place.')
 }
 function remove(){
- if(!selection)return;checkpoint();m[selection.list].splice(selection.i,1);selection=null;group='';changed()
+ if(!selection)return;const {list,i}=selection,name=named(selection);
+ commit({...m,verified:false,[list]:m[list].filter((_,k)=>k!==i)});selection=null;group='';dirty=false;sync();refresh();
+ toast(name+' deleted. Undo brings it back.');
 }
+
+/* ───── The panel ───── */
 function listPanel(){
- const chips=MapScene.colors(m);
- if(selection&&byId())return inspect();
- const choices=m.pins.some(p=>p.group)?'<div class="tabs">'+['','A','B'].map(k=>btn('group',k?'Group '+k:'All','',group===k?'on':'','data-v="'+k+'"')).join('')+'</div>':'';
+ if(picked())return inspect();
+ const palette=MapScene.colors(m),local=btn('locateLocal','Quick sketch','WandSparkles',ai?'ghost':'primary');
+ const choices=m.pins.some(p=>p.group)?'<div class="tabs" data-rove="tabs">'+['','A','B'].map(k=>btn('group',k?'Group '+k:'All','',group===k?'on':'','data-v="'+k+'" aria-pressed="'+(group===k)+'"')).join('')+'</div>':'';
  const visible=m.pins.map((p,i)=>({...p,i})).filter(p=>!group||p.group===group);
  return '<div class="row between"><h3>Placements ('+visible.length+')</h3>'+btn('manual','Add','Plus','ghost')+'</div>'+
- '<div class="agent"><textarea id="command" placeholder="Place four monitors along the back wall…" aria-label="Describe device locations" rows="3" maxlength="6000">'+esc(draftText)+'</textarea><div class="row between">'+(ai?btn('mode',aiChoice?'Claude':'Quick sketch','WandSparkles','ghost'):'<small>Quick sketch</small>')+btn('locate','Place','MapPinPlus','primary')+'</div></div>'+choices+
- (visible.length?'<div class="list">'+visible.map(p=>'<button class="action" data-a="pickPin" data-v="'+p.i+'"><span class="num" style="--dot:'+chips.get(p.type)+'">'+pretty(p.i+1)+'</span><div><strong>'+esc(p.type)+'</strong><small>'+esc(p.where||fmt(p.x)+' × '+fmt(p.y)+' ft')+'</small></div>'+esc(p.group) + '</button>').join('')+'</div>':'<p>Tap Device to drop a point or Row to distribute a count between two positions.</p>')
+ '<div class="agent"><textarea id="command" placeholder="Place four monitors along the back wall…" aria-label="Describe where devices go" rows="2" maxlength="6000">'+esc(draftText)+'</textarea><div class="row between">'+
+ (ai?local+btn('locate','Place with '+aiName,'MapPinPlus','primary'):'<small>Works on this device</small>'+local)+'</div></div>'+choices+
+ (visible.length?'<div class="list" data-rove="list" role="group" aria-label="Placements">'+visible.map(p=>'<button class="action" data-a="pickPin" data-v="'+p.i+'"><span class="num" style="--dot:'+palette.get(p.type)+'">'+pretty(p.i+1)+'</span><div><strong>'+esc(p.type)+'</strong><small>'+esc(p.where||fmt(p.x)+' × '+fmt(p.y)+' ft')+'</small></div>'+(p.group?'<b class="tag">'+p.group+'</b>':'')+'</button>').join('')+'</div>':'<p>No devices yet. Choose Device to set one, or Row for several between two spots.</p>')
 }
 function buildPanel(){
- return '<div class="row between"><h3>Layout ('+m.objects.length+')</h3>'+btn('details','Dimensions','Ruler','ghost')+'</div>'+
+ return '<div class="row between"><h3>Layout ('+m.objects.length+')</h3>'+btn('details','Size and names','Ruler','ghost')+'</div>'+
  '<div class="grid">'+btn('tool','Draw walls','VectorSquare','','data-v="wall"')+btn('tool','Add shape','Box','','data-v="object"')+'</div>'+
- (reference?'<label>Tracing opacity<input type="range" min="0" max="1" step=".05" id="opacity" value="'+refOpacity+'"></label><p>This plan is a temporary guide. Trace the features you want in the PDF.</p>':'')+
- '<div class="list">'+act('traceplan','Trace a floor plan','Add an image or PDF page as a guide.','FileImage')+act('new','Describe another area','Text, room photos or a blank map.','WandSparkles')+'</div>'+
- '<div class="list">'+m.objects.map((o,i)=>act('pickObj',o.label||cap(o.kind)+' '+pretty(i+1),fmt(o.w)+' × '+fmt(o.d)+' ft · '+fmt(o.angle)+'°','Box',i)).join('')+'</div>'
+ (reference?'<label>Plan under the drawing<input type="range" min="0" max="1" step=".05" id="opacity" value="'+refOpacity+'"></label><p>It only helps you trace and is never saved or printed.</p>':'')+
+ '<div class="list">'+act('traceplan','Trace a floor plan','Put an image or a PDF page under the drawing.','FileImage')+'</div>'+
+ (m.objects.length?'<div class="list" data-rove="list" role="group" aria-label="Shapes">'+m.objects.map((o,i)=>act('pickObj',o.label||cap(o.kind)+' '+pretty(i+1),fmt(o.w)+' × '+fmt(o.d)+' ft · '+fmt(o.angle)+'°','Box',i)).join('')+'</div>':'')
 }
 function outputPanel(){
- return '<h3>Proposal views</h3><p>The PDF includes a 3D overview, a plan, an alternate angle and a numbered location index.</p>'+
- btn('camera','Use current 3D angle','Scan')+btn('present','Present map','Play')+btn('details','Edit scope and site','Pencil')+
- '<div class="list sub">'+act('done','Attach to proposal','Choose the current or an earlier proposal.','FilePlus2')+act('pdf','Customer PDF','Map and public descriptions.','FileDown')+(home?act('field','Operations PDF','Includes private notes and service groups.','ClipboardList'):'')+'</div>'+
- '<div class="stack tight sub"><h3>Review</h3><p>'+esc(m.source)+' · '+esc(m.area)+'</p>'+m.assumptions.map(a=>'<p>'+esc(a)+'</p>').join('')+'</div>'
+ return '<h3>Pages for the customer</h3><p>A 3D overview, the plan, a view from the other side and a numbered list of locations.</p>'+
+ btn('camera','Use the 3D angle I see now','Scan')+btn('present','Present map','Play')+btn('details','Edit names and text','Pencil')+
+ '<div class="list sub">'+act('done','Attach to a proposal','The one you have open, the last one or an earlier one.','FilePlus2')+act('pdf','Map as a PDF','Only this map, without private notes.','FileDown')+(home?act('field','Operations PDF','Includes private notes and service groups.','ClipboardList'):'')+'</div>'+
+ '<div class="stack tight sub"><h3>To check on site</h3><p>'+esc(m.source)+' · '+esc(m.area)+'</p>'+m.assumptions.map(a=>'<p>'+esc(a)+'</p>').join('')+'</div>'
 }
+let panelOf='';
 function panel(){
- dirty=false;
- el('paneltabs').innerHTML=[['items','Devices'],['build','Layout'],['output','Output']].map(([k,l])=>btn('tab',l,'',k===tab?'on':'','data-v="'+k+'"')).join('')+btn('fold','',main.className==='focus'?'PanelLeftOpen':'PanelLeftClose','icon','aria-label="Toggle panel"');
- el('panel').innerHTML='<div class="stack">'+(tab==='items'?listPanel():tab==='build'?buildPanel():outputPanel())+'</div>';
- el('panel').scrollTop=0
+ dirty=false;const folded=main.className==='focus';
+ write(el('paneltabs'),'<div class="tablist" data-rove="tabs">'+[['items','Devices'],['build','Layout'],['output','Output']].map(([k,l])=>btn('tab',l,'',k===tab?'on':'','data-v="'+k+'" aria-pressed="'+(k===tab)+'"')).join('')+'</div>'+btn('fold','',folded?'PanelLeftOpen':'PanelLeftClose','icon','aria-label="'+(folded?'Show the panel':'Hide the panel')+'" aria-expanded="'+!folded+'"'));
+ const box=el('panel'),now=tab+(picked()?selection.list+selection.i:''),keep=now===panelOf?box.scrollTop:0;panelOf=now;
+ write(box,'<div class="stack">'+(tab==='items'?listPanel():tab==='build'?buildPanel():outputPanel())+'</div>',()=>box.querySelector('[data-rove="list"] [tabindex="0"]'));
+ box.scrollTop=keep;el('discard')&&(el('discard').hidden=true);
 }
 function toolbar(){
- el('toolstrip').innerHTML=tools.map(([k,l,i])=>btn('tool',l,i,k===tool?'on':'','data-v="'+k+'"')).join('');
- const cmd=el('shelf');
- cmd.innerHTML=tool==='movePin'?btn('end','Cancel move','X'):['pin','row'].includes(tool)?'<input aria-label="Device type" id="dev" list="types" value="'+esc(device)+'" maxlength="80">'+(tool==='row'?'<input type="number" aria-label="Quantity" id="count" min="2" max="500" value="'+count+'">':'')+btn('end','Finish','Check'):
- tool==='wall'?btn('closewall','Close outline','VectorSquare')+btn('end','Finish','Check'):
- tool==='object'?sel('shape',MapScene.kinds.map(k=>[k,cap(k)]),shape)+btn('end','Finish','Check'):'';
- el('view').style.cursor=tool==='pan'||(tool==='select'&&!$v.plan)?'grab':tool==='select'?'default':'crosshair';
- document.querySelectorAll('[data-a="undo"]').forEach(b=>b.disabled=!undo.length);
+ write(el('toolstrip'),tools.map(([k,l,i,key])=>btn('tool',l,i,k===tool?'on':'','data-v="'+k+'" aria-pressed="'+(k===tool)+'" aria-keyshortcuts="'+key+'" title="'+l+' ('+key+')"')).join(''));
+ const types='list="types" autocomplete="off"',label=(t,x)=>'<label><span>'+t+'</span>'+x+'</label>';
+ write(el('shelf'),tool==='move'?btn('end','Cancel move','X'):['pin','row'].includes(tool)?'<input aria-label="What it is" id="dev" '+types+' value="'+esc(device)+'" maxlength="80">'+(tool==='row'?label('How many','<input type="number" inputmode="numeric" id="count" min="2" max="500" value="'+count+'">'):'')+btn('end','Finish','Check'):
+ tool==='wall'?btn('closewall','Close outline','VectorSquare','',chain.length<3?'disabled':'')+btn('end','Finish','Check'):
+ tool==='object'?sel('shape',MapScene.kinds.map(k=>[k,cap(k)]),shape,'aria-label="Shape"')+btn('end','Finish','Check'):'',()=>view);
+ view.style.cursor=tool==='pan'?'grab':tool==='select'?'':'crosshair';view.classList.toggle('turns',tool==='select'&&!camera.plan);
+ document.querySelectorAll('[data-a="undo"]').forEach(b=>b.disabled=!undo.length&&!(tool==='wall'&&chain.length));
  document.querySelectorAll('[data-a="redo"]').forEach(b=>b.disabled=!redo.length);
- el('cam2').classList.toggle('on',$v.plan);el('cam3').classList.toggle('on',!$v.plan);
- hints()
+ for(const [k,on] of [['cam2',camera.plan],['cam3',!camera.plan]]){el(k).classList.toggle('on',on);el(k).setAttribute('aria-pressed',on)}
+ rove($('.segment'));hints()
 }
 function hints(){
- const hints={movePin:'Tap a new location for point '+pretty((relocating??0)+1),wall:first?'Next corner · double-click to finish':'Select the first corner',pin:'Tap to place a device',row:first?'Choose the end of the row':'Choose the start of the row',object:first?'Choose the opposite corner':'Select one corner of the shape'};
- el('heads').innerHTML=hints[tool]?'<span>'+hints[tool]+'</span>':'';
- el('status').innerHTML='<span>'+fmt(m.width)+' × '+fmt(m.depth)+' ft</span><span>'+($v.plan?'Drag to move · pinch or scroll to zoom':'Drag to orbit · pinch or scroll to zoom')+'</span>'
+ const spot=cursor?fmt(cursor.x)+', '+fmt(cursor.y)+' ft · ':'';
+ const words=cursor?{move:'Return puts '+(relocating?named(relocating).toLowerCase():'it')+' here',wall:first?'Return sets the next corner'+(chain.length>2?', C closes the outline':''):'Return sets the first corner',pin:'Return sets a device',row:first?'Return ends the row here':'Return starts the row here',object:first?'Return sets the opposite corner':'Return sets one corner'}:
+ {move:'Tap the new spot for '+(relocating?named(relocating).toLowerCase():'it'),wall:first?'Tap the next corner':'Tap the first corner',pin:'Tap where the device goes',row:first?'Tap where the row ends':'Tap where the row starts',object:first?'Tap the opposite corner':'Tap one corner of the shape'};
+ const text=words[tool]?spot+words[tool]:'';
+ if(el('heads').textContent!==text)el('heads').innerHTML=text?'<span>'+esc(text)+'</span>':'';
+ const p=picked(),left=p?named(selection)+' · '+fmt(p.x)+', '+fmt(p.y)+' ft':fmt(m.width)+' × '+fmt(m.depth)+' ft';
+ el('status').innerHTML='<span>'+left+'</span><span>'+(camera.plan?'Drag to move':'Drag to turn')+' · pinch or wheel to zoom</span>';
 }
 function refresh(){
- el('site').innerHTML='<span>'+esc(m.title)+'</span>'+icon('Pencil');
- el('meta').innerHTML='<span>'+esc(m.area)+'</span><b class="tag '+(m.verified?'ok':'')+'">'+(m.demo?'Example':m.verified?'Reviewed':'Draft')+'</b>'+(active?'<span>Linked draft</span>':'');
- const palette=MapScene.colors(m);
- el('legend').innerHTML=[...palette].slice(0,4).map(([k,c])=>'<span><i class="dot" style="--dot:'+c+'"></i>'+esc(k.slice(0,22))+' · '+m.pins.filter(p=>p.type===k&&(!group||p.group===group)).length+'</span>').join('');
- toolbar();panel();schedule()
+ write(el('site'),'<span>'+esc(m.title)+'</span>'+icon('Pencil'));view.setAttribute('aria-label','Map of '+m.title+', '+m.area+'. '+many(m.pins.length,'device')+', '+many(m.objects.length,'shape')+'.');
+ el('meta').innerHTML='<span>'+esc(m.area)+'</span><b class="tag '+(m.verified?'ok':'')+'">'+(m.demo?'Example':m.verified?'Checked':'Draft')+'</b>';
+ const palette=[...MapScene.colors(m)],of=k=>m.pins.reduce((n,p)=>n+(p.type===k&&(!group||p.group===group)),0);
+ el('legend').innerHTML=palette.slice(0,4).map(([k,c])=>'<span><i class="dot" style="--dot:'+c+'"></i>'+esc(k.slice(0,22))+' · '+of(k)+'</span>').join('')+(palette.length>4?'<span>+ '+(palette.length-4)+' more</span>':'');
+ toolbar();panel();draw()
 }
-// Coordinates in the camera live in CSS pixels. Only backing-store pixels vary
-// with display density. Render at most once per display callback, stop at rest.
-let gest=null,chain=[],inertia=null,animated=null,fineAt=0,pt=new Map(),raf=0,pr=1,lastDraw=0,quality=1,stageW=0,stageH=0;
-function cameraAt(v,W,H){return {...v,panX:v.panX*W,panY:v.panY*H}}
-function schedule(){if(!raf)raf=requestAnimationFrame(paint)}
-function moving(){fineAt=performance.now()+105;schedule()}
-function paint(t){
+
+/* ───── The picture ─────
+   One drawing per displayed frame at most, and none while nothing moves. */
+let raf=0,last=0,stageW=0,stageH=0,pr=1,marks=[],reveal=0,calmAt=0,stale=true,fine=false;
+const camera=Camera({lens:v=>MapScene.lens(m,stageW||1,stageH||1,v),stage:()=>[stageW||1,stageH||1],still:()=>reduce.matches});
+/** Looks after the hands and the camera with the next picture. draw() also asks for a new picture when neither has moved. */
+const wake=()=>{if(!raf)raf=requestAnimationFrame(frame)},draw=()=>{stale=true;wake()};
+const lens=()=>MapScene.lens(m,stageW,stageH,camera.view());
+/** Fewer pixels while things move, and only on a device that would stutter otherwise. */
+const pace={part:1,n:0,sum:0,before:0,done:false,
+ ratio(best){return Math.max(Math.min(1,best),best*this.part)},
+ get simple(){return this.part<.6},
+ feel(ms){
+  if(this.done||ms>400)return;
+  this.sum+=ms;if(++this.n<5)return;
+  const now=this.sum/this.n;this.n=this.sum=0;
+  // A screen that only shows 30 pictures a second, as an iPhone does to save power, gets no faster with fewer pixels.
+  if(this.before&&now>this.before*.9){this.part=1;this.done=true;return}
+  this.before=0;if(now<21)return;
+  this.before=now;this.part=Math.max(.3,this.part*Math.sqrt(15/now));
+ }};
+function frame(t){
  raf=0;
  if(!el('presenter').hidden){paintShow(t);return}
  if(!stageW||!stageH)return;
- if(inertia){const dt=limit(t-inertia.t,0,42);inertia.t=t;
-   $v.angle+=inertia.v*dt;inertia.v*=Math.exp(-dt/165);
-   if(Math.abs(inertia.v)<.002||reduce.matches)inertia=null;else fineAt=t+60;
- }
- if(animated){
-   const f=limit((t-animated.start)/animated.ms,0,1),ease=1-(1-f)**3;
-   for(const k of ['angle','pitch','zoom','panX','panY'])$v[k]=animated.a[k]+(animated.b[k]-animated.a[k])*ease;
-   if(f===1){$v.plan=animated.b.plan;animated=null;toolbar()}else fineAt=t+28;
- }
- const motion=t<fineAt,start=performance.now();
- const maxRatio=Math.min(devicePixelRatio||1,2.4,Math.sqrt(3200000/(stageW*stageH)));
- const newPr=motion?Math.min(maxRatio,quality):maxRatio;
- const w=Math.max(1,Math.round(stageW*newPr)),h=Math.max(1,Math.round(stageH*newPr));pr=w/stageW;
+ const ms=last&&t-last<200?t-last:16,touched=gestures.apply(),moving=camera.step(Math.min(ms,48))||touched;
+ last=t;
+ if(moving){if(calmAt>t)pace.feel(ms);calmAt=t+120}
+ const rough=calmAt>t||gestures.held;
+ // Nothing new to show, except once more in full detail when everything has come to rest.
+ if(!moving&&!stale&&!reveal){if(rough){wake();return}if(fine)return}
+ stale=false;fine=!rough;
+ const best=Math.min(devicePixelRatio||1,3,Math.sqrt(6e6/(stageW*stageH))),want=rough?pace.ratio(best):best;
+ const w=Math.max(1,Math.round(stageW*want)),h=Math.max(1,Math.round(stageH*want));pr=w/stageW;
  if(view.width!==w||view.height!==h){view.width=w;view.height=h}
- const opt=cameraAt($v,w,h);opt.unit=pr;opt.group=group;opt.moving=motion;opt.reference=reference;opt.alpha=refOpacity;
+ const v=camera.view(),opt={...v,panX:v.panX*pr,panY:v.panY*pr,live:true,unit:pr,lod:rough&&pace.simple?11:5,moving:rough,group,reference,alpha:refOpacity};
  if(selection)opt[selection.list==='objects'?'object':'pin']=selection.i;
- if(firstFrame){opt.reveal=(t-firstFrame)/740;if(opt.reveal>=1)firstFrame=0}
- lastCam=MapScene.draw(view,m,opt);
+ if(reveal){if(reveal<0)reveal=t;opt.reveal=(t-reveal)/740;if(opt.reveal>=1){reveal=0;delete opt.reveal}}
+ const cam=MapScene.draw(view,m,opt);marks=cam.marks;
+ if(first||cursor)overlay(view.getContext('2d'),cam);
+ if(reveal||!camera.resting||rough)wake();
+}
+/** What is being drawn right now: from where, to where, how long, and the cross that the arrow keys move. */
+function overlay(q,cam){
+ const to=cursor||hover,at=p=>cam.point(p.x,p.y);
+ q.save();q.lineWidth=2*pr;q.lineCap='round';q.strokeStyle='#69dbff';q.fillStyle='#93eaff';
+ const dot=(p,r=4.5)=>{q.beginPath();q.arc(...at(p),r*pr,0,Math.PI*2);q.fill()};
  if(first){
-  const q=view.getContext('2d'),p=lastCam.point(first.x,first.y);
-  q.strokeStyle='#69dbff';q.fillStyle='#93eaff';q.lineWidth=2*pr;q.beginPath();q.arc(...p,4.5*pr,0,Math.PI*2);q.fill();
-  if(hover){
-   q.setLineDash([5*pr,3*pr]);q.beginPath();q.moveTo(...p);
-   if(tool==='object'){q.lineTo(...lastCam.point(hover.x,first.y));q.lineTo(...lastCam.point(hover.x,hover.y));q.lineTo(...lastCam.point(first.x,hover.y));q.closePath()}
-   else q.lineTo(...lastCam.point(hover.x,hover.y));q.stroke();q.setLineDash([]);
-   const len=Math.hypot(first.x-hover.x,first.y-hover.y);
-   if(len>.1){q.font='bold '+(14*pr)+'px Inter, sans-serif';q.textAlign='center';q.fillText(fmt(len)+' ft',...lastCam.point((hover.x+first.x)/2,(hover.y+first.y)/2,1.5))}
+  dot(first);
+  if(tool==='wall'&&chain.length>2){q.globalAlpha=.55;dot(chain[0],6);q.globalAlpha=1}
+  if(to){
+   q.setLineDash([5*pr,4*pr]);q.beginPath();q.moveTo(...at(first));
+   if(tool==='object'){q.lineTo(...at({x:to.x,y:first.y}));q.lineTo(...at(to));q.lineTo(...at({x:first.x,y:to.y}));q.closePath()}else q.lineTo(...at(to));
+   q.stroke();q.setLineDash([]);
+   if(tool==='row')for(let i=1,n=Math.min(count,500);i<n;i++)dot({x:first.x+(to.x-first.x)*i/(n-1),y:first.y+(to.y-first.y)*i/(n-1)},3.4);
+   const w=Math.abs(to.x-first.x),d=Math.abs(to.y-first.y),text=tool==='object'?fmt(w)+' × '+fmt(d)+' ft':fmt(Math.hypot(w,d))+' ft';
+   if(w+d>.1){
+    const [x,y]=at({x:(to.x+first.x)/2,y:(to.y+first.y)/2});q.font='bold '+13*pr+'px Inter, sans-serif';q.textAlign='center';q.textBaseline='middle';
+    const wide=q.measureText(text).width/2+7*pr;q.fillStyle='#0b131ce0';q.fillRect(x-wide,y-24*pr,2*wide,20*pr);q.fillStyle='#c9f3ff';q.fillText(text,x,y-14*pr);
+   }
   }
  }
- if(motion&&performance.now()-start>20)quality=Math.max(.7,quality-.15);else if(!motion)quality=Math.min(1.25,quality+.1);
- lastDraw=t;
- if(firstFrame||motion||inertia||animated)schedule();
-}
-new ResizeObserver(()=>{const r=view.getBoundingClientRect();stageW=r.width;stageH=r.height;schedule()}).observe(view);
-function cancelMotion(){if(animated)Object.assign($v,animated.b);inertia=animated=null;firstFrame=0}
-function orient(plan,reset=false){
- cancelMotion();const a={...$v},b={...$v,plan,angle:plan?0:m.angle,pitch:plan?90:m.pitch,zoom:1,panX:0,panY:0};
- if($v.plan){a.angle=0;a.pitch=90}
- a.angle=b.angle+((a.angle-b.angle)%360+540)%360-180;
- if(reduce.matches||reset){Object.assign($v,b)}else{animated={a,b,start:performance.now(),ms:340};$v.plan=false}
- toolbar();schedule()
-}
-function switchTool(t){
- relocating=null;cancelMotion();first=hover=selection=null;chain=[];tool=t;group='';
- if(['object','wall','row','pin','movePin'].includes(t)){
-   if(!$v.plan)resetCamera(true);
-   if(media.matches)main.className='focus';
+ if(cursor){
+  const [x,y]=at(cursor),r=15*pr;q.lineWidth=1.6*pr;q.strokeStyle='#ffffff';
+  q.beginPath();for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){q.moveTo(x+a*r*.35,y+b*r*.35);q.lineTo(x+a*r,y+b*r)}q.stroke();
+  q.strokeStyle='#69dbff';q.beginPath();q.arc(x,y,r*.62,0,Math.PI*2);q.stroke();
  }
- if(t==='object'||t==='wall')tab='build';if(t==='pin'||t==='row')tab='items';
- refresh()
+ q.restore();
 }
-const coords=e=>{const rect=view.getBoundingClientRect();return {x:e.clientX-rect.left,y:e.clientY-rect.top}};
-const lens=()=>MapScene.lens(m,stageW,stageH,cameraAt($v,stageW,stageH));
+new ResizeObserver(()=>{
+ const r=view.getBoundingClientRect();if(!r.width||!r.height)return;
+ stageW=r.width;stageH=r.height;const g=el('ground'),k=Math.min(devicePixelRatio||1,2);g.width=Math.round(stageW*k);g.height=Math.round(stageH*k);MapScene.backdrop(g);
+ // In the same moment, or the old picture would show stretched for one frame.
+ cancelAnimationFrame(raf);raf=0;frame(performance.now());
+}).observe(view);
+document.fonts?.ready.then(draw);
+
+/* ───── Hands on the map ───── */
 function pointAt(p,lock=false){
  const a=lens().floor(p.x,p.y);if(!lock&&(a.x<-.25||a.y<-.25||a.x>m.width+.25||a.y>m.depth+.25))return null;
  return {x:round(limit(a.x,0,m.width)),y:round(limit(a.y,0,m.depth))}
 }
-function zoom(z,x=stageW/2,y=stageH/2){
- if(!stageW||!stageH)return;
- const k=lens().floor(x,y);$v.zoom=limit(z,.55,20);
- const loc=lens().point(k.x,k.y);$v.panX+=(x-loc[0])/stageW;$v.panY+=(y-loc[1])/stageH;bound();moving()
+/** A corner almost straight across or below from the last or the first one is meant to be exactly so. */
+function straight(p){
+ if(tool!=='wall'||!first||!p)return p;
+ const near=9/lens().sc;p={...p};
+ for(const a of [first,chain[0]]){if(!a)continue;if(Math.abs(p.x-a.x)<near)p.x=a.x;if(Math.abs(p.y-a.y)<near)p.y=a.y}
+ return p;
 }
-function bound(){$v.panX=limit($v.panX,-.485*$v.zoom,.485*$v.zoom);$v.panY=limit($v.panY,-.485*$v.zoom,.485*$v.zoom)}
-function hit(p,touch){
- let near=Infinity,hit=null;
- for(const mk of lastCam?.marks||[]){const d=Math.hypot(mk.x/pr-p.x,mk.y/pr-p.y);if(d<Math.max(mk.r/pr+4,touch?21:13)&&d<near){near=d;hit={list:'pins',i:mk.i}}}
- if(hit||!$v.plan)return hit;
- const {x,y}=lens().floor(p.x,p.y);let score=Infinity;
- for(let i=m.objects.length-1;i>=0;i--){const o=m.objects[i],a=o.angle*Math.PI/180,dx=x-o.x,dy=y-o.y;
- const rx=Math.abs(dx*Math.cos(a)+dy*Math.sin(a)),ry=Math.abs(dy*Math.cos(a)-dx*Math.sin(a)),pad=(touch?7:3)/lens().sc;
- if(rx<o.w/2+pad&&ry<o.d/2+pad&&o.w*o.d<score){hit={list:'objects',i};score=o.w*o.d}}
- return hit
+/** What is under a finger or the pointer. A finger needs more room. */
+function find(p){
+ const glass=p.type!=='mouse';let near=Infinity,found=null;
+ for(const k of marks){const d=Math.hypot(k.x/pr-p.x,k.y/pr-p.y);if(d<Math.max(k.r/pr+4,glass?22:13)&&d<near){near=d;found={list:'pins',i:k.i}}}
+ if(found||!camera.plan)return found;
+ const L=lens(),{x,y}=L.floor(p.x,p.y),pad=(glass?7:3)/L.sc;let score=Infinity;
+ m.objects.forEach((o,i)=>{const a=o.angle*Math.PI/180,dx=x-o.x,dy=y-o.y,rx=Math.abs(dx*Math.cos(a)+dy*Math.sin(a)),ry=Math.abs(dy*Math.cos(a)-dx*Math.sin(a));
+  if(rx<o.w/2+pad&&ry<o.d/2+pad&&o.w*o.d<score){found={list:'objects',i};score=o.w*o.d}});
+ return found
+}
+let carried=null,prevTap=null;
+const gestures=Gestures(view,camera,{
+ wake,hit:p=>tool==='select'?find(p):null,hand:()=>tool==='pan',
+ press(){if(dirty)try{editSave()}catch(err){alertMsg(err);return false}return true},
+ hover(p){
+  if(!p){hover=null;view.classList.remove('over');return}
+  if(tool==='select'){view.classList.toggle('over',!!find(p));return}
+  if(cursor){cursor=null;hints()}
+  if(first){hover=straight(pointAt(p,true));draw()}
+ },
+ tap(p,found){
+  cursor=null;
+  try{
+   if(tool==='pan')return;
+   if(tool==='select'){if(found)setPick(found.list,found.i);else if(selection)setPick(null);return}
+   const t=performance.now(),twice=prevTap&&t-prevTap.t<350&&Math.hypot(p.x-prevTap.x,p.y-prevTap.y)<9;prevTap={...p,t};
+   if(twice&&tool==='wall'){take('select');return}
+   place(straight(pointAt(p)))
+  }catch(err){alertMsg(err)}
+ },
+ /** The mouse carries what it grabs. A finger only what was tapped before, so moving the plan never moves a device by accident. */
+ lift(found,p){
+  const mine=selection&&selection.list===found.list&&selection.i===found.i;
+  if(tool!=='select'||(found.list==='objects'&&!camera.plan)||(p.type!=='mouse'&&!mine))return false;
+  const item={...m[found.list][found.i]};
+  carried={before:m,item,from:{x:item.x,y:item.y},grip:pointAt(p,true),selection};
+  m={...m,verified:false,[found.list]:m[found.list].map((x,i)=>i===found.i?item:x)};selection=found;return true
+ },
+ carry(p){
+  const {item,from,grip}=carried,at=pointAt(p,true);
+  item.x=round(limit(from.x+at.x-grip.x,0,m.width));item.y=round(limit(from.y+at.y-grip.y,0,m.depth));
+  if(selection.list==='objects')try{fit(item,m)}catch{}
+  hints();
+ },
+ drop(){
+  const {before,item,from}=carried;carried=null;
+  if(item.x===from.x&&item.y===from.y){m=before;refresh();return}
+  const next=m;m=before;commit(next);tab='items';sync();refresh();
+  if(selection.list==='pins'&&item.where)toast('Point moved. Check the words for its place.');
+ },
+ revert(){if(!carried)return;m=carried.before;selection=carried.selection;carried=null;refresh()}
+});
+
+function take(t,byKeys=false){
+ relocating=first=hover=cursor=null;chain=[];if(t!=='select')selection=null;tool=t;group='';
+ if(['object','wall','row','pin','move'].includes(t)){if(!camera.plan)camera.look(true);if(media.matches)main.className='focus'}
+ if(t==='object'||t==='wall')tab='build';if(t==='pin'||t==='row')tab='items';
+ if(byKeys&&['object','wall','row','pin'].includes(t))cursor=middleOfStage();
+ refresh();view.focus({preventScroll:true});
 }
 function addRow(p1,p2,n){
  const pins=line(m,p1,p2,n,device||'Monitor','',group);
- if(check({...m,pins:m.pins.concat(pins)}).some(v=>v.includes('shares')))throw Error('Move the point slightly. That location is already taken.');
- checkpoint();m.pins.push(...pins);first=hover=null;changed();
+ if(check({...m,pins:m.pins.concat(pins)}).some(v=>v.includes('shares')))throw Error('There is a device in that spot already. Choose one next to it.');
+ commit({...m,verified:false,pins:[...m.pins,...pins]});first=hover=null;sync();refresh();
+ say(n===1?'Device '+pretty(m.pins.length)+' set at '+fmt(p1.x)+', '+fmt(p1.y)+' feet':n+' devices set');
 }
 function edge(p1,p2){
- const dx=p2.x-p1.x,dy=p2.y-p1.y,len=Math.hypot(dx,dy);if(len<.08)throw Error('Choose a second corner farther away.');
- if(m.objects.length===300)throw Error('Use a second map for additional shapes.');
+ const dx=p2.x-p1.x,dy=p2.y-p1.y,len=Math.hypot(dx,dy);if(len<.08)throw Error('Choose a corner farther away.');
+ if(m.objects.length>=300)throw Error('This map is full. Use a second map for more.');
  const thick=Math.max(.06,Math.min(m.width,m.depth)*.012),o={id:id(),kind:'wall',label:'',x:(p1.x+p2.x)/2,y:(p1.y+p2.y)/2,w:len,d:thick,angle:Math.atan2(dy,dx)*180/Math.PI};
  try{fit(o,m)}catch{o.w-=thick*2;fit(o,m)}
- checkpoint();m.objects.push(o);return o
+ commit({...m,verified:false,objects:[...m.objects,o]})
 }
-function place(p,double=false){
- if(double&&tool==='wall'){switchTool('select');return}
+function place(p){
  if(!p)return toast('Choose a spot inside the site.');
- if(tool==='movePin'&&relocating!==null){
-  const i=relocating,prev=m.pins[i];if(!prev){switchTool('select');return}
-  const test={...m,pins:m.pins.map((x,k)=>i===k?{...x,...p}:x)};
-  const err=check(test);if(err.length)throw Error(err[0]);
-  checkpoint();Object.assign(prev,p);m.verified=false;relocating=null;sync();setPick('pins',i);toast('Moved point '+pretty(i+1)+'. Check its location text.');return
+ if(tool==='move'&&relocating){
+  const to=relocating,{list,i}=to,item=m[list][i];if(!item){take('select');return}
+  const moved={...item,...p};if(list==='objects')fit(moved,m);
+  const next=having(list,i,moved);if(list==='pins'){const err=check(next);if(err.length)throw Error(err[0])}
+  commit(next);take('select');sync();setPick(list,i);say(named(to)+' moved to '+fmt(moved.x)+', '+fmt(moved.y)+' feet');toast(named(to)+' moved.'+(item.where?' Check the words for its place.':''));return
  }
- if(tool==='pin'||tool==='row'){device=val('dev')||'Monitor';if(tool==='row'){count=num('count');if(!Number.isInteger(count)||count<2||count>500-m.pins.length)throw Error('Set a whole count within the remaining capacity.')}
+ if(tool==='pin'||tool==='row'){device=val('dev')||'Monitor';if(tool==='row'){count=num('count');if(!Number.isInteger(count)||count<2||count>500-m.pins.length)throw Error('Enter how many, at least two.')}
   if(tool==='pin')return addRow(p,p,1);
  }
- if(!first){first=p;if(tool==='wall')chain=[p];hints();schedule();return}
+ if(!first){first=p;if(tool==='wall')chain=[p];toolbar();draw();say('Starts at '+fmt(p.x)+', '+fmt(p.y)+' feet');return}
  if(tool==='row')return addRow(first,p,count);
  if(tool==='wall'){
-  if(chain.length>2&&Math.hypot(p.x-chain[0].x,p.y-chain[0].y)<10/lens().sc)return finishWall();
-  edge(first,p);first=p;chain.push(p);hover=null;changed();return
+  if(chain.length>2&&Math.hypot(p.x-chain[0].x,p.y-chain[0].y)<12/lens().sc)return finishWall();
+  edge(first,p);first=p;chain.push(p);hover=null;sync();refresh();say('Corner '+chain.length+' at '+fmt(p.x)+', '+fmt(p.y)+' feet');return
  }
  if(tool==='object'){
-   if(m.objects.length>=300)throw Error('Map capacity reached.');
-   const w=Math.abs(p.x-first.x),d=Math.abs(p.y-first.y);
-   if(Math.min(w,d)<.06)throw Error('Choose the opposite corner of a rectangle.');
-   checkpoint();m.objects.push({id:id(),kind:shape,x:(first.x+p.x)/2,y:(first.y+p.y)/2,w,d,angle:0,label:shape==='room'?'Room':''});
-   first=hover=null;changed()
+  if(m.objects.length>=300)throw Error('This map is full. Use a second map for more.');
+  const w=round(Math.abs(p.x-first.x)),d=round(Math.abs(p.y-first.y));
+  if(Math.min(w,d)<.06)throw Error('Choose the opposite corner, farther away.');
+  commit({...m,verified:false,objects:[...m.objects,{id:id(),kind:shape,x:round((first.x+p.x)/2),y:round((first.y+p.y)/2),w,d,angle:0,label:shape==='room'?'Room':''}]});
+  first=hover=null;sync();refresh();say(cap(shape)+' of '+fmt(w)+' by '+fmt(d)+' feet added')
  }
 }
-function finishWall(){if(chain.length<3)throw Error('Choose at least three corners.');edge(first,chain[0]);switchTool('select');changed()}
-const dist=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-function pinch(){
- const [a,b]=[...pt.values()];if(!a||!b)return;
- if(gest?.moved&&gest.hit&&gest.snapshot){m=gest.snapshot;selection=null;panel()}
- gest={pinch:true,dist:dist(a,b)||1,mid:mid(a,b)};
+function finishWall(){if(chain.length<3)throw Error('Set at least three corners first.');edge(first,chain[0]);sync();take('select');say('Outline closed')}
+
+/* ───── Without a pointer ─────
+   Arrow keys move a cross over the site, and Return does there what a tap would do. */
+const middleOfStage=()=>{const p=lens().floor(stageW/2,stageH/2);return {x:Math.round(limit(p.x,0,m.width)),y:Math.round(limit(p.y,0,m.depth))}};
+/** Moves the picture when something would be hidden behind the edge of the stage. */
+function intoView(p){
+ const [x,y]=lens().point(p.x,p.y),pad=54,dx=x<pad?pad-x:x>stageW-pad?stageW-pad-x:0,dy=y<pad?pad-y:y>stageH-pad?stageH-pad-y:0;
+ if(dx||dy)camera.nudge(0,0,dx/stageW,dy/stageH);
 }
-view.addEventListener('pointerdown',e=>{
- if(e.button!==0&&e.button!==1&&e.button!==2)return;
- if(dirty)try{editSave()}catch(err){alertMsg(err);return}
- view.setPointerCapture(e.pointerId);const pos=coords(e);
- pt.set(e.pointerId,pos);cancelMotion();
- if(pt.size>1)return pinch();
- const target=tool==='select'&&!e.shiftKey&&e.button===0?hit(pos,e.pointerType==='touch'):null;
- const moveable=target&&($v.plan||target.list==='pins');
- gest={origin:pos,last:pos,lastTime:performance.now(),touch:e.pointerType==='touch',hit:target,moveable,world:pointAt(pos,true),v:0,
- pan:e.shiftKey||e.button!==0||tool==='pan',moved:false};
+function arrow(e){
+ const dx=(e.key==='ArrowRight')-(e.key==='ArrowLeft'),dy=(e.key==='ArrowDown')-(e.key==='ArrowUp');
+ if(['wall','pin','row','object','move'].includes(tool)){
+  const by=e.shiftKey?5:1;cursor??=first?{...first}:middleOfStage();
+  // On whole feet, whatever the cross started from.
+  const go=(v,d)=>d?limit(d>0?Math.floor(v/by+1e-6)*by+by:Math.ceil(v/by-1e-6)*by-by,0,Infinity):v;
+  cursor={x:round(Math.min(go(cursor.x,dx),m.width)),y:round(Math.min(go(cursor.y,dy),m.depth))};hover=null;intoView(cursor);hints();draw();return;
+ }
+ const p=picked();
+ if(p){
+  const k=e.shiftKey?1:.1,n={...p,x:round(limit(p.x+dx*k,0,m.width)),y:round(limit(p.y+dy*k,0,m.depth))};
+  if(n.kind)fit(n,m);
+  // One step back undoes a whole walk with the arrow keys.
+  const next=having(selection.list,selection.i,n);if(e.timeStamp-walked<900&&undo.length&&walkedRev===rev){m=next;rev++}else commit(next);
+  walked=e.timeStamp;walkedRev=rev;sync();intoView(n);panelSoon();draw();return;
+ }
+ if(camera.plan||e.shiftKey)camera.nudge(0,0,-dx*.09,-dy*.09);else camera.nudge(dx*7,dy*5);
+ draw();
+}
+let walked=0,walkedRev=-1,soon=0;
+/** The fields follow when the arrow keys rest. */
+function panelSoon(){hints();clearTimeout(soon);soon=setTimeout(()=>{refresh();const p=picked();if(p)say(fmt(p.x)+' by '+fmt(p.y)+' feet')},180)}
+function next(by,list){
+ const all=m[list],free=i=>list==='objects'||!group||all[i].group===group;if(!all.some((_,i)=>free(i)))return toast(list==='pins'?'There are no devices yet.':'There are no shapes yet.');
+ let i=selection?.list===list?selection.i:by>0?-1:all.length;do i=(i+by+all.length)%all.length;while(!free(i));
+ setPick(list,i,true);
+}
+/** Leaves the innermost thing first: a line that was begun, the tool, then the selection. */
+function escape(){
+ if(first&&tool!=='wall'){first=hover=null;refresh();return}
+ if(tool!=='select'){const back=relocating;take('select');if(media.matches)main.className='';if(back)setPick(back.list,back.i);else panel();return}
+ if(selection){const {list,i}=selection;selection=null;tab=list==='pins'?'items':'build';refresh();el('panel').querySelector('[data-v="'+i+'"][data-a^="pick"]')?.focus();return}
+ view.focus({preventScroll:true});
+}
+/** Keys that do something wherever the focus is, except in a field. */
+const LETTERS={e:'textEdit',n:'new',d:'done',p:'present',f:'fit','2':'plan','3':'3d','?':'help',l:'list',v:'take:select',a:'take:pin',r:'take:row',w:'take:wall',s:'take:object',h:'take:pan',c:'closewall'};
+document.addEventListener('keydown',e=>{
+ if(e.isComposing)return;
+ const cmd=e.metaKey||e.ctrlKey,own=e.composedPath().some(t=>t?.tagName==='DIALOG'&&t!==modal);if(own)return;
+ if(busy){if(e.key==='Escape'&&asking){e.preventDefault();stopAsking()}return}
+ if(modal.open){
+  if(cmd&&e.key==='Enter'){const go=modal.querySelector('[data-go]:not(:disabled)');if(go){e.preventDefault();dispatch(go.dataset.a,go.dataset.v)}}
+  else if(e.key==='ArrowDown'&&e.target.id==='find'){const r=[...modal.querySelectorAll('.pick:not([hidden]) input')];(r.find(x=>x.checked)||r[0])?.focus();e.preventDefault()}
+  else if(rovingKey(e))e.preventDefault();
+  return
+ }
+ if(!el('presenter').hidden){
+  const to=({ArrowRight:1,' ':1,Enter:1,ArrowLeft:3,r:0,R:0})[e.key];if(e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter'))return;
+  if(e.key==='Escape'){e.preventDefault();stopShow()}else if(to!==undefined&&!cmd&&!e.altKey){e.preventDefault();present(showIndex+to)}
+  return
+ }
+ const typing=e.target.closest?.('input,textarea,select,[contenteditable]');
+ if(typing){
+  if(e.target.id==='command'&&cmd&&e.key==='Enter'){e.preventDefault();dispatch('locate')}
+  else if(e.key==='Escape'){e.preventDefault();if(dirty){panel();view.focus({preventScroll:true});toast('Changes discarded')}else view.focus({preventScroll:true})}
+  else if(e.key==='Enter'&&dirty&&e.target.tagName==='INPUT'){e.preventDefault();dispatch('editSave')}
+  else if(e.key==='Enter'&&e.target.closest('#shelf')){e.preventDefault();view.focus({preventScroll:true})}
+  return
+ }
+ if(cmd&&!e.altKey&&(e.key==='z'||e.key==='Z'||(!MAC&&e.key==='y'))){e.preventDefault();dispatch(e.shiftKey||e.key==='y'?'redo':'undo');return}
+ if(cmd||e.altKey)return;
+ if(rovingKey(e)){e.preventDefault();return}
+ const onButton=!!e.target.closest?.('button,a,summary');
+ if(e.key.startsWith('Arrow')){e.preventDefault();attempt(()=>arrow(e));return}
+ if((e.key==='Enter'||e.key===' ')&&!onButton){
+  e.preventDefault();if(e.repeat)return;
+  if(tool!=='select'&&tool!=='pan')attempt(()=>{cursor??=middleOfStage();place({...cursor});draw()});
+  else if(selection){const f=el('panel').querySelector(selection.list==='pins'?'#where':'#label');f?.focus();f?.select?.()}
+  return
+ }
+ if(e.key==='Escape'){e.preventDefault();escape();return}
+ if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();const at=cursor||picked(),[x,y]=at?lens().point(at.x,at.y):[stageW/2,stageH/2];camera.zoom(e.key==='-'?1/1.3:1.3,x,y,true);wake();return}
+ if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();next(e.key==='PageDown'?1:-1,e.shiftKey?'objects':'pins');return}
+ if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();if(tool==='wall'&&chain.length)step(true);else if(selection)remove();return}
+ const what=LETTERS[e.key.length===1?e.key.toLowerCase():e.key];if(!what||e.repeat)return;
+ if(what==='closewall'&&tool!=='wall')return;
+ e.preventDefault();if(what.startsWith('take:'))attempt(()=>{if(dirty)editSave();take(what.slice(5),true)});else dispatch(what);
 });
-view.addEventListener('pointermove',e=>{
- const p=coords(e);if(!pt.has(e.pointerId)){if(first){hover=pointAt(p,true);schedule()}return}
- pt.set(e.pointerId,p);if(!gest)return;
- if(gest.pinch){
-   if(pt.size<2)return;const [a,b]=[...pt.values()],n=mid(a,b),d=dist(a,b);
-   zoom($v.zoom*d/gest.dist,gest.mid.x,gest.mid.y);$v.panX+=(n.x-gest.mid.x)/stageW;$v.panY+=(n.y-gest.mid.y)/stageH;
-   gest.mid=n;gest.dist=d||1;bound();return
- }
- if(!gest.moved&&dist(p,gest.origin)<(gest.touch?6:3))return;
- const dx=p.x-gest.last.x,dy=p.y-gest.last.y,t=performance.now();
- if(!gest.moved&&gest.moveable){gest.snapshot=structuredClone(m);selection=gest.hit}
- gest.moved=true;view.classList.add('drag');
- if(gest.moveable){
-  const at=pointAt(p,true),obj=byId(),base=gest.snapshot[selection.list][selection.i];
-  obj.x=round(limit(base.x+at.x-gest.world.x,0,m.width));obj.y=round(limit(base.y+at.y-gest.world.y,0,m.depth));
-  if(selection.list==='objects'){try{fit(obj,m)}catch{}}
- }else if(gest.pan||$v.plan){
-  $v.panX+=dx/stageW;$v.panY+=dy/stageH;bound()
- }else{
-  const da=dx*154/stageW;$v.angle=($v.angle+da)%360;$v.pitch=limit($v.pitch+dy*76/stageH,25,80);
-  gest.v=.68*gest.v+.32*da/Math.max(5,t-gest.lastTime);
- }
- gest.last=p;gest.lastTime=t;moving()
-});
-let prevTap=null;
-function pointerEnd(e,canceled){
- if(!pt.has(e.pointerId))return;pt.delete(e.pointerId);view.classList.remove('drag');
- const g=gest;if(!g)return;if(!pt.size)gest=null;
- try{
-  if(g.pinch){moving();return}
-  if(canceled){if(g.snapshot){m=g.snapshot;selection=null;panel()}schedule();return}
-  if(g.moved){
-   if(g.snapshot){
-    undo.push(g.snapshot);if(undo.length>45)undo.shift();redo=[];tab='items';if(selection.list==='pins'&&byId().where)toast('Point moved. Check its location text.');
-    changed()
-   }else if(!g.pan&&!$v.plan&&Math.abs(g.v)>.01&&performance.now()-g.lastTime<70&&!reduce.matches)inertia={v:limit(g.v,-.38,.38),t:performance.now()};
-   moving();return
-  }
-  if(g.pan)return;
-  if(tool==='select'){if(g.hit)setPick(g.hit.list,g.hit.i);else setPick(null);return}
-  const t=performance.now(),dbl=prevTap&&t-prevTap.t<350&&dist(g.origin,prevTap.p)<7;
-  prevTap={p:g.origin,t};place(pointAt(g.origin),dbl)
- }catch(err){alertMsg(err)}
-}
-view.addEventListener('pointerup',e=>pointerEnd(e,false));view.addEventListener('pointercancel',e=>pointerEnd(e,true));view.addEventListener('lostpointercapture',e=>pointerEnd(e,true));
-view.addEventListener('contextmenu',e=>e.preventDefault());view.addEventListener('wheel',e=>{e.preventDefault();cancelMotion();const p=coords(e);zoom($v.zoom*Math.exp(-limit(e.deltaY,-130,130)*(e.ctrlKey?.009:.0026)),p.x,p.y)},{passive:false});
-function newDialog(pid=''){
- if(embedded&&editing)throw Error('Finish the current map. Reopen the proposal to add a new area.');
- draftTitle=proposals.find(t=>t.id===pid)?.title||'';fromProposal=pid;photos=[];draftText='';
- show('Create a map',field('siteName','Site name',draftTitle,'maxlength="120" placeholder="Business or property"')+
- '<div class="stack case tight"><div class="row between"><h3>Describe the site</h3><b class="tag '+(ai?'ok':'')+'">'+(ai?'Claude available':'Quick sketch')+'</b></div>'+
- '<textarea id="brief" rows="4" maxlength="6000" placeholder="A 60 × 40 ft clinic, entrance on the left, front desk and two monitors along the back wall."></textarea>'+
- '<div class="thumbs" id="thumbs"></div><div class="row">'+btn('photo','Room photos','ImagePlus')+btn('capture','Take photo','Scan')+'</div>'+
- '<p>'+(ai?'Claude receives only this description and selected photos. Verify scale, hidden areas and placements.':'Quick sketch uses local rules. Trace a photo here or connect Claude through the included server for automatic photo drafts.')+'</p>'+
- '<div class="row fill">'+btn('draftLocal','Quick sketch','WandSparkles',ai?'':'primary')+btn('draftAI','Draw with Claude','WandSparkles','primary',ai?'':'disabled')+'</div><small class="deskHint">⌘ / Ctrl + Enter runs '+(ai?'Claude':'Quick sketch')+'. Press E in the editor to type changes.</small><div id="traceAction" hidden>'+btn('trace','Trace photo on this device','Scan','full')+'</div></div>'+
- '<div class="list">'+act('blank','Blank site','Draw the perimeter and place your own devices.','VectorSquare')+act('traceNew','Trace a plan','Use an image or a page from a PDF.','FileImage')+'</div>');
- if(!media.matches||matchMedia('(any-pointer:fine)').matches)el('brief').focus({preventScroll:true});
+const attempt=f=>{try{f()}catch(e){alertMsg(e)}};
+
+/* ───── A new map ───── */
+/** again: back after a request that failed, with everything still filled in. */
+function newDialog(pid='',again=false){
+ if(inside&&editing)throw Error('Close this map first, then add another one from the proposal.');
+ if(!again){draftTitle=proposals.find(t=>t.id===pid)?.title||'';brief=''}
+ fromProposal=pid;
+ const keys=t=>'<small class="deskHint">'+t+'</small>';
+ show('New map',field('siteName','Site name',draftTitle,'maxlength="120" placeholder="Business or property"')+
+ '<div class="stack case tight"><h3>Describe the site</h3>'+
+ '<textarea id="brief" rows="4" maxlength="6000" aria-label="Describe the site" placeholder="A 60 × 40 ft clinic, entrance on the left, front desk and two monitors along the back wall.">'+esc(brief)+'</textarea>'+
+ '<div class="thumbs" id="thumbs"></div><div class="row">'+btn('photo','Room photos','ImagePlus')+btn('capture','Take photo','Scan','camera')+'</div>'+
+ (ai?'<p>'+esc(aiName)+' gets these words and photos and nothing else. Its drawing is an estimate to check on site.</p><div class="row fill">'+btn('draftLocal','Quick sketch','WandSparkles')+btn('draftAI','Draw with '+aiName,'WandSparkles','primary','data-go')+'</div>'+keys(GO+' asks '+esc(aiName)+'. A quick sketch is a typical layout made on this device.'):
+ '<p>A quick sketch is a typical layout, made on this device from a few words. '+(home?'For free descriptions and photos, connect an AI.':'To have an AI draw from your own words or photos, connect it in the app’s Settings.')+'</p>'+btn('draftLocal','Quick sketch','WandSparkles','primary','data-go')+keys(GO+' makes the sketch.'))+
+ '<div id="traceAction" hidden>'+btn('trace','Trace the first photo by hand','Scan','full')+'</div></div>'+
+ '<div class="list">'+act('blank','Blank site','Draw the walls yourself, by hand or with the keyboard.','VectorSquare')+act('traceNew','Trace a plan','Put an image or a PDF page under your drawing.','FileImage')+'</div>');
+ thumbs();if(matchMedia('(any-pointer:fine)').matches)el('brief').focus({preventScroll:true});
 }
 function upload(accept,fn,multiple=false,capture=false){
  const file=el('upload');file.value='';file.accept=accept;file.multiple=multiple;if(capture)file.setAttribute('capture','environment');else file.removeAttribute('capture');
  file.onchange=async()=>{if(file.files.length)try{await fn([...file.files])}catch(e){alertMsg(e)}};file.click()
 }
 function thumbs(){
- el('thumbs').innerHTML=photos.map((p,i)=>'<div class="thumb"><img alt="Room view '+(i+1)+'" src="'+p+'">'+btn('rmPhoto','','X','icon','data-v="'+i+'" aria-label="Remove photo"')+'</div>').join('');
- el('traceAction').hidden=!photos.length;document.querySelector('[data-a="draftLocal"]').disabled=!!photos.length
+ if(!el('thumbs'))return;
+ write(el('thumbs'),photos.map((p,i)=>'<div class="thumb"><img alt="Room photo '+(i+1)+'" src="'+p+'">'+btn('rmPhoto','','X','icon','data-v="'+i+'" aria-label="Remove photo '+(i+1)+'"')+'</div>').join(''),()=>modal.querySelector('[data-a="photo"]'));
+ el('traceAction').hidden=!photos.length;const local=modal.querySelector('[data-a="draftLocal"]');local.disabled=!!photos.length;local.title=photos.length?'A quick sketch can’t use photos':'';
 }
 async function addPhotos(arr){
  if(photos.length+arr.length>4)throw Error('Choose up to four photos.');
@@ -357,69 +547,74 @@ function choosePlan(fresh){
      const page=n===1?first:await PlanImage.read(file,n),img=new Image();img.src=page.url;await img.decode();
      if(fresh){
        const k=60/Math.max(page.width,page.height),base=blank();base.width=Math.max(8,fmt(page.width*k));base.depth=Math.max(8,fmt(page.height*k));
-       base.source='Traced plan';base.assumptions=['Confirm the dimensions of the full reference page, including its margins. Only drawn features print.'];
+       base.source='Traced plan';base.assumptions=['Confirm the size of the whole traced page, with its margins. Only what is drawn is printed.'];
        active=fromProposal;editing='';newDrawing(base,img,true)
-     }else{reference=img;resetCamera(true);tab='build';refresh();hide()}
-     toast('Trace the walls in Plan view. The reference stays in this session only.')
+     }else{reference=img;camera.look(true,true);tab='build';hide(view);refresh()}
+     toast('Trace the walls. The plan below is only a guide and is not saved.')
    };
    if(first.pages===1)return start(1);
-   uploadJob=start;show('Choose a floor',numField('pagen','Plan page (1 to '+first.pages+')',1,1,first.pages)+btn('readPage','Use this page','Check','primary'))
+   uploadJob=start;show('Which page?',numField('pagen','Page, 1 to '+first.pages,1,1,first.pages)+btn('readPage','Use this page','Check','primary','data-go'))
  })
 }
-function request(kind,payload){
- return new Promise((resolve,reject)=>{
-  const requestId=id(),timeout=setTimeout(()=>{hostPending.delete(requestId);reject(Error('The proposal editor did not respond. Reopen the draft to verify its state.'))},165000);
-  hostPending.set(requestId,{resolve,reject,timeout,kind});parent.postMessage({kind,requestId,...payload},location.origin)
- })
+
+/* ───── The connected AI ─────
+   An answer is looked at before it changes anything. A request that fails, runs out of time or is stopped leaves the map as it
+   was, and nothing on this device ever answers in its place. */
+let asking=null;
+async function online(input,title){
+ if(!ai)throw Error('No AI is connected. Connect one in the app’s Settings.');
+ show(title,'<div class="working"></div><p>This can take a minute or two. Your map stays as it is until you use the answer.</p><div class="row between"><small id="clock">0:00</small>'+btn('stop','Stop','X','','data-first')+'</div>',{lock:true});
+ const from=Date.now(),clock=setInterval(()=>{const s=Math.round((Date.now()-from)/1000);if(el('clock'))el('clock').textContent=Math.floor(s/60)+':'+pretty(s%60)},1000);
+ busy=true;const call=asking={};
+ try{return await (home?home.ask(input,new Promise((_,no)=>call.no=no)):Frame.generate(input))}
+ finally{clearInterval(clock);busy=false;asking=null}
 }
-async function online(input){
- if(!ai)throw Error('Open the editor in Proposal Studio or launch the included map server first.');
- return home?home.ask(input):request('ps:generate',{input});
-}
+function stopAsking(){if(home)asking?.no(new Stopped('Stopped. Your map is unchanged.'));else Frame.stop()}
+/** Back to where the request came from, with the words still there. */
+function failed(e,again){again();if(e instanceof Stopped)toast(e.message);else throw e}
+
 async function create(ask){
- const text=val('brief'),pictures=photos.slice();draftTitle=val('siteName');
- if(!text&&!photos.length)throw Error('Describe the site or choose a room photo.');
- if(!ask&&photos.length)throw Error('Choose Trace photo or Draw with Claude.');
- if(ask){busy=true;el('modal').querySelectorAll('input,button,textarea').forEach(t=>{t.dataset.lock=t.disabled?'1':'0';t.disabled=true});const b=$('[data-a="draftAI"]');b.textContent='Drawing…';b.disabled=true;}
- try{
-   let obj;
-   if(ask)obj=(await online({mode:'draft',text,images:pictures})).map;
-   else {
-    const lines=text.split(/[;\r\n]+/).map(s=>s.trim()).filter(Boolean);
-    // One keyboard submission can specify a blank site followed by exact commands.
-    if(/^blank\b/i.test(lines[0])&&lines.length>1){
-      const base=normalize(Planner.draft(lines.shift()));
-      obj=MapCommands.run(base,lines.join('\n'));obj.area='Floor plan';
-    }else obj=Planner.draft(text);
-   }
-   obj.source=ask?(pictures.length?'Claude · photo':'Claude · text'):'Quick sketch';
-   const review=normalize(obj);active=fromProposal;editing='';newDrawing(review);
-   if(review.assumptions.length){tab='items';panel();toast('Draft created. Review assumptions under Output.')}
- }finally{busy=false;el('modal').querySelectorAll('[data-lock]').forEach(t=>{t.disabled=t.dataset.lock==='1';delete t.dataset.lock});const b=$('[data-a="draftAI"]');if(b){b.textContent='Draw with Claude';b.disabled=!ai}}
+ brief=val('brief');const pictures=photos.slice();draftTitle=val('siteName');let obj;
+ if(!brief&&!pictures.length)throw Error(ask?'Describe the site or add a photo first.':'Describe the site in a few words first.');
+ if(ask){
+  try{obj=(await online({mode:'draft',text:brief,images:pictures},aiName+' is drawing the site')).map}catch(e){return failed(e,()=>{photos=pictures;newDialog(fromProposal,true)})}
+  obj={...obj,source:aiName+(pictures.length?' · photo':' · text')};
+ }else{
+  if(pictures.length)throw Error('A quick sketch can’t use photos. Trace the photo, or remove it.');
+  const lines=brief.split(/[;\r\n]+/).map(s=>s.trim()).filter(Boolean);
+  // One keyboard submission can specify a blank site followed by exact commands.
+  if(/^blank\b/i.test(lines[0])&&lines.length>1){obj=MapCommands.run(normalize(Planner.draft(lines.shift())),lines.join('\n'));obj.area='Floor plan'}
+  else obj=Planner.draft(brief);
+  obj.source='Quick sketch';
+ }
+ const ready=normalize(obj);active=fromProposal;editing='';newDrawing(ready);
+ if(ready.assumptions.length)toast(ask?aiName+' drew an estimate. What to check is listed under Output.':'Sketch made. What to check is listed under Output.')
 }
 let proposed=null;
-async function locate(){
+async function locate(ask){
  const text=val('command');if(!text)throw Error('Describe how many devices and where they go.');
  if(/\b(?:move|relocate|delete|remove|rotate|resize|rename|label|shift|reposition|outline|draw|build|split|change)\b|\d\s*,\s*\d/i.test(text)){
-  revisionDraft=text;draftText='';revMode=aiChoice&&ai?'ai':'exact';editByText();return previewEdit();
+  revisionDraft=text;draftText='';revMode=ask&&ai?'ai':'exact';editByText();return previewEdit();
  }
- const version=rev;
- let pins;
- if(aiChoice&&ai){
-   wait('Finding positions…');
-   try{const geometry={width:m.width,depth:m.depth,objects:m.objects,pins:m.pins.map(({type,x,y,group})=>({type,x,y,group}))};
-     pins=(await online({mode:'place',text,images:[],map:geometry})).pins
-   }finally{busy=false;hide()}
+ const version=rev;let pins;
+ if(ask&&ai){
+  const map={width:m.width,depth:m.depth,objects:m.objects.map(({kind,x,y,w,d,angle,label})=>({kind,x,y,w,d,angle,label})),pins:m.pins.map(({type,x,y,group})=>({type,x,y,group}))};
+  try{pins=(await online({mode:'place',text,images:[],map},aiName+' is finding the spots')).pins}catch(e){return failed(e,()=>hide(el('command')))}
  }else pins=Planner.place(m,text);
- if(rev!==version)throw Error('Map changed. Try that placement again.');
- if(!pins?.length)throw Error('Try “four monitors along the left wall” or tap Device to choose each spot.');
+ if(rev!==version)throw Error('The map has changed. Try again.');
+ if(!pins?.length)throw Error('Try “four monitors along the left wall”, or choose Device and set each one yourself.');
  proposed=normalize({...m,pins:m.pins.concat(pins)});
- const issues=check(proposed);if(issues.length)throw Error(issues[0]);
- show('Check '+pins.length+' new '+(pins.length===1?'point':'points'),'<canvas id="proposed" style="width:100%;border-radius:10px" width="940" height="510"></canvas><p>'+esc([...new Set(pins.map(p=>p.type))].join(' · '))+' · '+esc(text.slice(0,220))+'</p>'+btn('acceptPins','Add to map','Check','primary'));
+ const issues=check(proposed);if(issues.length){if(modal.open)hide(el('command'));throw Error(issues[0])}
+ show('Check '+many(pins.length,'new device'),'<canvas id="proposed" class="preview" width="1200" height="660" aria-label="The map with the new devices"></canvas><p>'+esc([...new Set(pins.map(p=>p.type))].join(' · '))+' · '+esc(text.slice(0,220))+'</p><div class="row fill">'+btn('cancel','Not now')+btn('acceptPins','Add to map','Check','primary','data-go data-first')+'</div>');
  MapScene.draw(el('proposed'),proposed,{plan:true})
 }
+
+/* ───── PDF of this map alone ───── */
 const fname=x=>x.replace(/[^\p{L}\d]+/gu,'-').replace(/^-|-$/g,'').slice(0,75)||'Map';
-function download(blob,name){
+/** On a phone the share sheet saves, prints or sends the file. Elsewhere it is downloaded. */
+async function download(blob,name){
+ const file=new File([blob],name,{type:blob.type});
+ if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]}))try{await navigator.share({files:[file]});return}catch(e){if(e?.name==='AbortError')return}
  const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
 let readyFile=null;
@@ -441,201 +636,215 @@ async function makePdf(maps,field,proposal,label){
 }
 async function exportPDF(field=false,p=null){
  if(field&&p)throw Error('A field guide cannot be added to a customer PDF.');
- const name=await makePdf(p?p.maps:[m],field,p,'Rendering map views…');
- show('PDF ready','<p>'+esc(name)+'</p>'+btn('download','Download PDF','FileDown','primary')+
- (field?'<p>Internal use only. This version includes private notes.</p>':'<p>Includes the placement views and customer locations. Private point notes and source photos are excluded.</p>'))
+ const name=await makePdf(p?p.maps:[m],field,p,'Making the pages…');
+ show('PDF ready','<p>'+esc(name)+'</p>'+btn('download','Save the PDF','FileDown','primary','data-go data-first')+
+ (field?'<p>Internal use only. It includes the private notes.</p>':'<p>Private notes, service groups and photos are not in it.</p>'))
 }
-let destination='',choice=null;
+
+/* ───── Done ───── */
+let destination='';
+const when=t=>{const d=new Date(t),days=Math.floor((new Date().setHours(0,0,0,0)-new Date(t).setHours(0,0,0,0))/864e5);return days<=0?'today':days===1?'yesterday':d.toLocaleDateString('en-US',{month:'short',day:'numeric',...(d.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'})})};
 function done(pid=''){
  const errors=check(m);if(errors.length)throw Error(errors[0]);
- destination=pid||active||proposals[0]?.id||'';
- const target=proposals.find(p=>p.id===destination);
- const opts=proposals.map((p,i)=>[p.id,(active===p.id?'Current · ':i===0?'Most recent · ':'')+p.title+(p.demo?' (example)':'')]);
- const flags=m.assumptions.map(t=>'<p>'+esc(t)+'</p>').join('');
- show('Finish map','<div class="case stack tight"><h3>'+esc(m.title)+' · '+esc(m.area)+'</h3><p>'+m.pins.length+' points · '+m.objects.length+' shapes · 3 views</p>'+flags+'</div>'+
- (opts.length?'<label>Attach to proposal'+sel('destination',opts,destination)+'</label><p id="destnote"></p>':'<p>No editable proposals available.</p>')+
+ destination=[pid,active,proposals[0]?.id].find(x=>x&&proposals.some(p=>p.id===x))||'';
+ const recent=[...proposals].sort((a,b)=>b.updated-a.updated)[0]?.id,order=[...proposals].sort((a,b)=>(b.id===active)-(a.id===active)||b.updated-a.updated);
+ const row=p=>'<label class="pick" data-find="'+esc(p.title.toLowerCase())+'"><input type="radio" name="destination" value="'+esc(p.id)+'" '+(p.id===destination?'checked':'')+'><span><strong>'+esc(p.title)+'</strong><small>'+[p.id===active?'Current':p.id===recent?'Most recent':'',p.demo?'example':'changed '+when(p.updated),p.maps.length?many(p.maps.length,'map'):'no maps yet'].filter(Boolean).join(' · ')+'</small></span></label>';
+ const flags=m.verified?'':m.assumptions.slice(0,4).map(t=>'<li>'+esc(t)+'</li>').join('');
+ show('Attach the map','<p><b>'+esc(m.title)+' · '+esc(m.area)+'</b><br>'+many(m.pins.length,'device')+' · '+many(m.objects.length,'shape')+'</p>'+
+ (order.length?'<fieldset><legend>Which proposal does it belong to?</legend>'+(order.length>6?'<input id="find" type="search" placeholder="Find one of '+order.length+' proposals" aria-label="Find a proposal" autocomplete="off">':'')+'<div class="picks" id="destination">'+order.map(row).join('')+'<p id="none" hidden>No open proposal has that name.</p></div></fieldset><p id="destnote" class="note" role="status"></p>':
+ '<p class="note">There is no open proposal to attach it to. '+(home?'':'Your drawing stays on this device. Start or reopen a proposal, then open a map from it.')+'</p>')+
  (home?btn('importAttach','Choose a proposal PDF','FilePlus2'):'')+
- '<label class="safety"><input type="checkbox" id="verified" '+(m.verified?'checked':'')+'>I reviewed the layout, positions and customer text. Clear this to keep the map labeled as a draft.</label>'+
- (target?btn('attach','Attach map','Check','primary'):'')+
- btn('pdf','Export map PDF only','Download')+'<p>Source images, service groups and private point notes stay out of the customer PDF.</p>');
- if(target)destinationNote()
+ '<label class="safety"><input type="checkbox" id="verified" '+(m.verified?'checked':'')+'><span>I checked the sizes, the positions and the names.<small>Without this the pages say that it is a conceptual layout.</small></span></label>'+(flags?'<ul class="flags">'+flags+'</ul>':'')+
+ (order.length?btn('attach','','Check','primary','data-go'):'')+btn('pdf','Save the map as a PDF only','Download','ghost'));
+ if(destination)destinationNote();modal.querySelector('.pick input:checked')?.focus({preventScroll:true});
 }
+/** One sentence that says what will happen, and a button that names the proposal. */
 function destinationNote(){
- const p=proposals.find(i=>i.id===val('destination'));if(!p)return;destination=p.id;
- el('destnote').textContent=(p.id===active&&editing?'Update the current map on ':'Add a new map to ')+p.title+'.'+(p.demo?' Example draft.':'');
- $('[data-a="attach"]').textContent=p.original?'Attach and build proposal PDF':editing&&p.id===active?'Update attached map':'Attach map'
+ const p=proposals.find(i=>i.id===destination);if(!p)return;
+ const same=!!editing&&p.id===active,old=same&&p.maps.find(x=>x.id===editing),others=p.maps.length;
+ el('destnote').innerHTML=same?'<b>Replaces</b> the map you opened, “'+esc(old?.area||m.area)+'”.'+(others>1?' The other '+many(others-1,'map')+' of this proposal stay'+(others===2?'s':'')+' as '+(others===2?'it is':'they are')+'.':''):
+ '<b>Adds</b> a '+(editing?'copy of this map':'new map')+' to '+esc(p.title)+'.'+(others?' Its '+many(others,'map')+' '+(others===1?'stays as it is':'stay as they are')+'.':'')+(editing?' The map you opened stays as it was.':'');
+ const b=$('[data-a="attach"]');b.innerHTML=icon('Check')+'<span>'+esc(p.original?'Attach and build proposal PDF':(same?'Update the map in ':'Attach to ')+p.title)+'</span>';
+}
+function findProposal(){
+ const words=val('find').toLowerCase().split(/\s+/).filter(Boolean);let n=0;
+ for(const r of modal.querySelectorAll('.pick')){const on=words.every(w=>r.dataset.find.includes(w));r.hidden=!on;n+=on}
+ el('none').hidden=!!n;
 }
 async function attach(){
  const p=proposals.find(t=>t.id===destination);if(!p)throw Error('Choose a proposal.');
- const map=normalize({...m,verified:el('verified').checked});const matchId=active===p.id?editing:'';
+ const map=normalize({...m,verified:el('verified').checked}),matchId=active===p.id?editing:'';
  if(home)return home.attach(p,map,matchId);
- if(matchId)map.id=matchId;else map.id=id();
- const ctl=$('[data-a="attach"]');const label=ctl.textContent;ctl.textContent='Saving…';ctl.disabled=true;
- busy=true;try{await request('ps:attach',{proposalId:p.id,expectedRevision:p.revision,map});hide();parent.postMessage({kind:'ps:close'},location.origin)}
- finally{busy=false;ctl.disabled=false;ctl.textContent=label}
+ map.id=matchId||id();
+ const b=$('[data-a="attach"]'),label=b.innerHTML;b.textContent='Saving…';b.disabled=true;keepNow();busy=true;
+ try{await Frame.attach({proposalId:p.id,expectedRevision:p.revision,map})}
+ catch(e){throw Error(e.message.replace(/([^.!?])$/,'$1.')+' '+(kept?'Your drawing is kept on this device. Try again, choose another proposal, or close the map and open it again to go on from here.':'Your drawing is still open here. Try again or choose another proposal.'))}
+ finally{busy=false;b.disabled=false;b.innerHTML=label}
+ // Only now is the copy on this device no longer needed.
+ clearTimeout(keeping);Keep.drop(active,editing);base=null;hide();Frame.close();
 }
+
+/* ───── Leaving, and coming back to an unfinished drawing ───── */
+function leave(){
+ if(dirty)editSave();
+ if(!inside||!opening||!unsaved())return Frame.close();
+ keepNow();
+ show('Close this map?','<p>This drawing is not in a proposal yet.'+(kept?' You can close it and go on later: it stays on this device and is offered when you open this map again.':'')+'</p><div class="stack tight">'+btn('cancel','Go on drawing','Pencil','primary','data-first')+(kept?btn('leaveKept','Close and keep it for later','Check'):'')+btn('leaveLost','Discard the drawing','Trash2','danger')+'</div>');
+}
+let found=null;
+function offer(d){
+ found=d;const saved=!d.stray&&editing?proposals.find(p=>p.id===active)?.maps.find(x=>x.id===editing):null,moved=saved&&Keep.print(normalize(saved))!==d.base;
+ const at=new Date(d.at),time=(when(d.at)==='today'?'today':when(d.at)==='yesterday'?'yesterday':'on '+when(d.at))+' at '+at.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+ show('Go on with your drawing?','<p>You left <b>'+esc(d.map.title)+' · '+esc(d.map.area)+'</b> '+time+' before it was attached: '+many(d.map.pins.length,'device')+', '+many(d.map.objects.length,'shape')+'.</p>'+
+ (d.stray?'<p>It was made for a proposal that is not open any more.</p>':'')+(moved?'<p class="warn">The map in the proposal was changed after that. If you go on and attach yours, it replaces that one.</p>':'')+
+ '<canvas id="left" class="preview" width="1000" height="520" aria-label="The drawing you left"></canvas>'+
+ '<div class="stack tight">'+btn('goOn','Go on with it','Pencil','primary','data-go data-first')+btn('forget',saved?'Discard it and open the saved map':'Discard it and start new','Trash2','danger')+'</div>',{lock:true});
+ MapScene.draw(el('left'),d.map,{plan:true});
+}
+function goOn(){
+ const d=found;found=null;hide(view);
+ openMap(d.map,{pid:active,mid:editing,save:false});keepNow();if(d.stray)Keep.dropKey(d.key);keepSoon();
+}
+const ask=e=>{if(inside&&opening&&base!==null&&unsaved()){e.preventDefault();e.returnValue=''}};
+window.addEventListener('beforeunload',ask);
+for(const t of ['pagehide','visibilitychange'])document.addEventListener(t,()=>{if(keeping&&(t==='pagehide'||document.hidden))keepNow()});
+window.addEventListener('pagehide',()=>{if(keeping)keepNow()});
+
+/* ───── Present ───── */
 let showIndex=0,showStart=0;
 const sequence=['hero','plan','reverse','routes'];
 function present(index=0){
- const host=el('presenter');showIndex=index%4;host.hidden=false;main.inert=true;$('header').inert=true;cancelMotion();
+ const host=el('presenter');if(host.hidden)opener=mark(document.activeElement);showIndex=index%4;host.hidden=false;main.inert=true;$('header').inert=true;camera.settle();
  const mode=sequence[showIndex],count=m.pins.length;
  const noun=new Set(m.pins.map(t=>t.type)).size===1&&count?m.pins[0].type.toLowerCase():'placement';
  const headline=(count===0?'Site layout':(count<11?['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten'][count]:count)+' '+noun+(count===1||noun.endsWith('s')?'':'s'))+'.';
- const title=[headline,'Placement plan.','Another angle.','Field handoff.'][showIndex];
+ const title=[headline,'Placement plan.','Another angle.','Service routes.'][showIndex];
  const txt=mode==='routes'?[...new Set(m.pins.map(p=>p.group||'All'))].map(k=>(k==='All'?'All services':'Group '+k)+' · '+m.pins.filter(p=>(p.group||'All')===k).length).join('   /   '):m.scope||m.title;
- host.innerHTML='<canvas id="movie"></canvas><div class="showbar"><h3>Proposal Studio</h3><div class="row">'+btn('full','','Fullscreen','icon','aria-label="Toggle full screen"')+btn('stop','','X','icon','aria-label="Exit presentation"')+'</div></div><div id="sceneCopy"><div class="smallcap">'+esc(m.area.slice(0,47))+'</div><h1>'+esc(title.slice(0,49))+'</h1><p>'+esc(txt.length>142?txt.slice(0,138)+'…':txt)+'</p><hr></div><div class="showbar"><small>'+esc(m.title.slice(0,36))+' · '+(m.demo?'Fictional example':m.verified?'Reviewed':'Draft')+'</small><div class="row">'+btn('replay','','RotateCcw','icon','aria-label="Replay"')+btn('next',showIndex===3?'Overview':'Next view')+'</div></div>';
- showStart=performance.now();schedule()
+ write(host,'<canvas id="movieGround"></canvas><canvas id="movie" role="img" aria-label="'+esc(title+' '+m.area)+'"></canvas><div class="showbar"><h3>Proposal Studio</h3><div class="row">'+btn('full','','Fullscreen','icon','aria-label="Full screen"')+btn('stop','','X','icon','aria-label="End the presentation"')+'</div></div><div id="sceneCopy"><div class="smallcap">'+esc(m.area.slice(0,47))+'</div><h1>'+esc(title.slice(0,49))+'</h1><p>'+esc(txt.length>142?txt.slice(0,138)+'…':txt)+'</p><hr></div><div class="showbar"><small>'+esc(m.title.slice(0,36))+' · '+(m.demo?'Fictional example':m.verified?'Checked':'Conceptual layout')+'</small><div class="row">'+btn('replay','','RotateCcw','icon','aria-label="Play this view again"')+btn('next',showIndex===3?'Overview':'Next view')+'</div></div>');
+ if(!host.contains(document.activeElement))host.querySelector('[data-a="next"]').focus({preventScroll:true});
+ showStart=performance.now();draw()
 }
 function paintShow(t){
  const c=el('movie');if(!c)return;
- const rect=c.getBoundingClientRect(),r=Math.min(2,devicePixelRatio||1),k=reduce.matches?1:limit((t-showStart)/1250,0,1),v=sequence[showIndex];
+ const rect=c.getBoundingClientRect(),r=Math.min(2.5,devicePixelRatio||1,Math.sqrt(6e6/(rect.width*rect.height))),k=reduce.matches?1:limit((t-showStart)/1250,0,1),v=sequence[showIndex];
  const w=Math.round(rect.width*r),h=Math.round(rect.height*r);if(!w||!h)return;
- if(c.width!==w||c.height!==h){c.width=w;c.height=h}
- const cam={angle:m.angle+(v==='reverse'?154:0)-3*(1-k)**3,pitch:v==='reverse'?56:m.pitch,plan:v==='plan'||v==='routes',theater:v==='hero',reveal:k,zoom:1-(1-k)**3*.045};
- MapScene.draw(c,m,cam);if(k<1)schedule()
+ if(c.width!==w||c.height!==h){c.width=w;c.height=h;const g=el('movieGround');g.width=w;g.height=h;MapScene.backdrop(g)}
+ const cam={angle:m.angle+(v==='reverse'?154:0)-3*(1-k)**3,pitch:v==='reverse'?56:m.pitch,plan:v==='plan'||v==='routes',theater:v==='hero',reveal:k<1?k:null,zoom:1-(1-k)**3*.045};
+ MapScene.draw(c,m,{...cam,live:true,moving:k<1,unit:r});if(k<1)draw()
 }
-function stopShow(){el('presenter').hidden=true;main.inert=false;$('header').inert=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});schedule()}
-window.addEventListener('resize',schedule);
-window.addEventListener('message',e=>{
- if(!embedded||e.origin!==location.origin||e.source!==parent||!e.data)return;const d=e.data;
- if(d.kind==='ps:init'&&!opening){
-  opening=true;ai=aiChoice=d.ai;proposals=d.proposals;active=d.proposalId||'';editing=d.mapId||'';$('.new').hidden=!!editing;aiName=d.aiName||'';
-  try{const chosen=proposals.find(x=>x.id===active),obj=chosen?.maps.find(v=>v.id===editing);
-    if(editing&&!obj)throw Error('Reopen the map from the current proposal.');
-    openMap(obj||blank(),{pid:active,mid:editing,save:false});
-    if(!obj)newDialog(active);
-  }catch(error){alertMsg(error)}
- }
- const entry=hostPending.get(d.requestId);
- if(!entry||d.kind!==(entry.kind==='ps:attach'?'ps:saved':'ps:result'))return;
- clearTimeout(entry.timeout);hostPending.delete(d.requestId);if(d.error)entry.reject(Error(d.error));else entry.resolve(d.result)
-});
-// Keyboard-first drawing. Every change is previewed and saved as a single undo step.
+function stopShow(){el('presenter').hidden=true;main.inert=false;$('header').inert=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});const back=opener&&document.querySelector(opener);opener=null;(shown(back)?back:view).focus({preventScroll:true});draw()}
+
+/* ───── Changes in words ─────
+   Every change is shown first and undone in one step. */
 let revisionDraft='',revMode='',revisionTarget=null;
-const examples=[
- 'move device 1 right 2 ft',
- 'add bait station at 10,14',
- 'wall from 3,4 to 40,4',
- 'add room Office at 20,18 size 16x10',
- 'row of 5 monitors from 5,2 to 40,2',
- 'outline 1,1 38,1 38,20 22,20 22,29 1,29',
- 'remove device 2'
-];
+const examples=['move device 1 right 2 ft','add bait station at 10,14','wall from 3,4 to 40,4','add room Office at 20,18 size 16x10','row of 5 monitors from 5,2 to 40,2','outline 1,1 38,1 38,20 22,20 22,29 1,29','remove device 2'];
 function editByText(){
- revMode=revMode||(ai?'ai':'exact');
- const aiMode=ai&&revMode==='ai';
- const landmark=m.objects.find(o=>o.label&&o.kind==='door');
- const localHints=m.pins.length&&landmark?['Move device 1 beside the '+landmark.label,...examples]:examples;
- const hints=aiMode?['Move point 3 beside the closest door. Keep the other points fixed.','Split the back office into two rooms with a connecting door.','Add two monitors beside the receiving entrance.']:localHints;
+ revMode=ai?revMode||'ai':'exact';
+ const free=revMode==='ai',landmark=m.objects.find(o=>o.label&&o.kind==='door');
+ const hints=free?['Move point 3 beside the closest door. Keep the other points where they are.','Split the back office into two rooms with a door between them.','Add two monitors beside the receiving entrance.']:m.pins.length&&landmark?['Move device 1 beside the '+landmark.label,...examples]:examples;
  show('Type changes',
- '<p>'+esc(m.area)+' · '+fmt(m.width)+' × '+fmt(m.depth)+' ft · '+m.pins.length+' points · '+m.objects.length+' shapes</p>'+
- (ai?'<div class="tabs">'+btn('editMode','Claude','',''+(aiMode?'on':''),'data-v="ai"')+btn('editMode','Exact commands','',aiMode?'':'on','data-v="exact"')+'</div>':'')+
- '<label>'+(aiMode?'Describe what you want to change':'Enter a command or one per line')+'<textarea aria-label="Map changes" id="directions" maxlength="6000" rows="4" spellcheck="false" placeholder="'+esc(hints[0])+'">'+esc(revisionDraft)+'</textarea></label>'+
- '<div class="row between">'+btn('previewEdit','Preview changes','Scan','primary')+'<small>⌘ / Ctrl + Enter</small></div>'+
- (aiMode?'<p>Claude receives the geometry, shape labels, device types and instructions. Check the preview before applying it.</p>':'<p>Use feet from the top left, across then down. Shapes use their center. These commands run on this device.</p>')+
- '<canvas id="beforeEdit" width="960" height="460" aria-label="Current overhead map"></canvas>'+
- '<div class="smallcap">Examples</div><div class="hintlist">'+hints.map(t=>btn('useExample',t,'','', 'data-v="'+esc(t)+'"')).join('')+'</div>'+
- '<details><summary>Device and shape numbers</summary><div class="ids">'+[...m.pins.map((p,i)=>'Device '+(i+1)+' · '+p.type+' · '+fmt(p.x)+', '+fmt(p.y)),...m.objects.map((o,i)=>'Shape '+(i+1)+' · '+(o.label||o.kind)+' · '+fmt(o.x)+', '+fmt(o.y))].map(t=>'<p>'+esc(t)+'</p>').join('')+'</div></details>');
- MapScene.draw(el('beforeEdit'),m,{plan:true});el('directions').focus();el('directions').setSelectionRange(revisionDraft.length,revisionDraft.length);
+ (ai?'<div class="tabs" data-rove="tabs">'+btn('editMode',aiName,'',free?'on':'','data-v="ai" aria-pressed="'+free+'"')+btn('editMode','Typed commands','',free?'':'on','data-v="exact" aria-pressed="'+!free+'"')+'</div>':'')+
+ '<label>'+(free?'Describe the change in your own words':'Commands, one on each line')+'<textarea id="directions" maxlength="6000" rows="4" spellcheck="'+free+'" data-first placeholder="'+esc(hints[0])+'">'+esc(revisionDraft)+'</textarea></label>'+
+ '<div class="row between"><small class="deskHint">'+GO+'</small>'+btn('previewEdit',free?'Ask '+aiName:'Show the change','Scan','primary','data-go')+'</div>'+
+ '<p>'+(free?esc(aiName)+' gets the drawing, the names on it and your words. Private notes stay here. You see the change before it is made.':'Feet from the top left corner, across and then down. Shapes are placed by their middle. '+(ai?'Commands run on this device.':home?'Commands run on this device.':'Commands run on this device. To describe a change in your own words, connect an AI in the app’s Settings.'))+'</p>'+
+ '<canvas id="beforeEdit" class="preview" width="1200" height="600" aria-label="The plan now"></canvas>'+
+ '<div class="smallcap">Examples</div><div class="hintlist">'+hints.map(t=>btn('useExample',t,'','','data-v="'+esc(t)+'"')).join('')+'</div>'+
+ '<details><summary>Numbers of devices and shapes</summary><div class="ids">'+[...m.pins.map((p,i)=>'Device '+(i+1)+' · '+p.type+' · '+fmt(p.x)+', '+fmt(p.y)),...m.objects.map((o,i)=>'Shape '+(i+1)+' · '+(o.label||o.kind)+' · '+fmt(o.x)+', '+fmt(o.y))].map(t=>'<p>'+esc(t)+'</p>').join('')+'</div></details>');
+ MapScene.draw(el('beforeEdit'),m,{plan:true});el('directions').setSelectionRange(revisionDraft.length,revisionDraft.length);
 }
 function revisedMap(result){
  const used=new Set(),pins=result.pins.map(p=>{
-   if(!Number.isInteger(p.originalIndex)||p.originalIndex<0||p.originalIndex>m.pins.length||p.originalIndex&&used.has(p.originalIndex))throw Error('Check the device numbers and retry.');
+   if(!Number.isInteger(p.originalIndex)||p.originalIndex<0||p.originalIndex>m.pins.length||p.originalIndex&&used.has(p.originalIndex))throw Error('The answer mixed up the device numbers. Nothing was changed. Try again.');
    const old=m.pins[p.originalIndex-1];if(!old)return {...p,id:id(),note:''};
    used.add(p.originalIndex);
    const moved=old.x!==p.x||old.y!==p.y;
    return {...p,id:old.id,note:old.note,where:p.where||(!moved?old.where:'')};
  });
  const objects=result.objects.map((o,i)=>({...o,id:m.objects[i]?.id||id()}));
- return {...m,width:result.width,depth:result.depth,objects,pins,source:'Claude · revision',assumptions:[...new Set(['Verify revised positions and labels on site.',...result.assumptions,...m.assumptions])]};
+ return {...m,width:result.width,depth:result.depth,objects,pins,source:aiName+' · change',assumptions:[...new Set(['Check the changed positions and names on site.',...result.assumptions,...m.assumptions])]};
 }
 async function previewEdit(){
- revisionDraft=val('directions');
+ if(el('directions'))revisionDraft=val('directions');
  if(!revisionDraft)throw Error('Enter a change first.');
- const aiMode=ai&&revMode==='ai',version=rev;
- let candidate;
- if(aiMode){
-   busy=true;wait('Revising with Claude…');
-   try{
-    const map={width:m.width,depth:m.depth,objects:m.objects.map(({kind,x,y,w,d,angle,label})=>({kind,x,y,w,d,angle,label})),pins:m.pins.map(({type,x,y,group})=>({type,x,y,group}))};
-    candidate=revisedMap((await online({mode:'revise',text:revisionDraft,images:[],map})).map);
-   }catch(error){editByText();throw error}finally{busy=false}
- }else candidate=MapCommands.run(structuredClone(m),revisionDraft);
+ const free=ai&&revMode==='ai',version=rev;let candidate;
+ if(free){
+   const map={width:m.width,depth:m.depth,objects:m.objects.map(({kind,x,y,w,d,angle,label})=>({kind,x,y,w,d,angle,label})),pins:m.pins.map(({type,x,y,group})=>({type,x,y,group}))};
+   try{candidate=revisedMap((await online({mode:'revise',text:revisionDraft,images:[],map},aiName+' is working on the change')).map)}catch(e){return failed(e,editByText)}
+ }else candidate=MapCommands.run(m,revisionDraft);
  try{
-  if(version!==rev)throw Error('The map changed while working. Preview again.');
-  const draft=normalize({...candidate,verified:false});
-  const problems=check(draft);if(problems.length)throw Error(problems[0]);
-  const after=new Set(draft.pins.map(t=>t.id)),before=new Set(m.pins.map(t=>t.id));
-  const dropped=m.pins.filter(p=>!after.has(p.id)).length;
-  const added=draft.pins.filter(p=>!before.has(p.id)).length;
-  const moved=draft.pins.filter(p=>m.pins.some(t=>t.id===p.id&&(p.x!==t.x||p.y!==t.y))).length;
-  const label=draft.objects.length+' shapes · '+draft.pins.length+' points · '+draft.width+' × '+draft.depth+' ft';
+  if(version!==rev)throw Error('The map has changed in the meantime. Show the change again.');
+  const draft=normalize({...candidate,verified:false}),problems=check(draft);if(problems.length)throw Error(problems[0]);
+  const after=new Set(draft.pins.map(t=>t.id)),before=new Map(m.pins.map(t=>[t.id,t]));
+  const dropped=m.pins.filter(p=>!after.has(p.id)).length,added=draft.pins.filter(p=>!before.has(p.id)).length;
+  const moved=draft.pins.filter(p=>{const t=before.get(p.id);return t&&(p.x!==t.x||p.y!==t.y)}).length,shapes=draft.objects.length-m.objects.length;
+  const what=[added&&many(added,'device')+' added',moved&&many(moved,'device')+' moved',dropped&&many(dropped,'device')+' removed',shapes&&many(Math.abs(shapes),'shape')+(shapes>0?' added':' removed')].filter(Boolean).join(' · ')||'No device moves';
   revisionTarget={draft,version};
-  show('Review changes','<p>'+esc(label)+'</p><canvas id="afterEdit" width="1200" height="660" aria-label="Proposed plan"></canvas>'+
-   '<div class="row between">'+btn('adjustEdit','Revise','Pencil')+btn('applyEdit','Apply changes','Check','primary')+'</div>'+
-   '<p>'+esc(added+' added · '+moved+' moved · '+dropped+' removed')+'</p>'+
-   (dropped?'<p class="warn">Removing a point also removes its private instructions. Undo restores both.</p>':'')+
-   (aiMode?draft.assumptions.slice(0,5).map(t=>'<p>'+esc(t)+'</p>').join(''):'')+
-   '<p>Check location text for moved points. ⌘ / Ctrl + Enter applies this preview.</p>');
-  MapScene.draw(el('afterEdit'),draft,{plan:true});el('modal').querySelector('[data-a="applyEdit"]').focus({preventScroll:true});
+  show('Check the change','<p><b>'+esc(what)+'</b><br>'+many(draft.pins.length,'device')+' · '+many(draft.objects.length,'shape')+' · '+fmt(draft.width)+' × '+fmt(draft.depth)+' ft</p><canvas id="afterEdit" class="preview" width="1200" height="660" aria-label="The plan with the change"></canvas>'+
+   (dropped?'<p class="warn">'+(dropped===1?'The removed device takes its private note along':'The removed devices take their private notes along')+'. Undo brings both back.</p>':'')+
+   (free?draft.assumptions.slice(0,5).map(t=>'<p>'+esc(t)+'</p>').join(''):'')+(moved?'<p>Check the words for the places of moved devices.</p>':'')+
+   '<div class="row between">'+btn('adjustEdit','Change the words','Pencil')+btn('applyEdit','Make the change','Check','primary','data-go data-first')+'</div><small class="deskHint">'+GO+' makes the change.</small>');
+  MapScene.draw(el('afterEdit'),draft,{plan:true});
  }catch(error){if(!el('directions'))editByText();throw error}
 }
 function applyEdit(){
- if(!revisionTarget||revisionTarget.version!==rev)throw Error('The drawing changed. Preview again.');
+ if(!revisionTarget||revisionTarget.version!==rev)throw Error('The map has changed in the meantime. Show the change again.');
  const {draft}=revisionTarget;revisionTarget=null;revisionDraft='';
  const resized=m.width!==draft.width||m.depth!==draft.depth;
- switchTool('select');tab='items';main.className='';hide();apply(draft);
- if(resized)resetCamera($v.plan);
- el('view').focus({preventScroll:true});toast('Map updated. Undo reverses the entire change.');
+ tool='select';selection=null;first=cursor=null;chain=[];tab='items';main.className='';hide();apply(draft);
+ if(resized)camera.look(camera.plan,true);
+ toast('Changed. Undo takes the whole change back.');
 }
-function shortcut(e){
- if(busy||e.isComposing||e.repeat||!el('presenter').hidden||e.composedPath().some(t=>t?.tagName==='DIALOG'&&t!==modal))return;
- if(modal.open){
-   if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){
-    const action=el('directions')?'previewEdit':el('afterEdit')?'applyEdit':el('brief')?(ai?'draftAI':'draftLocal'):el('newWidth')?'makeBlank':null;
-    if(action){e.preventDefault();dispatch(action)}
-   }
-   return
- }
- if(e.target.id==='command'&&(e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();dispatch('locate');return}
- if(e.target.closest?.('input,textarea,select,[contenteditable]')||e.ctrlKey||e.metaKey||e.altKey)return;
- const action=({e:'textEdit',n:'new',d:'done','2':'plan','3':'3d',p:'present',f:'fit'})[e.key.toLowerCase()];
- if(action){e.preventDefault();dispatch(action)}
-}
-document.addEventListener('keydown',shortcut);
 
-async function action(a,v,b){
+/* ───── Keys and licenses ───── */
+function help(){
+ const k=t=>t.split(' ').map(x=>x==='or'||x==='and'?' '+x+' ':'<kbd>'+esc(x)+'</kbd>').join(''),part=(title,rows)=>'<section><h3>'+title+'</h3><dl>'+rows.map(([a,b])=>'<div><dt>'+k(a)+'</dt><dd>'+b+'</dd></div>').join('')+'</dl></section>';
+ const c=MAC?'⌘':'Ctrl',arrows='← ↑ ↓ →';
+ show('Keys','<div class="keys">'+part('Draw',[['W','Walls'],['A','A device'],['R','A row of devices'],['S','A shape'],[arrows,'Move the cross 1 ft, 5 ft with Shift'],['↵','Set a corner or a device there'],['C','Close the outline'],['⌫','Take back the last corner'],['Esc','Finish']])+
+ part('Change',[['PgDn or PgUp','Next or last device, shapes with Shift'],['L','Go to the list, then type a number'],[arrows,'Move it 0.1 ft, 1 ft with Shift'],['↵','Edit its words'],['⌫','Delete it'],[c+' Z','Undo'],[MAC?'⇧ ⌘ Z':'Ctrl Y','Do it again']])+
+ part('Look',[['2 or 3','Plan or 3D'],[arrows,'Turn, or move the plan'],['+ or -','Zoom'],['F','Show the whole site'],['P','Present']])+
+ part('In words',[['E','Type changes'],[c+' ↵','Show the change, then make it'],['N','New map'],['D','Done']])+'</div>'+
+ '<p>On glass and on a trackpad: one finger turns or moves, two fingers move, pinch and turn. Tap a device, then drag it.</p>'+btn('notices','Fonts, icons and PDF tools in this editor','','ghost'));
+}
+const notices=()=>show('What this editor is made with','<pre class="notices" tabindex="0">'+esc(el('notices').content.textContent)+'</pre>'+btn('help','Back to the keys','ArrowLeft'));
+
+/* ───── What every control does ───── */
+async function action(a,v){
+ if(a==='stop'&&asking)return stopAsking();
  if(busy)return;
- if(dirty&&!['editSave','delete','discard','exit','exitConfirmed','cancel'].includes(a))editSave();
- if(relocating!==null&&['undo','redo','done','tab','manual','present','new','details'].includes(a))switchTool('select');
+ if(dirty&&!['editSave','delete','discard','exit','leaveKept','leaveLost','cancel'].includes(a))editSave();
+ if(tool==='move'&&['undo','redo','done','tab','manual','present','new','details','textEdit'].includes(a))take('select');
  switch(a){
  case 'textEdit':editByText();break;
  case 'editMode':revisionDraft=val('directions');revMode=v;editByText();break;
- case 'useExample':{const field=el('directions');field.value=field.value.trim()?field.value.trim()+'\n'+v:v;field.focus();field.selectionStart=field.selectionEnd=field.value.length;break}
+ case 'useExample':{const f=el('directions');f.value=f.value.trim()?f.value.trim()+'\n'+v:v;revisionDraft=f.value;f.focus();f.selectionStart=f.selectionEnd=f.value.length;break}
  case 'previewEdit':await previewEdit();break;
  case 'adjustEdit':editByText();break;
  case 'applyEdit':applyEdit();break;
- case 'exit':
-   if(dirty||undo.length||(!editing&&(m.objects.length||m.pins.length)))show('Leave the map?','<p>Your changes have not been attached yet. Choose Done to save them to a proposal.</p>'+btn('cancel','Keep editing','Pencil','primary')+btn('exitConfirmed','Discard and close','X','danger'));
-   else parent.postMessage({kind:'ps:close'},location.origin);break;
- case 'exitConfirmed':parent.postMessage({kind:'ps:close'},location.origin);break;
+ case 'exit':leave();break;
+ case 'leaveKept':base=null;hide();Frame.close();break;
+ case 'leaveLost':clearTimeout(keeping);Keep.drop(active,editing);base=null;hide();Frame.close();break;
+ case 'goOn':goOn();break;
+ case 'forget':Keep.dropKey(found.key);found=null;hide(view);if(!editing)newDialog(active);break;
  case 'new':
-   if(embedded&&(undo.length||m.objects.length||m.pins.length))show('Start another map?','<p>Starting over will discard this unlinked draft. Choose Done first to keep it.</p>'+btn('cancel','Keep editing','Pencil','primary')+btn('restart','Start over','Plus','danger'));
-   else newDialog(embedded?active:'');break;
+   if(inside&&(m.objects.length||m.pins.length))show('Start again?','<p>This drawing is not in a proposal yet. Choose Done first if you want to keep it.</p><div class="stack tight">'+btn('cancel','Go on drawing','Pencil','primary','data-first')+btn('restart','Discard it and start again','Trash2','danger')+'</div>');
+   else newDialog(inside?active:'');break;
  case 'restart':newDialog(active);break;
  case 'details':details();break;
  case 'saveDetails':updateDetails();break;
  case 'cancel':hide();break;
+ case 'help':help();break;
+ case 'notices':notices();break;
+ case 'list':selection=null;if(tab==='output')tab='items';main.className=media.matches?'expanded':'';refresh();(el('panel').querySelector('[data-rove="list"] [tabindex="0"]')||el('panel').querySelector('button')).focus();break;
  case 'blank':{
-  draftTitle=val('siteName');show('Start with a blank site',field('newTitle','Site',draftTitle,'placeholder="Site name" maxlength="120"')+field('newArea','Area','Floor plan','maxlength="120"')+
-   '<div class="grid">'+numField('newWidth','Width in feet',60,8)+numField('newDepth','Depth in feet',40,8)+'</div><p>Draw connected walls in any direction. Leave gaps for openings. Add rooms, fixtures and points anywhere on the site.</p>'+btn('makeBlank','Draw outline','Pencil','primary'));break
+  draftTitle=val('siteName');brief=val('brief');show('Blank site',field('newTitle','Site',draftTitle,'placeholder="Site name" maxlength="120"')+field('newArea','Area','Floor plan','maxlength="120"')+
+   '<div class="grid">'+numField('newWidth','Width in feet',60,8)+numField('newDepth','Depth in feet',40,8)+'</div><p>Draw walls in any direction and leave gaps for openings. Rooms, fixtures and devices go anywhere on the site.</p>'+btn('makeBlank','Draw the walls','Pencil','primary','data-go'));el('newWidth').focus({preventScroll:true});break
  }
  case 'makeBlank':{const base=blank();base.width=num('newWidth');base.depth=num('newDepth');draftTitle=val('newTitle');base.area=val('newArea');active=fromProposal;editing='';newDrawing(base,null,true);break}
- case 'photo':case 'capture':upload('image/*',addPhotos,a==='photo',a==='capture');break;
+ case 'photo':case 'capture':brief=val('brief');upload('image/*',addPhotos,a==='photo',a==='capture');break;
  case 'rmPhoto':photos.splice(+v,1);thumbs();break;
  case 'trace':{
-  draftTitle=val('siteName');const photo=photos[0];modal.close();
-  PhotoTrace.open(photo,{onAccept:obj=>{active=fromProposal;editing='';newDrawing({...obj,source:'Photo trace'},null,true)},onCancel:()=>modal.showModal()});break
+  draftTitle=val('siteName');brief=val('brief');const photo=photos[0];modal.close();
+  PhotoTrace.open(photo,{onAccept:obj=>{active=fromProposal;editing='';newDrawing({...obj,source:'Traced photo'},null,true)},onCancel:()=>modal.showModal()});break
  }
  case 'traceplan':choosePlan(false);break;
  case 'traceNew':choosePlan(true);break;
@@ -643,91 +852,96 @@ async function action(a,v,b){
  case 'draftLocal':case 'draftAI':await create(a==='draftAI');break;
  case 'editSave':editSave();break;
  case 'discard':panel();break;
- case 'relocate':{const i=selection.i;switchTool('movePin');relocating=i;hints();break}
+ case 'relocate':{const to=selection,p=picked();take('move');relocating=to;if(keyed)cursor={x:p.x,y:p.y};selection=to;hints();draw();break}
  case 'dup':duplicate();break;
  case 'delete':remove();break;
- case 'clear':selection=null;refresh();break;
- case 'pickPin':case 'pickObj':setPick(a==='pickPin'?'pins':'objects',+v);break;
- case 'manual':switchTool('pin');break;
- case 'tool':switchTool(v);break;
- case 'end':switchTool('select');main.className='';panel();break;
+ case 'clear':escape();break;
+ case 'pickPin':case 'pickObj':setPick(a==='pickPin'?'pins':'objects',+v,true);break;
+ case 'manual':take('pin',keyed);break;
+ case 'tool':take(v,keyed);break;
+ case 'end':take('select');main.className='';panel();break;
  case 'closewall':finishWall();break;
  case 'group':group=v;selection=null;refresh();break;
- case 'tab':tab=v;selection=null;main.className=media.matches&&main.className!=='expanded'?'expanded':'';panel();schedule();break;
+ case 'tab':{const same=tab===v&&!selection;tab=v;selection=null;main.className=media.matches&&(main.className!=='expanded'||!same)?'expanded':'';panel();hints();draw();break}
  case 'fold':main.className=main.className==='focus'?'':'focus';panel();break;
- case 'undo':case 'redo':if(tool==='wall')switchTool('select');chain=[];history(a==='undo');break;
- case 'fit':orient($v.plan);break;
- case 'in':case 'out':zoom($v.zoom*(a==='in'?1.3:1/1.3));break;
- case '3d':case 'plan':switchTool('select');orient(a==='plan');break;
- case 'mode':aiChoice=!aiChoice;panel();break;
- case 'locate':await locate();break;
- case 'acceptPins':if(proposed){draftText='';group='';apply(proposed);proposed=null;hide()}break;
- case 'camera':if($v.plan)throw Error('Select 3D and rotate the site first.');apply({...m,angle:$v.angle,pitch:limit($v.pitch,25,80)},true);toast('Angle saved for the PDF and presentation.');break;
+ case 'undo':case 'redo':step(a==='undo');break;
+ case 'fit':camera.look(camera.plan,true);wake();break;
+ case 'in':case 'out':camera.zoom(a==='in'?1.4:1/1.4,stageW/2,stageH/2,true);wake();break;
+ case '3d':case 'plan':{const above=a==='plan';if(!above&&tool!=='select'&&tool!=='pan')take('select');camera.look(above);toolbar();draw();break}
+ case 'locate':case 'locateLocal':await locate(a==='locate'&&ai);break;
+ case 'acceptPins':if(proposed){draftText='';group='';const next=proposed;proposed=null;hide();apply(next)}break;
+ case 'camera':{if(camera.plan)throw Error('Choose 3D and turn the site first.');const c=camera.view();apply({...m,angle:round(((c.angle+180)%360+360)%360-180),pitch:round(limit(c.pitch,25,80))});camera.home(m.angle,m.pitch);toast('The PDF and the presentation use this angle now.');break}
  case 'present':present();break;
  case 'stop':stopShow();break;
  case 'replay':present(showIndex);break;
  case 'next':present(showIndex+1);break;
- case 'full':if(document.fullscreenElement)await document.exitFullscreen();else if(el('presenter').requestFullscreen)await el('presenter').requestFullscreen();else toast('Full screen is unavailable in this browser.');break;
+ case 'full':if(document.fullscreenElement)await document.exitFullscreen();else if(el('presenter').requestFullscreen)await el('presenter').requestFullscreen();else toast('This browser has no full screen.');break;
  case 'done':done();break;
  case 'attach':await attach();break;
- case 'pdf':if(el('verified')){m.verified=el('verified').checked;sync();refresh()}await exportPDF(false);break;
- case 'download':download(new Blob([readyFile.bytes],{type:'application/pdf'}),readyFile.name);break;
+ case 'pdf':if(el('verified')&&m.verified!==el('verified').checked){m={...m,verified:el('verified').checked};sync();refresh()}await exportPDF(false);break;
+ case 'download':await download(new Blob([readyFile.bytes],{type:'application/pdf'}),readyFile.name);break;
  default:await home?.actions[a]?.(v);
  }
 }
-function dispatch(a,v,b){action(a,v,b).catch(alertMsg)}
+/** Whether the last control was used from the keyboard. Then the cross is there at once. */
+let keyed=false;
+function dispatch(a,v){action(a,v).catch(alertMsg)}
 document.addEventListener('click',e=>{
- const b=e.target.closest('button[data-a]');if(b&&!b.disabled)dispatch(b.dataset.a,b.dataset.v,b)
+ const b=e.target.closest('button[data-a]');if(b&&!b.disabled){keyed=e.detail===0;dispatch(b.dataset.a,b.dataset.v)}
 });
 document.addEventListener('input',e=>{
  const t=e.target;
- if(t.closest('#panel')&&byId()&&['INPUT','TEXTAREA','SELECT'].includes(t.tagName))dirty=true;
+ if(t.closest('#panel')&&picked()&&['INPUT','TEXTAREA','SELECT'].includes(t.tagName)){dirty=true;el('discard').hidden=false}
  if(t.id==='directions')revisionDraft=t.value;
  if(t.id==='dev')device=t.value;if(t.id==='count')count=Number(t.value);if(t.id==='shape')shape=t.value;
- if(t.id==='command')draftText=t.value;if(t.id==='opacity'){refOpacity=Number(t.value);schedule()}
+ if(t.id==='command')draftText=t.value;if(t.id==='opacity'){refOpacity=Number(t.value);draw()}
+ if(t.id==='find')findProposal();if(t.id==='brief')brief=t.value;
 });
-document.addEventListener('change',e=>{if(e.target.id==='destination')destinationNote()});
-modal.addEventListener('cancel',e=>{if(busy)e.preventDefault();else photos=[]});
-document.addEventListener('keydown',e=>{
- if(modal.open||busy||e.target.closest?.('input,textarea,select')||e.target.tagName==='BUTTON'&&e.code==='Space'||e.composedPath().some(t=>t?.tagName==='DIALOG'))return;
- if(!el('presenter').hidden){
-   if(['ArrowRight','Space','ArrowLeft','KeyR','Escape'].includes(e.code)){e.preventDefault();if(e.code==='Escape')stopShow();else present(showIndex+(e.code==='KeyR'?0:e.code==='ArrowLeft'?3:1))}
-   return
- }
- if(e.defaultPrevented)return;
- if(dirty&&e.code==='Escape'){panel();return}
- if(dirty&&['KeyZ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))try{editSave()}catch(err){alertMsg(err);return}
- if((e.metaKey||e.ctrlKey)&&e.code==='KeyZ'){e.preventDefault();switchTool('select');history(!e.shiftKey);return}
- if(e.code==='Escape'){switchTool('select');main.className='';panel()}
- if(!selection&&e.code.startsWith('Arrow')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
-   e.preventDefault();cancelMotion();
-   const dx=Number(e.code==='ArrowRight')-Number(e.code==='ArrowLeft'),dy=Number(e.code==='ArrowDown')-Number(e.code==='ArrowUp');
-   if($v.plan||e.shiftKey){$v.panX+=dx*.05;$v.panY+=dy*.05;bound()}else{$v.angle+=dx*6;$v.pitch=limit($v.pitch+dy*4,25,80)}
-   moving();return
- }
- if(['+','=','-'].includes(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();cancelMotion();zoom($v.zoom*(e.key==='-'?1/1.24:1.24));return}
- if(selection&&['Backspace','Delete'].includes(e.code)){e.preventDefault();remove()}
- if(selection&&e.code.startsWith('Arrow')){
-   const p=byId(),k=e.shiftKey?1:.1,delta=({ArrowLeft:[-k,0],ArrowRight:[k,0],ArrowDown:[0,k],ArrowUp:[0,-k]})[e.code];
-   if(!delta)return;e.preventDefault();const n={...p,x:round(limit(p.x+delta[0],0,m.width)),y:round(limit(p.y+delta[1],0,m.depth))};
-   try{if(n.kind)fit(n,m);checkpoint();Object.assign(p,n);changed()}catch(err){alertMsg(err)}
- }
-});
+document.addEventListener('change',e=>{if(e.target.name==='destination'){destination=e.target.value;destinationNote()}});
+modal.addEventListener('cancel',e=>{e.preventDefault();if(asking)stopAsking();else if(found)goOn();else if(!busy&&!modal.dataset.lock)hide()});
+// Nothing but the map itself is zoomed by a pinch, and the page never moves.
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false});
+
+/** The part of the window that can be seen. An iPhone lays its keyboard over the page, and only the window around this frame knows how far. */
+function room(){
+ let above=0,below=0;
+ try{
+  const v=(inside?parent:window).visualViewport,f=inside?frameElement.getBoundingClientRect():{top:0,bottom:innerHeight};
+  if(v&&v.scale<1.02){below=Math.max(0,f.bottom-v.offsetTop-v.height);above=below>60?Math.max(0,v.offsetTop-f.top):0}
+ }catch{}
+ const s=document.documentElement.style;s.setProperty('--below',(below>60?below:0)+'px');s.setProperty('--above',above+'px');document.body.classList.toggle('keyboard',below>60);
+ if(below>60)requestAnimationFrame(()=>{const at=document.activeElement;if(at?.matches('input,textarea,select'))at.scrollIntoView({block:'nearest'})});
+}
+try{const v=(inside?parent:window).visualViewport;v?.addEventListener('resize',room);v?.addEventListener('scroll',room);window.addEventListener('pagehide',()=>{v?.removeEventListener('resize',room);v?.removeEventListener('scroll',room)})}catch{}
+document.addEventListener('focusin',()=>setTimeout(room,350));
+
 document.querySelectorAll('[data-i]').forEach(b=>{const label=b.textContent;if(label)b.setAttribute('aria-label',label);b.innerHTML=icon(b.dataset.i)+(label?'<span>'+esc(label)+'</span>':'')});
 // What the editor lends to its standalone form. The app's editor is built without that file.
 const home=window.Standalone?.({
  get map(){return m},get proposals(){return proposals},set proposals(v){proposals=v},get active(){return active},get editing(){return editing},
  btn,act,esc,show,toast,state,upload,download,done,newDialog,exportPDF,fileName:fname,open:openMap,
  pdf:makePdf,
- attached(list,pid,copy){proposals=list;active=pid;editing=copy.id;m.verified=copy.verified;refresh()},
- connect(name){ai=aiChoice=true;aiName=name;if(!modal.open&&!selection&&tab==='items')panel()}
+ attached(list,pid,copy){proposals=list;active=pid;editing=copy.id;m={...m,verified:copy.verified};refresh()},
+ connect(name){ai=true;aiName=name;if(!modal.open&&!selection&&tab==='items')panel()}
 });
 function start(){
  if(home)return home.start();
  // Opened by itself there is no proposal to draw for, only the way back to the app.
- if(!embedded){el('alone').hidden=false;$('#alone a').href=location.pathname.replace(/\/map-editor.*/,'/');document.querySelectorAll('header,main').forEach(x=>x.remove());return}
+ if(!inside){el('alone').hidden=false;$('#alone a').href=location.pathname.replace(/\/map-editor.*/,'/');document.querySelectorAll('header,main').forEach(x=>x.remove());return}
  el('exit').hidden=false;
- parent.postMessage({kind:'ps:ready'},location.origin);setTimeout(()=>{if(!opening)show('Proposal editor unavailable','<p>Close and reopen the map from your proposal.</p>',true)},9000)
+ const silent=setTimeout(()=>show('The map could not be opened','<p>Close it and open it again from your proposal.</p>'+btn('exit','Close','X','primary'),{lock:true}),9000);
+ Frame.ready(d=>{
+  clearTimeout(silent);opening=true;ai=d.ai===true;aiName=ai?String(d.aiName||'AI'):'';proposals=d.proposals;active=d.proposalId||'';editing=d.mapId||'';$('.new').hidden=!!editing;
+  if(modal.open)hide(view);window.focus();
+  attempt(()=>{
+   const saved=editing?proposals.find(x=>x.id===active)?.maps.find(v=>v.id===editing):null;
+   if(editing&&!saved)throw Error('This map is no longer in the proposal. Close it and open the proposal again.');
+   const start=saved||blank();openMap(start,{pid:active,mid:editing,save:false});base=Keep.print(m);keepSoon();
+   const left=Keep.find(active,editing,proposals.map(p=>p.id));
+   if(left&&Keep.print(left.map)!==base)offer(left);else if(!saved)newDialog(active);
+  });
+ });
 }
 start();
 })();
