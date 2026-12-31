@@ -95,11 +95,11 @@ const wordsT = words([
   { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior service", bullets: ["Open, read and reset each interior trap."] }, { program: "p1", title: "Exterior service", bullets: ["Open each exterior station, record activity and replace bait where needed."] }] },
 ], { hero: { eyebrow: "CARTON PRODUCTION", subtitle: "Interior and Exterior Rodent Service", tagline: "Seal | Inspect | Record" } });
 
-/** The notes name no schedule, so its quote stays empty. */
+/** The notes name no schedule, so its quote stays empty. Both real AIs assume monthly here, and "once a month" then changes nothing. */
 const factsU = facts({
   details: [detail("customer", "Brightwater Demo Storage"), detail("city", "Akron"), detail("state", "Ohio"), detail("property_type", "Self storage site", "a self storage site")],
   facility: "warehouse",
-  programs: [program({ name: "Exterior Rodent Monitoring", services: ["rodent", "exterior_baiting"], frequency: "twice_monthly", quote: "" })],
+  programs: [program({ name: "Exterior Rodent Monitoring", services: ["rodent", "exterior_baiting"], frequency: "monthly", quote: "" })],
   devices: [stations({ status: "existing", quantity: 36, perVisit: 36, quote: "36 existing exterior stations", perVisitQuote: "all of them are inspected at every service" })],
   prices: [price("per_visit", 310, "$310 per service"), price("first_service", 0, "No initial charge")],
   title: "Exterior Rodent Monitoring",
@@ -158,7 +158,7 @@ function factsFor(text: string): FactsT {
   const idOf = (kind: string) => new RegExp(`"id": "([^"]+)",\\s*"program": "p0",\\s*"kind": "${kind}"`).exec(text)?.[1] ?? "";
   const amount = /change the price to \$([\d,.]+) per visit/i.exec(now);
   if (amount) return nothing("Changed the price.", { prices: [price("per_visit", Number(amount[1].replace(/,/g, "")), `$${amount[1]} per visit`, { id: idOf("per_visit") })] });
-  if (/^service is once a month/i.test(now.trim())) return nothing("Service is monthly now.", { programs: [program({ id: "p0", name: "Exterior Rodent Monitoring", services: ["rodent", "exterior_baiting"], frequency: "monthly", quote: "once a month" })], wording: "some" });
+  if (/^service is once a month/i.test(now.trim())) return nothing("It is monthly service, as you say.");
   if (/two pages/i.test(now)) return nothing("Made it two pages.", { length: "two_page", wording: "all" });
   if (/customer (?:just )?(?:wrote|replied|asked)/i.test(now)) return nothing("They want every station checked at every visit for the same price. Nothing was changed.");
   if (/^correction/i.test(now.trim())) return nothing("Nothing had to change: it was already one job at $12,000.");

@@ -950,6 +950,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       addTerm(p, { kind: "price", state: "unknown", origin: "request", source: l.text, cents: x.cents, unit: x.unit === "visit" || x.unit === "month" || x.unit === "project" || x.unit === "once" ? x.unit : undefined, phase: x.role === "recurring" || x.role === "open" || x.role === "project" ? "recurring" : "charge", text: x.subject || undefined, programId: only?.id ?? null });
       questions.push(only ? `What is ${usd(x.cents)} for? I found it in “${clip(l.text)}”.` : `Which service is ${usd(x.cents)} for?`);
     }
+  if (base && onDesktop()) confirmSchedules(p, src);
   writeTerms(p, deps.catalog);
   // A line about the work that this change made untrue goes, and the reply says so.
   if (base) for (const text of dropOutdated(dealNow(base), p)) dropped.push({ text: `Left out “${text}” It no longer matches the quote.` });
@@ -978,6 +979,18 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     assumptions: distinctText([...assumptions, ...f.assumptions.filter(money)]).slice(0, 8),
     questions: distinctText([...questions, ...f.questions]).slice(0, 3),
   };
+}
+
+/**
+ * "Service is once a month" after the app had assumed just that. Nothing changes, so the AI may not even
+ * mention it, but from here on the schedule is given and no guess any more.
+ */
+function confirmSchedules(p: Proposal, src: Sources) {
+  for (const pr of p.programs) {
+    if (termsOf(p).some((t) => t.programId === pr.id && (t.kind === "cadence" || t.kind === "recurring_service") && t.state !== "excluded")) continue;
+    const line = src.now.find((l) => (p.programs.length === 1 || detectServices(l.text).some((s) => pr.services.includes(s))) && factsOf(read(l.text), "cadence").some((c) => !c.implied && sameSchedule(c.frequency, pr.frequency)));
+    if (line) addTerm(p, { kind: "cadence", programId: pr.id, state: "confirmed", origin: from(line.origin), source: line.text, frequency: { ...pr.frequency } });
+  }
 }
 
 // ───────────────────────── Pieces ─────────────────────────
