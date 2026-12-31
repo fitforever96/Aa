@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { flat, rail, until } from "./desk.mjs";
 
-/** The workspace's own controls. They are being rebuilt, so everything that depends on how it looks stands here. */
+/** The workspace's own controls. Everything that depends on how it looks stands here. */
 const AT = {
   frame: 'iframe[title="Field Intelligence"]',
   menu: { radar: "Opportunity Radar", site: "Site Intelligence", field: "Reports & bids" },
@@ -18,14 +18,15 @@ const AT = {
   settings: '[data-a="settings"]',
   territory: "#area",
   days: "#days",
-  useAI: "#useai",
   signals: '#setup input[name="type"]',
-  scan: '#setup button[type="submit"]',
-  leads: "#leads .lead",
-  // Site Intelligence
+  scanPrice: "#setup",
+  scan: '#setup button[value="web"]',
+  leads: "#leads .rowBtn",
+  // Site Intelligence. Research asks once more, with its price beside it.
   address: "#address",
-  // Its own button while research waits for a tap. Once the rep has switched it on, looking up an address does both.
-  research: ['[data-a="researchAddress"]', '#addressForm button[type="submit"]'],
+  research: '#hits [data-a="researchAddress"]',
+  sitePrice: "#modal",
+  go: '[data-a="goResearch"]',
   tab: (name) => `#siteTabs [data-v="${name}"]`,
   contacts: "#facts",
   // Reports & bids
@@ -35,6 +36,7 @@ const AT = {
   topic: '#fdForm [name="topic"]',
   words: '#fdForm [name="query"]',
   where: '#fdForm [name="where"]',
+  deskPrice: ".fdHint",
   search: '#fdForm button[type="submit"]',
   stop: '[data-fd="cancel"]',
   found: ".fdItem.doc",
@@ -149,6 +151,11 @@ async function names(s, h) {
   const text = await flat(s.page.frameLocator(AT.frame).locator("body")).catch(() => "");
   return h.pass("ai_name", `The workspace never says ${other(h)} while ${h.ai} is picked`, !!text && !new RegExp(`\\b${other(h)}\\b`).test(text), text.match(new RegExp(`.{0,60}\\b${other(h)}\\b.{0,40}`))?.[0] ?? "");
 }
+/** Before the tap the rep reads what it costs, on whose account, and what is sent. */
+async function priced(s, h, css) {
+  const text = await flat(at(s.page, css)).catch(() => "");
+  return h.pass("price", "The price, the account and what is sent stand beside the button", /\b(?:cents|dollar)\b/.test(text) && /your own/.test(text) && /\bonly\b[^.]*\bsent\b/i.test(text), text.match(/[^.]*(?:cents|dollar|own)[^.]*\.[^.]*\./)?.[0]?.trim() ?? text.slice(0, 200));
+}
 const keep = (h, name, data) => writeFileSync(join(h.OUT, `${name}.result.json`), JSON.stringify(data, null, 1));
 
 /** Opens one of the three tools through the app's own menu. */
@@ -192,13 +199,13 @@ export const FIELD = {
     await at(page, AT.settings).click();
     await at(page, AT.territory).fill(turn.territory);
     await at(page, AT.days).selectOption(String(turn.days));
-    if (!(await at(page, AT.useAI).isChecked())) await at(page, AT.useAI).check();
     for (const box of await page.frameLocator(AT.frame).locator(AT.signals).all()) await box.setChecked(turn.signals.includes(await box.getAttribute("value")));
     await h.shot(s, `${name}-asked`, false);
+    out.push(await priced(s, h, AT.scanPrice));
     const x = await answer(s, "opportunities", () => at(page, AT.scan).click(), h);
     await sleep(1500);
     await h.shot(s, `${name}-leads`, false);
-    if (x.error) return [h.pass("scan", `${h.ai} scanned the territory`, false, x.error), ...apart(h, x, [], 4)];
+    if (x.error) return [...out, h.pass("scan", `${h.ai} scanned the territory`, false, x.error), ...apart(h, x, [], 4)];
     const { opportunities: all, warnings } = x.result, leads = all.filter((l) => l.origin === "web");
     keep(h, name, { leads: all, warnings, steps: x.steps });
     const first = new Date(Date.now() - (turn.days + 1) * 86_400_000).toISOString().slice(0, 10), today = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -224,11 +231,14 @@ export const FIELD = {
     const { page } = s, out = [];
     await tool(s, "site");
     await at(page, AT.address).fill(turn.address);
-    const own = await count(page, AT.research[0]);
-    const x = await answer(s, "contacts", () => at(page, AT.research[own ? 0 : 1]).click(), h);
+    await at(page, AT.research).click();
+    await at(page, AT.go).waitFor({ timeout: 10_000 });
+    out.push(await priced(s, h, AT.sitePrice));
+    await h.shot(s, `${name}-asked`, false);
+    const x = await answer(s, "contacts", () => at(page, AT.go).click(), h);
     await sleep(1500);
     await h.shot(s, `${name}-site`, false);
-    if (x.error) return [h.pass("brief", `${h.ai} researched the address`, false, x.error), ...apart(h, x, [], 4)];
+    if (x.error) return [...out, h.pass("brief", `${h.ai} researched the address`, false, x.error), ...apart(h, x, [], 4)];
     const { site, warnings } = x.result, said = warnings.join(" ");
     // Names of people and ways to reach them stay out of files that everybody can open.
     keep(h, name, { ...site, contacts: site.contacts.map((c) => ({ ...c, value: c.kind === "website" ? c.value : "[kept out of the report]" })), decisionMakers: site.decisionMakers.map((p) => ({ ...p, name: "[kept out of the report]" })), warnings, steps: x.steps });
@@ -267,10 +277,11 @@ export const FIELD = {
     await at(page, AT.topic).selectOption(turn.topic);
     await at(page, AT.words).fill(turn.words);
     await at(page, AT.where).fill(turn.where);
+    out.push(await priced(s, h, AT.deskPrice));
     const x = await answer(s, "documents", () => at(page, AT.search).click(), h);
     await sleep(900);
     await h.shot(s, `${name}-found`, false);
-    if (x.error) return [h.pass("documents", `${h.ai} found documents`, false, x.error), ...apart(h, x, [], 2)];
+    if (x.error) return [...out, h.pass("documents", `${h.ai} found documents`, false, x.error), ...apart(h, x, [], 2)];
     const { documents: docs, warnings, checkedAt } = x.result;
     keep(h, name, { docs, warnings, steps: x.steps });
     memo.found = docs.length;
