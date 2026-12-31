@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyFacts } from "@/lib/composer/facts";
+import { withPages } from "@/lib/composer/pages";
 import { pretendDesktop } from "@/lib/desktop/scope";
 import type { Costs } from "@/lib/engine/profit";
 import { compare, type Comparison } from "@/lib/negotiation/options";
@@ -7,9 +8,11 @@ import { fillPrice, replyIssues } from "@/lib/negotiation/reply";
 import { writeReplies } from "@/lib/negotiation/read";
 import { tasksOf } from "@/lib/ops/tasks";
 import { termsOf } from "@/lib/quote/ledger";
-import { quoteFacts, sentenceConflict } from "@/lib/quote/match";
+import { quoteFacts, sentenceConflict, withShare } from "@/lib/quote/match";
 import { readFacts } from "@/lib/quote/read";
+import { runQC } from "@/lib/qc";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT } from "@/lib/seed";
+import { finalizeAIStory, storyFacts } from "@/lib/story/ai";
 import type { Proposal } from "@/lib/types";
 import { detail, facts, nothing, price, program, stations, term } from "./claude";
 import { settings, version } from "./helpers";
@@ -144,12 +147,132 @@ describe("the reply for a smaller scope", () => {
   });
 });
 
+describe("what each station gets, and how many groups take turns", () => {
+  const two = () => job(),
+    four = () => offers(job(), 20).counter!.proposal;
+  const READ = "Can be read as more coverage",
+    GROUPS = "Rotation doesn't match the quote";
+  it("the visits come twice a month, each station doesn't", () => {
+    // Real headlines and openings. The writer no longer gets away with them.
+    const real = ["Exterior stations checked twice a month", "We will service the 80 bait stations already around the building twice a month, so a change in rodent activity outside the warehouse shows up early.", "We will service the 80 exterior bait stations around the building twice a month, so each visit adds to a record."];
+    expect(titles(two(), real)).toEqual(real.map(() => READ));
+    expect(sentenceConflict(quoteFacts(two()), real[0])).toMatchObject({ severity: "warn", consequence: "Service comes that often, but each of the 80 stations is checked once per month." });
+    expect(sentenceConflict(quoteFacts(four()), real[0])?.consequence).toBe("Service comes that often, but each of the 80 stations is checked every 2 months.");
+  });
+  it("sentences that say how it is shared, or speak of the visits, are fine", () => {
+    const fine = ["We service the exterior stations twice a month, 40 at each visit.", "The stations are serviced twice a month on alternating routes.", "Exterior rodent monitoring twice a month", "Twice-monthly service for the 80 exterior stations", "We visit twice a month to inspect the exterior stations.", "Station checks twice a month show a change early.", "Why twice a month", "Service the stations twice a month, with every station checked once a month.", "Dock 4 is checked twice a month."];
+    expect(titles(two(), fine)).toEqual(fine.map(() => "ok"));
+  });
+  it("two routes are not four groups", () => {
+    const old = ["Two routes around the building", "Both routes are reviewed together.", "Dividing the exterior stations between two routes gives us time to inspect each station thoroughly.", "Because routes A and B cover different stations, a difference may reflect location.", "The stations are divided into two groups.", "We propose twice-monthly exterior rodent monitoring: the 80 bait stations already around the building are serviced on two alternating routes, and Dock 4 is checked at every visit."];
+    expect(titles(two(), old)).toEqual(old.map(() => "ok"));
+    expect(titles(four(), old)).toEqual(old.map(() => GROUPS));
+    expect(titles(two(), ["Dividing the exterior stations into four groups gives us time to inspect each group thoroughly."])).toEqual([GROUPS]);
+    expect(titles(four(), ["We cover two groups a month.", "Two groups are serviced each month, so every station is reached every two months.", "The other two groups follow the next month.", "Each visit covers one group in full.", "The stations are divided into four groups of 20."])).toEqual(["ok", "ok", "ok", "ok", "ok"]);
+  });
+  it("routes of rodents and groups of people are none of ours", () => {
+    const other = ["Rodents have two routes into the warehouse.", "Mice use both routes along the dock wall.", "There are two routes in from the yard.", "Two groups of employees share the break room."];
+    expect(titles(four(), other)).toEqual(other.map(() => "ok"));
+  });
+  it("such a sentence is completed, not cut", () => {
+    const q = quoteFacts(two());
+    expect(withShare(q, "Exterior stations checked twice a month")).toBe("Exterior stations checked twice a month, 40 at each visit");
+    expect(withShare(q, "Orkin will service the exterior stations twice a month and report what each visit finds.")).toBe("Orkin will service the exterior stations twice a month, 40 at each visit, and report what each visit finds.");
+    expect(withShare(q, "We will service the 80 bait stations already around the building twice a month, so a change shows up early.")).toBe("We will service the 80 bait stations already around the building twice a month, 40 at each visit, so a change shows up early.");
+    expect(withShare(quoteFacts(four()), "Exterior stations checked twice a month")).toBe("Exterior stations checked twice a month, 20 at each visit");
+    for (const fine of ["All 80 stations are checked twice a month.", "The stations are serviced twice a month on alternating routes.", "Dock 4 is checked twice a month."]) expect(withShare(q, fine)).toBeNull();
+    // In the document, and the rep is told.
+    const p = two(),
+      r = finalizeAIStory({ reply: "Done.", hero: { eyebrow: "", subtitle: "", tagline: "" }, blocks: [{ kind: "heading", id: "", priority: 1, title: "Daylight under the Dock 4 door", accent: "Exterior stations checked twice a month", lead: "" }] } as never, p, p.document.sections.filter((s) => s.enabled), { mode: "new", request: ASK, prev: null });
+    expect(JSON.stringify(r.story.blocks)).toContain("Exterior stations checked twice a month, 40 at each visit");
+    expect(r.removed).toEqual(["Made clear: “Exterior stations checked twice a month, 40 at each visit” Each device isn’t checked at every visit."]);
+  });
+  it("the writer is told before it writes", () => {
+    const facts = JSON.stringify(storyFacts(two(), []));
+    expect(facts).toContain('"groupsThatTakeTurns":2');
+    expect(facts).toContain("Each one is checked once per month, not at every service. Never write that the stations are checked or serviced twice monthly.");
+    pretendDesktop(false);
+    expect(JSON.stringify(storyFacts(two(), []))).not.toContain("groupsThatTakeTurns");
+  });
+});
+
+describe("true sentences that were once left out", () => {
+  /** Word for word from real first drafts. None of them says anything the quote doesn't. */
+  it("with a rotating route of two groups", () => {
+    const real = [
+      "Splitting the 80 stations into two routes keeps each visit thorough while every station is still inspected once a month, and Dock 4 is seen every two weeks or so rather than once a month.",
+      "A full exterior check every month",
+      "Together they give a complete reading of the perimeter every month.",
+      "The second completes the monthly inspection and shows whether the other group has a similar pattern of activity.",
+      "A single visit shows where mice are today.",
+    ];
+    expect(titles(job(), real)).toEqual(real.map(() => "ok"));
+  });
+  it("with four groups", () => {
+    const real = ["Four station groups around the building", "Four station groups", "Working through one group of 20 stations per visit keeps each visit thorough, and the four groups together bring every one of the 80 stations back into view every 2 months, while Dock 4 is looked at every time."];
+    expect(titles(offers(job(), 20).counter!.proposal, real)).toEqual(real.map(() => "ok"));
+  });
+  it("with every device at each visit", () => {
+    const p = applyFacts(
+      facts({
+        programs: [program({ name: "Rodent Control Program", services: ["rodent"], frequency: "twice_monthly", quote: "twice a month" })],
+        devices: [stations({ status: "existing", quantity: 20, quote: "20 existing exterior stations" }), stations({ kind: "insect_monitor", name: "Interior monitors", location: "interior", status: "existing", quantity: 16, quote: "16 existing interior monitors" })],
+        prices: [price("per_visit", 205, "$205 per visit")],
+      }),
+      null,
+      deps,
+      said("Rodent control twice a month at $205 per visit. 20 existing exterior stations and 16 existing interior monitors, all checked at every visit."),
+    ).proposal;
+    const real = ["We answer that with a rodent control route serviced twice a month: 16 interior monitors and 20 exterior bait stations, every one checked at every visit.", "Each service covers the full set of devices on its respective route.", "Checking the same set of devices each week lets us compare findings over the same interval.".replace("each week", "each time"), "We check the remaining stations until all 20 have been opened, serviced and closed.", "The City may select Alternate 1 separately if it wants to add interior trapping.", "If feeding continues at the dock 5 stations, we look closely at the dock area for gaps."];
+    expect(titles(p, real)).toEqual(real.map(() => "ok"));
+    // What really takes turns, or comes at another time, is still caught.
+    expect(titles(p, ["Half of the stations are checked at each visit.", "A full exterior check every month", "We rotate the stations in two groups.", "This is a one-time service."])).toEqual(["A rotation is described", "Coverage doesn't match the quote", "A rotation is described", "Schedule doesn't match the quote"]);
+  });
+  it("typed notes still count what stands behind a place", () => {
+    const counts = (t: string) => readFacts(t).flatMap((f) => (f.kind === "devices" ? [`${f.count} ${f.device}`] : f.kind === "coverage" && f.count ? [`${f.count} each`] : []));
+    expect(counts("Dock 5 stations, warehouse 12 tin cats.").sort()).toEqual(["12 tin_cat", "5 station"]);
+    expect(counts("Office 12 tin cats each visit.")).toContain("12 each");
+    expect(counts("Warehouse 40 stations each visit.")).toContain("40 each");
+  });
+});
+
 describe("phones and tablets keep what they had", () => {
   it("in every one of these points", () => {
     pretendDesktop(false);
     const p = job();
     expect(titles(p, ["We will check Dock 4 at every service."])).toEqual(["Coverage doesn't match the quote"]);
+    expect(titles(p, ["Exterior stations checked twice a month", "Both routes are reviewed together."])).toEqual(["ok", "ok"]);
     expect(termsOf(p).find((t) => t.kind === "concern")?.basis).toBe("reported");
     expect(lines(offers(p, 20).counter!.proposal)).toHaveLength(2);
+  });
+});
+
+describe("the reply gives the real number of pages", () => {
+  it("when it named another one", () => {
+    expect(withPages("I wrote a two-page proposal built around the gap at Dock 4.", 3)).toBe("I wrote a three-page proposal built around the gap at Dock 4.");
+    expect(withPages("It runs two pages, with the price last.", 3)).toBe("It runs three pages, with the price last.");
+    expect(withPages("Two pages, as short as the job allows.", 1)).toBe("One page, as short as the job allows.");
+    expect(withPages("The document is 2 pages long.", 4)).toBe("The document is 4 pages long.");
+  });
+  it("and leaves everything else alone", () => {
+    for (const same of ["I wrote a two-page proposal.", "The change is on page two.", "I moved it from one page to two pages.", "Done."]) expect(withPages(same, 2)).toBe(same);
+    expect(withPages("The change is on page two.", 3)).toBe("The change is on page two.");
+    expect(withPages("I wrote a two-page proposal.", 0)).toBe("I wrote a two-page proposal.");
+  });
+});
+
+describe("the older frequency check", () => {
+  const freq = (p: Proposal) => runQC(p).find((c) => c.id === "op_freq_text")!;
+  const saying = (text: string) => {
+    const p = job();
+    p.story = finalizeAIStory({ reply: "Done.", hero: { eyebrow: "", subtitle: "", tagline: "" }, blocks: [] } as never, p, p.document.sections.filter((s) => s.enabled), { mode: "new", request: ASK, prev: null }).story;
+    p.story.blocks.splice(1, 0, { kind: "paragraph", id: "x", priority: 1, text });
+    return p;
+  };
+  it("goes by what the words mean, like the comparison", () => {
+    expect(freq(saying("Every station is still inspected once a month, and Dock 4 is seen every two weeks or so rather than once a month."))).toMatchObject({ status: "pass" });
+    expect(freq(saying("We service the site weekly."))).toMatchObject({ status: "warn", detail: "“We service the site weekly.”" });
+    pretendDesktop(false);
+    expect(freq(saying("Dock 4 is seen every two weeks or so."))).toMatchObject({ status: "warn" });
   });
 });

@@ -26,6 +26,8 @@ export interface Readiness {
   blockers: Blocker[];
   /** Advice that doesn't hold the file back, but is asked about before it goes out. */
   advice: QCCheck[];
+  /** What may be worth reading. It holds nothing back. */
+  notes: { id: string; title: string; text: string; step: number }[];
 }
 
 const PLACE: Record<Finding["where"], string> = { job: "On the job", estimate: "In the estimate", document: "In the document", agreement: "In the agreement" };
@@ -47,8 +49,12 @@ export function readinessOf(doc: { current: boolean; error: string | null; repor
     if (!c.id.startsWith("terms_") && !stop.some((f) => SAME[c.id]?.includes(f.kind ?? "")))
       blockers.push({ id: c.id, title: c.label, place: "In the document", text: c.detail, expected: c.id === "doc_internal_leak" ? "Nothing about your costs, margins or labor time." : "Only prices that are on the quote.", why: "The customer copy can’t go out with this in it.", source: "", locked: false, finding: null, step: stepFor(c) });
   const advice = doc.checks.filter((c) => c.status === "fail" && !doc.blocking.includes(c) && !c.id.startsWith("terms_"));
-  const look = findings.length - stop.length + doc.checks.filter((c) => c.status === "warn" && !c.id.startsWith("terms_")).length;
-  const base = { blockers, advice };
+  const notes = [
+    ...findings.filter((f) => f.severity !== "fail").map((f) => ({ id: f.id, title: f.title, text: [f.sentence ? `“${f.sentence}”` : f.found, f.consequence].filter(Boolean).join(" "), step: STEP[f.where] })),
+    ...doc.checks.filter((c) => c.status === "warn" && !c.id.startsWith("terms_")).map((c) => ({ id: c.id, title: c.label, text: c.detail, step: stepFor(c) })),
+  ];
+  const look = notes.length;
+  const base = { blockers, advice, notes };
   if (!doc.current && doc.error) return { ...base, state: "failed", title: "The PDF couldn’t be made", note: doc.error };
   if (!doc.current) return { ...base, state: "checking", title: "Checking the finished PDF", note: blockers.length ? "This was already found in the text:" : "Sending opens as soon as it has been read." };
   if (blockers.length) return { ...base, state: "blocked", title: `${count(blockers.length, "thing")} to fix before this can go out`, note: "You can read the draft. Sending and downloading open once this is settled." };

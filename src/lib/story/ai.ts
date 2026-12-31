@@ -6,7 +6,7 @@ import { frequencyLabel } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { uid } from "../ids";
 import { sentences } from "../pdf/condense";
-import { blockTexts, quoteFacts, sentenceConflict, type QuoteFacts } from "../quote/match";
+import { blockTexts, quoteFacts, sentenceConflict, withShare, type QuoteFacts } from "../quote/match";
 import { termsOf } from "../quote/ledger";
 import { reasonFor, summaryFor } from "../writer/plan";
 import { rotationCheck } from "../writer/rationale";
@@ -17,6 +17,7 @@ import { appLines, closingBlocks, isAppBlock, prose, refreshStory, scopeBlock, s
 import { idleLabels, withoutBlocks } from "./flow";
 import { brandsIn } from "../quote/brands";
 import { heroFor, heroStats } from "./hero";
+import { onDesktop } from "../desktop/scope";
 
 // ───────────────────────── What Claude is given ─────────────────────────
 
@@ -59,6 +60,8 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
           total: r.total,
           ...(r.lines.every((e) => e.status) ? { alreadyOnSite: r.existing, newToInstall: r.added, replacements: r.replaced } : { onSiteOrNew: "not stated" }),
           ...(s.once ? {} : { inspectedEachVisit: Math.round(r.coverage.perVisit), everyOneCovered: r.coverage.cycle }),
+          // The visits come more often than each device is checked. Said here, or the text promises too much.
+          ...(onDesktop() && !s.once && r.coverage.rotates ? { groupsThatTakeTurns: r.coverage.groups.length, coverageRule: `Each one is checked ${r.coverage.cycle}, not at every service. Never write that the ${r.short} are checked or serviced ${s.timing.toLowerCase()}.` } : {}),
         })),
         ...(why ? { reasonForSchedule: [why.text, why.emphasis].filter(Boolean).join(" ") } : {}),
       };
@@ -209,12 +212,24 @@ class Checker {
     return true;
   }
 
+  /** "Stations checked twice a month" gets the number at each visit, and the rep is told. */
+  private clear = (s: string): string => {
+    const put = withShare(this.q, s);
+    if (!put) return s;
+    const line = `Made clear: “${put.length > 180 ? `${put.slice(0, 179)}…` : put}” Each device isn’t checked at every visit.`;
+    if (!this.removed.includes(line)) this.removed.push(line);
+    return put;
+  };
+
   /** One short piece: a title, a label, a stat. */
-  line = (s: string): string => (s.trim() && this.ok(s) ? s.trim() : "");
+  line = (raw: string): string => {
+    const s = this.clear(raw.trim());
+    return s && this.ok(s) ? s : "";
+  };
 
   /** Running text, sentence by sentence. Repeats are dropped, and so is what is left of a passage that mostly had to go. */
   text = (t: string): string => {
-    const all = sentences(t);
+    const all = sentences(t).map(this.clear);
     let cut = 0;
     let after = false;
     const kept = all.filter((s) => {

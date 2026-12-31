@@ -62,12 +62,14 @@ const SET = new RegExp(
     `\\b(?:all|every|each|both|any)\\b${NOT_TIME}(?:\\s+(?:of|the|your|our|these|those|its|\\d[\\d,]*))*\\s+(?:${ANY_DEVICE}|routes?|groups?|sets?|points?|units?)\\b`,
     `\\b(?:all|each|every (?:1|one)|every single (?:1|one)|both)\\s+(?:(?:is|are|get|gets|will|being|still)\\b|of\\s+(?:them|these|those)\\b|(?:of\\s+)?(?:the\\s+|your\\s+)?\\d[\\d,]*\\b${NOT_TIME}|(?:[a-z]+ly\\s+)?${DONE}\\b)`,
     "\\bevery (?:1|one)\\b(?!\\s+of\\s+(?:our|your)\\b)",
-    "\\b(?:full|complete|entire|whole|total)\\s+(?:[\\w-]+\\s+){0,2}?(?:coverage|routes?|set)\\b",
+    // "A full exterior check every month", "a complete reading of the perimeter": all of it once.
+    "\\b(?:full|complete|entire|whole|total)\\s+(?:[\\w-]+\\s+){0,2}?(?:coverage|routes?|set|checks?|inspections?|readings?|rounds?|circuits?|sweeps?|pass(?:es)?|looks?)\\b",
     "\\b100\\s?%\\s+(?:of\\b|coverage\\b)",
     "\\bcoverage\\b",
   ].join("|"),
 );
-const PART = /\b(\d[\d,]*)\s+(?:out\s+)?of\s+(?:the\s+|your\s+|all\s+)*(\d[\d,]*)\b/;
+// "Every one of the 80 stations" is all of them, and not one of 80.
+const PART = /(?<!\b(?:every|each)\s)\b(\d[\d,]*)\s+(?:out\s+)?of\s+(?:the\s+|your\s+|all\s+)*(\d[\d,]*)\b/;
 /** "80 of 80" is every device. "40 of 80" is one group of them, whatever else the words say. */
 const whole = (t: string) => {
   const part = PART.exec(t);
@@ -80,6 +82,8 @@ const PASSIVE = new RegExp(TENDED);
 const THINGS = new RegExp(`${TENDED}|${TENDS}`);
 const ACTS = new RegExp(`\\b(?:${DONE}|${DOES}|coverage|gets?|receives?)\\b`);
 const NAMED = new RegExp(`\\b${ANY_DEVICE}\\b`);
+/** "Dock 4", "doors 5 and 6": a numbered place. */
+const AT_PLACE = /\b(?:docks?|doors?|bays?|rooms?|buildings?|suites?|units?|floors?|lines?|aisles?|zones?|areas?|gates?|warehouses?|levels?|wings?|coolers?|freezers?|sections?|halls?|kitchens?)\s+(?:doors?\s+)?\d{1,3}\b(?!\s*(?:%|percent|times|visits?|services?|weeks?|months?))/;
 
 /** Where one thing ends and the next begins. A comma inside a number is none. */
 const BREAK = /[;:—–()]|,(?!\d{3}\b)|\.(?=\s|$)|\s-\s|\b(?:so that|so|which|while|whereas|but|because|since|then|meaning|giving|keeping|letting|leaving)\b|\band(?=\s+(?:we|you|they|it|each|every|all|both|the|your|our|a|an|its|\d|invoic|bill|report|record|send|shar)\b)/g;
@@ -160,7 +164,7 @@ function read(sentence: string): (Period | { start: number; end: number })[] {
     if (!found) return { start, end };
     const [role, near] = found;
     // "All 80 stations", "80 of 80", "the 80 bait stations".
-    const total = /\b(?:all|each of|the)\s+(?:of\s+)?(?:the\s+|your\s+)?(\d[\d,]*)\b(?!\s*(?:day|week|month|quarter|year|time|visit|service|people|person|hour|minute)s?\b)/.exec(near) ?? /\b\d[\d,]*\s+of\s+(?:the\s+|your\s+|all\s+)?(\d[\d,]*)\b/.exec(near) ?? new RegExp(`\\b(\\d[\\d,]*)\\s+${ANY_DEVICE}\\b`).exec(near);
+    const total = /\b(?:all|each of|the)\s+(?:of\s+)?(?:the\s+|your\s+)?(\d[\d,]*)\b(?!\s*(?:day|week|month|quarter|year|time|visit|service|people|person|hour|minute|group|route|set|section)s?\b)/.exec(near) ?? /\b\d[\d,]*\s+of\s+(?:the\s+|your\s+|all\s+)?(\d[\d,]*)\b/.exec(near) ?? new RegExp(`\\b(\\d[\\d,]*)\\s+${ANY_DEVICE}\\b`).exec(near);
     return {
       role,
       times,
@@ -200,10 +204,13 @@ const PEOPLE = /\b(?:we|orkin|technicians?|service|program|visits?)\b/;
 function roleOf({ before, after, own, rest, clause, back, alone, counted, span }: Around): [PeriodRole, string] | null {
   if (/\$\s?[\d,.]+\s*(?:k\b)?\s*(?:flat|even|total)?\s*$/.test(before) || (!counted && BILL_AFTER.test(after))) return ["billing", clause];
   if (counted) return ["service", clause];
-  if (TURN_AFTER.test(after)) return ["rotation", clause];
+  // "The second visit completes the monthly inspection": the round that comes to its end.
+  if (TURN_AFTER.test(after) || (/\b(?:complet|finish|clos)\w*\s+(?:the|each|every|a|our|your|its)\s*$/.test(before) && /^\s*(?:inspections?|checks?|rounds?|reviews?|readings?)\b/.test(after))) return ["rotation", clause];
   if (COVER_AFTER.test(after)) return ["coverage", clause];
   if (REPORT_AFTER.test(after)) return ["report", clause];
   if (SERVICE_AFTER.test(after)) return ["service", clause];
+  // "Dock 4 is seen every two weeks": a place comes up as often as the visits do, whatever was said about the stations before.
+  if (AT_PLACE.test(own) && !NAMED.test(own) && !SET.test(own)) return ["service", own];
   // "80 exterior stations, each checked monthly" and "each station: once a month": what is checked was named just before.
   const near = alone || !(SET.test(own) || NAMED.test(own)) ? `${back} ${clause}` : own;
   if (span) return whole(own) && ACTS.test(own) ? ["coverage", own] : null;

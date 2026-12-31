@@ -95,6 +95,18 @@ export function ReviewStatus({ p, ready, report, checks, commit, onGo, onModel, 
           ))}
         </ul>
       )}
+      {state === "ready" && ready.notes.length > 0 && (
+        <ul className="mt-5 grid gap-3 border-t border-[var(--psx-edge)] pt-4" aria-label="Worth reading">
+          {ready.notes.slice(0, 3).map((n) => (
+            <Line key={n.id} mark="warn" title={n.title} detail={n.text}>
+              <button type="button" className="psx-link mt-1" onClick={() => onGo(n.step)}>
+                {OPEN[n.step]}
+              </button>
+            </Line>
+          ))}
+          {ready.notes.length > 3 && <li className="psx-dim text-[12.5px]">{ready.notes.length - 3} more in “What was checked”</li>}
+        </ul>
+      )}
       <Checked p={p} report={report} checks={checks} onGo={onGo} />
     </>
   );

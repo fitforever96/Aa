@@ -63,7 +63,9 @@ async function researchOf(s, h, job) {
 /** The picture of a second tab, taken again and again while something happens in the first. */
 async function watch(tab, h, until_) {
   const seen = new Set(), stored = new Set();
-  for (const end = Date.now() + h.WAIT * 2; Date.now() < end && !(await until_()); await sleep(250)) {
+  // Also looked at once more after the end: a check that is refused at once is over before the first round.
+  for (let end = Date.now() + h.WAIT * 2, over = false; !over; await sleep(over ? 0 : 250)) {
+    over = Date.now() >= end || (await until_());
     seen.add(await tab.evaluate(() => [document.querySelector(".psx-active")?.textContent, document.querySelector(".psx-account")?.textContent, ...[...document.querySelectorAll(".psx-recent a b:first-child")].map((x) => x.textContent), document.querySelector("[data-testid=counts]")?.textContent].map((x) => (x ?? "").trim()).join(" | ")).catch(() => "closed"));
     stored.add((await jobs(h, tab)).map((p) => `${p.id} ${p.customer.name}`).sort().join(", "));
   }

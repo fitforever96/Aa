@@ -26,11 +26,12 @@ import { compareQuotes, coreCheck, diff } from "./changes";
 import { bringBack } from "./edit";
 import { lengthAsked, sameLength, setLength } from "./length";
 import { localNew, localRevision, settleText } from "./local";
-import { arrangePages, looksOf, pagesNamed } from "./pages";
+import { arrangePages, looksOf, pagesNamed, withPages } from "./pages";
 import { lookAt, pictureLines, withoutPictures, withPhoto, type Looked } from "./pictures";
 import { addDisplay, writeDisplay } from "../quote/display";
 import { captionOf, isPlan, markOn, mayChoose, mayPrint, picturesIn, whyNot } from "../pictures";
 import { styleReference } from "../style";
+import { onDesktop } from "../desktop/scope";
 
 export type ComposeStep = "read" | "lookup" | "compose" | "apply" | "write" | "design" | "check";
 
@@ -385,6 +386,8 @@ async function claudeTurn(t: ClaudeTurn) {
   } catch (e) {
     throw failed(e, { ...work, proposal: p, dropped, calls, written: text });
   }
+  // Only when the job decided how long it is. A length the rep asked for is repeated as it was asked.
+  if (onDesktop() && write && isDesigned(p) && (p.document.options.length ?? "auto") === "auto") text = withPages(text, design(p, [...t.saved, ...t.photos], await designFonts()).laid.pages.length);
   return { proposal: p, reply: `${text.trim() || "Done."}${built}`, assumptions: work.assumptions, dropped: [...new Set(dropped)], questions: work.questions, source: sourceOf(calls) };
 }
 
