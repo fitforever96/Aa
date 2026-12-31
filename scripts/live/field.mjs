@@ -345,7 +345,9 @@ export const FIELD = {
     await sleep(6000);
     await Promise.allSettled(s.pending);
     await h.shot(s, `${name}-stopped`, false);
-    const calls = s.calls.slice(first), results = (await told(page)).slice(from).filter((m) => m.action === "result");
+    // The page also asks agencies in the background. Only the answer to this one search counts here.
+    const mine = (await told(page)).slice(from), id = mine.find((m) => m.action === "progress")?.id;
+    const calls = s.calls.slice(first), results = mine.filter((m) => m.action === "result" && m.id === id);
     out.push(h.pass("ran", "The search was under way when it was stopped", seen.length > 0, seen.join(" / ")));
     out.push(h.pass("stopped", "The request itself was cut off", calls.some((c) => c.status === 0 || /abort/i.test(c.error ?? "")), calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ")));
     out.push(h.pass("no_result", "No result came afterwards", !results.some((m) => m.result), results.map((m) => m.error ?? "a result").join(", ")));
