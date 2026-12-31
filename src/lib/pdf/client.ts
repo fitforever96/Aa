@@ -7,8 +7,9 @@ import { buildPdfModel } from "./model";
 import { buildInternalModel } from "./internalModel";
 import { withBase } from "../base";
 import { agreementGoesLast, appendAgreement, pdfBytes } from "../agreement";
+import { withMaps } from "../maps/pdf";
 import { renderToFit, type Fitted } from "./fit";
-import { loadPdfjs, pageImage, withPdf } from "./reader";
+import { loadPdfjs, pageImage, textOf, withPdf } from "./reader";
 
 /** Client-side PDF generation (works offline). Heavy libraries load on demand. */
 
@@ -25,13 +26,15 @@ export interface FileFacts {
   plans?: number;
   /** Lines of text with too little contrast. Only the designed layout measures them. */
   weak?: string[];
-  /** The proposal without the agreement behind it. The checks read this part. */
+  /** The proposal without what stands behind it: placement maps and the agreement. The checks read this part. */
   own?: Blob;
+  /** How many pages behind the proposal's own ones are placement maps. */
+  maps?: number;
   /** Pictures that were printed, with their page where it is known. */
   used?: { id: ID; page: number | null }[];
 }
 
-/** The file the customer gets: the proposal, and the supplied agreement behind it when the rep asked for that. */
+/** The file the customer gets: the proposal, its placement maps, and the supplied agreement last when the rep asked for that. */
 export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
   try {
     return await customerPdf(p, assets);
@@ -42,11 +45,12 @@ export async function generateCustomerPdf(p: Proposal, assets: Asset[]): Promise
 }
 async function customerPdf(p: Proposal, assets: Asset[]): Promise<Blob & FileFacts> {
   const own = await proposalPdf(p, await ringed(p, assets.filter(isPicture)));
+  const made = await withMaps(own, p);
   const wanted = agreementGoesLast(p);
   const file = wanted && assets.find((a) => a.id === wanted.assetId);
-  if (!file) return own;
-  const bytes = await appendAgreement(new Uint8Array(await own.arrayBuffer()), pdfBytes(file));
-  return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit: own.fit, plans: own.plans, weak: own.weak, used: own.used, own });
+  if (!file) return made;
+  const bytes = await appendAgreement(new Uint8Array(await made.arrayBuffer()), pdfBytes(file));
+  return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit: own.fit, plans: own.plans, weak: own.weak, used: own.used, own, maps: made.maps });
 }
 
 /** The pictures as they are printed: with a ring where the rep wants one. The originals stay as they were. */
@@ -111,7 +115,11 @@ export async function inspectPdf(blob: Blob & FileFacts): Promise<PdfQAResult> {
   const pdfjs = await loadPdfjs();
   const { analyzePdf } = await import("./qa");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return analyzePdf(new Uint8Array(await (blob.own ?? blob).arrayBuffer()), pdfjs as any, { plans: blob.plans, weak: blob.weak });
+  const qa = await analyzePdf(new Uint8Array(await (blob.own ?? blob).arrayBuffer()), pdfjs as any, { plans: blob.plans, weak: blob.weak });
+  if (!blob.maps) return qa;
+  // The map pages stand right behind the proposal's own ones. What they say is read apart from it.
+  const maps = await withPdf(new Uint8Array(await blob.arrayBuffer()), (doc) => Promise.all(Array.from({ length: blob.maps! }, async (_, i) => textOf(await doc.getPage(qa.pageCount + i + 1)))));
+  return { ...qa, maps };
 }
 
 /** Render pages to images for an in-app preview (iOS Safari can't reliably show multi-page PDFs inline). */

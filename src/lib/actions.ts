@@ -6,6 +6,7 @@ import { STARTER_TEMPLATES, applyIntake, applyTemplate } from "./templates";
 import { privateKeys } from "./private";
 import { refuseConflicts } from "./qc";
 import { commercialKey } from "./quote/key";
+import { ownMaps } from "./maps/store";
 import type { IntakeExtraction } from "./commands/parse";
 import type { Proposal, ProposalStatus, Settings } from "./types";
 import { customerPriceMap } from "./engine/pricing";
@@ -31,9 +32,8 @@ export async function createProposal(opts: { template?: string; intake?: IntakeE
 export async function duplicateProposal(id: string): Promise<Proposal> {
   const src = await db().proposals.get(id);
   if (!src) throw new Error("Proposal not found");
-  const copy: Proposal = { ...structuredClone(src), id: uid("pro"), title: `${src.title} (copy)`, status: "draft", approvedSnapshot: null, quote: undefined, sold: null, handoff: null, agreement: null, createdAt: nowISO(), updatedAt: nowISO() };
-  await saveProposal(copy);
-  return copy;
+  const copy: Proposal = { ...ownMaps(structuredClone(src)), id: uid("pro"), title: `${src.title} (copy)`, status: "draft", approvedSnapshot: null, quote: undefined, sold: null, handoff: null, agreement: null, createdAt: nowISO(), updatedAt: nowISO() };
+  return saveProposal(copy);
 }
 
 export async function deleteProposal(id: string) {

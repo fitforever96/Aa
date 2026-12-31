@@ -14,7 +14,7 @@ import { fault, type Fault } from "@/lib/ai/meta";
 import { parseCommand } from "@/lib/commands/parse";
 import { suggestions } from "@/lib/composer/suggest";
 import { composeTurn, TurnError, type ComposeStep, type Resume } from "@/lib/composer/run";
-import { restoreVersion } from "@/lib/db";
+import { db, restoreVersion } from "@/lib/db";
 import { formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
 import type { ProgramPricingResult } from "@/lib/engine/pricing";
 import { uid } from "@/lib/ids";
@@ -132,7 +132,7 @@ export function AskClaude({ proposal: p, pricing, commit, negotiate, chips = tru
 
   const undo = async (turn: ChatTurn) => {
     try {
-      await commit(() => restoreVersion(turn.beforeVersionId!));
+      await commit(() => restoreVersion(turn.beforeVersionId!, db(), { keepMaps: true }));
       setAnswer((a) => (a ? { ...a, undone: true } : a));
       toast("Undone. The proposal is back to how it was before.", "ok");
     } catch (e) {

@@ -2,6 +2,7 @@ import type { Proposal } from "../types";
 import { chargesOf, includedOf } from "./charges";
 import { feesNote, saleExclusions, scopeOf } from "../writer/scope";
 import { termsOf } from "./ledger";
+import { printedMaps, publicMap } from "../maps/read";
 
 /** A short, stable fingerprint (FNV-1a, 64 bits in two halves). Not a security feature. */
 export function hashOf(value: unknown): string {
@@ -44,5 +45,6 @@ export function documentKey(p: Proposal): string {
   const { sections, ...rest } = p.document;
   const site = [p.property.propertyType, p.property.squareFeet, p.property.apartmentCount, p.property.buildingCount];
   const options = p.specialtyItems.filter((s) => s.approved).map((s) => [s.name, s.description, s.basis, s.qualifier]);
-  return hashOf([commercialKey(p), p.title, p.subtitle, p.customer, site, options, p.portfolioSchedules, rest, sections, p.story ? [p.story.hero, p.story.blocks] : null, p.design?.plan ?? null, ...(rest.options.show?.agreement ? [p.agreement?.assetId ?? "none"] : []), p.research.filter((r) => r.status === "accepted")]);
+  const maps = printedMaps(p);
+  return hashOf([commercialKey(p), p.title, p.subtitle, p.customer, site, options, p.portfolioSchedules, rest, sections, p.story ? [p.story.hero, p.story.blocks] : null, p.design?.plan ?? null, ...(rest.options.show?.agreement ? [p.agreement?.assetId ?? "none"] : []), p.research.filter((r) => r.status === "accepted"), ...(maps.length ? [maps.map(publicMap)] : [])]);
 }
