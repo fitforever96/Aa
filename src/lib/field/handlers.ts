@@ -57,8 +57,8 @@ export function fieldHandlers(app: {
   const federal = async ({ territory, days }: ScanAsk, signal: AbortSignal): Promise<Scan> => {
     const area = areaOf(territory);
     if (!area) throw new FieldProblem("Federal bids are listed by state. Enter a state, or a city and its state.");
-    const { notices, warnings } = await bids({ ...area, days }, signal);
-    return { opportunities: leadsFrom(notices), warnings: [...warnings] };
+    const { notices, warnings, from, asOf } = await bids({ ...area, days }, signal);
+    return { opportunities: leadsFrom(notices, Date.now(), from === "copy" ? asOf : ""), warnings: [...warnings] };
   };
 
   return {
@@ -119,7 +119,9 @@ export function areaOf(territory: string): { state: string; city?: string } | nu
 
 const DAY = 86_400_000;
 /** Only what the Bid desk itself calls open becomes a lead. The scores are the kit's: a deadline that is near counts more. */
-export function leadsFrom(notices: Notice[], now = Date.now()): Lead[] {
+export function leadsFrom(notices: Notice[], now = Date.now(), copied = ""): Lead[] {
+  // A notice out of the daily copy says so wherever it is shown.
+  const from = copied ? `SAM.gov copy of ${new Date(`${copied}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "SAM.gov";
   return notices
     .filter((n) => n.open && n.city && n.deadline)
     .map((n): Lead => ({
@@ -137,7 +139,7 @@ export function leadsFrom(notices: Notice[], now = Date.now()): Lead[] {
       value: 35,
       timing: Math.max(45, 100 - Math.max(0, Math.round((Date.parse(n.deadline) - now) / DAY) - 7)),
       fit: 95,
-      sources: [{ title: n.number ? `SAM.gov · ${n.number}` : "SAM.gov", url: n.url, date: n.posted.slice(0, 10) }],
+      sources: [{ title: n.number ? `${from} · ${n.number}` : from, url: n.url, date: n.posted.slice(0, 10) }],
     }))
     .sort((a, b) => a.deadline!.localeCompare(b.deadline!));
 }

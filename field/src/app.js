@@ -182,7 +182,8 @@
  });
  document.addEventListener('input',e=>{if(e.target.id==='filter')radar.type(e.target.value);else site.input(e)});
  document.addEventListener('change',e=>{site.change(e)});
- document.addEventListener('focusin',e=>{if(w.view==='site'&&(e.target.id==='address'||!e.target.closest?.('#addressForm')))setTimeout(()=>site.hits())});
+ document.addEventListener('focusin',e=>{if(w.view==='site'&&(e.target.id==='address'||!e.target.closest?.('#addressForm')))setTimeout(()=>site.hits(e.target.id!=='address'))});
+ document.addEventListener('pointerdown',e=>{if(w.view==='site'&&!e.target.closest?.('#addressForm'))site.hits(true)});
  document.addEventListener('submit',e=>{
   if(!['filters','setup','addressForm'].includes(e.target.id))return;
   e.preventDefault();

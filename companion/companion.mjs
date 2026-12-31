@@ -677,13 +677,16 @@ function cityContract(r){
   extended:/\bextension\b|\bextend(?:s|ed|ing)?\b/i.test(scope),paper,source:{title:'City of Detroit · Contract '+number,url}};
 }
 
-/** Contracts that end after `from`. `read` is the one request path of renewals.mjs. */
-async function detroit(read,from){
+/** The city's rows for contracts that end after `from`, as the city writes them. `read` is the one request path of the caller. */
+async function cityRows(read,from){
  const names=words.map(w=>"UPPER(description) LIKE '%"+w+"%' OR UPPER(supplier) LIKE '%"+w+"%'").join(' OR ');
  const d=await read(DETROIT+'?'+new URLSearchParams({where:"po_type='CONTRACT' AND end_date >= DATE '"+from+"' AND ("+names+')',outFields:fields,orderByFields:'end_date ASC',resultRecordCount:'200',returnGeometry:'false',f:'json'}));
  if(d?.error||!Array.isArray(d?.features))throw Error('Unexpected answer');
- return d.features.map(f=>cityContract(f?.attributes)).filter(Boolean);
+ return d.features.map(f=>f?.attributes).filter(Boolean);
 }
+const detroit=async(read,from)=>(await cityRows(read,from)).map(cityContract).filter(Boolean);
+/** The same from the copy that comes with the app, for a day on which the city's list is slow. Each row says its day. */
+const detroitCopy=(copy,from)=>copy.rows.map(cityContract).filter(c=>c&&c.end>=from).map(c=>({...c,asOf:copy.date,source:{...c.source,date:copy.date}}));
 
 /** One row of the state department's table. It names neither the amount nor the place. */
 function stateContract(r,copy){
@@ -692,7 +695,7 @@ function stateContract(r,copy){
  return {id:'michigan-'+number,level:'state',number,agency:'Michigan Department of Military and Veterans Affairs',branch:'Michigan Department of Military and Veterans Affairs',office:'',incumbent,scope,start:r.start||'',end,
   city:'',state:'MI',zip:'',named:true,mixed:false,match:'words',...(r.document?{paper:{title:'The contract (PDF)',url:r.document}}:{}),source:{title:copy.source.title+' · '+number,url:copy.source.url,date:copy.date}};
 }
-return {DETROIT,cityContract,detroit,stateContract};
+return {DETROIT,cityContract,cityRows,detroit,detroitCopy,stateContract};
 })();
 
 // ───────── field/renewals.mjs ─────────
@@ -703,7 +706,7 @@ const renewals$=(()=>{
    the number of offers are only on the award itself, so just the contracts that end first are opened.
    An end date is a day to look into. It never proves that the work will be bid again. */
 const {IntelError}=error$;
-const {detroit,stateContract}=local_contracts$;
+const {detroit,stateContract,detroitCopy}=local_contracts$;
 
 const api='https://api.usaspending.gov/api/v2/';
 const page='https://www.usaspending.gov/award/';
@@ -803,7 +806,7 @@ function told(c,all,today){
  else if(c.named&&c.mixed)notes.push('Pest control is one part of a larger package. The contractor may buy it from somebody else.');
  return known({id:c.id,level:c.level,number:c.number,agency:c.agency,branch:c.branch===c.agency?'':c.branch,office:c.office,site:c.site,incumbent:c.incumbent,scope:c.scope,start:c.start,end:c.end,endWithOptions:c.endWithOptions,
   amount:c.amount,amountWithOptions:c.amountWithOptions,city:c.city,state:c.state,zip:c.zip,county:c.county,setAside:c.setAside,competed:c.competed,offers:c.offers,solicitation:c.solicitation,parent:c.parent,kind:c.kind,changed:c.changed,status:c.status,
-  match:c.match,complete:c.level!=='federal'||c.office!==undefined,successor:next,notes,document:c.paper,
+  asOf:c.asOf,match:c.match,complete:c.level!=='federal'||c.office!==undefined,successor:next,notes,document:c.paper,
   source:c.source??{title:'USAspending.gov · Contract '+c.number,url:page+c.id+'/',...(c.changed?{date:c.changed}:{})}});
 }
 
@@ -821,8 +824,8 @@ async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),
  const own=q.state==='MI'&&!q.city&&state?.rows?state.rows.map(r=>stateContract(r,state)).filter(Boolean):[];
  const warnings=new Set([(local?'Federal contracts and those of the City of Detroit'+(own.length?' and of Michigan’s military and veterans department':'')+'.':'Federal contracts only.')+' An end date is a day to look into. It doesn’t prove that the work will be bid again.']);
  if(own.length)warnings.add('The department’s contracts are from a copy of '+state.date+'. The others were read just now.');
- async function read(url,body){
-  const timer=AbortSignal.timeout(20000);
+ async function read(url,body,ms=20000){
+  const timer=AbortSignal.timeout(ms);
   const r=await fetchImpl(url,{method:body?'POST':'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([timer,signal]):timer,...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});
   if(!r.ok)throw Error('USAspending.gov '+r.status);
   return r.json();
@@ -840,12 +843,23 @@ async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),
   warnings.add('This state has more contracts than one search reads. Some that end soon may be missing.');
   return rows;
  }
- const [answers,[city]]=await Promise.all([Promise.allSettled(lists.map(([,filter])=>list(filter))),Promise.allSettled([local?detroit(read,past):[]])]);
+ // The city's list takes from one second to twenty. Is it silent, the copy speaks for it. Without a copy it's asked once more.
+ let copied='';
+ async function theCity(){
+  const own=!!state?.city?.rows?.length;
+  try{return await detroit(url=>read(url,undefined,own?8000:20000),past)}catch{
+   signal?.throwIfAborted();
+   if(!own)return detroit(url=>read(url,undefined,30000),past);
+   copied=state.city.date;return detroitCopy(state.city,past);
+  }
+ }
+ const [answers,[city]]=await Promise.all([Promise.allSettled(lists.map(([,filter])=>list(filter))),Promise.allSettled([local?theCity():[]])]);
  signal?.throwIfAborted();
  const failed=answers.flatMap((a,i)=>a.status==='rejected'?[lists[i][0]]:[]),silent=failed.length===lists.length;
  if(silent&&(!local||city.status==='rejected'))throw new IntelError(502,'USAspending.gov isn’t answering right now. Nothing was found or ruled out. Try again later.');
  if(silent)warnings.add('USAspending.gov didn’t answer, so no federal contract is shown. Search again to complete the list.');
  else if(failed.length)warnings.add('The search '+failed.join(' and ')+' didn’t answer, so federal contracts may be missing. Search again to complete the list.');
+ if(copied)warnings.add('Detroit’s contract list didn’t answer just now. The city’s contracts are from a copy of '+copied+'. Check them in the city’s portal.');
  if(city.status==='rejected')warnings.add('Detroit’s contract list didn’t answer, so the city’s own contracts are missing. Search again to complete the list.');
  const all=new Map([...(city.value??[]),...own].map(c=>[c.id,c]));
  for(const a of answers)if(a.status==='fulfilled')for(const r of a.value){const c=listed(r,q.state);if(c&&!all.has(c.id))all.set(c.id,c)}

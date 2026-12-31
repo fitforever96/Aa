@@ -4,7 +4,7 @@ window.Site=w=>{
  'use strict';
  const {esc,tidy,ic,btn,ico,fmt,sourceList,fieldI,state:sign,radar:dish}=V,{titles,stamp,today,group,assemble}=Domain;
  const $=q=>document.querySelector(q),NAME='Autonomous Site Intelligence';
- const s={focus:null,lead:null,tab:'facts',mode:'orbit',notes:[],query:'',when:'',scroll:0,choices:[],look:{type:'',found:null,error:'',busy:false}};
+ const s={focus:null,lead:null,tab:'facts',mode:'orbit',notes:[],query:'',when:'',scroll:0,choices:[],look:{type:'',found:null,error:'',busy:false,open:false}};
  const cache=new Map();let stage=null,job=null,doing=null,asking=null;
 
  // ───────── Which business is meant ─────────
@@ -314,14 +314,16 @@ window.Site=w=>{
  }
  const typed=()=>w.view==='site'?$('#address')?.value||'':$('#filter')?.value||'';
  function again(){if(w.view==='site')hits();else{const el=$('#further');if(el)el.innerHTML=offers(typed(),{leads:false,places:w.radar.state.tab!=='reports'&&!w.radar.state.layer})}}
+ /** Open while the rep is in the search field, and while the agencies are asked from it: the button they tapped is redrawn, so the focus is gone. */
  function hits(away=false){
-  const el=$('#hits'),field=$('#address');if(!el)return;const text=field.value.trim(),open=!away&&document.activeElement&&$('#addressForm').contains(document.activeElement)&&text.length>1&&!(s.focus&&text===s.focus.address);
+  if(away)s.look.open=false;
+  const el=$('#hits'),field=$('#address');if(!el)return;const text=field.value.trim(),open=!away&&(s.look.open||document.activeElement&&$('#addressForm').contains(document.activeElement))&&text.length>1&&!(s.focus&&text===s.focus.address);
   el.hidden=!open;field.setAttribute('aria-expanded',!!open);el.innerHTML=open?offers(text):'';
  }
  let looking=null;
  async function lookAgency(text){
   looking?.abort();const mine=looking=new AbortController(),type=s.look.type,name=Find.read(text).address?text.split(',')[0]:text;
-  Object.assign(s.look,{busy:true,error:'',found:null});again();
+  Object.assign(s.look,{busy:true,error:'',found:null,open:w.view==='site'});again();
   const state=/\b([A-Z]{2})\s*(?:\d{5})?$/.exec(w.radar.state.area.toUpperCase())?.[1]||'MI';
   const ways={food:{action:'food',input:{query:name,days:365,signal:'sanitation'}},nursing:{action:'health',input:{kind:'nursing',state,name}},hospital:{action:'health',input:{kind:'hospital',state,name}}},order=ways[type]?[type]:Find.read(text).address?['food']:['food','nursing','hospital'];
   const list=[],problems=[];let at='';
