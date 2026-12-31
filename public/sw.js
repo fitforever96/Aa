@@ -26,7 +26,8 @@ self.addEventListener("install", (e) => {
     caches
       .open(VERSION)
       .then((c) => Promise.all([...[...fresh, ...fixed].map((u) => c.add(u).catch(() => null)), ...FIELD_LATER.map((f) => keep(c, BASE + f))]))
-      .then(() => self.skipWaiting()),
+      // Beside a version in use this one waits until the page says that nothing is going on (src/lib/shell/version.ts).
+      .then(() => (self.registration.active ? undefined : self.skipWaiting())),
   );
 });
 
@@ -130,6 +131,7 @@ self.addEventListener("fetch", (e) => {
 
 // The page sends the same-origin assets it already loaded (before this worker controlled it) so they work offline.
 self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "take-over") return void self.skipWaiting();
   if (!e.data || e.data.type !== "cache-urls" || !Array.isArray(e.data.urls)) return;
   const urls = e.data.urls.filter((u) => {
     try {

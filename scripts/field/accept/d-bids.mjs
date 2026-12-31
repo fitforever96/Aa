@@ -187,7 +187,7 @@ export default async function run(t, { engine, profile }) {
   const v3 = await visit(profile, { size, answers: { "city-contracts": FAILS, contracts: () => ({ results: [], page_metadata: { hasNext: false } }) } });
   t.watch(v3.page);
   w = await field(v3, "field");
-  await until(() => w.text(".fdCells"), (x) => /contracts? ends?|contract/.test(x), 20_000);
+  await until(() => w.text(".fdCells"), (x) => /\d+ contracts? ends? in/.test(x), 30_000);
   await sleep(600);
   const half = `${await w.text(".fdUrgent")} ${await w.text(".fdCells")}`;
   await t.ok("When the city's contract list doesn't answer, the desk gives no all-clear", !/no contract is about to run out/i.test(half) || /didn.t answer|missing/i.test(half), half);

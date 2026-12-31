@@ -753,6 +753,20 @@ const reserved=v=>{
  return s.charAt(0)+s.slice(1).toLowerCase();
 };
 
+/** How a contract was bid, in plain words. SAP stands for the short procedure the government uses for smaller purchases. */
+const bidding=v=>{
+ const s=text(v,120);
+ if(!s)return '';
+ if(/^NOT AVAILABLE FOR COMPETITION/i.test(s))return 'Not open to competition';
+ if(/^(?:NOT COMPETED|NON-COMPETITIVE)/i.test(s))return 'Without competition';
+ if(/AFTER EXCLUSION OF SOURCES/i.test(s))return 'Competition among the businesses it was reserved for';
+ if(/^FULL AND OPEN COMPETITION/i.test(s))return 'Open competition';
+ if(/^COMPETED UNDER SAP/i.test(s))return 'Competition, by the short procedure for smaller purchases';
+ if(/^FOLLOW.ON TO COMPETED/i.test(s))return 'Follow-on to a contract that was won in competition';
+ if(/^COMPETITIVE DELIVERY ORDER/i.test(s))return 'Competition among the holders of a larger contract';
+ return s.charAt(0)+s.slice(1).toLowerCase();
+};
+
 function query(input){
  const {state,city='',within}=input&&typeof input==='object'&&!Array.isArray(input)?input:{};
  if(!input||Object.keys(input).some(k=>!['state','city','within'].includes(k))||typeof state!=='string'||!STATES.has(state.trim().toUpperCase())||!WITHIN.includes(within)||
@@ -783,7 +797,7 @@ function detailed(c,d){
  return {...c,end,start:asDay(p.start_date)||c.start,agency:text(d.awarding_agency?.toptier_agency?.name,160)||c.agency,branch:text(d.awarding_agency?.subtier_agency?.name,160)||c.branch,
   office:officeOf(d.awarding_agency?.office_agency_name),site:officeOf(d.funding_agency?.office_agency_name),incumbent:text(d.recipient?.recipient_name,160)||c.incumbent,
   scope:scopeOf(d.description)||c.scope,amount,...(total&&(!amount||total>amount)?{amountWithOptions:total}:{}),...(options>end?{endWithOptions:options}:{}),
-  setAside:reserved(x.type_set_aside_description),competed:text(x.extent_competed_description,120),offers,solicitation:text(x.solicitation_identifier,60),
+  setAside:reserved(x.type_set_aside_description),competed:bidding(x.extent_competed_description),offers,solicitation:text(x.solicitation_identifier,60),
   parent:text(d.parent_award?.piid,60),kind:text(d.type_description,60),changed:asDay(p.last_modified_date),
   city:text(place.city_name,90)||c.city,zip:/^\d{5}$/.test(place.zip5)?place.zip5:c.zip};
 }
@@ -1047,7 +1061,8 @@ async function property(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}
  signal?.throwIfAborted();
  // Sent as a form: a list of parcels is longer than an address may be.
  const read=async(url,fields)=>{
-  const timer=AbortSignal.timeout(20000);
+  // The city's parcel table takes a second on a good day and close to a minute on a bad one.
+  const timer=AbortSignal.timeout(url===PARCELS?80000:20000);
   const r=await fetchImpl(url,{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([timer,signal]):timer,headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...fields,returnGeometry:'false',f:'json'}).toString()});
   const d=r.ok?await r.json():null;
   if(!Array.isArray(d?.features))throw Error('Unexpected answer');

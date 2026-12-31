@@ -175,10 +175,12 @@ describe("What leaves the device", () => {
 
   it("each search is bounded, and nothing is kept at OpenAI", async () => {
     // Two signals need fewer searches than eight.
-    for (const [kind, most] of [["scan", 5], ["brief", 6], ["documents", 5]] as const) {
+    for (const [kind, most] of [["scan", 5], ["brief", 5], ["documents", 5]] as const) {
+      // Claude keeps one search of a brief for the second look, on the business's own website.
+      const wide = kind === "brief" ? 4 : most;
       answers("claude", ...all("claude", kind));
       await RUNS[kind].go({ settings: using("claude") });
-      expect(JSON.parse(sent[0].body)).toMatchObject({ tools: [{ type: "web_search_20250305", max_uses: most }], system: [{ text: expect.stringContaining(`at most ${most} searches`), cache_control: { type: "ephemeral" } }] });
+      expect(JSON.parse(sent[0].body)).toMatchObject({ tools: [{ type: "web_search_20250305", max_uses: wide }], system: [{ text: expect.stringContaining(`at most ${wide} searches`), cache_control: { type: "ephemeral" } }] });
       answers("openai", ...all("openai", kind));
       await RUNS[kind].go({ settings: using("openai") });
       expect(JSON.parse(sent[0].body)).toMatchObject({ store: false, max_tool_calls: 2 * most, tools: [{ type: "web_search" }], include: ["web_search_call.action.sources", "web_search_call.results"], instructions: expect.stringContaining(`at most ${most} searches`) });
@@ -338,6 +340,19 @@ describe("One tap, one request", () => {
     expect((await failure(siteBrief({ address: ADDRESS }, { settings: using("claude"), signal: AbortSignal.abort() }))).fault.kind).toBe("cancelled");
     await waits(20);
     expect(sent).toEqual([]);
+  });
+
+  it("an answer nobody expected is a sentence for the rep, not a line of code", async () => {
+    // Claude lists a page that is nothing, OpenAI ends without an output.
+    const odd = { claude: (await searched.claude({ findings: PAGES }).text()).replace('"content":[{"type":"web_search_result"', '"content":[null,{"type":"web_search_result"').replace('"content":[{"url"', '"content":[null,{"url"'), openai: `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { status: "completed", output: null } })}\n\n` };
+    expect(odd.claude).toContain("[null,");
+    for (const ai of NAMES) {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers(ai, () => new Response(odd[ai], { headers: { "content-type": "text/event-stream" } }));
+      const e = await findDocuments({ topic: "surveys", where: "Toledo, OH", query: "sanitation" }, { settings: using(ai) }).then(() => null, (x) => x as Error);
+      expect(e?.message, ai).toMatch(/^The answer from (Claude|OpenAI) couldn’t be read\. Retry\./);
+      expect(e?.message).not.toMatch(/undefined|null|properties|is not/);
+    }
   });
 
   it("OpenAI is asked without the pages' own words when an account doesn't take that option", async () => {

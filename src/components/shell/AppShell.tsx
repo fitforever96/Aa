@@ -24,6 +24,8 @@ import type { DesktopSurface } from "../desktop/eligibility";
 import { useFolded, useFrameState } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
 import { openQuestion } from "@/lib/quote/understood";
+import { keepVersion, openNewVersion } from "@/lib/shell/version";
+import { Spinner } from "@/components/ui";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
@@ -143,17 +145,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production" && !PREVIEW) {
-      navigator.serviceWorker
-        .register(withBase("/sw.js"), { scope: withBase("/") })
-        .then(() => navigator.serviceWorker.ready)
-        .then((reg) => {
-          // Hand already-loaded scripts, styles and fonts to the worker so the app opens offline.
-          const urls = [window.location.href, ...performance.getEntriesByType("resource").map((e) => e.name)];
-          reg.active?.postMessage({ type: "cache-urls", urls });
-        })
-        .catch(() => {});
-    }
+    if (process.env.NODE_ENV === "production" && !PREVIEW) void keepVersion().catch(() => {});
   }, []);
 
   return (
@@ -229,6 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 /** Tells you when a newer version has been published, so fixes reach the phone without guesswork. */
 function UpdateBanner() {
   const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (BUILD_ID === "dev") return;
     const check = () =>
@@ -249,9 +242,16 @@ function UpdateBanner() {
   return (
     <div className="pt-safe pointer-events-none fixed inset-x-0 top-0 z-[80] flex justify-center px-4">
       <div className="hud-toast pointer-events-auto relative mt-2 flex items-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-surface/95 py-2 pl-4 pr-2 shadow-2xl backdrop-blur-xl before:bg-ok">
-        <span className="text-[13px] font-medium">A new version is ready</span>
-        <button className="btn-primary btn-sm" onClick={() => location.reload()}>
-          Update
+        <span className="text-[13px] font-medium" aria-live="polite">{busy ? "Getting the new version" : "A new version is ready"}</span>
+        <button
+          className="btn-primary btn-sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void openNewVersion();
+          }}
+        >
+          {busy ? <Spinner size={14} /> : "Update"}
         </button>
       </div>
     </div>

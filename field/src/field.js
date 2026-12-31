@@ -646,7 +646,7 @@ window.FieldDesk = (() => {
   function ask(id, action, input_, { quiet = false, text }) {
     if (jobs.has(id)) return jobs.get(id).promise;
     const controller = new AbortController(), job = { controller, text, quiet, late: false, since: Date.now() };
-    const timer = setTimeout(() => { job.late = true; controller.abort(); }, action === 'discover' ? 300000 : 60000);
+    const timer = setTimeout(() => { job.late = true; controller.abort(); }, action === 'discover' ? 300000 : action === 'property' ? 110000 : 60000);
     const once = () => IntelBridge.request('field', { action, input: input_ }, controller.signal, say => { job.text = String(say).slice(0, 160); status(); });
     const work = async () => {
       await turn();

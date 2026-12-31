@@ -102,8 +102,9 @@ describe("The app keeps the kit's rules", () => {
       for (const ai of NAMES) {
         const mine = (await brief(ai, findings, draft)).site;
         expect(facts(mine), AIS[ai].name).toEqual(facts(theirs));
-        // The app may add the business's own website, and what its pages give without an address, as the organization's.
-        for (const x of extra(mine, theirs)) expect(x[0] === "website" || x[2] === "organization", x.join()).toBe(true);
+        // The app may add the business's own website, what its pages give without an address, as the organization's, and
+        // the one number they show beside this address, when the AI took the number of another branch.
+        for (const x of extra(mine, theirs)) expect(x[0] === "website" || x[2] === "organization" || x[1] === "(313) 555-0102", x.join()).toBe(true);
         // A size the AI calls a building counts for what the page's own words say it is. The kit leaves it out.
         expect(mine.areas).toEqual(expect.arrayContaining(theirs.areas));
         for (const a of mine.areas.filter((x) => !theirs.areas.some((y) => y.kind === x.kind && y.sqft === x.sqft))) expect(name).toContain(a.kind);

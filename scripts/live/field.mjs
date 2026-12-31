@@ -95,6 +95,8 @@ async function open(url) {
   return pages.get(url);
 }
 const host = (url) => new URL(url).hostname.replace(/^www\./, "");
+/** Every size a page gives, also "1.8 million" and "84 thousand". */
+const sizes = (t) => new Set([...t.toLowerCase().replace(/(?<=\d),(?=\d)/g, "").matchAll(/(\d+(?:\.\d+)?)[\s-]*(million|thousand)?/g)].map((m) => Math.round(m[1] * ({ million: 1e6, thousand: 1e3 }[m[2]] ?? 1))));
 const plain = (t) => t.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\d]+/gu, " ");
 
 /** Links that lead nowhere. One in five may: an index is always a little behind the web. */
@@ -133,7 +135,7 @@ function cents(calls, ai) {
 }
 /** Only the made-up proposal has these words. Amounts and numbers alone can stand on any page. */
 const private_ = /Meridian Works|Robin Example|Gate code|last vendor|\$390\b/i;
-/** One tap is one search and at most one step more, with the public words and nothing of the proposal, and progress from the real search. */
+/** One tap is one search and a step to sort it, for an address also a second look on the business's own website, with the public words and nothing of the proposal, and progress from the real search. */
 function apart(h, x, asked, most) {
   const raw = x.calls.map((c) => c.raw ?? "").join("\n");
   const never = raw.match(private_)?.[0];
@@ -162,7 +164,11 @@ const keep = (h, name, data) => writeFileSync(join(h.OUT, `${name}.result.json`)
  * numbers and mailboxes are blacked out: files of a public repository are public.
  */
 function record(h, name, calls) {
-  const people = [...new Set(calls.flatMap((c) => [...(c.answer ?? "").matchAll(/"name":\s*"([^"]{4,80})",\s*"role"/g)].map((m) => m[1])))].flatMap((n) => [n, n.split(" ").at(-1)]).filter((n) => n.length > 3);
+  // A name is what the AI sorted as one, and whatever two or three capital words stand beside a job.
+  const WORD = "[A-Z][\\w’'-]+", NAME = `${WORD} (?:[A-Z]\\. )?${WORD}`, JOB = "(?:[A-Za-z&]+ ){0,4}(?:[Mm]anager|[Dd]irector|[Aa]dministrator|[Cc]ounsel|[Pp]resident|[Oo]fficer|[Pp]rincipal|[Oo]wner|[Cc]hef|[Cc]hair)";
+  const texts = calls.flatMap((c) => [c.answer ?? "", ...(c.body ?? "").split("\n").filter((l) => /cited_text|"snippet"|"title"/.test(l))]);
+  const beside = [new RegExp(`(${NAME})(?=\\W{1,8}(?:is |as |the |our |new )*${JOB}\\b)`, "g"), new RegExp(`${JOB}\\W{1,6}(${NAME})`, "g"), /"name":\s*"([^"]{4,80})",\s*"role"/g, /[Aa]ppoints? ([A-Z][\w’'-]+ [A-Z][\w’'-]+)/g];
+  const people = [...new Set(texts.flatMap((t) => beside.flatMap((r) => [...t.matchAll(r)].map((m) => m[1]))))].filter((n) => !/\b(?:Center|Convention|Street|Operations|Services|Facilities|Department|Authority|County|Columbus|Global|General|Capital|Projects?)\b/.test(n)).flatMap((n) => [n, n.split(" ").at(-1)]).filter((n) => n.length > 3);
   const black = (t) => people.reduce((x, n) => x.split(n).join("[name]"), String(t)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[mailbox]").replace(/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/g, (m) => `[phone ending in ${m.slice(-2)}]`);
   const events = (c) => (c.body ?? "").split("\n").filter((l) => l.startsWith("data: ")).flatMap((l) => { try { return [JSON.parse(l.slice(6))]; } catch { return []; } });
   const of = (c) => {
@@ -173,7 +179,7 @@ function record(h, name, calls) {
       task: c.task,
       answer: black(c.answer ?? ""),
       ...(cited.length ? { cited } : {}),
-      ...(calls_.length ? { opened: calls_.flatMap((o) => (o.action.type === "search" ? [] : [o.action.url])), results: calls_.flatMap((o) => (o.results ?? []).map((r) => ({ page: r.url, words: black(r.snippet ?? "").slice(0, 400) }))).slice(0, 40), cites: done.flatMap((o) => (o.content ?? []).flatMap((p) => (p.annotations ?? []).map((a) => ({ page: a.url, title: a.title })))) } : {}),
+      ...(calls_.length ? { opened: calls_.flatMap((o) => (!o.action || o.action.type === "search" ? [] : [o.action.url])), results: calls_.flatMap((o) => (o.results ?? []).map((r) => ({ page: r.url, words: black(r.snippet ?? "").slice(0, 1500) }))).slice(0, 40), cites: done.flatMap((o) => (o.content ?? []).flatMap((p) => (p.annotations ?? []).map((a) => ({ page: a.url, title: a.title })))) } : {}),
     };
   };
   writeFileSync(join(h.OUT, `${name}.evidence.json`), JSON.stringify(calls.map(of), null, 1));
@@ -261,7 +267,7 @@ export const FIELD = {
     record(h, name, x.calls);
     await sleep(1500);
     await h.shot(s, `${name}-site`, false);
-    if (x.error) return [...out, h.pass("brief", `${h.ai} researched the address`, false, x.error), ...apart(h, x, [], 4)];
+    if (x.error) return [...out, h.pass("brief", `${h.ai} researched the address`, false, x.error), ...apart(h, x, [], 5)];
     const { site, warnings } = x.result, said = warnings.join(" ");
     // Names of people and ways to reach them stay out of files that everybody can open.
     keep(h, name, { ...site, contacts: site.contacts.map((c) => ({ ...c, value: c.kind === "website" ? c.value : "[kept out of the report]" })), decisionMakers: site.decisionMakers.map((p) => ({ ...p, name: "[kept out of the report]" })), toCheck: site.toCheck.map(({ what, source, value }) => ({ what, page: source.url, shown: !!value })), warnings: warnings.filter((w) => !site.toCheck.some((c) => c.text === w)), steps: x.steps });
@@ -286,14 +292,14 @@ export const FIELD = {
       ["the address", (site.sources ?? []).map((x) => x.url), (t) => [street[0], street.at(-2) ?? street[0]].every((w) => plain(t).split(" ").includes(w))],
       ...site.contacts.filter((c) => c.kind !== "website").map((c) => [`a ${c.kind}`, c.sources.map((x) => x.url), (t) => (c.kind === "phone" ? digits(t).includes(digits(c.value)) : t.toLowerCase().includes(c.value))]),
       ...site.decisionMakers.map((p) => ["a person", p.sources.map((x) => x.url), (t) => plain(t).includes(plain(p.name.split(" ").at(-1)))]),
-      ...site.areas.map((a) => [`${a.sqft} square feet`, a.sources.map((x) => x.url), (t) => t.replace(/(?<=\d),(?=\d)/g, "").includes(String(a.sqft))]),
+      ...site.areas.map((a) => [`${a.sqft} square feet`, a.sources.map((x) => x.url), (t) => sizes(t).has(a.sqft)]),
     ])));
     await at(page, AT.tab("contacts")).click();
     await sleep(600);
     await h.shot(s, `${name}-contacts`, false);
     const shown = await flat(at(page, AT.contacts)), phone = site.contacts.find((c) => c.kind === "phone");
     out.push(h.pass("shown", "The contacts are on the screen, with their page", phone ? shown.includes(phone.value) : /No published|contact/i.test(shown), phone ? "the phone number is shown" : "no phone number was published"));
-    out.push(...apart(h, x, [turn.address], 4), await names(s, h));
+    out.push(...apart(h, x, [turn.address], 5), await names(s, h));
     return out;
   },
 
