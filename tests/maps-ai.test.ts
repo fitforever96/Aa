@@ -199,6 +199,12 @@ describe.each(["claude", "openai"] as const)("Asked with %s", (ai) => {
     expect(sent).toHaveLength(1);
   });
 
+  it("an assumption that is long or empty costs nobody the drawing", async () => {
+    const long = "The wall on the left is cut off by the edge of the picture. ".repeat(6).trim();
+    answers(ai, { map: { ...drawn, assumptions: ["", long, "  "] } });
+    expect(((await ask(ai, { text: "A hall" })) as { map: { assumptions: string[] } }).map.assumptions).toEqual(["Drawn from your description. Check sizes and positions on site.", long]);
+  });
+
   it("pulls in a wall that reaches a little over the edge, moves nothing else, and refuses more than that", async () => {
     const wall = (over: object) => ({ kind: "wall", label: "", x: 16, y: 0.3, w: 31.4, d: 0.4, angle: 0, ...over });
     const drawing = async (...objects: object[]) => {
