@@ -26,14 +26,14 @@ export function editor(page) {
     /** What is on the plan, from the list under Type changes. Opens it and closes it again. */
     async drawing({ keys = false } = {}) {
       if (await e.dialog.isVisible().catch(() => false)) throw new Error(`a question is open: ${await e.title()}`);
+      const line = flat(await f.locator("#status").innerText());
       if (keys) await page.keyboard.press("e");
       else await e.act("textEdit").click();
       await f.locator("#directions").waitFor();
       const list = await f.locator("dialog[open] .ids p").allTextContents();
-      const head = flat(await f.locator("dialog[open] .mbody > p").first().textContent());
       await page.keyboard.press("Escape");
       await e.dialog.waitFor({ state: "hidden" });
-      return read(list, head);
+      return read(list, line);
     },
     /** Typed changes, previewed and applied. */
     async type(lines, { apply = true } = {}) {
@@ -52,22 +52,34 @@ export function editor(page) {
       await e.act("draftLocal").click();
       await e.dialog.waitFor({ state: "hidden" });
     },
+    /** The proposal Done has chosen, as it is written there. */
+    chosen: async () => flat(await f.locator(".pick:has(input:checked)").innerText({ timeout: 2000 }).catch(() => "")),
+    note: async () => flat(await f.locator("#destnote").textContent({ timeout: 2000 }).catch(() => "")),
+    choose: (name) => f.locator(".pick", { hasText: name }).first().click(),
     /** Done, into the proposal that is offered first or the one with this name. */
-    async attach(name, { verified = false } = {}) {
+    async attach(name) {
       await e.act("done").click();
-      const to = f.locator("#destination");
-      await to.waitFor();
-      if (name) await to.selectOption({ label: await to.locator("option", { hasText: name }).first().textContent() });
-      if (verified) await f.locator("#verified").check();
+      await f.locator("#destination").waitFor();
+      if (name) await e.choose(name);
       await e.act("attach").click();
+    },
+    /** The question about a drawing that was left. Answers it with yes and tells what it said, or tells nothing when it didn't come. */
+    async resume(ms = 4000) {
+      const yes = e.act("goOn");
+      await yes.waitFor({ timeout: ms }).catch(() => {});
+      if (!(await yes.isVisible().catch(() => false))) return "";
+      const said = flat(await e.dialog.innerText());
+      await yes.click();
+      await e.dialog.waitFor({ state: "hidden" });
+      return said;
     },
   };
   return e;
 }
 
 /** "Device 1 · Monitor · 5, 3" and "Shape 1 · wall · 30, 1". */
-function read(list, head) {
-  const out = { size: (/([\d.]+) × ([\d.]+) ft/.exec(head) ?? []).slice(1).map(Number), pins: [], shapes: [] };
+function read(list, line) {
+  const out = { size: (/^([\d.]+) × ([\d.]+) ft/.exec(line) ?? []).slice(1).map(Number), pins: [], shapes: [] };
   for (const line of list.map(flat)) {
     const [, what, name, x, y] = /^(Device|Shape) \d+ · (.*) · ([\d.]+), ([\d.]+)$/.exec(line) ?? [];
     if (!what) throw new Error(`the list has a line of another form: ${line}`);
