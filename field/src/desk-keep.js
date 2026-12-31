@@ -105,11 +105,13 @@ window.DeskKeep = (() => {
   /* ---------- watchlist ---------- */
   const keyOf = item => item.key;
   const watched = key => get('watch').items.find(x => x.key === key);
+  /** Everything the desk shows of a notice or a contract. A saved one has to look and advise like the one in the list. */
+  const KEPT = ['id', 'number', 'agency', 'office', 'branch', 'site', 'level', 'title', 'incumbent', 'scope', 'status', 'open', 'stage', 'posted', 'deadline', 'setAside', 'address', 'city', 'state', 'zip', 'sites', 'start', 'end', 'endWithOptions', 'amount', 'amountWithOptions', 'offers', 'competed', 'solicitation', 'notes', 'successor', 'document', 'match', 'facts', 'versions', 'actions', 'award', 'text', 'copy', 'url', 'source', 'nextStep'];
   /** Marks that lie before the day it was saved don't ask for anything. */
   function add(item, now) {
     const was = watched(item.key);if (was) return was;
     const B_ = B(), today = B_.dayIn(now, B_.homeZone()), r = item.r, end = item.type === 'contract' ? r.end : '';
-    const x = { id: item.key, key: item.key, type: item.type, record: pick(r, ['id', 'number', 'agency', 'office', 'title', 'incumbent', 'scope', 'status', 'open', 'stage', 'posted', 'deadline', 'setAside', 'address', 'city', 'state', 'zip', 'sites', 'start', 'end', 'endWithOptions', 'amount', 'offers', 'url', 'source', 'nextStep']), added: new Date(now).toISOString(), checked: item.checkedAt || new Date(now).toISOString(), marks: [...B_.MARKS], done: end ? B_.MARKS.filter(d => B_.addDays(end, -d) < today) : [], review: {}, papers: [], call: '', why: [], note: '' };
+    const x = { id: item.key, key: item.key, type: item.type, record: pick(r, KEPT), added: new Date(now).toISOString(), checked: item.checkedAt || new Date(now).toISOString(), marks: [...B_.MARKS], done: end ? B_.MARKS.filter(d => B_.addDays(end, -d) < today) : [], review: {}, papers: [], call: '', why: [], note: '' };
     get('watch').items.push(x);
     return x;
   }
@@ -122,7 +124,8 @@ window.DeskKeep = (() => {
       const hit = items.find(i => i.type === x.type && (i.key === x.key || B().same(x.record, i.r)));
       if (!hit) continue;
       const diff = B().compare(x.record, hit.r);
-      if (diff.length) { x.before = { ...x.record, at: x.checked }; x.changed = checkedAt; x.record = { ...x.record, ...pick(hit.r, Object.keys(hit.r)) }; if (hit.r.end && hit.r.end !== x.before.end) x.done = []; touched.push({ x, diff }); }
+      if (diff.length) { x.before = { ...pick(x.record, ['id', 'number', 'agency', 'title', 'incumbent', 'scope', 'status', 'stage', 'deadline', 'setAside', 'address', 'city', 'state', 'sites', 'end', 'endWithOptions']), at: x.checked }; x.changed = checkedAt; if (hit.r.end && hit.r.end !== x.record.end) x.done = []; touched.push({ x, diff }); }
+      x.record = pick(hit.r, KEPT);
       x.checked = checkedAt;
     }
     return touched;
@@ -131,8 +134,9 @@ window.DeskKeep = (() => {
   function due(x, now) {
     const B_ = B(), today = B_.dayIn(now, B_.homeZone());
     if (x.type === 'contract') {
-      const rows = B_.reviewDates(x.record.end, today, x.marks, x.done), hot = rows.filter(r => r.state === 'due');
-      return { rows, now: hot.length > 0, next: hot.at(-1) || rows.find(r => r.state === 'next') || null };
+      const rows = B_.reviewDates(x.record.end, today, x.marks, x.done), hot = rows.filter(r => r.state === 'due'), left = B_.isDay(x.record.end) ? B_.between(today, x.record.end) : -1;
+      // In its last 30 days a contract asks for a look even when every mark had passed before it was saved. 0 stands for that look.
+      return { rows, left, now: hot.length > 0 || left >= 0 && left <= 30 && !x.done.includes(0), next: hot.at(-1) || rows.find(r => r.state === 'next') || null };
     }
     const c = B_.controlling(x.record, x.review, now);
     return { rows: [], control: c, now: c.eligibility || !!c.next && c.next.left <= 7, next: c.next && { date: c.next.m.day, left: c.next.left, label: c.next.label } };
