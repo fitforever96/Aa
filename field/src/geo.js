@@ -370,6 +370,8 @@ window.Geo=(()=>{
   root.addEventListener('lostpointercapture',e=>release(e,true));
   root.addEventListener('click',e=>{if(dragged&&e.detail&&own(e)){e.stopPropagation();e.preventDefault()}},true);
   root.addEventListener('contextmenu',e=>{if(own(e))e.preventDefault()});
+  // Without this the browser takes a quick flick for one of its own, and the next tap only ends that.
+  root.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
   let lately=-1e4,clicks=false;
   /** A wheel turns in clicks of a fixed size. A trackpad sends many small steps. The first one decides for the whole movement. */
   function turns(e){
