@@ -163,6 +163,16 @@ export default async function run(t, { engine, profile }) {
   await t.reads("One source fails: the others count, and what it said before stays with its own day", () => w.text("#scan"), /Property sales did not answer\..*from Dec 31, 2026 stay in the list/, 15_000);
   await t.ok("The new records are there with the time of the scan", /Scanned Dec 31, \d+:\d\d PM/.test(await w.text(".head")) && (await rows()).some((r) => /1200 QUARRY RD/i.test(r.name)), await w.text(".head"));
   await t.ok("and the sales of before are still in the list", (await rows()).some((r) => r.what === "Property sales"));
+  // A federal bid comes from the dated copy, whatever the scan's own time is.
+  await w.$("#filter").fill("Pest Control Services");
+  await until(async () => (await rows()).some((r) => r.what === "Public bids"), Boolean, 4000);
+  await press("#leads .lead .rowBtn");
+  await press("#detail .ia [data-a=record]");
+  const bid = `${await w.text("#detail")} ${await w.text("#modal")}`;
+  await press("#modal [data-a=close]");
+  await t.ok("A federal bid says that it is from a copy and of what day", /copy[^.]{0,30}Dec 31, 2026/i.test(bid), bid.slice(0, 500));
+  await w.$("#filter").fill("");
+  await sleep(300);
   const mark = await w.text("#scan");
   await t.ok("New ones are counted since the day before", /\d+ new/.test(mark) && /since Dec 31/.test(mark), mark);
   // After a scan the reports are still those of the captured day or of the desk. The screen has to say of which day.

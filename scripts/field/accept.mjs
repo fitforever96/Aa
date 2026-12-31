@@ -7,15 +7,15 @@
  *   node scripts/field/accept.mjs --part=b,c            these parts only. Without it: all but l.
  *
  * Options: --on=out          the build with Field Intelligence
- *          --off=FOLDER      the same made with NEXT_PUBLIC_FIELD_INTELLIGENCE=off. Parts i and k need it.
- *          --live=FOLDER     the files of the release that is out now, to update from it in part i
+ *          --off=FOLDER      the same made with NEXT_PUBLIC_FIELD_INTELLIGENCE=off. Part j needs it.
+ *          --live=FOLDER     the files of the release that is out now: part j compares with it, part i updates from it
  *          --engine=webkit   only this browser. Safari's engine is looked for in WEBKIT, then where Playwright keeps it.
  *          --only=iphone     only this device, in parts g and h
  *          --out=field-report where pictures of failures and results.json go
  *          --loud            names every check with its time
  *
  * Parts: a Radar, b site, c reports, d bids and renewals, e paid research, f notes into a proposal, g guide,
- *        h devices, i the app around it, k speed, l live.
+ *        h devices, i the app around it, j what must stay the same, k speed, l live.
  */
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
