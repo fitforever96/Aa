@@ -44,6 +44,20 @@ async function type(page, ...lines) {
   await sheet.waitFor({ state: "hidden" });
 }
 
+/** Writes down everything the status says from now on, in its order. The page does it itself, so a short moment isn't missed. */
+const listen = (page) =>
+  page.evaluate(() => {
+    window.__verdicts = [];
+    const look = () => {
+      const t = document.querySelector("#psx-review-status .psx-title")?.textContent?.trim();
+      if (t && window.__verdicts.at(-1) !== t) window.__verdicts.push(t);
+    };
+    look();
+    window.__listen?.disconnect();
+    (window.__listen = new MutationObserver(look)).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+const heard = (page) => page.evaluate(() => window.__verdicts);
+
 /** Opens a proposal from the library, by its own address. */
 async function fromLibrary(s, h, job) {
   const { page } = s;
@@ -99,10 +113,11 @@ const steps = {
     await until(() => flat(verdict(page)), (x) => /Checking/.test(x), 8000);
     t = await ready(page);
     out.push(h.pass("right", `“${turn.right}” is not mistaken for monthly service`, /Ready to send/.test(t) && (await page.getByRole("button", { name: "Download PDF" }).isEnabled()), t));
+    await listen(page);
     await type(page, ...turn.wrong.map((w) => w[0]));
-    const during = await until(() => flat(verdict(page).getByRole("status").first()), (x) => /Checking/.test(x), 8000);
-    out.push(h.pass("checking", "While the new PDF is read there is one status, and it says so", /^Checking the finished PDF/.test(during) && !/\d+ of \d+/.test(during), during));
     t = await ready(page);
+    const all = await heard(page), from = all.findIndex((x) => /^Checking the finished PDF/.test(x));
+    out.push(h.pass("checking", "From the change on there is one status: it says that it is checking, and never “ready” again before that is done", from >= 0 && !all.slice(from).some((x) => /^Ready/.test(x)) && /things to fix/.test(all.at(-1)) && !all.some((x) => /\d+ of \d+/.test(x)), all.join(" → ")));
     out.push(h.pass("stopped", `${turn.wrong.length} wrong sentences hold the PDF`, t.includes(`${turn.wrong.length} things to fix before this can go out`) && (await page.getByRole("button", { name: "Send PDF" }).isDisabled()) && (await page.getByRole("button", { name: "Download PDF" }).isDisabled()), t));
     for (const [words, title, should] of turn.wrong) {
       const item = await flat(verdict(page).getByRole("listitem").filter({ hasText: words }).first()).catch(() => "");
