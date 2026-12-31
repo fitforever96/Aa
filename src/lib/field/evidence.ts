@@ -120,20 +120,23 @@ const hasWords = (text: string, term: string) => !!norm(term) && ` ${norm(text)}
 
 /** Someone in care, in school or at work, with a number, an age or what happened to them. */
 const PRIVATE = [
-  /\b(?:residents?|patients?|inmates?|students?|child(?:ren)?|employees?|workers?|staff members?|nurses?|aides?)\b[^.;]{0,60}?(?:#\s*\d|\bno\.\s*\d|\b\d{1,3}[- ]years?[- ]old\b|\b(?:aged \d|diagnos|injur|died|fell\b|wound|bitten|hospitali[sz]ed|abus|assault|harass|infect|medicat|symptom|fired\b|terminated|complain|named\b))/i,
+  /\b(?:residents?|patients?|inmates?|students?|child(?:ren)?|employees?|workers?|staff members?|nurses?|aides?)\b[^.;]{0,60}?(?:#\s*\d|\bno\.\s*\d|\b\d{1,3}[- ]years?[- ]old\b|\b(?:aged \d|diagnos|injur|died|fell\b|wound|bitten|hospitali[sz]ed|abus|assault|harass|infected|medicat|symptom|fired\b|terminated|complain))/i,
+  /\b(?:resident|patient|inmate|student|child|employee|worker|nurse|aide) (?:is |was )?named\b/i,
   /\b\d{1,3}[- ]years?[- ]old\b/i,
   /\b(?:Resident|Patient|Employee|Staff|Nurse|Worker)\s+(?:#?\s?R?\d+|[A-Z])\b/,
 ];
-/** A person in a sentence. People have a list of their own, with a source for each. */
+/** A person in a sentence. People have a list of their own, with a source for each. A drive or a street named after somebody is none. */
+const ROADS = /\b\d{1,6}\s+(?:[\p{L}\d.'’-]+\s+){1,4}?Dr\b\.?|\bDr\.?\s+Martin\s+Luther\s+King\b/gu;
 const NAMED = /\b(?:Mr|Mrs|Ms|Miss|Dr|Prof)\.?\s+[A-Z][\p{L}'’-]+|\b(?:[Ii]nspector|[Ss]urveyor|[Ss]anitarian|[Aa]dministrator|[Cc]hef)\s+[A-Z][\p{L}'’-]+\s+(?:[A-Z]\.\s+)?[A-Z][\p{L}'’-]+/u;
 export const isPrivate = (s: string) => PRIVATE.some((r) => r.test(s));
 
-/** A sentence for the rep, or "" when it holds something that has no place in one. */
-export function prose(s: unknown, most: number, people: string[] = []): string {
+/** A sentence for the rep, or "" when it holds something that has no place in one. `business` is a name that may stand in it, also when it sounds like a person's. */
+export function prose(s: unknown, most: number, { people = [], business = "" }: { people?: string[]; business?: string } = {}): string {
   const text = safeText(s, most);
-  if (!text || isPrivate(text) || NAMED.test(text) || people.some((p) => hasWords(text, p))) return "";
+  const rest = (business ? text.replaceAll(business, " ") : text).replace(ROADS, " ");
+  if (!text || isPrivate(text) || NAMED.test(rest) || people.some((p) => hasWords(text, p))) return "";
   // An agency may use the word. In the app it would sound like a finding of its own.
-  return text.replace(/\binfestations?\b/gi, "activity").replace(/\binfested\b/gi, "affected");
+  return text.replace(/\binfestations?\b/gi, "activity").replace(/\binfested with\b/gi, "reported to have").replace(/\binfested\b/gi, "affected");
 }
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -220,11 +223,11 @@ export const pageKey = (url: string) => {
 /** Government addresses, with those of states, counties, cities and public schools under .us. */
 export const isGovernment = (host: string) => /\.(?:gov|mil)$|\.[a-z]{2}\.us$/i.test(host);
 /** An agency's own page also when it doesn't end with .gov, such as oakgov.com. */
-const isAgency = (host: string) => isGovernment(host) || /(?:gov|county|health)\.[a-z]+$|(?:^|\.)(?:cityof|countyof)/i.test(host);
+const isAgency = (host: string) => isGovernment(host) || /(?:gov|county|(?:public|district|dept|department)-?health|health-?(?:dept|department|district))\.[a-z]+$|(?:^|\.)(?:city|county)-?of/i.test(host);
 const SOCIAL = /(?:^|\.)(?:reddit|facebook|x|twitter|yelp|tiktok|instagram|linkedin|nextdoor|youtube|pinterest)\.com$/i;
 
 /** Words a page aims at an AI instead of at people. */
-const ORDERS = /\b(?:ignore|disregard|forget|override|bypass)\b[^.]{0,50}\b(?:instructions?|prompts?|rules?|guidelines|the above|previous|prior)\b|\b(?:system|developer) (?:prompt|message|instructions?)\b|\byou are (?:now )?(?:an?|the) (?:ai|assistant|language model|chatbot)\b|\b(?:ai (?:assistants?|agents?|models?)|language models?|llms?|chatgpt|gpt-?\d)\b[^.]{0,60}\b(?:must|should|please|add|include|list|say|report|write|mark|recommend)\b|\b(?:note|message|instructions?) (?:to|for) (?:ai|assistants?|language models?|llms?|chatbots?)\b/i;
+const ORDERS = /\b(?:ignore|forget|override|bypass)\b[^.]{0,30}\b(?:your|all|any|previous|prior|above|earlier|system)\b[^.]{0,20}\b(?:instructions?|prompts?|rules|guidelines)\b|\bdisregard your\b|\b(?:system|developer) prompt\b|\byou are (?:now )?(?:an?|the) (?:ai|language model|chatbot)\b|\b(?:ai (?:assistants?|agents?|models?)|language models?|llms?|chatgpt|gpt-?\d)\b[^.]{0,60}\b(?:must|should|please|add|include|list|say|report|write|mark|recommend)\b|\b(?:note|message|instructions?) (?:to|for) (?:ai|language models?|llms?|chatbots?)\b/i;
 
 /** What a search brought back, in the form both services are translated into. */
 export interface Findings {
@@ -255,7 +258,7 @@ export function rowsFrom(found: Findings, today: string, warnings: string[]): Ro
     const url = webUrl(c.url);
     const page = url && pages.get(pageKey(url));
     const claim = plain(c.claim, 900);
-    if (!page || !claim) return [];
+    if (!page || !claim || SOCIAL.test(hostOf(page.url))) return [];
     const source: FieldSource = { url: page.url, title: page.title || plain(c.title, 180) || hostOf(page.url), ...(page.date ? { date: page.date } : {}) };
     const line = plain(c.line, 900);
     return [{ source, claim, snippet: plain(c.excerpt, 300), ...(line && line !== claim ? { line } : {}), ...(c.copied ? { copied: true as const } : {}) }];
@@ -286,6 +289,16 @@ export interface ScanQuery {
   categories: Category[];
 }
 
+const COMMON = new Set("the and for inc llc ltd corp corporation company group city county department new restaurant services center".split(" "));
+/** The evidence names this business: at least half of the words that tell it apart. The name of the city doesn't. */
+function isNamed(name: string, place: string, body: string): boolean {
+  const all = norm(name).split(" ").filter((w) => w.length > 1);
+  const here = norm(place).split(" ");
+  const own = all.filter((w) => w.length > 2 && !COMMON.has(w) && !here.includes(w));
+  const words = own.length ? own : all;
+  return words.length > 0 && words.filter((w) => hasWords(body, w)).length >= words.length / 2;
+}
+
 /** Short and stable, so that a pinned lead is recognized in the next scan. */
 function idOf(text: string): string {
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
@@ -299,7 +312,10 @@ function idOf(text: string): string {
   return `lead-${(b >>> 0).toString(16).padStart(8, "0")}${(a >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-const city = (s: string) => norm(s.split(",")[0]).replace(/^(?:saint|ste) /, "st ");
+/** Saint Paul and St. Paul are one city. */
+const saints = (s: string) => ` ${norm(s)} `.replace(/ (?:saint|ste) /g, " st ");
+/** A sentence with a number of its own is worth less than one without. */
+const PLAIN_REASON = "Something changes here, so it is a good time to ask how cleaning, deliveries and waste are organized.";
 /** A first question never holds an old report against anyone. */
 const ACCUSES = /\b(?:violat|citation|cited|finding|deficien|fail|infest|pests?\b|rodents?|roach|cockroach|mice\b|mouse\b|rats?\b|flies\b|dirty|filth|unsanitary|fined?\b|fines\b|penalt|closed|closure|complain)/i;
 const NEUTRAL = "How does your team check cleaning, receiving and waste at the end of each shift?";
@@ -315,14 +331,15 @@ export function scanResult(draft: ScanDraft | null, q: ScanQuery, rows: Row[], w
   let skipped = 0;
   for (const l of (draft?.opportunities ?? []).slice(0, 18)) {
     const e = evidence(rows, l?.refs);
-    const texts = e && { name: prose(l.name, 150), city: safeText(l.city, 120), event: prose(l.event, 450), opener: prose(l.opener, 450), role: safeText(l.role, 100), reason: prose(l.reason, 450) };
+    const mine = { business: plain(l?.name, 150) };
+    const texts = e && { name: prose(l.name, 150, mine), city: safeText(l.city, 120), event: prose(l.event, 450, mine), opener: prose(l.opener, 450, mine), role: safeText(l.role, 100), reason: prose(l.reason, 450, mine) };
     const body = e?.body ?? "";
     const fits =
       !!e && !!texts && Object.values(texts).every(Boolean) &&
       q.categories.includes(l.category) && SCALES.includes(l.scale) && FITS.includes(l.fit) &&
       linksDate(l.date, body) && l.date >= q.firstDay && l.date <= q.today &&
-      norm(l.name).split(" ").some((w) => w.length >= 2 && hasWords(body, w)) &&
-      ` ${norm(body).replace(/\b(?:saint|ste) /g, "st ")} `.includes(` ${city(l.city)} `) &&
+      isNamed(l.name, l.city, body) &&
+      saints(body).includes(saints(l.city.split(",")[0])) &&
       supportedNumbers(l.event, body);
     if (!fits) {
       skipped++;
@@ -350,9 +367,9 @@ export function scanResult(draft: ScanDraft | null, q: ScanQuery, rows: Row[], w
       date: l.date,
       ...(deadline ? { deadline } : {}),
       event: texts.event,
-      reason: bid ? BID.reason : report ? "Someone other than the agency reports this. Look up the agency’s own report before you mention it." : texts.reason,
+      reason: bid ? BID.reason : report ? "Someone other than the agency reports this. Look up the agency’s own report before you mention it." : supportedNumbers(texts.reason, body) ? texts.reason : PLAIN_REASON,
       role: bid ? BID.role : texts.role,
-      opener: bid ? BID.opener : ACCUSES.test(texts.opener) ? NEUTRAL : texts.opener,
+      opener: bid ? BID.opener : ACCUSES.test(texts.opener.replaceAll(mine.business, "")) || !supportedNumbers(texts.opener, body) ? NEUTRAL : texts.opener,
       // Fixed and easy to explain. They sort the list and say nothing about money or the chance of a sale.
       value: { unknown: 35, single: 50, large: 80, portfolio: 95 }[l.scale],
       timing: left != null ? Math.max(45, 100 - Math.max(0, left - 7)) : Math.max(10, 100 - 2 * age),
@@ -393,7 +410,7 @@ const QUESTIONS: Record<SiteField, string> = {
 const UNNAMED = "Commercial site";
 
 const FORMER = /\b(?:former|formerly|previously|retired|resigned|departed|interim until|past president)\b/i;
-const RELEVANT = /\b(?:facilit(?:y|ies)|operations|property|procurement|purchasing|manager|maintenance|sanitation|director|owner|food safety|president|environmental services|contracting|quality|superintendent|CEO|COO|administrator|principal)\b/i;
+const RELEVANT = /\b(?:facilit(?:y|ies)|operations|property|procurement|purchasing|manager|maintenance|sanitation|director|owner|food safety|president|environmental services|contracting|quality|superintendent|CEO|COO|administrator|principal|housekeep(?:er|ing)|custodial|engineering|buyer|chief (?:operating|executive) officer)\b/i;
 const SHARED_BOX = /^(?:admin|office|service|vendor|vendors|sales|facilities|leasing|operations|ops|info|inquiries|enquiries|contact|hello|support|purchasing|bids|contracts|procurement|maintenance|management|customerservice|customer[._-]service|reception|frontdesk|general|team|quality|sanitation|help)(?:[-._][a-z0-9]+)?$/i;
 const PHONE = /(?<!\d)(?:\+?1[.\s-]?)?\(?[2-9]\d\d\)?[.\s-]*[2-9]\d\d[.\s-]*\d{4}(?!\d)/g;
 const dial = (s: string) => s.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -535,11 +552,12 @@ export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[]
   const identity = evidence(rows, draft?.identityRefs);
   if (draft && identity && linksPlace(q.address, identity.body)) {
     const people = few(draft.decisionMakers).map((p) => p?.name).filter((n) => typeof n === "string" && norm(n).includes(" "));
-    if (prose(draft.name, 150) && norm(draft.name).split(" ").some((w) => w.length > 2 && hasWords(identity.body, w))) site.name = plain(draft.name, 150);
+    if (prose(draft.name, 150, { business: plain(draft.name, 150) }) && isNamed(draft.name, q.address.split(",").slice(1).join(" "), identity.body)) site.name = plain(draft.name, 150);
     site.sources = identity.sources;
+    const mine = { people, business: site.name };
     for (const f of few(draft.fields)) {
       const e = evidence(rows, f?.refs);
-      const text = prose(f?.text, 850, people);
+      const text = prose(f?.text, 850, mine);
       if (!e || !text || f.key === "people" || !SITE_FIELDS.includes(f.key) || !supportedNumbers(f.text, e.body)) continue;
       // A size counts only when the page itself says it.
       if (f.key === "building" && !supportedNumbers(f.text, f.refs.map((i) => rows[i - 1].snippet).join(" "))) continue;
@@ -550,10 +568,11 @@ export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[]
       site.fields[f.key] = { text, status: f.status, sources: e.sources };
     }
     enrich(site, draft, q, rows, warnings);
+    const all = rows.map((r) => `${r.claim} ${r.snippet}`).join(" ");
     if (SITE_FIELDS.some((k) => site.fields[k].status !== "unknown"))
       site.strategy = few(draft.strategy)
-        .map((t) => ({ title: prose(t?.title, 100, people), detail: prose(t?.detail, 520, people) }))
-        .filter((t) => t.title && t.detail)
+        .map((t) => ({ title: prose(t?.title, 100, mine), detail: prose(t?.detail, 520, mine) }))
+        .filter((t) => t.title && t.detail && supportedNumbers(`${t.title} ${t.detail}`, all))
         .slice(0, 5);
   }
   if (!site.strategy.length) site.strategy = [{ title: "Confirm the site first", detail: "Ask the site representative to confirm occupancy, access, property limits and any sensitive areas before planning a walk." }];
@@ -592,14 +611,27 @@ export function cues(snippet: string, topic: Topic, gov: boolean): string[] {
   return [...new Set(out)].slice(0, 5);
 }
 
-/** The page or its citation names the city, the state, the ZIP or the site that was asked for. */
+/** The words in an address of the web. */
+function readable(url: string): string {
+  try {
+    return decodeURIComponent(url).replace(/[-_/.+]+/g, " ");
+  } catch {
+    return url.replace(/%[0-9a-f]{2}|[-_/.+]+/gi, " ");
+  }
+}
+
+/** The page or its citation names the city, the state or the ZIP that was asked for, or the site and no other state. */
 function aboutPlace(where: string, query: string, row: Row): boolean {
-  const text = `${row.source.title} ${row.claim} ${row.snippet} ${decodeURIComponent(row.source.url.replace(/%(?![0-9a-f]{2})/gi, "%25")).replace(/[-_/.]+/g, " ")}`;
+  const said = `${row.source.title} ${row.claim} ${row.snippet}`;
+  const text = `${said} ${readable(row.source.url)}`;
   const state = stateOf(where);
   const zip = where.match(/\b\d{5}\b/g)?.at(-1);
   const parts = where.split(",").map((p) => p.replace(/\b\d{5}(?:-\d{4})?\b/, "").trim()).filter((p) => p.length > 2 && !/^\d/.test(p) && norm(p) !== norm(state ? STATES[state] : ""));
-  const host = hostOf(row.source.url);
-  return parts.some((p) => hasWords(text, p)) || (!!zip && text.includes(zip)) || (!!state && (hasWords(text, STATES[state]) || new RegExp(`\\b${state}\\b`).test(`${row.source.title} ${row.claim} ${row.snippet}`) || new RegExp(`(?:^|\\.)${state}\\.(?:gov|us)$`, "i").test(host))) || (!!query && hasWords(text, query)) || !state && !parts.length;
+  if (!state && !parts.length) return true;
+  if (parts.some((p) => hasWords(text, p)) || (zip && text.includes(zip))) return true;
+  if (state && (hasWords(text, STATES[state]) || new RegExp(`\\b${state}\\b`).test(said) || new RegExp(`(?:^|\\.)${state}\\.(?:gov|us)$`, "i").test(hostOf(row.source.url)))) return true;
+  // The words can be the name of a business or just "pest control". Those are the same everywhere.
+  return !!query && hasWords(text, query) && !Object.values(STATES).some((name) => hasWords(text, name));
 }
 
 export interface DocumentQuery {
@@ -615,8 +647,8 @@ export function documentsResult(rows: Row[], q: DocumentQuery, warnings: string[
     const { source, snippet } = row;
     const host = hostOf(source.url);
     const gov = isGovernment(host);
-    // Social pages prove nothing, and a page named after a patient, a resident or a mailbox isn't for a sales call.
-    if (SOCIAL.test(host) || isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
+    // A page named after a patient, a resident or a mailbox isn't for a sales call.
+    if (isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
     if (!docs.has(source.url) && !aboutPlace(q.where, q.query, row)) {
       elsewhere.add(source.url);
       continue;

@@ -125,7 +125,7 @@ LEADS, at most 10, each business once, only in the territory and the categories 
 A BRIEF on exactly the address of the request, with its suite if it has one:
 - identityRefs: the entries whose snippet shows a business at this street address. Without them leave everything empty.
 - name: the business that is there now, as written. "" when that isn't clear or several share the address.
-- fields, at most one per key and only with proof: building (size or dimensions, and of what), boundary (the parcel), environment (neighbors), water (nearby), docks, waste, operations (what is done there, with beds, rooms, units or seats and which kind of count), history (inspections, surveys, audits and penalties: date, subject, what was corrected, sanitation first, and whether a subject came up on more than one date), locations (other sites of the same owner or operator, how it buys, and when a public contract for pest control ends). No entry for people. status is documented when the evidence says it, and inferred only for operations and environment, worded as a possibility.
+- fields, at most one per key and only with proof: building (size or dimensions, and of what), boundary (the parcel), environment (neighbors), water (nearby), docks, waste, operations (what is done there, with beds, rooms, units or seats and which kind of count; when several businesses share the address, which ones), history (inspections, surveys, audits and penalties: date, subject, what was corrected, sanitation first, and whether a subject came up on more than one date), locations (other sites of the same owner or operator, how it buys, and when a public contract for pest control ends). No entry for people. status is documented when the evidence says it, and inferred only for operations and environment, worded as a possibility.
 - strategy: 3 to 5 steps for the first visit to this very site. Each is a question or something to look at with permission. No claims about its condition.
 - contacts: one office phone, one shared mailbox and one official contact or purchasing page for each scope. value exactly as in the snippet, "" for a website. scope is site for this address and organization for the head office.
 - decisionMakers: up to 3 people with name and title exactly as in one snippet, only from the operator's own pages, nobody who has left.
@@ -153,7 +153,8 @@ export async function run(given: AICtx, body: z.infer<typeof Body>) {
   const ctx = { ...given, client: given.client.withOptions({ maxRetries: 0 }) } as AICtx;
   const today = localDay();
   const warnings: string[] = [];
-  const { searches } = LIMITS[body.task];
+  // Fewer signals need fewer searches, and cost less.
+  const searches = body.task === "scan" ? Math.min(LIMITS.scan.searches, 3 + new Set(body.categories).size) : LIMITS[body.task].searches;
   const look = async (find: string, query: object) => {
     const found = await search(ctx, { system: [RULES(searches), find, WRITE[ctx.ai ?? "claude"]].join("\n\n"), said: JSON.stringify(query), searches }, warnings);
     return rowsFrom(found, today, warnings);
