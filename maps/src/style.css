@@ -100,6 +100,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:9px}legend{fon
 .note{padding:11px 14px;border-left:3px solid var(--rim);background:#191d25;border-radius:4px 10px 10px 4px}
 .safety{font-size:14px;display:flex;gap:11px;align-items:flex-start;padding:4px 0}.safety input{margin-top:1px}.safety small{margin-top:3px}
 #modal button[data-go]{min-height:46px}#modal button.primary{white-space:normal;text-align:center}
+/* Where the map goes stays in view, however low the screen is. */
+body:not(.keyboard) #modal [data-a=attach]{position:sticky;bottom:10px;z-index:3;box-shadow:0 0 0 10px #11151c}
 .working{height:3px;border-radius:3px;background:linear-gradient(90deg,#e4072c26,#e4072c 45%,#ff4d6a 55%,#e4072c26) 0 0/220% 100%;animation:work 1.4s linear infinite}@keyframes work{from{background-position:120% 0}to{background-position:-120% 0}}
 #clock{font-family:var(--mono)}
 .keys{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.keys section{min-width:0}.keys h3{font-size:15px;margin-bottom:8px}.keys dl{margin:0;display:grid;gap:7px}.keys dl div{display:grid;grid-template-columns:104px 1fr;gap:10px;align-items:baseline}.keys dt{color:var(--mut);font-size:12px}.keys dt span{font-size:13px;color:#dfe6ee}.keys dd{margin:0;font-size:13px;color:#cdd5df;line-height:1.4}
@@ -135,7 +137,9 @@ kbd{font:12px/1 var(--mono);padding:3px 5px;border:1px solid #485365;border-bott
  .mhead,.mbody{padding:13px 16px}.mhead h2{font-size:21px}.mbody{gap:14px}.keys{grid-template-columns:1fr}
 }
 @media(max-width:560px) and (min-height:541px){nav{margin:0;padding:0;border:0}nav button{padding:0 9px!important}.brand,.new svg,header .primary svg,.play span{display:none}header button{padding:0 11px;gap:5px}.write span{font-size:0}.write span:after{content:'Type';font-size:14px}.play{padding:0;min-width:44px}}
-@media(max-width:350px){.write span{display:none}header button{padding:0 9px}header{gap:4px;padding:0 6px}}
+/* The number of devices needs no words next to it on a narrow screen. */
+@media(max-width:560px){#shelf label span{font-size:0}#shelf label span:before{content:'×';font-size:17px}}
+@media(max-width:374px){.write span,.new span{display:none}.new svg{display:block!important}header button{padding:0 10px}header{gap:5px;padding:0 8px}}
 
 /* A phone held sideways: little height, so every bar is as low as a finger allows */
 @media(max-height:540px){
@@ -154,7 +158,7 @@ kbd{font:12px/1 var(--mono);padding:3px 5px;border:1px solid #485365;border-bott
 /* Glass */
 @media(any-pointer:coarse){
  button,.segment button,.tabs button,.agent button,#shelf button,#shelf input,#shelf select{min-height:44px}button.icon{min-width:44px}.rail button{width:44px;min-height:44px}#site{min-height:44px;margin:-8px 0 -6px}
- input,textarea,select,.agent textarea,#shelf input,#shelf select{font-size:16px}.thumb button{min-width:44px;min-height:44px}
+ input,textarea,select,.agent textarea,#shelf input,#shelf select{font-size:16px}input,textarea,select{min-height:44px}input[type=checkbox],input[type=radio]{min-height:0}.thumb button{min-width:44px;min-height:44px}summary{padding:12px 0}.safety{min-height:44px}
 }
 @media(max-height:540px) and (any-pointer:coarse){#site{margin:0}.segment{padding:0 3px;border-color:transparent}}
 @media(hover:none) and (pointer:coarse){.deskHint{display:none}}

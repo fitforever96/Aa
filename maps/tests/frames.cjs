@@ -23,7 +23,7 @@ suite('frame times',async({browser})=>{
  const server=http.createServer((q,s)=>{const u=new URL(q.url,'http://x').pathname,f=path.join(dir,path.basename(u)),ok=u==='/Aa/'||fs.existsSync(f);s.writeHead(ok?200:404,{'content-type':u.endsWith('.js')?'text/javascript':'text/html'});s.end(u==='/Aa/'?HOST:ok?fs.readFileSync(f):'')});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const rows=[];
  for(const [size,options] of Object.entries(SIZES))for(const [name,make] of [['normal',receiving],['crowded',crowded]])for(const slow of size==='iPhone'&&all?[1,4]:[1]){
-  const key=[size,name,slow>1?'slowed '+slow+' times':''].filter(Boolean).join(', ');if(!all&&size==='iPad'||only&&!new RegExp(only).test(key))continue;
+  const key=[size,name,slow>1?'slowed '+slow+' times':''].filter(Boolean).join(', ');if(!all&&(size==='iPad'||size==='computer'&&name==='crowded')||only&&!new RegExp(only).test(key))continue;
   const context=await browser.newContext(options),page=await context.newPage(),map=make(),touch=!!options.hasTouch;await page.addInitScript(probe);
   await page.goto('http://127.0.0.1:'+server.address().port+'/Aa/');await page.evaluate(m=>start(m),map);let f;for(let i=0;i<100&&!(f=page.frames().find(x=>x.url().includes('ps=1')));i++)await page.waitForTimeout(50);
   await f.waitForFunction(()=>document.querySelector('#site')?.textContent.trim().length>3&&!document.querySelector('dialog[open]'));await page.waitForTimeout(1300);

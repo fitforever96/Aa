@@ -60,10 +60,10 @@ function parts(o,h,tall,right,front,simple,plan){
    }
   }
   for(const map of [x,y])for(const [c,p] of map)face(c,p);
-  if(list.length>1)edges(edge,.55,sides,4);
+  if(list.length>1&&!simple)edges(edge,.55,sides,4);
   for(const [c,p] of tops)out.push({t:TOP,c,a:dim(c,1.13),b:dim(c,.84),p});
-  // One box alone gets all its outlines at once.
-  edges(edge,.62,list.length>1?rims:[...sides,...rims],4);
+  // One box alone gets all its outlines at once. A tiny one only the one around its top.
+  edges(edge,.62,list.length>1||simple?rims:[...sides,...rims],4);
  }
  const box=(x,y,z,l,t,height,col,edge)=>boxes([[x,y,z,l,t,height,col]],edge);
  const tube=(x,y,z,radius,height,c,edge=ink)=>out.push({t:TUBE,c,e:edge,x,y,z,r:radius,h:height});
@@ -176,8 +176,8 @@ function parts(o,h,tall,right,front,simple,plan){
  }
  case 'column':tube(0,0,0,r,5*h,T);break;
  case 'car':top(2.7,T);box(0,0,h*2.7,W*.89,Dp*.66,1.5*h,E);box(0,-Y*.17,h*4.2,W*.84,Dp*.44,.35*h,T);break;
- case 'stairs':case 'conveyor':top(.4,B);stripe(.4*h,16,true,highlight);break;
- case 'sink':top(2.9,T);plane(0,0,2.9*h,.72*W,.73*Dp,B);tube(0,0,2.9*h,r*.1,.02,D);break;
+ case 'stairs':case 'conveyor':top(.4,B);if(!simple)stripe(.4*h,16,true,highlight);break;
+ case 'sink':top(2.9,T);if(!simple){plane(0,0,2.9*h,.72*W,.73*Dp,B);tube(0,0,2.9*h,r*.1,.02,D)}break;
  default:ht=k==='fridge'?6*h:3.3*h;top(ht/h,k==='crate'?R:B);if(!simple)stripe(ht,3,false);box(0,0,ht,.81*W,.82*Dp,.2*h,T);
  }
  return describe(out,k,!(['bar','building','tree','plant','round'].includes(k)||(k==='rack'||k==='shelf')&&!simple&&!plan));
@@ -440,7 +440,7 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
  const groups=[],doorway={high:7*Z};
  function add(at){
    const {o,ox,oy,xx,xy,yx,yy}=at,k=o.kind,right=at.vv>0,front=at.u>0;
-   const simple=!!lod&&!!pieces[k]&&pieces[k](o)*sc<lod,above=k==='rack'||k==='shelf'?flat:0;
+   const simple=!!lod&&(pieces[k]?pieces[k](o):Math.min(o.w,o.d)*.45)*sc<lod,above=k==='rack'||k==='shelf'?flat:0;
    const list=k==='door'?doorway:k==='wall'||k==='window'?wall(at):model(o,Z,tall,right,front,simple,above===1);
    let by=k==='door'?()=>door(at):list.even?null:()=>paint(list,at);
    // On the way to the plan, shelves close to the plain blocks they are there.
