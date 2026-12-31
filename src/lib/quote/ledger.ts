@@ -833,6 +833,10 @@ export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTe
       const was = a ? formatMoney(a.cents) : fee ? "no initial charge" : "";
       if (b && t) edited(t, { cents: b.cents, unit: phase === "recurring" ? (b.basis === "month" ? "month" : "visit") : t.unit }, was);
       else if (b && fee && b.cents > 0) edited(fee, { kind: "price", phase: "initial", cents: b.cents, unit: "once", state: "confirmed" }, was);
+      // No charge, included or waived is a term of its own. It is never written down as a price of $0 beside it.
+      else if (b && phase === "initial" && b.cents === 0 && pr.chargeType === "recurring") {
+        if (!fee) after.terms.push({ id: uid("term"), kind: "initial_fee", state: "zero", cents: 0, origin: "editor", programId: pr.id, source: "Set by you in Pricing.", at });
+      }
       else if (b) after.terms.push({ id: uid("term"), kind: "price", phase, cents: b.cents, unit: phase === "initial" ? (pr.chargeType === "one_time" ? "project" : "once") : b.basis === "month" ? "month" : "visit", state: b.cents === 0 ? "zero" : "confirmed", origin: "editor", programId: pr.id, source: "Set by you in Pricing.", at });
       else if (t) after.terms = after.terms.filter((x) => x.id !== t.id);
     }

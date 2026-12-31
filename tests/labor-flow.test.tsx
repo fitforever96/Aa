@@ -24,6 +24,7 @@ import { chargesOf } from "@/lib/quote/charges";
 import { applyWorkText, setTimes } from "@/lib/quote/labor";
 import { adoptEdits, termsOf } from "@/lib/quote/ledger";
 import { SEED_EQUIPMENT } from "@/lib/seed";
+import { doorsLine } from "@/lib/writer/scope";
 import { leakIn, matchReport, quoteFacts, sentenceConflict } from "@/lib/quote/match";
 import { correct, openQuestion, understood, understoodStrip } from "@/lib/quote/understood";
 import type { Proposal } from "@/lib/types";
@@ -374,6 +375,41 @@ describe("a rotation said in other words", () => {
     for (const x of [...right, ...wrong]) told.set(x, await judge(x));
     expect(right.filter((x) => told.get(x))).toEqual([]);
     expect(wrong.filter((x) => !told.get(x))).toEqual([]);
+  });
+});
+
+describe("the app's own sentence about a rotation passes its own check", () => {
+  const kinds: Proposal["programs"][number]["frequency"][] = [{ kind: "weekly" }, { kind: "biweekly" }, { kind: "twice_monthly" }, { kind: "monthly" }, { kind: "bimonthly" }, { kind: "quarterly" }, { kind: "semiannual" }, { kind: "annual" }];
+  it.each(kinds)("$kind", async (frequency) => {
+    const p = await say(null, OAKS, oaks, oaksText);
+    const pr = p.programs[0];
+    pr.frequency = frequency;
+    for (const [units, doors] of [[120, [30]], [105, [40, 40, 25]], [100, [30]], [120, [120]]] as const) {
+      p.property.apartmentCount = units;
+      setDoors(pr, [...doors]);
+      const line = doorsLine(p, pr);
+      expect([line, sentenceConflict(quoteFacts(p), line)?.title ?? null]).toEqual([line, null]);
+    }
+  });
+});
+
+describe("an initial service that costs nothing is a decision, and never a price of $0 beside it", () => {
+  it.each([["zero", 0], ["waived", 0], ["included", 0]] as const)("%s, set by hand", async (state, cents) => {
+    const p = await say(null, DINER, diner, dinerText);
+    const q = structuredClone(p);
+    correct(q, { programId: q.programs[0].id }, { edit: "setup", cents, state });
+    adoptEdits(p, q);
+    expect(termsOf(q).filter((t) => t.kind === "initial_fee" || (t.kind === "price" && t.phase === "initial")).map((t) => [t.kind, t.state])).toEqual([["initial_fee", state]]);
+    expect(chargesOf(q).map((c) => c.cents)).toEqual([36000]);
+    const f = await pdf(q);
+    expect(f.problems, f.problems.join("\n")).toEqual([]);
+  });
+  it("$0 typed into the price of the initial service means no charge", async () => {
+    const p = await say(null, DINER, diner, dinerText);
+    const q = structuredClone(p);
+    q.programs[0].pricing.initialOverride = { cents: 0, locked: true, lockedAt: "", note: "" };
+    adoptEdits(p, q);
+    expect(termsOf(q).filter((t) => t.kind === "initial_fee" || (t.kind === "price" && t.phase === "initial")).map((t) => [t.kind, t.state])).toEqual([["initial_fee", "zero"]]);
   });
 });
 
