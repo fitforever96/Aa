@@ -12,6 +12,7 @@ import { useEngine, useSettings } from "@/lib/client";
 import { fieldHandlers } from "@/lib/field/handlers";
 import { openField, type FieldFrame, type FieldNote, type FieldState, type FieldView } from "@/lib/field/host";
 import { copies as readCopies } from "@/lib/field/records";
+import { COST } from "@/lib/field/research";
 import { companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { NotesDialog } from "./NotesDialog";
 import { FIELD_TOOLS, fieldHref } from "./tools";
@@ -69,7 +70,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       const [own, copies] = await Promise.all([mine, soon(readCopies(), {}), mine.then(async ({ companion: c }) => void (server = c && (await soon(companionStatus(c), null))))]);
       const { engine: ai, settings: s } = now.current;
       const connected = (!ai.blocked || ai.blocked === "offline") && s?.ai.researchEnabled !== false;
-      return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server });
+      return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server, cost: COST });
     })();
 
     try {

@@ -93,13 +93,14 @@ export async function askCompanion(x: FieldSearch, signal: AbortSignal, d: Studi
 export const soon = <T>(what: Promise<T>, otherwise: T, ms = 2500): Promise<T> => Promise.race([what.catch(() => otherwise), new Promise<T>((r) => setTimeout(() => r(otherwise), ms))]);
 
 /** `ai` is empty while none is connected or while lookups on the web are switched off. */
-export function fieldSetup(x: { view: FieldView; ai: string; own: FieldOwn; copies: FieldCopies; server: CompanionStatus | null }): FieldSetup {
+export function fieldSetup(x: { view: FieldView; ai: string; own: FieldOwn; copies: FieldCopies; server: CompanionStatus | null; cost?: FieldSetup["cost"] }): FieldSetup {
   return {
     view: x.view,
     field: true,
     configured: !!x.ai,
     ai: x.ai,
     research: x.own.research,
+    ...(x.ai && x.cost ? { cost: { ...x.cost } } : {}),
     // The workspace reads the city's open maps by itself.
     public: false,
     us: true,
