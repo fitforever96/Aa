@@ -1,10 +1,10 @@
 import { formatMinutes, formatMoney } from "../engine/money";
-import { areaMinutes, areasText, doorFault, doorsOf, hasUnits, hourly, modeOf, newPlan, planOf, planPrice, setDoors, timesFault, timesText, unitBased, type PlanPrice } from "../engine/labor";
+import { areaMinutes, areasText, coverDoors, doorFault, doorsOf, hasUnits, hourly, modeOf, newPlan, planOf, planPrice, setDoors, timesFault, timesText, unitBased, STARTING_RATE, type PlanPrice } from "../engine/labor";
 import { priceProgram, resolveRate, type ProgramPricingResult } from "../engine/pricing";
 import { coverageOf, type Coverage } from "../engine/coverage";
 import type { Cents, EquipmentAllocation, LaborPlan, PriceMode, Proposal, ServiceProgram } from "../types";
 import { addTerm, dropTerms, programNamed, termsOf } from "./ledger";
-import { readFacts, splitEvidence } from "./read";
+import { readFacts, splitEvidence, splitSentences } from "./read";
 import type { WorkBody } from "./work";
 import { nowISO } from "../ids";
 
@@ -24,12 +24,20 @@ export function ensurePlan(p: Proposal, pr: ServiceProgram, usual?: Cents): Labo
   return pr.labor;
 }
 
+/**
+ * What an hour sells for when nobody chose a rate for this proposal: the customer's own rate, or the
+ * default the proposal was made with. Made before there was one, it starts at the rep's default of today.
+ */
+export const baseRate = (p: Proposal, usual?: Cents): Cents => p.customer.laborRateOverrideCents ?? (p.assumptions.sampleRate ? (usual ?? STARTING_RATE) : p.assumptions.laborRateCentsPerHour);
+/** The amount to keep on the proposal so that this rate counts. Null when it counts anyway. */
+const asOverride = (p: Proposal, cents: Cents): Cents | null => (cents === (p.customer.laborRateOverrideCents ?? (p.assumptions.sampleRate ? STARTING_RATE : p.assumptions.laborRateCentsPerHour)) ? null : cents);
+
 /** The hourly sell rate for this proposal. Beside services with an older price it counts for this service alone, so theirs doesn't move. */
 export function setRate(p: Proposal, pr: ServiceProgram, cents: Cents | null, usual?: Cents): void {
   const plan = ensurePlan(p, pr, usual);
-  if (p.programs.every((x) => x.labor && !x.labor.offered && x.labor.rateCents == null)) p.laborRateOverrideCents = cents;
-  else if (cents == null) plan.rateCents = p.customer.laborRateOverrideCents ?? p.assumptions.laborRateCentsPerHour;
-  else plan.rateCents = cents;
+  const to = cents ?? baseRate(p, usual);
+  if (p.programs.every((x) => x.labor && !x.labor.offered && x.labor.rateCents == null)) p.laborRateOverrideCents = asOverride(p, to);
+  else plan.rateCents = to;
 }
 export const rateOf = (p: Proposal, pr: ServiceProgram) => resolveRate(p, pr);
 
@@ -41,7 +49,7 @@ export interface Compared {
   own: Cents;
   calculated: Cents;
   difference: Cents;
-  /** The rep has seen this one and kept their price. */
+  /** The rep has seen this one and kept their price. For a monthly price every amount here is per month. */
   kept: boolean;
   per: "service" | "month" | "job";
 }
@@ -54,11 +62,19 @@ export function compared(p: Proposal, pr: ServiceProgram, r: ProgramPricingResul
   const now = point.finalCents;
   // Without a price of their own there is nothing to compare, apart from an older quote.
   if (calculated == null || now == null || (!own && !pr.labor.offered) || now === calculated) return null;
-  return { own: own?.basis === "month" ? own.cents : now, calculated, difference: calculated - now, kept: pr.labor.kept === calculated, per: pr.chargeType === "one_time" ? "job" : own?.basis === "month" ? "month" : "service" };
+  const kept = pr.labor.kept === calculated;
+  if (own?.basis === "month") {
+    // Two services at $210 stand against $600 a month as $420.
+    const month = Math.round((calculated * r.visitsPerYear) / 12);
+    return month === own.cents ? null : { own: own.cents, calculated: month, difference: month - own.cents, kept, per: "month" };
+  }
+  return { own: now, calculated, difference: calculated - now, kept, per: pr.chargeType === "one_time" ? "job" : "service" };
 }
 
 export function keepPrice(p: Proposal, pr: ServiceProgram): void {
-  if (pr.labor) pr.labor.kept = pr.labor.offered ? (entered(p, pr).cents ?? undefined) : (compared(p, pr)?.calculated ?? undefined);
+  if (!pr.labor || !compared(p, pr)) return;
+  const r = priceProgram(p, pr);
+  pr.labor.kept = (pr.labor.offered ? entered(p, pr).cents : (pr.chargeType === "one_time" ? r.initial : r.recurring)?.calculatedCents) ?? undefined;
 }
 
 /**
@@ -82,6 +98,12 @@ export function takeCalculated(p: Proposal, pr: ServiceProgram): void {
   if (doors && modeOf(p, pr) === "doors") setDoors(pr, doors);
   // "Fixed" was the way it was priced until now.
   if (modeOf(p, pr) === "fixed") pr.labor.mode = "hourly";
+  // One rate for the whole proposal again, where Pricing shows it, unless that would move another service.
+  const rate = pr.labor.rateCents;
+  if (rate != null && p.programs.every((x) => planOf(x) && resolveRate(p, x).cents === rate)) {
+    for (const x of p.programs) delete x.labor!.rateCents;
+    p.laborRateOverrideCents = asOverride(p, rate);
+  }
 }
 
 /** The initial service as a multiple of one regular service. It takes the place of an amount, and of "no initial charge". */
@@ -123,10 +145,12 @@ export function applyWork(p: Proposal, pr: ServiceProgram, f: WorkBody, source: 
   const once = pr.chargeType === "one_time";
   switch (f.kind) {
     case "time": {
-      if (f.of === "areas") {
-        plan.areas = { list: plan.areas.list.length ? plan.areas.list : ["Common areas"], by: "total", minutes: f.minutes };
+      // Only where units are priced do the common areas have a time of their own.
+      if (f.of === "areas" && hasUnits(p, pr)) {
+        const was = f.more ? areaMinutes(plan.areas) : null;
+        plan.areas = { list: plan.areas.list.length ? plan.areas.list : ["Common areas"], by: "total", minutes: was != null ? Math.max(0, was + f.more! * f.minutes) : f.minutes };
         said("areas");
-      } else if (f.of === "first" && !once) plan.firstMinutes = f.minutes;
+      } else if (f.of === "first" && !once) plan.firstMinutes = f.more ? Math.max(0, (plan.firstMinutes ?? plan.minutes ?? 0) + f.more * f.minutes) : f.minutes;
       else {
         if (f.more && plan.minutes == null) return `There is no time per service yet, so ${formatMinutes(f.minutes)} can’t be ${f.more > 0 ? "added to" : "taken off"} it.`;
         plan.minutes = Math.max(0, f.more ? plan.minutes! + f.more * f.minutes : f.minutes);
@@ -150,14 +174,27 @@ export function applyWork(p: Proposal, pr: ServiceProgram, f: WorkBody, source: 
       if (f.of && !p.property.apartmentCount) p.property.apartmentCount = f.of;
       const total = p.property.apartmentCount;
       if (total && f.groups.some((n) => n > total)) return `${Math.max(...f.groups).toLocaleString("en-US")} apartments at one service is more than the ${total.toLocaleString("en-US")} on site, so it wasn’t used.`;
-      setDoors(pr, f.groups);
+      coverDoors(pr, f.groups);
       said("doors");
       return null;
     }
-    case "areas":
-      plan.areas = f.state === "excluded" ? { list: [], by: "total", minutes: null } : { ...plan.areas, list: f.list.length > 1 || !plan.areas.list.length || f.list[0] !== "Common areas" ? f.list : plan.areas.list, ...(f.state === "selected" ? { free: undefined } : { free: f.state }) };
+    case "areas": {
+      if (f.state === "excluded") {
+        plan.areas = { list: [], by: "total", minutes: null };
+        said("areas");
+        return null;
+      }
+      const named = f.list.filter((x) => x !== "Common areas");
+      const now = plan.areas.list.filter((x) => x !== "Common areas");
+      // What is in the job stays in it. Only words such as "only" and "leave out" take an area away.
+      const list = f.how === "drop" ? now.filter((x) => !named.includes(x)) : f.how === "only" ? named : [...now, ...named.filter((x) => !now.includes(x))];
+      if (f.how === "drop" && !now.some((x) => named.includes(x))) return null;
+      const more = now.length > 0 && list.length > now.length;
+      plan.areas = list.length || f.how !== "drop" ? { ...plan.areas, list: list.length ? list : ["Common areas"], ...(f.state === "selected" ? (f.how ? {} : { free: undefined }) : { free: f.state }) } : { list: [], by: "total", minutes: null };
       said("areas");
-      return null;
+      // The time was given for fewer areas. It stays, and the rep hears it.
+      return more && !plan.areas.free && plan.areas.by === "total" && plan.areas.minutes ? `The common areas are now the ${areasText(list)}, still ${formatMinutes(plan.areas.minutes)} for all of them. Tell me if it takes longer.` : null;
+    }
     case "times":
       return setTimes(p, pr, f.times);
   }
@@ -172,7 +209,7 @@ export function applyWorkText(p: Proposal, text: string, usual?: Cents): string[
     const { quote, index: _i, ...body } = f;
     void _i;
     const pr = p.programs.length === 1 ? p.programs[0] : (programNamed(p, quote) ?? (f.kind === "rate" ? p.programs[0] : null));
-    if (!pr || (f.kind === "doors" && !hasUnits(p, pr))) continue;
+    if (!pr || ((f.kind === "doors" || f.kind === "areas") && !hasUnits(p, pr))) continue;
     const wrong = applyWork(p, pr, body as WorkBody, quote, usual);
     if (wrong) out.push(wrong);
   }
@@ -238,10 +275,18 @@ export const MODE_LABEL: Record<PriceMode, string> = { hourly: "Hourly", doors: 
 export const timesOption = (times: number, base: Cents) => `${timesText(times)} · ${formatMoney(Math.round(times * base))}`;
 export const minutesOption = (minutes: number, rate: Cents) => `${formatMinutes(minutes)} · ${formatMoney(hourly(minutes, rate).cents)}`;
 
-/** "Keep my price", "use the calculated price": the two answers to a comparison, typed instead of tapped. */
+const POLITE = "(?:(?:ok(?:ay)?|yes|sure|fine|great|good|please|then|and|just|let['’]?s|go ahead(?: and)?|i(?:['’]?d like to| want to|['’]?ll))[\\s,.!]*)*";
+const AFTERWARDS = "(?:[\\s,]+(?:instead|please|then|now|as (?:it is|is)|for (?:it|this|that|now)(?: (?:one|service|job))?))*";
+const TAKE = new RegExp(`^\\s*${POLITE}use (?:the |your |that |this )?(?:calculated|worked[- ]out|new) (?:price|amount|figure)${AFTERWARDS}\\s*[.!]*\\s*$`, "i");
+const KEEP = new RegExp(`^\\s*${POLITE}(?:keep|leave) (?:my|our|the (?:current|old|agreed|existing)) (?:price|amount)${AFTERWARDS}\\s*[.!]*\\s*$`, "i");
+/**
+ * "Keep my price", "use the calculated price": the two answers to a comparison, typed instead of tapped.
+ * Only when a sentence says nothing else. "Use the new price of $500" is a price, and "don't use it" is no.
+ */
 export function applyChoice(p: Proposal, text: string): string[] {
-  const use = /\buse (?:the |your |that )?(?:calculated|worked[- ]out|new) (?:price|amount|figure)\b/i.test(text);
-  if (!use && !/\bkeep (?:my|our|the current|the old|the agreed) price\b/i.test(text)) return [];
+  const lines = splitSentences(text);
+  const use = lines.some((x) => TAKE.test(x)) && !/\$|\b(?:don['’]?t|do not|not|never|keep)\b/i.test(text);
+  if (!use && !lines.some((x) => KEEP.test(x))) return [];
   const out: string[] = [];
   for (const pr of p.programs) {
     const c = compared(p, pr);

@@ -9,7 +9,7 @@ import { customerPriceMap, priceProgram, priceProposal } from "@/lib/engine/pric
 import { captionOf, chargesOf } from "@/lib/quote/charges";
 import { totalsFor } from "@/lib/quote/totals";
 import { confirmPrice, openQuestion } from "@/lib/quote/understood";
-import { setDoors } from "@/lib/engine/labor";
+import { coverDoors, setDoors } from "@/lib/engine/labor";
 import { ensurePlan, setStep, setTimes, takeCalculated } from "@/lib/quote/labor";
 import { exportConflicts, runQC } from "@/lib/qc";
 import { matchReport } from "@/lib/quote/match";
@@ -22,7 +22,7 @@ import type { Proposal, ServiceProgram } from "@/lib/types";
 import { detail, facts, nothing, price, program } from "./claude";
 import { older } from "./helpers";
 
-/** Review of d17b186: each of these states what the addendum asks for, and fails today. */
+/** Found in a review before the release: each of these states what the addendum asks for. */
 const version = { id: "asv_new", effectiveDate: "2026-12-31", createdAt: "2026-12-31", note: "", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
 const settings = defaultSettings(version.id);
 const deps = { settings, version, catalog: SEED_EQUIPMENT, capabilities: SEED_CAPABILITIES } as never;
@@ -112,7 +112,7 @@ describe("7 nothing is quoted that nobody entered", () => {
 
 describe("8 older quotes", () => {
   const old = () => { const [p] = job("monthly", "multifamily"); p.property.apartmentCount = 120; const pr = older(newProgram(["general_pest"], { kind: "monthly" }, 1)); pr.apartmentsPerVisit = 30; pr.pricing.recurringOverride = { cents: 48000, locked: true, lockedAt: "", note: "" }; p.programs = [pr]; return p; };
-  it("the number of apartments can still be changed after something was entered on the Labor card", () => { const p = old(); ensurePlan(p, p.programs[0], 21000); setDoors(p.programs[0], [60]); expect(p.programs[0].apartmentsPerVisit).toBe(60); });
+  it("the number of apartments can still be changed after something was entered on the Labor card", () => { const p = old(); ensurePlan(p, p.programs[0], 21000); setDoors(p.programs[0], [50]); expect(p.programs[0].apartmentsPerVisit).toBe(30); coverDoors(p.programs[0], [60]); expect([p.programs[0].apartmentsPerVisit, p.programs[0].labor!.doors]).toEqual([60, [60]]); });
   it("a rate typed in Pricing counts after the calculated price was taken", () => { const p = old(); ensurePlan(p, p.programs[0], 21000).mode = "hourly"; p.programs[0].labor!.minutes = 60; takeCalculated(p, p.programs[0]); p.laborRateOverrideCents = 30000; expect(each(p)).toBe(30000); });
   it("a service added to a proposal from before starts at the rep's rate, not at the old sample", () => { const p = newProposal(settings, { ...version, assumptions: { ...version.assumptions, laborRateCentsPerHour: 18000 } }); const pr = newProgram(["fly"], { kind: "monthly" }, 1); pr.labor!.minutes = 60; p.programs.push(pr); expect(priceProgram(p, pr).recurring!.finalCents).toBe(21000); });
 });

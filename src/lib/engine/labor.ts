@@ -86,6 +86,14 @@ export function setDoors(pr: ServiceProgram, doors: number[] | null): void {
   if (list.length > 1 && list.some((n) => n !== list[0])) pr.labor.doors = list;
   else delete pr.labor.doors;
 }
+/**
+ * The doors the job covers from now on: from the Equipment step, or because the rep said so. On an
+ * older quote that is a change of the job itself, and what was entered beside its price goes along.
+ */
+export function coverDoors(pr: ServiceProgram, doors: number[] | null): void {
+  setDoors(pr, doors);
+  if (pr.labor?.offered) pr.apartmentsPerVisit = pr.labor.doors?.[0] ?? null;
+}
 /** How long the rotation takes to reach every door, when that can be said. */
 export function doorRound(pr: Pick<ServiceProgram, "apartmentsPerVisit" | "labor" | "frequency" | "chargeType">, units: number | null): { services: number; text: string } | null {
   const doors = doorsOf(pr);
@@ -132,15 +140,16 @@ export function planPrice(p: Pick<Proposal, "property" | "kind">, pr: ServicePro
   const mode = modeOf(p, pr);
   const none = { mode, cents: null, parts: [], steps: null, minutes: plan.minutes };
   if (mode !== "doors") {
-    // With a fixed price the time is only there to compare.
-    if (plan.minutes == null) return { ...none, needs: mode === "fixed" ? "price" : "time" };
+    // With a fixed price the time is only there to compare. No minutes at all is no time yet, never a price of $0.
+    if (!plan.minutes) return { ...none, needs: mode === "fixed" ? "price" : "time" };
     const part = hourly(plan.minutes, rate);
     return { ...none, cents: part.cents, parts: [part], needs: null };
   }
   const doors = doorsOf(pr);
   const minutes = areaMinutes(plan.areas);
-  if (!doors) return { ...none, minutes, needs: "doors" };
-  if (minutes == null) return { ...none, minutes, needs: "areas" };
+  if (!doors?.some((n) => n > 0)) return { ...none, minutes, needs: "doors" };
+  // Areas that cost nothing are included or free of charge, and the rep says which.
+  if (minutes == null || (!minutes && plan.areas.list.length && !plan.areas.free)) return { ...none, minutes, needs: "areas" };
   const areas: Part[] = plan.areas.list.length && !plan.areas.free ? [{ ...hourly(minutes, rate), label: "Common areas" }] : [];
   const extra = areas.reduce((n, x) => n + x.cents, 0);
   const at = (n: number): Part => ({ label: "Doors", cents: n * plan.doorCents, formula: `${n.toLocaleString("en-US")} ${n === 1 ? "door" : "doors"} × ${formatMoney(plan.doorCents)} = ${formatMoney(n * plan.doorCents)}` });

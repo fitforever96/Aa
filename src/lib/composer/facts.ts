@@ -4,7 +4,7 @@ import type { BuildDeps } from "../quick/brief";
 import { detectServices, normalizeNumberWords } from "../commands/parse";
 import { SERVICE_LABELS } from "../engine/assumptions";
 import { durationsIn } from "../engine/duration";
-import { hasUnits, planOf, setDoors } from "../engine/labor";
+import { coverDoors, hasUnits, planOf } from "../engine/labor";
 import { devicesPerVisit, setCoverage, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
@@ -554,7 +554,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     if (!isNew && givenName(p, x.name, said) && (flipped || (otherWork && at) || src.now.some((l) => /\b(?:re-?name|name (?:it|the|this)|call (?:it|the|this)|title)\b/i.test(l.text)))) pr.name = givenName(p, x.name, said);
     if (x.apartmentsPerVisit && x.apartmentsPerVisit !== (pr.apartmentsPerVisit ?? 0)) {
       const o = src.hasNumber(x.apartmentsPerVisit, /\b(?:apartments?|units?|apts?|doors?|homes?|suites?)\b/i);
-      if (o && allows(o, !!pr.apartmentsPerVisit)) setDoors(pr, [x.apartmentsPerVisit]);
+      if (o && allows(o, !!pr.apartmentsPerVisit)) coverDoors(pr, [x.apartmentsPerVisit]);
     }
     if (x.technicians && x.technicians !== pr.technicians) {
       const o = src.hasNumber(x.technicians, /\b(?:tech\w*|people|person|crew|pros?)\b/i);
@@ -1016,7 +1016,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
 
 const MONEY_IN = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\b/g;
 /** What Claude listed, once the rep's own words were found and read. Null = the words don't say it. */
-function workBody(x: WorkFact, text: string, own: Fact[]): WorkBody | null {
+function workBody(x: WorkFact, text: string, own: Fact[], areas: string[]): WorkBody | null {
   const t = normalizeNumberWords(text).toLowerCase();
   const mine = <K extends WorkBody["kind"]>(kind: K, test: (f: Extract<WorkBody, { kind: K }>) => boolean = () => true) => (factsOf(own, kind) as unknown as Extract<WorkBody, { kind: K }>[]).filter(test);
   const amount = () => [...t.matchAll(MONEY_IN)].some((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100) === Math.round(x.amount * 100));
@@ -1024,7 +1024,7 @@ function workBody(x: WorkFact, text: string, own: Fact[]): WorkBody | null {
     // The app reads the time in the words itself. Claude only says what it is for.
     const said = mine("time", (f) => f.of === of);
     if (said.length === 1) return said[0];
-    return durationsIn(t).some((d) => d.minutes === x.amount) ? { kind: "time", minutes: x.amount, of } : null;
+    return durationsIn(t).some((d) => d.minutes === x.amount && !d.range) ? { kind: "time", minutes: x.amount, of } : null;
   };
   switch (x.kind) {
     case "minutes_per_service":
@@ -1043,11 +1043,14 @@ function workBody(x: WorkFact, text: string, own: Fact[]): WorkBody | null {
       return said.length === 1 ? said[0] : list.length > 1 && list.every((n) => numbersIn(t).includes(n)) ? { kind: "doors", groups: list } : null;
     }
     case "common_areas": {
+      // Words that take an area out or start over are read here. The list Claude gives says what is in now.
+      const mineAreas = mine("areas", (f) => f.state === "selected");
+      if (mineAreas.length === 1 && (mineAreas[0].how === "drop" || mineAreas[0].how === "only")) return mineAreas[0];
       const words = x.label.split(/,|\band\b/).map((w) => w.trim()).filter(Boolean);
       // The names people use have one spelling here. Anything else keeps the rep's own word.
       const list = words.flatMap((w) => (areasIn(w).length ? areasIn(w) : flat(t).includes(flat(w).trimEnd()) && !/^(?:the )?common areas?$/i.test(w) ? [w.replace(/^the\s+/i, "").replace(/^./, (c) => c.toUpperCase())] : []));
-      const known = [...new Set(list)].filter((a) => areasIn(t).includes(a) || flat(t).includes(flat(a).trimEnd()));
-      return known.length ? { kind: "areas", list: known, state: "selected" } : /\bcommon\b|\bshared\b/.test(t) ? { kind: "areas", list: ["Common areas"], state: "selected" } : null;
+      const known = [...new Set(list)].filter((a) => areas.includes(a) || areasIn(t).includes(a) || flat(t).includes(flat(a).trimEnd()));
+      return known.length ? { kind: "areas", list: known, state: "selected", how: "add" } : /\bcommon\b|\bshared\b/.test(t) ? { kind: "areas", list: ["Common areas"], state: "selected" } : null;
     }
     case "common_areas_in_price":
     case "common_areas_free":
@@ -1074,8 +1077,8 @@ function applyWorkFacts(p: Proposal, f: FactsT, shown: CurrentFacts | null, by: 
     if (shown?.prices.some((o) => o.program === x.program && o.kind === x.kind && o.amount === x.amount && o.label === x.label)) continue;
     const at = src.locate(x.quote);
     if (!at || at.origin === "wording") continue;
-    const body = workBody(x, at.text, readAll(at.lines));
     const pr = by.programOf(x.program);
+    const body = workBody(x, at.text, readAll(at.lines), planOf(pr ?? p.programs[0])?.areas.list ?? []);
     if (!body) by.note(`I couldn't find ${WORK_NAME[x.kind === "hourly_rate" ? "rate" : x.kind === "price_per_door" ? "door" : x.kind === "initial_multiple" ? "times" : x.kind === "apartments_by_turn" ? "doors" : /minutes/.test(x.kind) ? "time" : "areas"]} in “${clip(at.text)}”, so nothing was changed for it.`);
     else if (by.allows(at.origin, !!planOf(pr ?? p.programs[0])?.said?.[body.kind === "times" ? "time" : body.kind])) put(pr, body, at.text);
     else by.refused(at.origin, body.kind === "times" ? `an initial service at ${body.times}×` : WORK_NAME[body.kind]);
@@ -1088,12 +1091,15 @@ function applyWorkFacts(p: Proposal, f: FactsT, shown: CurrentFacts | null, by: 
       void _q;
       void _i;
       const named = p.programs.filter((pr) => detectServices(l.text).some((s) => pr.services.includes(s)));
-      put(p.programs.length === 1 ? p.programs[0] : named.length === 1 ? named[0] : null, body as WorkBody, l.text);
+      const pr = p.programs.length === 1 ? p.programs[0] : named.length === 1 ? named[0] : null;
+      // The apartments Claude read out of the message are the ones that count.
+      if (x.kind === "doors" && f.programs.some((y) => y.apartmentsPerVisit > 0 && (by.programOf(y.id) ?? p.programs[0]) === (pr ?? p.programs[0]) && pr?.apartmentsPerVisit === y.apartmentsPerVisit)) continue;
+      put(pr, body as WorkBody, l.text);
     }
   // Two numbers for one building: apartments at each service belong to the program that has them.
   const before = new Map(p.programs.map((pr) => [pr, pr.labor ? entered(p, pr).cents : null]));
   for (const x of found.sort((a, b) => WORK_ORDER.indexOf(a.body.kind) - WORK_ORDER.indexOf(b.body.kind))) {
-    if (x.body.kind === "doors" && !hasUnits(p, x.pr)) continue;
+    if ((x.body.kind === "doors" || x.body.kind === "areas") && !hasUnits(p, x.pr)) continue;
     const wrong = applyWork(p, x.pr, x.body, x.source, by.usual);
     if (wrong) by.note(wrong);
   }

@@ -1,7 +1,7 @@
 import type { Cents, EstimatingAssumptions, LineItem, PriceOverride, Proposal, ServiceProgram } from "../types";
 import { estimateProgram, type EstimateResult } from "./estimator";
 import { presentBilling, termMonthsOf, visitsPerYear, type BillingPresentation } from "./frequency";
-import { planOf, planPrice, timesCents, timesFault, timesText, type Need, type PlanPrice } from "./labor";
+import { STARTING_RATE, planOf, planPrice, timesCents, timesFault, timesText, type Need, type PlanPrice } from "./labor";
 import { applyPct, formatMoney, laborCents, roundCents } from "./money";
 
 /**
@@ -99,6 +99,8 @@ export function resolveRate(p: Pick<Proposal, "laborRateOverrideCents" | "custom
   if (pr?.labor?.rateCents != null) return { cents: pr.labor.rateCents, source: "proposal_override" };
   if (p.laborRateOverrideCents != null) return { cents: p.laborRateOverrideCents, source: "proposal_override" };
   if (p.customer.laborRateOverrideCents != null) return { cents: p.customer.laborRateOverrideCents, source: "customer_override" };
+  // A proposal from before the rep had a rate carries a sample nobody chose. Its old estimate keeps it, a service priced by the rep's own entries doesn't.
+  if (pr && planOf(pr) && p.assumptions.sampleRate) return { cents: STARTING_RATE, source: "default" };
   return { cents: p.assumptions.laborRateCentsPerHour, source: "default" };
 }
 
