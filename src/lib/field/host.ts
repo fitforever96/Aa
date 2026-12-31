@@ -127,9 +127,15 @@ const READS: Record<PublicRead["action"], readonly string[]> = {
   water: ["lat", "lon"],
 };
 
+/**
+ * How many of a kind may run next to each other. Free searches start together, paid research runs alone, and what
+ * the app keeps on the device waits for neither.
+ */
+const AT_ONCE = { public: 3, free: 3, paid: 1, review: 1, store: 16 } as const;
+
 /** One request of the workspace, checked and ready to run. */
 interface Job {
-  kind: "public" | "store" | "one";
+  kind: keyof typeof AT_ONCE;
   /** It uses the rep's AI account. The same words at the same time are asked and paid once. */
   paid?: string;
   run: (ask: Ask) => Promise<unknown>;
@@ -147,7 +153,7 @@ function jobOf(action: unknown, input: unknown, can: FieldSetup, { handlers: to,
       const values = Object.entries(raw);
       check(values.every(([k, v]) => SEARCHES[search].includes(k) && (text(v, 160) || typeof v === "boolean" || numeric(v))));
       const x = { action: search, input: Object.fromEntries(values) } as unknown as FieldSearch;
-      return { kind: "one", ...(search === "discover" ? { paid: paid(Object.fromEntries(values.sort(([a], [b]) => a.localeCompare(b)))) } : {}), run: (ask) => to.field!(x, ask) };
+      return { kind: search === "discover" ? "paid" : "free", ...(search === "discover" ? { paid: paid(Object.fromEntries(values.sort(([a], [b]) => a.localeCompare(b)))) } : {}), run: (ask) => to.field!(x, ask) };
     }
     case "public": {
       const { action: what, input: raw } = input;
@@ -165,7 +171,7 @@ function jobOf(action: unknown, input: unknown, can: FieldSetup, { handlers: to,
     case "us": {
       const { address } = input;
       check(to.us && can.us && text(address, 160) && address.trim());
-      return { kind: "one", run: (ask) => to.us!({ address }, ask) };
+      return { kind: "free", run: (ask) => to.us!({ address }, ask) };
     }
     case "radar": {
       const { territory, categories, days } = input;
@@ -173,20 +179,20 @@ function jobOf(action: unknown, input: unknown, can: FieldSetup, { handlers: to,
       check(Array.isArray(categories) && categories.length > 0 && categories.length <= 8 && categories.every((c) => text(c, 40)));
       check(numeric(days) && days >= 1 && days <= 365);
       const x: ScanAsk = { territory, categories: [...(categories as string[])], days, geocode: input.geocode === true, onlySam: input.onlySam === true || !can.configured };
-      return { kind: "one", ...(x.onlySam ? {} : { paid: paid(x) }), run: (ask) => to.radar!(x, ask) };
+      return { kind: "paid", ...(x.onlySam ? {} : { paid: paid(x) }), run: (ask) => to.radar!(x, ask) };
     }
     case "site": {
       const { address } = input;
       check(to.site && can.configured && text(address, 240) && address.trim().length >= 5);
       const x: SiteAsk = { address, geocode: input.geocode === true };
-      return { kind: "one", paid: paid(x), run: (ask) => to.site!(x, ask) };
+      return { kind: "paid", paid: paid(x), run: (ask) => to.site!(x, ask) };
     }
     case "handoff": {
       const { notes } = input;
       check(reviewDraft && can.handoff && text(notes, 8000) && notes.trim());
       const said = (v: unknown, most: number) => (typeof v === "string" ? v.slice(0, most) : "");
       const x: FieldNote = { address: said(input.address, 240), site: said(input.site, 160), notes: notes.trim() };
-      return { kind: "one", run: async ({ signal }) => ({ ok: (await reviewDraft(x, signal)) === true }) };
+      return { kind: "review", run: async ({ signal }) => ({ ok: (await reviewDraft(x, signal)) === true }) };
     }
     case "store": {
       const { op, key, value } = input;
@@ -329,10 +335,9 @@ export function openField(host: FieldHost): FieldFrame {
     } catch {
       return answer({ error: GENERAL });
     }
-    const others = [...calls.values()].filter((c) => c.kind !== "store");
     const alike = [...calls.values()].filter((c) => c.kind === job.kind).length;
-    // Three public reads may run next to one search. What the app keeps on the device waits for neither.
-    if (job.kind === "store" ? alike >= 16 : others.length >= 4 || (!(job.paid && running.has(job.paid)) && alike >= (job.kind === "public" ? 3 : 1))) return answer({ error: BUSY });
+    // The same paid question joins the one that runs, for up to four who wait.
+    if (alike >= (job.paid && running.has(job.paid) ? 4 : AT_ONCE[job.kind])) return answer({ error: BUSY });
 
     const stop = new AbortController();
     calls.set(id, { kind: job.kind, stop });

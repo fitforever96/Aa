@@ -207,23 +207,44 @@ describe("one request at a time", () => {
     return { asks, run: vi.fn((_: unknown, ask: Ask) => new Promise<unknown>((answer, fail) => (asks.push({ ...ask, answer, fail }), ask.signal.addEventListener("abort", () => fail(new Error("aborted")))))) };
   };
 
-  it("one search, three public reads next to it, and four in all", async () => {
-    const [f, p] = [slow(), slow()];
-    const h = harness({}, { field: f.run, public: p.run, us: f.run });
+  it("three free searches start together, the fourth waits, and one paid runs next to them", async () => {
+    const [free, paid] = [slow(), slow()];
+    const h = harness({}, { field: (x, ask) => (x.action === "discover" ? paid : free).run(x, ask), us: free.run, radar: paid.run, site: paid.run });
     openField(h.host);
     await h.ready();
-    void h.ask("field", search("food", { query: "Birch" }), "f1");
-    void h.ask("field", search("food", { query: "Other" }), "f2");
-    void h.ask("us", { address: "120 Birch St" }, "u1");
+    void h.ask("field", search("food", { query: "", days: 90, signal: "sanitation" }), "f1");
+    void h.ask("field", search("renewals", { state: "MI", within: 180 }), "f2");
+    void h.ask("field", search("property", { kind: "housing", state: "MI" }), "f3");
+    void h.ask("field", search("bids", { state: "MI", days: 90 }), "f4");
+    void h.ask("us", { address: "120 Birch St, Detroit, MI" }, "u1");
+    void h.ask("site", { address: "120 Birch St, Detroit, MI" }, "s1");
+    void h.ask("site", { address: "9 Harbor Rd, Romulus, MI" }, "s2");
+    void h.ask("field", search("discover", { topic: "audits", where: "Detroit, MI", query: "schools" }), "d1");
+    void h.ask("radar", { territory: "Detroit, MI", categories: ["opening"], days: 90 }, "r1");
+    await until(() => h.results().length === 5);
+    expect(h.results().map((r) => [r.id, r.error])).toEqual(["f4", "u1", "s2", "d1", "r1"].map((id) => [id, BUSY]));
+    expect([free.asks.length, paid.asks.length]).toEqual([3, 1]);
+    // One that is done makes room for the next.
+    free.asks[1].answer({ contracts: [] });
+    await until(() => h.results().length === 6);
+    void h.ask("field", search("bids", { state: "MI", days: 90 }), "f5");
+    await until(() => free.asks.length === 4);
+    expect(h.results().at(-1)).toMatchObject({ id: "f2", result: { contracts: [] } });
+  });
+
+  it("three public reads, and the same number twice is one request", async () => {
+    const p = slow();
+    const h = harness({}, { public: p.run });
+    openField(h.host);
+    await h.ready();
     for (const i of [1, 2, 3, 4]) void h.ask("public", search("permits", { days: 30 }), `p${i}`);
-    await until(() => h.results().length === 3);
-    expect(h.results().map((r) => [r.id, r.error])).toEqual([["f2", BUSY], ["u1", BUSY], ["p4", BUSY]]);
-    expect([f.asks.length, p.asks.length]).toEqual([1, 3]);
-    // The same number twice is one request.
-    void h.ask("field", search("food", { query: "Birch" }), "f1");
-    f.asks[0].answer({ found: 1 });
-    await until(() => h.results().length === 4);
-    expect(h.results().at(-1)).toMatchObject({ id: "f1", result: { found: 1 } });
+    void h.ask("public", search("sales", { days: 30 }), "p1");
+    await until(() => h.results().length === 1);
+    expect(h.results()[0]).toMatchObject({ id: "p4", error: BUSY });
+    expect(p.asks).toHaveLength(3);
+    p.asks[0].answer({ found: 1 });
+    await until(() => h.results().length === 2);
+    expect(h.results()[1]).toMatchObject({ id: "p1", result: { found: 1 } });
   });
 
   it("the same paid question joins the one that runs, and stops only when nobody waits for it", async () => {
