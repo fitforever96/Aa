@@ -641,7 +641,7 @@ window.FieldDesk = (() => {
   const pause = ms => new Promise(ok => setTimeout(ok, ms)), busyThere = err => /^Please wait for the previous request/.test(err?.message || '');
   function ask(id, action, input_, { quiet = false, text }) {
     if (jobs.has(id)) return jobs.get(id).promise;
-    const controller = new AbortController(), job = { controller, text, quiet, late: false };
+    const controller = new AbortController(), job = { controller, text, quiet, late: false, since: Date.now() };
     const timer = setTimeout(() => { job.late = true; controller.abort(); }, action === 'discover' ? 300000 : 60000);
     const once = () => IntelBridge.request('field', { action, input: input_ }, controller.signal, say => { job.text = String(say).slice(0, 160); status(); });
     const work = async () => {
@@ -853,7 +853,8 @@ window.FieldDesk = (() => {
       case 'links': closeSheet(); return host.box('Agency links', directory(isBid(mode) ? 2 : mode === 'food' || r?.kind === undefined && item ? 1 : 0));
       case 'tour': return startTour();
       case 'edit': a.edit = true; paint(); return $('#fdForm input, #fdForm select')?.focus();
-      case 'cancel': return jobs.get(n)?.controller.abort();
+      // The button that started the search is Cancel now. The second of two quick taps doesn't mean that.
+      case 'cancel': { const job = jobs.get(n); return job && Date.now() - job.since > 600 ? job.controller.abort() : undefined; }
       case 'dismiss': a.err = ''; return status();
       case 'again': for (const m of ['city', 'bids', 'renewals']) { states[m].err = ''; if (states[m].failed) Object.assign(states[m], { failed: false, old: true }); } if (states.food.result === states.city.result) states.food.err = ''; $('#fdUrgentBox').innerHTML = urgentCard(); $('#fdTodayBox').innerHTML = todayBar(); return loadFree();
       case 'live': goLive(); touched = false; paint(); return $('#fdList')?.scrollTo(0, 0);

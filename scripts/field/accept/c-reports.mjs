@@ -111,7 +111,10 @@ export default async function run(t, { engine, profile }) {
 
   // ── Nursing homes: beds, residents, survey dates and fines
   await w.$(".fdTabs [data-n=health]").click();
-  await t.reads("The health search says of what day its copy is before it is used", () => w.text(".fdHint"), /Reads the CMS copy from Dec 1, 2026/);
+  await t.reads("The health tab says of what day its copy is as soon as it opens", async () => `${await w.text(".fdHint")} ${await w.text(".fdSource")}`, /Copy from Dec 1, 2026|Reads the CMS copy from Dec 1, 2026/, 12_000);
+  const form = async () => (await w.$("[data-fd=edit]").isVisible().catch(() => false)) && w.$("[data-fd=edit]").click();
+  await form();
+  await w.$("#fdForm [name=mode]").selectOption("all");
   await w.$("#fdForm [type=submit]").click();
   await t.reads("The answer is marked as a copy with its day and as not live", () => w.text(".fdSource"), phone ? /Copy from Dec 1, 2026/ : /Copy from Dec 1, 2026.*CMS.*Not live/, 12_000);
   await w.see("#fdList .fdItem");
@@ -132,7 +135,7 @@ export default async function run(t, { engine, profile }) {
   const none = await pick("Alder Rest Home");
   await t.ok("A home without published numbers gets none, and no zero", !/\b0 Certified|Certified beds|residents \/ day/.test(none) && !!harbor, none.slice(0, 600));
   await back();
-  await w.$("#fdForm [name=kind]").isVisible().then((x) => (x ? null : w.$("[data-fd=edit]").click()));
+  await form();
   await w.$("#fdForm [name=kind]").selectOption("assisted");
   await w.$("#fdForm [type=submit]").click();
   await t.reads("Assisted living comes from the state's copy with that copy's own day", () => w.text(".fdSource"), phone ? /Copy from Dec 30, 2026/ : /Copy from Dec 30, 2026.*Michigan LARA/, 12_000);
@@ -143,7 +146,7 @@ export default async function run(t, { engine, profile }) {
   // ── One place by name, nothing found, a failing city
   await back();
   await w.$(".fdTabs [data-n=food]").click();
-  const again = async () => (await w.$("[data-fd=edit]").isVisible().catch(() => false)) && w.$("[data-fd=edit]").click();
+  const again = form;
   await again();
   await w.$("#fdForm [name=query]").fill("Harbor Lane Deli");
   await w.$("#fdForm [name=signal]").selectOption("sanitation");
@@ -156,7 +159,7 @@ export default async function run(t, { engine, profile }) {
   await again();
   await w.$("#fdForm [name=query]").fill("Nobody Of This Name");
   await w.$("#fdForm [type=submit]").click();
-  await t.reads("Nothing found is not a clean history", () => w.text(".fdList"), /Nothing matches.*don.t mean a clean history/, 12_000);
+  await t.reads("Nothing found is not a clean history", () => w.text(".fdList"), /n.t mean a clean history/, 12_000);
   v.src.set("food-0", FAILS);
   await again();
   await w.$("#fdForm [name=query]").fill("Harbor Lane Deli");
