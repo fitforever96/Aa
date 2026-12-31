@@ -68,6 +68,20 @@ stage(async open=>{
   assert.deepEqual(s.errors,[]);await s.close();done('research by itself only when it is turned on, nothing paid without an AI');
  }
  {
+  // A lead without a captured parcel: its brief opens at once and the city is asked beside it. The answer moves nobody.
+  let wait=1500;const permit={address:'218 BIRCH ST',parcel_id:'01000218.',zip_code:'48201',latitude:42.3602,longitude:-83.0721,record_id:'BLD-1',issued_date:new Date(Date.now()-2*864e5).toISOString().slice(0,10),permit_type:'New',proposed_use_type:'Restaurant',current_use_type:'',use_group:'B'};
+  const s=await open({say:w=>['parcel','footprint','checks'].includes(w)?wait:undefined,more:{permits:[permit],visits:[],places:[],sales:[]}}),{f,p,$,tap,text}=s,where=()=>f.evaluate(()=>FieldWorkspace.view),answered=()=>f.waitForFunction(()=>FieldWorkspace.site.state.focus?.parcel?.length>0);
+  await tap('[data-a=scan]');await f.waitForFunction(()=>/218 BIRCH/i.test(document.querySelector('#leads').textContent));const brief=async()=>{await f.evaluate(()=>[...document.querySelectorAll('#leads [data-a=choose]')].find(b=>/218 BIRCH/i.test(b.textContent)).click());await tap('#detail [data-a=brief]');await $('#overview').waitFor()};
+  await brief();assert.equal(await $('.sizes .main').count(),0);await tap('.nav [data-v=radar]');await answered();await p.waitForTimeout(200);assert.equal(await where(),'radar','Whoever has gone back to the Radar stays there');
+  await tap('.nav [data-v=site]');assert.match(await text('.sizes'),/12,000 sq ft/);
+  // The same while typing: the words and the cursor stay, the picture and the size come in.
+  await f.evaluate(()=>{const w=FieldWorkspace;w.site.cache.clear();w.site.state.focus=null});await tap('.nav [data-v=radar]');await brief();await tap('#siteTabs [data-v=walk]');await $('#observations').type('Back door');await answered();await p.waitForTimeout(200);
+  assert.equal(await f.evaluate(()=>document.activeElement.id),'observations');await p.keyboard.type(' open');assert.equal(await $('#observations').inputValue(),'Back door open');assert.equal(await $('#stage .psiCad').count(),1);assert.equal(await $('#switch').isHidden(),false);
+  // The agency history is offered on every site, also when no report of it is loaded.
+  await tap('.summary [data-a=agency]');await $('.fd').waitFor();assert.equal(await where(),'field');assert.match(await f.evaluate(()=>[...document.querySelectorAll('.fd input')].map(i=>i.value).join(' ')),/218 BIRCH/i);
+  assert.deepEqual(s.errors,[]);await s.close();done('a quiet answer fills in the brief and moves nobody, agency history on every site');
+ }
+ {
   // Every button of the site page once, on every tab. Each does something and none breaks the page.
   const s=await open({plan:{view:'site',ai:'Example AI'}}),{f,p,$}=s,seen=new Set();
   await f.evaluate(()=>{window.print=()=>{window.printed=(window.printed||0)+1}});

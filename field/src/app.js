@@ -131,7 +131,7 @@
   const {focus:x,lead:l,when,notes}=site.state,visit=site.visit(),p=Insight.profile(x,l),refs=new Map(x.sources.map((s,i)=>[s.url,i+1])),cite=list=>(list||[]).map(s=>refs.get(s.url)?'['+refs.get(s.url)+']':'').join(' ');
   const plan=Stage.picture(x),by=k=>Object.entries(x.fields).filter(([,f])=>f.status===k),said={documented:'On record',inferred:'Inferred'};
   $('#paper').innerHTML='<small>AUTONOMOUS SITE INTELLIGENCE · INTERNAL FIELD BRIEF</small><h1>'+esc(x.name)+'</h1><p>'+esc(x.address)+' · '+esc(when)+'</p>'+
-   ContactUI.print(p,refs)+
+   ContactUI.print(p,refs,x)+
    (l?'<h2>Reason to call</h2><p>'+esc(l.event)+' '+esc(l.reason)+'</p><p class="ask">“'+esc(l.opener)+'”</p>':'')+
    (x.fieldRecord?'<p>Findings and fines in agency reports are history. They are not the result of a current inspection.</p>':'')+
    (plan?'<h2>Site plan</h2><img class="outline" alt="Site outline" src="'+plan+'"><p class="under">'+[x.parcel?.length?'Orange: parcel':'',x.footprints?.length?'Blue: mapped building footprint':''].filter(Boolean).join('. ')+'. North is up. From the assessor’s map, not a survey.</p>':'')+

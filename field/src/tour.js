@@ -30,15 +30,25 @@ window.Tour=w=>{
   run.i=i;screen(step);
   const target=$(step[1])||w.app;document.querySelectorAll('.tourTarget').forEach(t=>t.classList.remove('tourTarget'));target.classList.add('tourTarget');
   const card=modal.querySelector('.tourCard');card.outerHTML='<div class="tourCard" role="document">'+FieldGuide.card(i)+'</div>';
-  target.scrollIntoView({block:matchMedia('(min-width:900px)').matches?'nearest':'center',behavior:'instant'});
+  reveal(target);
   place();modal.querySelector('.primary')?.focus({preventScroll:true});requestAnimationFrame(place);setTimeout(place,380);
+ }
+ /** Brings the control into view in whatever it scrolls in, and moves nothing else. On a phone the card needs its half of the screen. */
+ function reveal(target){
+  const list=$('#leads'),box=[list,$('#facts')].find(b=>b?.contains(target)&&b.scrollHeight>b.clientHeight+1&&getComputedStyle(b).overflowY==='auto');
+  if(list?.contains(target)&&$('#radar').classList.contains('sheeted'))w.radar.setSheet('full');
+  if(box){const top=(box===list?target.previousElementSibling||target:target).getBoundingClientRect().top-box.getBoundingClientRect().top;box.scrollTop+=top-(box===list?0:16);return}
+  if(document.documentElement.dataset.view==='radar')return;
+  // The rows of tabs stay in place while the page scrolls, so the control has to come out below them.
+  const above=$('#bar').offsetHeight+($('#facts')?.contains(target)?$('#siteTabs').offsetHeight:0);
+  document.scrollingElement.scrollTop+=target.getBoundingClientRect().top-above-16;
  }
  /** The frame around the control, and the card where it covers least of it. */
  function place(){
   if(!run)return;
   const target=$('.tourTarget'),card=modal.querySelector('.tourCard'),spot=modal.querySelector('.spot');if(!target||!card)return;
   const r=target.getBoundingClientRect(),W=innerWidth,H=innerHeight,cw=card.offsetWidth,ch=card.offsetHeight,edge=12;
-  const x=Math.max(6,r.left-6),y=Math.max(6,r.top-6),b={l:x,t:y,w:Math.min(W-6,r.right+6)-x,h:Math.min(H-6,r.bottom+6)-y};
+  const x=Math.max(8,r.left-6),y=Math.max(8,r.top-6),b={l:x,t:y,w:Math.min(W-8,r.right+6)-x,h:Math.min(H-8,r.bottom+6)-y};
   Object.assign(spot.style,{left:b.l+'px',top:b.t+'px',width:Math.max(20,b.w)+'px',height:Math.max(20,b.h)+'px'});
   const right=b.l+b.w,low=b.t+b.h,middle=Math.min(H-ch-edge,Math.max(edge,b.t+b.h/2-ch/2));
   const spots=[[b.l-cw-20,middle],[right+20,middle],[Math.min(W-cw-edge,Math.max(edge,b.l+b.w/2-cw/2)),low+18],[Math.min(W-cw-edge,Math.max(edge,b.l+b.w/2-cw/2)),b.t-ch-18]];

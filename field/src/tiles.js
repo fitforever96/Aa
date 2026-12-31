@@ -15,7 +15,8 @@ window.Tiles=(()=>{
  const changed=()=>watchers.forEach(f=>f());
 
  /* The topographic map is made for paper: white land, black letters. For a dark screen every pixel gets a new colour, once,
-    when the tile arrives. A filter over the whole map would have to do that again for every picture while it moves. */
+    when the tile arrives. A filter over the whole map would have to do that again for every picture while it moves.
+    The tiles that come with the app have these colours already. */
  const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
  const LAND=[11,14,19],INK=[150,166,186],WATER=[15,34,49],SHORE=[52,104,134],ROAD=[112,130,152];
  const line=Array.from({length:256},(_,d)=>mix(LAND,INK,Math.pow(Math.max(0,d-14)/241,1.22)));
@@ -48,7 +49,7 @@ window.Tiles=(()=>{
   const {service,here}=kinds[kind],key=z+'/'+row+'/'+col,own=here()?.[key],tile={state:'loading',picture:null,at:0,own:!!own,asked:performance.now()};
   const image=new Image();image.decoding='async';image.referrerPolicy='no-referrer';image.crossOrigin='anonymous';
   const ready=()=>later(()=>{
-   try{tile.picture=kind==='topo'?night(image):image;tile.state='ok';tile.at=performance.now()}catch{tile.state='error';tile.failed=performance.now()}
+   try{tile.picture=kind==='topo'&&!own?night(image):image;tile.state='ok';tile.at=performance.now()}catch{tile.state='error';tile.failed=performance.now()}
   });
   // Unpacked beside the page's own work first. Otherwise the first copy of it would stop a moving map.
   image.onload=()=>image.decode().then(ready,ready);

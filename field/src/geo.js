@@ -26,7 +26,7 @@ window.Geo=(()=>{
 .psGeo.tight .psGeoRead{display:none}
 .psGeoRead{font:500 10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums;color:#8d9bab;text-shadow:0 1px 3px #000}
 .psGeoScale{display:block;height:5px;border:1px solid #aab6c4;border-top:0;font:500 10px/1 Inter,system-ui,sans-serif;text-align:center;position:relative}.psGeoScale span{position:absolute;left:0;right:0;bottom:4px;text-shadow:0 1px 3px #000}
-.psGeoState{color:#ffcf8a}.psGeoState:empty{display:none}
+.psGeoState{position:absolute;left:16px;top:calc(var(--top,0px) - 6px);max-width:calc(100% - 32px);padding:5px 10px;border-radius:8px;background:#0d1117f2;border:1px solid #ffb32e66;color:#ffcf8a;font-size:12px}.psGeoState:empty{display:none}
 .psGeoEmpty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;padding:24px;text-align:center;cursor:auto;background:linear-gradient(#ffffff0a 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#ffffff0a 1px,transparent 1px) 0 0/44px 44px}
 .psGeoEmpty strong{font-size:17px;letter-spacing:-.02em}.psGeoEmpty span{max-width:330px;color:#aab6c4;font-size:14px;line-height:1.5}
 @media(pointer:coarse){.psGeo .psGeoPin,.psGeo .psGeoCtl{width:44px;height:44px}}`;
@@ -42,11 +42,12 @@ window.Geo=(()=>{
   const control=(name,d,run)=>{const b=make('button','psGeoCtl',controls);b.type='button';b.title=name;b.setAttribute('aria-label',name);b.innerHTML=icon(d);b.onclick=run;return b};
   const plus=control('Zoom in','M12 5v14M5 12h14',()=>zoom(1)),minus=control('Zoom out','M5 12h14',()=>zoom(-1));
   control('Show all locations','M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',()=>fit(true));
-  const state=make('span','psGeoState',foot);state.setAttribute('role','status');
+  // At the top, under the page's own controls. Everything lower down may have a card or a sheet in front of it.
+  const state=make('div','psGeoState',root);state.setAttribute('role','status');
   const read=make('span','psGeoRead',foot),scale=make('span','psGeoScale',foot),mile=make('span','',scale);
   const credit=make('a','psGeoCredit',foot,'USGS The National Map');credit.href=Tiles.credit('topo');credit.target='_blank';credit.rel='noopener noreferrer';credit.referrerPolicy='no-referrer';
 
-  let pts=[],nodes=[],active=selected??null,over=null,W=0,H=0,dpr=1,frame=0,last=0,gone=false,empty=null,arranged=null,dressed=null,fitted=false,touched=false;
+  let pts=[],nodes=[],active=selected??null,over=null,W=0,H=0,dpr=1,frame=0,last=0,gone=false,empty=null,arranged=null,dressed=null,fitted=false,touched=false,shown=false;
   let inset={t:0,r:0,b:0,l:0,...pad};
   const now={x:.5,y:.5,z:11},buttons=new Map();
   let flight=null,swing=null,coast=null;
@@ -183,7 +184,8 @@ window.Geo=(()=>{
   }
   function paint(t){
    g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#0a0d12';g.fillRect(0,0,W,H);
-   const seen=ground(still());grid();
+   // The first picture is simply there. Later ones come in softly over what they replace.
+   const seen=ground(still()||!shown);grid();if(!seen.loading&&!seen['enlarged-loading'])shown=true;
    let busy=!!seen.fading;
    for(const n of nodes){
     const [x,y]=spot(n,t);if(n.from)busy=true;
@@ -440,7 +442,7 @@ window.Geo=(()=>{
    /** New results. The view only follows when asked to. */
    items(list,{selected:id=active,show=false}={}){active=id??null;take(list);if(show&&pts.length)go(around(pts,pts.length===1?14.2:15),520);wake()},
    /** What lies over the map at each side. low is what covers its whole width from below, foot what only the last line has to clear. */
-   pad({low=0,foot=0,...p}){root.style.setProperty('--low',low+'px');root.style.setProperty('--foot',foot+'px');const next={...inset,...p};if(JSON.stringify(next)===JSON.stringify(inset))return;inset=next;if(!touched&&!start&&fitted&&!flight)fit();else{arranged=null;wake()}},
+   pad({low=0,foot=0,...p}){root.style.setProperty('--low',low+'px');root.style.setProperty('--foot',foot+'px');if(p.t!=null)root.style.setProperty('--top',p.t+'px');const next={...inset,...p};if(JSON.stringify(next)===JSON.stringify(inset))return;inset=next;if(!touched&&!start&&fitted&&!flight)fit();else{arranged=null;wake()}},
    fit:()=>fit(true),view:()=>({...now}),mapped:()=>pts.length,settled:()=>!frame,closer:list=>go(around(list.filter(usable).map(o=>({...point(o.lat,o.lon)})),16),480)
   });
  }
