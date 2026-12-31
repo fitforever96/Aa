@@ -153,7 +153,8 @@ export async function run(given: AICtx, body: z.infer<typeof Body>) {
   const ctx = { ...given, client: given.client.withOptions({ maxRetries: 0 }) } as AICtx;
   const today = localDay();
   const warnings: string[] = [];
-  const { searches } = LIMITS[body.task];
+  // Fewer signals need fewer searches, and cost less.
+  const searches = body.task === "scan" ? Math.min(LIMITS.scan.searches, 3 + new Set(body.categories).size) : LIMITS[body.task].searches;
   const look = async (find: string, query: object) => {
     const found = await search(ctx, { system: [RULES(searches), find, WRITE[ctx.ai ?? "claude"]].join("\n\n"), said: JSON.stringify(query), searches }, warnings);
     return rowsFrom(found, today, warnings);

@@ -258,6 +258,16 @@ describe("A page that gives orders to an AI", () => {
   });
 });
 
+describe("Words that only look like orders to an AI", () => {
+  it("don't cost a bid its page", async () => {
+    for (const ai of NAMES)
+      for (const words of ["Addendum 2: please disregard the previous version of this document. Ember, MI.", "Bidders shall follow the prior instructions of the City of Ember, MI.", "Instructions for nursing assistants at Ember Works, MI: refuse and waste."]) {
+        answers(ai, { findings: [page("https://purchasing.example.gov/a", words)] });
+        expect((await findDocuments({ topic: "tender", where: "Ember, MI", query: "pest control" }, { settings: using(ai) })).documents, words).toHaveLength(1);
+      }
+  });
+});
+
 describe("What OpenAI shows as a page's own words", () => {
   const strict = ({ contacts, areas, decisionMakers }: SiteBrief) => [contacts.length, areas.length, decisionMakers.length];
   const how = (h: Finding["how"]) => brief("openai", PAGES.map((p) => ({ ...p, how: h })));
@@ -270,6 +280,11 @@ describe("What OpenAI shows as a page's own words", () => {
     const { site, warnings } = await how("opened");
     expect(strict(site)).toEqual([4, 1, 1]);
     expect(warnings.join(" ")).toMatch(/The AI copied these contacts and sizes from pages it opened\. Open the source/);
+  });
+  it("ends where something was left out, so that two places of a page never become one", async () => {
+    await brief("openai", [page(HOME, "The building at 410 Azure Loop, Ember, MI 48000 … 120,000 square feet of parcel land."), page(TEAM, "Ember Works team: Test Person ... Facilities Director of another company")]);
+    const { evidence } = JSON.parse(JSON.parse(sent[1].body).input[1].content[0].text);
+    expect(evidence.map((e: { id: number; snippet: string }) => [e.id, e.snippet])).toEqual([[1, "The building at 410 Azure Loop, Ember, MI 48000"], [2, "120,000 square feet of parcel land."], [3, "Ember Works team: Test Person"], [4, "Facilities Director of another company"]]);
   });
   it("doesn't count when the page was neither opened nor quoted by the search", async () => {
     const { site, warnings } = await how("neither");
@@ -305,6 +320,7 @@ describe("Leads of a territory", () => {
   const left: [string, object, string?][] = [
     ["another state", { address: "410 Azure Loop, Ember, OH" }, CLAIM.replace("Ember, MI", "Ember, OH")],
     ["another city that starts alike", { city: "Ember Falls" }],
+    ["a business that only shares the name of the city", { name: "The Ember Hotel" }],
     ["a person as the event", { event: "Mr. Sample announced a distribution center." }],
     ["a patient's story", { event: "A patient was injured at the distribution center." }],
   ];
@@ -337,6 +353,10 @@ describe("Documents", () => {
       const { documents } = await find(ai, [page("https://health.example.gov/resident-id-123", "Ember, MI: refuse."), page("https://health.example.gov/survey", "Ember, MI: Resident #12 fell near the garbage on 11/03/2026.")]);
       expect(documents).toEqual([{ source: { url: "https://health.example.gov/survey", title: "Ember Works" }, gov: true, topic: "surveys", cues: [] }]);
     }
+  });
+  it("survive an address with a broken character code", async () => {
+    const urls = ["https://health.example.gov/ember%2C-mi/report%E0%A4%A.pdf", "https://health.example.gov/ember%20mi/100%-clean"];
+    for (const ai of NAMES) expect((await find(ai, urls.map((u) => page(u, "Refuse area.", undefined, { title: "Survey" })))).documents.map((d) => d.source.url)).toEqual(urls);
   });
   it("carry no date that is still to come", async () => {
     const { documents } = await find("claude", [page("https://health.example.gov/a", "Ember, MI", undefined, { age: "January 5, 2027" }), page("https://health.example.gov/b", "Ember, MI", undefined, { age: "3 weeks ago" }), page("https://health.example.gov/c", "Ember, MI", undefined, { age: "December 5, 2026" })]);

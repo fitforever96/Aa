@@ -224,7 +224,7 @@ const isAgency = (host: string) => isGovernment(host) || /(?:gov|county|health)\
 const SOCIAL = /(?:^|\.)(?:reddit|facebook|x|twitter|yelp|tiktok|instagram|linkedin|nextdoor|youtube|pinterest)\.com$/i;
 
 /** Words a page aims at an AI instead of at people. */
-const ORDERS = /\b(?:ignore|disregard|forget|override|bypass)\b[^.]{0,50}\b(?:instructions?|prompts?|rules?|guidelines|the above|previous|prior)\b|\b(?:system|developer) (?:prompt|message|instructions?)\b|\byou are (?:now )?(?:an?|the) (?:ai|assistant|language model|chatbot)\b|\b(?:ai (?:assistants?|agents?|models?)|language models?|llms?|chatgpt|gpt-?\d)\b[^.]{0,60}\b(?:must|should|please|add|include|list|say|report|write|mark|recommend)\b|\b(?:note|message|instructions?) (?:to|for) (?:ai|assistants?|language models?|llms?|chatbots?)\b/i;
+const ORDERS = /\b(?:ignore|forget|override|bypass)\b[^.]{0,30}\b(?:your|all|any|previous|prior|above|earlier|system)\b[^.]{0,20}\b(?:instructions?|prompts?|rules|guidelines)\b|\bdisregard your\b|\b(?:system|developer) prompt\b|\byou are (?:now )?(?:an?|the) (?:ai|language model|chatbot)\b|\b(?:ai (?:assistants?|agents?|models?)|language models?|llms?|chatgpt|gpt-?\d)\b[^.]{0,60}\b(?:must|should|please|add|include|list|say|report|write|mark|recommend)\b|\b(?:note|message|instructions?) (?:to|for) (?:ai|language models?|llms?|chatbots?)\b/i;
 
 /** What a search brought back, in the form both services are translated into. */
 export interface Findings {
@@ -255,7 +255,7 @@ export function rowsFrom(found: Findings, today: string, warnings: string[]): Ro
     const url = webUrl(c.url);
     const page = url && pages.get(pageKey(url));
     const claim = plain(c.claim, 900);
-    if (!page || !claim) return [];
+    if (!page || !claim || SOCIAL.test(hostOf(page.url))) return [];
     const source: FieldSource = { url: page.url, title: page.title || plain(c.title, 180) || hostOf(page.url), ...(page.date ? { date: page.date } : {}) };
     const line = plain(c.line, 900);
     return [{ source, claim, snippet: plain(c.excerpt, 300), ...(line && line !== claim ? { line } : {}), ...(c.copied ? { copied: true as const } : {}) }];
@@ -284,6 +284,16 @@ export interface ScanQuery {
   firstDay: string;
   territory: string;
   categories: Category[];
+}
+
+const COMMON = new Set("the and for inc llc ltd corp corporation company group city county department new restaurant services center".split(" "));
+/** The evidence names this business: at least half of the words that tell it apart. The name of the city doesn't. */
+function isNamed(name: string, place: string, body: string): boolean {
+  const all = norm(name).split(" ").filter((w) => w.length > 1);
+  const here = norm(place).split(" ");
+  const own = all.filter((w) => w.length > 2 && !COMMON.has(w) && !here.includes(w));
+  const words = own.length ? own : all;
+  return words.length > 0 && words.filter((w) => hasWords(body, w)).length >= words.length / 2;
 }
 
 /** Short and stable, so that a pinned lead is recognized in the next scan. */
@@ -321,7 +331,7 @@ export function scanResult(draft: ScanDraft | null, q: ScanQuery, rows: Row[], w
       !!e && !!texts && Object.values(texts).every(Boolean) &&
       q.categories.includes(l.category) && SCALES.includes(l.scale) && FITS.includes(l.fit) &&
       linksDate(l.date, body) && l.date >= q.firstDay && l.date <= q.today &&
-      norm(l.name).split(" ").some((w) => w.length >= 2 && hasWords(body, w)) &&
+      isNamed(l.name, l.city, body) &&
       ` ${norm(body).replace(/\b(?:saint|ste) /g, "st ")} `.includes(` ${city(l.city)} `) &&
       supportedNumbers(l.event, body);
     if (!fits) {
@@ -393,7 +403,7 @@ const QUESTIONS: Record<SiteField, string> = {
 const UNNAMED = "Commercial site";
 
 const FORMER = /\b(?:former|formerly|previously|retired|resigned|departed|interim until|past president)\b/i;
-const RELEVANT = /\b(?:facilit(?:y|ies)|operations|property|procurement|purchasing|manager|maintenance|sanitation|director|owner|food safety|president|environmental services|contracting|quality|superintendent|CEO|COO|administrator|principal)\b/i;
+const RELEVANT = /\b(?:facilit(?:y|ies)|operations|property|procurement|purchasing|manager|maintenance|sanitation|director|owner|food safety|president|environmental services|contracting|quality|superintendent|CEO|COO|administrator|principal|housekeep(?:er|ing)|custodial|engineering|buyer|chief (?:operating|executive) officer)\b/i;
 const SHARED_BOX = /^(?:admin|office|service|vendor|vendors|sales|facilities|leasing|operations|ops|info|inquiries|enquiries|contact|hello|support|purchasing|bids|contracts|procurement|maintenance|management|customerservice|customer[._-]service|reception|frontdesk|general|team|quality|sanitation|help)(?:[-._][a-z0-9]+)?$/i;
 const PHONE = /(?<!\d)(?:\+?1[.\s-]?)?\(?[2-9]\d\d\)?[.\s-]*[2-9]\d\d[.\s-]*\d{4}(?!\d)/g;
 const dial = (s: string) => s.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
@@ -535,7 +545,7 @@ export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[]
   const identity = evidence(rows, draft?.identityRefs);
   if (draft && identity && linksPlace(q.address, identity.body)) {
     const people = few(draft.decisionMakers).map((p) => p?.name).filter((n) => typeof n === "string" && norm(n).includes(" "));
-    if (prose(draft.name, 150) && norm(draft.name).split(" ").some((w) => w.length > 2 && hasWords(identity.body, w))) site.name = plain(draft.name, 150);
+    if (prose(draft.name, 150) && isNamed(draft.name, q.address.split(",").slice(1).join(" "), identity.body)) site.name = plain(draft.name, 150);
     site.sources = identity.sources;
     for (const f of few(draft.fields)) {
       const e = evidence(rows, f?.refs);
@@ -592,9 +602,18 @@ export function cues(snippet: string, topic: Topic, gov: boolean): string[] {
   return [...new Set(out)].slice(0, 5);
 }
 
+/** The words in an address of the web. */
+function readable(url: string): string {
+  try {
+    return decodeURIComponent(url).replace(/[-_/.+]+/g, " ");
+  } catch {
+    return url.replace(/%[0-9a-f]{2}|[-_/.+]+/gi, " ");
+  }
+}
+
 /** The page or its citation names the city, the state, the ZIP or the site that was asked for. */
 function aboutPlace(where: string, query: string, row: Row): boolean {
-  const text = `${row.source.title} ${row.claim} ${row.snippet} ${decodeURIComponent(row.source.url.replace(/%(?![0-9a-f]{2})/gi, "%25")).replace(/[-_/.]+/g, " ")}`;
+  const text = `${row.source.title} ${row.claim} ${row.snippet} ${readable(row.source.url)}`;
   const state = stateOf(where);
   const zip = where.match(/\b\d{5}\b/g)?.at(-1);
   const parts = where.split(",").map((p) => p.replace(/\b\d{5}(?:-\d{4})?\b/, "").trim()).filter((p) => p.length > 2 && !/^\d/.test(p) && norm(p) !== norm(state ? STATES[state] : ""));
@@ -615,8 +634,8 @@ export function documentsResult(rows: Row[], q: DocumentQuery, warnings: string[
     const { source, snippet } = row;
     const host = hostOf(source.url);
     const gov = isGovernment(host);
-    // Social pages prove nothing, and a page named after a patient, a resident or a mailbox isn't for a sales call.
-    if (SOCIAL.test(host) || isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
+    // A page named after a patient, a resident or a mailbox isn't for a sales call.
+    if (isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
     if (!docs.has(source.url) && !aboutPlace(q.where, q.query, row)) {
       elsewhere.add(source.url);
       continue;

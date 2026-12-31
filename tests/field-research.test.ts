@@ -173,7 +173,8 @@ describe("What leaves the device", () => {
   });
 
   it("each search is bounded, and nothing is kept at OpenAI", async () => {
-    for (const [kind, most] of [["scan", 8], ["brief", 6], ["documents", 5]] as const) {
+    // Two signals need fewer searches than eight.
+    for (const [kind, most] of [["scan", 5], ["brief", 6], ["documents", 5]] as const) {
       answers("claude", ...all("claude", kind));
       await RUNS[kind].go({ settings: using("claude") });
       expect(JSON.parse(sent[0].body)).toMatchObject({ tools: [{ type: "web_search_20250305", max_uses: most }], system: [{ text: expect.stringContaining(`at most ${most} searches`), cache_control: { type: "ephemeral" } }] });
@@ -182,6 +183,9 @@ describe("What leaves the device", () => {
       expect(JSON.parse(sent[0].body)).toMatchObject({ store: false, max_tool_calls: 2 * most, tools: [{ type: "web_search" }], include: ["web_search_call.action.sources", "web_search_call.results"], instructions: expect.stringContaining(`at most ${most} searches`) });
       expect(COST[kind]).toMatch(/^Usually \d+ to \d+ cents on your own account\.$/);
     }
+    answers("claude", { findings: [] });
+    await radarScan({ ...SCAN, categories: ["construction", "opening", "inspection", "acquisition", "expansion", "bid", "management", "distribution", "bid"] }, { settings: using("claude") });
+    expect(JSON.parse(sent[0].body).tools[0].max_uses).toBe(8);
   });
 });
 
