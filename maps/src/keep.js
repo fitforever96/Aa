@@ -16,7 +16,7 @@
   try{const d=JSON.parse(store().getItem(k));return d&&{...d,key:k,map:root.Model.normalize(d.map)}}catch{return null}
  }
  root.Keep=Object.freeze({
-  print,
+  print,key,
   /** base: the mark of the map as it is in the proposal, to notice later that it was changed there in the meantime. */
   save(pid,mid,map,base){try{store().setItem(key(pid,mid),JSON.stringify({at:Date.now(),pid,mid,map,base}));return true}catch{return false}},
   /** The drawing left for this map. For a new map also one whose proposal isn't open any more, which would never be asked for again. */
