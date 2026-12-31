@@ -4,7 +4,7 @@
  'use strict';
  const {esc,ic,btn,ico,fmt,sourceList,radar:dish}=V,{categories,titles,stamp,scored,today}=Domain;
  const $=q=>document.querySelector(q),bar=$('#bar'),app=$('#app'),modal=$('#modal');
- const names={radar:'Opportunity Radar',site:'Autonomous Site Intelligence',field:'Reports & bids'},short={radar:'Radar',site:'Site Intelligence',field:'Reports & bids'},icons={radar:'Radar',site:'Scan',field:'FileCheck2'};
+ const names={radar:'Opportunity Radar',site:'Autonomous Site Intelligence',field:'Reports & bids'},short={radar:['Radar'],site:['Site','Intelligence'],field:['Reports','& bids']},icons={radar:'Radar',site:'Scan',field:'FileCheck2'};
  const w={app,cap:{copies:{}},view:'radar',saved:new Map(),jobs:new Map(),touring:false};
  let leave=()=>{},requested=null,tipTimer,opener=null,scrolls={};
 
@@ -40,7 +40,7 @@
  function head(){
   const {cap}=w,live=w.view!=='radar'||!radar.captured();
   bar.innerHTML='<div class="barInside">'+(cap.embedded?'':'<div class="brand"><span class="mark">ORKIN</span><b></b><span>Proposal Studio</span></div>')+
-   '<nav class="nav" aria-label="Field Intelligence">'+Object.keys(names).map(k=>'<button type="button" data-a="header" data-v="'+k+'" class="'+(k===w.view?'active':'')+'" '+(k===w.view?'aria-current="page" ':'')+'aria-label="'+esc(names[k])+'" title="'+esc(names[k])+'">'+(icons[k]==='Radar'?dish(18):ic(icons[k],17))+'<span>'+esc(short[k])+'</span></button>').join('')+'</nav>'+
+   '<nav class="nav" aria-label="Field Intelligence">'+Object.keys(names).map(k=>'<button type="button" data-a="header" data-v="'+k+'" class="'+(k===w.view?'active':'')+'" '+(k===w.view?'aria-current="page" ':'')+'aria-label="'+esc(names[k])+'" title="'+esc(names[k])+'">'+(icons[k]==='Radar'?dish(18):ic(icons[k],17))+'<span>'+short[k].map((t,i)=>i?'<em>'+esc(t)+'</em>':esc(t)).join(' ')+'</span></button>').join('')+'</nav>'+
    '<div class="headerRight"><button type="button" data-a="guide" class="quiet guideBtn" title="Quick tour &amp; map key">'+ic('Info',17)+'<span>Guide</span></button>'+
    '<button type="button" data-a="status" class="quiet statusBtn" aria-label="Data sources" title="Data sources"><span class="conn '+(live?'':'stale')+'"></span>'+ic('Layers',17)+'<span class="statusText">Data sources</span></button>'+ico('settings','Research settings','SlidersHorizontal','quiet')+'</div></div>';
  }

@@ -130,7 +130,7 @@ window.Site=w=>{
  }
 
  // ───────── Research with the rep's own AI ─────────
- const cost=()=>'<small class="cost">Uses your own '+esc(w.cap.ai||'AI')+' account. Only the public address is sent. It usually takes one to three minutes and you can cancel it.</small>';
+ const cost=()=>'<small class="cost">'+esc(w.cap.cost?.brief||'Uses your own '+(w.cap.ai||'AI')+' account.')+' Only the public address is sent. It usually takes one to three minutes, and you can cancel it.</small>';
  const jobKey=a=>'site|'+addr(a);
  const useful=x=>x&&(x.contacts?.length||x.decisionMakers?.length||x.areas?.length||Object.values(x.fields||{}).some(f=>f.status!=='unknown'));
  function askResearch(address){
@@ -213,7 +213,7 @@ window.Site=w=>{
  let watch=null;
  function leave(){stage?.();stage=null;watch?.disconnect();watch=null}
  const wide=()=>matchMedia('(min-width:900px)').matches;
- function pads(){if(!stage)return;const on=getComputedStyle($('#summary')).position==='absolute';stage.pad(on?{t:($('.siteHead')?.offsetHeight||0)+18,b:$('#summary').offsetHeight+22,l:4,r:4}:{t:26,b:16,l:0,r:0})}
+ function pads(){if(!stage)return;const on=getComputedStyle($('#summary')).position==='absolute';stage.pad(on?{t:($('.siteHead')?.offsetHeight||0)+18,b:$('#summary').offsetHeight+22,l:4,r:4}:{t:$('.switch')?46:8,b:0,l:0,r:0})}
  function empty(){
   const recent=[...Shelf.visits.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,3);
   return '<div class="empty big">'+dish(44)+'<h2>Prepare for a site visit</h2><p>Enter a commercial address or a name. You get who to ask for, how to reach them, the size and a plan for the walk.</p><div class="actions">'+btn('header','Choose from the Radar','Radar','','radar')+'</div>'+(recent.length?'<div class="recent"><h3>With your notes</h3>'+recent.map(v=>btn('lookAgain','<span><strong>'+esc(v.name)+'</strong><small>'+esc(v.address)+'</small></span>'+ic('ChevronRight'),'','listbtn',v.address)).join('')+'</div>':'')+'</div>';

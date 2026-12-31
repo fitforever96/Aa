@@ -18,11 +18,12 @@ window.Geo=(()=>{
 .psGeoPins{position:absolute;inset:0;transform-origin:0 0;pointer-events:none}
 .psGeo .psGeoPin{position:absolute;left:0;top:0;width:36px;height:36px;min-width:0;min-height:0;margin:0;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;pointer-events:auto;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent}
 .psGeo .psGeoPin:hover{background:none}.psGeo .psGeoPin:focus-visible{outline:2px solid #fff;outline-offset:1px}
-.psGeoCtrls{position:absolute;right:14px;bottom:44px;display:grid;gap:1px;border-radius:11px;overflow:hidden;background:#ffffff1c;border:1px solid #ffffff1c}
+.psGeoCtrls{position:absolute;right:14px;bottom:calc(var(--low,0px) + 44px);display:grid;gap:1px;border-radius:11px;overflow:hidden;background:#ffffff1c;border:1px solid #ffffff1c}
 .psGeo .psGeoCtl{display:grid;place-items:center;width:40px;height:40px;min-height:0;padding:0;border:0;border-radius:0;background:#0f141bf2;color:#dfe6ee;cursor:pointer}
 .psGeo .psGeoCtl:not(:disabled):hover{background:#1c2430;color:#fff}.psGeo .psGeoCtl:disabled{color:#596474;opacity:1;cursor:default}.psGeo .psGeoCtl:focus-visible{outline:2px solid #fff;outline-offset:-3px}
-.psGeoFoot{position:absolute;right:14px;bottom:10px;display:flex;align-items:center;gap:12px;max-width:calc(100% - 28px);white-space:nowrap;color:#aab6c4;font-size:11px}
+.psGeoFoot{position:absolute;right:14px;bottom:calc(var(--low,0px) + 10px);display:flex;align-items:center;gap:12px;max-width:calc(100% - 28px);white-space:nowrap;color:#aab6c4;font-size:11px}
 .psGeoFoot a{color:inherit;text-decoration:none;text-shadow:0 1px 3px #000}.psGeoFoot a:hover{color:#fff;text-decoration:underline}.psGeoFoot a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.psGeo.tight .psGeoRead{display:none}
 .psGeoRead{font:500 10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums;color:#8d9bab;text-shadow:0 1px 3px #000}
 .psGeoScale{display:block;height:5px;border:1px solid #aab6c4;border-top:0;font:500 10px/1 Inter,system-ui,sans-serif;text-align:center;position:relative}.psGeoScale span{position:absolute;left:0;right:0;bottom:4px;text-shadow:0 1px 3px #000}
 .psGeoState{color:#ffcf8a}.psGeoState:empty{display:none}
@@ -82,10 +83,10 @@ window.Geo=(()=>{
     for(const n of made)for(const m of made)if(!again&&n!==m&&n.kind===m.kind&&!n.alone&&!m.alone&&n.items.length>=m.items.length&&n.items.length>1&&apart(n,m)<wide(n)+wide(m)){n.items.push(...m.items);n.items.sort((a,b)=>b.rank-a.rank);made=made.filter(k=>k!==m);again=true}
    }
    if(now.z<13.6){
-    // From far away the two kinds only make room for each other. The offset is smaller than what a position is off anyway.
-    const firm=made.filter(n=>n.kind!=='report'||n.alone);
-    for(const n of made)if(!firm.includes(n)){
-     for(let i=0;i<3;i++)for(const m of firm){const d=apart(m,n),need=(m.alone?20:wide(m))+wide(n)-1;if(d<need){const x=(n.u-m.u)*S+n.dx-m.dx||.5,y=(n.v-m.v)*S+n.dy-m.dy||1,k=(need-d)/(d||1);n.dx+=x*k;n.dy+=y*k}}
+    // From far away they only make room for each other, first for the one that is chosen. The offset is smaller than what a position is off anyway.
+    const firm=made.filter(n=>n.alone);
+    for(const n of [...made.filter(n=>n.kind!=='report'),...made.filter(n=>n.kind==='report')])if(!firm.includes(n)){
+     for(let i=0;i<3;i++)for(const m of firm){const d=apart(m,n),need=(m.alone?21:wide(m))+wide(n)-1;if(d<need){const x=(n.u-m.u)*S+n.dx-m.dx||.5,y=(n.v-m.v)*S+n.dy-m.dy||1,k=(need-d)/(d||1);n.dx+=x*k;n.dy+=y*k}}
      firm.push(n);
     }
    }else{
@@ -120,12 +121,15 @@ window.Geo=(()=>{
   /** Names beside the symbols, as long as there is room for them. */
   function names(){
    const singles=nodes.filter(n=>n.items.length===1).sort((a,b)=>(b.alone-a.alone)||b.top.rank-a.top.rank),taken=[];
-   taken.push([W-(W<500?250:390),H-30,W,H,null]);
+   taken.push([W-(W<960?210:330),H-inset.b-(W<700?30:0),W,H,null]);
+   if(W<700)taken.push([0,H-inset.b-58,170,H-inset.b,null]);
    for(const n of nodes){n.name=null;const [x,y]=spot({...n,from:null}),r=n.items.length>1?19:11;taken.push([x-r,y-r,x+r,y+r,n])}
-   if(now.z<12.4&&nodes.length>14&&!singles.some(n=>n.alone))return;
-   let left=W<500?7:20;
+   // From far away only the chosen one has a name. More of them would compete with it.
+   const far=W<700?now.z<13||nodes.length>9:now.z<12.4&&nodes.length>14;
+   if(far&&!singles.some(n=>n.alone))return;
+   let left=W<700?6:20;
    for(const n of singles){
-    if(!left||(now.z<12.4&&nodes.length>14&&!n.alone))break;
+    if(!left||far&&!n.alone)break;
     const text=n.top.o.name||n.top.o.address;if(!text)continue;
     const w=Math.min(word(text,n.alone).css,220),[x,y]=spot({...n,from:null}),r=n.alone?24:14;
     if(x<-40||y<-20||x>W+40||y>H+20)continue;
@@ -418,7 +422,7 @@ window.Geo=(()=>{
    const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return;
    const sharp=Math.min(3,window.devicePixelRatio||1);
    if(w===W&&h===H&&sharp===full)return;
-   W=w;H=h;full=sharp;dpr=0;density(full);
+   W=w;H=h;full=sharp;dpr=0;density(full);root.classList.toggle('tight',W<960);
    if(!fitted){fitted=true;if(start)Object.assign(now,start);else fit()}else if(!touched&&!start)fit();
    arranged=null;
    // The size of the canvas has just cleared it. Waiting for the next picture would show that.
@@ -432,7 +436,8 @@ window.Geo=(()=>{
    root,pins,choose,
    /** New results. The view only follows when asked to. */
    items(list,{selected:id=active,show=false}={}){active=id??null;take(list);if(show&&pts.length)go(around(pts,pts.length===1?14.2:15),520);wake()},
-   pad(p){const next={...inset,...p};if(JSON.stringify(next)===JSON.stringify(inset))return;inset=next;if(!touched&&!start&&fitted&&!flight)fit();else{arranged=null;wake()}},
+   /** What lies over the map at each side. low is what covers its whole width from below. */
+   pad({low=0,...p}){root.style.setProperty('--low',low+'px');const next={...inset,...p};if(JSON.stringify(next)===JSON.stringify(inset))return;inset=next;if(!touched&&!start&&fitted&&!flight)fit();else{arranged=null;wake()}},
    fit:()=>fit(true),view:()=>({...now}),mapped:()=>pts.length,settled:()=>!frame,closer:list=>go(around(list.filter(usable).map(o=>({...point(o.lat,o.lon)})),16),480)
   });
  }

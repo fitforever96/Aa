@@ -49,13 +49,13 @@ window.Radar=w=>{
  // ───────── The page ─────────
  function head(){
   return '<div class="head"><div class="headText"><h1>Opportunity Radar</h1><small id="scope"></small></div><div class="actions">'+
-   btn('settings','<span>'+esc(s.area)+'</span>'+ic('ChevronDown',14),'MapPin','region')+btn('scan','Scan territory','Radar','primary')+'</div></div>';
+   btn('settings','<span class="place"><b>'+esc(s.area)+'</b><small id="scopeShort"></small></span>'+ic('ChevronDown',14),'MapPin','region')+btn('scan','Scan territory','Radar','primary')+'</div></div>';
  }
  function draw(){
   w.app.innerHTML='<div class="radar'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
    '<div class="overMap"><div id="scan" class="scanBox" role="status" hidden></div><div id="legend" class="mapKey"></div></div><div id="detail" class="detail"></div></section>'+
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
-   '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address, ZIP or territory" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
+   '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
    '<div id="tabs" class="tabs"></div><div id="chips" class="chips"></div><div id="leads" class="feedRows"></div><div id="foot" class="feedFoot"></div></aside></div>';
   rows=new Map();
   results({first:true});scope();legend();scanBox();
@@ -69,7 +69,7 @@ window.Radar=w=>{
   if(map){s.camera=map.view();map();map=null}
   clearTimeout(later);watch?.disconnect();watch=null;stopSheet?.();stopSheet=null;
  }
- function scope(){const t=$('#scope');if(t)t.textContent=s.area+' · '+when()}
+ function scope(){const t=$('#scope');if(!t)return;t.textContent=s.area+' · '+when();$('#scopeShort').textContent=when().replace(/^Records c/,'C').split(' · ')[0]}
  function legend(){
   const el=$('#legend');if(!el)return;
   const n=places().length,off=places().filter(p=>!Number.isFinite(p.f.lat)).length;
@@ -82,7 +82,7 @@ window.Radar=w=>{
   if(!map)return;
   const pane=$('.mapPane'),detail=$('#detail'),card=!inline.matches&&detail?.offsetHeight?detail.offsetHeight+58:16,hid=sheeted.matches?pane.clientHeight-sheetTop():0;
   const top=($('.head')?.offsetHeight||0)+26;
-  map.pad({t:top,r:16,b:Math.max(card,hid+10),l:16});
+  map.pad({t:top,r:16,b:Math.max(card,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0});
   $('#radar')?.style.setProperty('--card',Math.max(card-46,hid)+'px');
  }
 
@@ -287,7 +287,7 @@ window.Radar=w=>{
    '<fieldset><legend>Signals</legend><div class="checkgrid">'+keys.map(k=>'<label class="check"><input type="checkbox" name="type" value="'+k+'" '+(s.scopes.includes(k)?'checked':'')+'><span>'+categories[k]+(free(k)?'':'<small>'+(name?'with '+esc(name):'needs an AI')+'</small>')+'</span></label>').join('')+'</div></fieldset>'+
    '<div class="warn" id="setError" '+(problem?'':'hidden')+'>'+esc(problem)+'</div>'+
    '<div class="way"><div><b>Scan the public sources</b><small>Free. '+(det?'Detroit’s building permits, food inspections and property sales'+(cap.sam&&cap.field?', and federal bids':'')+'.':'The city sources cover Detroit only.'+(cap.sam&&cap.field?' Federal bids cover every state.':''))+'</small></div><button class="primary" type="submit" value="free">'+dish(18)+'Scan now</button></div>'+
-   (name?'<div class="way"><div><b>Search the web with '+esc(name)+'</b><small>Uses your own '+esc(name)+' account, usually for a minute or two. Only the territory, the period and the signals are sent.</small></div><button type="submit" value="web">'+ic('WandSparkles')+'Search</button></div>':'<div class="way"><div><b>Search the web</b><small>Openings, expansions and new managers beyond Detroit. Connect Claude or OpenAI in Settings to use it.</small></div></div>')+
+   (name?'<div class="way"><div><b>Search the web with '+esc(name)+'</b><small>'+esc(cap.cost?.scan||'Uses your own '+name+' account.')+' Only the territory, the period and the signals are sent.</small></div><button type="submit" value="web">'+ic('WandSparkles')+'Search</button></div>':'<div class="way"><div><b>Search the web</b><small>Openings, expansions and new managers beyond Detroit. Connect your AI in the app’s Settings to use it.</small></div></div>')+
    '<label class="check"><input type="checkbox" id="onOpen" '+(Shelf.prefs.scanOnOpen?'checked':'')+'><span>Scan when I open Radar<small>Free sources only, at most once a day. Nothing runs while the app is closed.</small></span></label>'+
    (name?'<small>Research on a site you open: '+(cap.research==='auto'?'runs by itself, because you turned it on in Settings.':'only when you ask for it. You can change that in Settings.')+'</small>':'')+
    (captured()?'':btn('snapshot','Go back to the records of '+fmt(stamp,true),'RotateCcw','miniLink'))+'</form>');
@@ -329,7 +329,7 @@ window.Radar=w=>{
   w.box('Data sources','<h3>In this list</h3><ul class="status">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+
    '<h3>What can be asked</h3><ul class="status">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
    line('Federal bids',cap.sam?cap.companion?'Straight from SAM.gov.':'From the public SAM.gov file'+(cap.copies?.bids?.date?' of '+fmt(cap.copies.bids.date,true):'')+'.':'Not connected. The Bid desk links to SAM.gov.',cap.sam)+
-   line('Web research',cap.ai?'With your '+cap.ai+' account, only when you ask'+(cap.research==='auto'?' or open a brief':'')+'.':'Connect Claude or OpenAI in Settings.',!!cap.ai)+'</ul>'+
+   line('Web research',cap.ai?'With your '+cap.ai+' account, only when you ask'+(cap.research==='auto'?' or open a brief':'')+'.':'Connect your AI in the app’s Settings.',!!cap.ai)+'</ul>'+
    (notes.length?'<details class="notes"><summary>Limits of these records '+ic('ChevronDown',15)+'</summary><ul>'+notes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+
    '<small>Every department publishes on its own schedule, so the newest record can be days or weeks old. A list from '+(captured()?'a captured day':'an earlier scan')+' is never shown as live.</small>'+btn('settings','Research settings','SlidersHorizontal','primary'));
  }
@@ -340,6 +340,7 @@ window.Radar=w=>{
  function sheetTop(){const pane=$('.mapPane')?.clientHeight||0;return s.sheet==='low'?pane-116:Math.round(pane*SHEET[s.sheet])}
  function setSheet(to,soft=true){
   s.sheet=to;const feed=$('#feed');if(!feed)return;
+  feed.classList.toggle('full',to==='full');
   const y=sheetTop();feed.classList.toggle('moving',soft&&!w.still());feed.style.transform='translate3d(0,'+y+'px,0)';feed.style.setProperty('--under',y+'px');
   const b=$('#grip button');b.setAttribute('aria-expanded',to==='full');b.setAttribute('aria-label',to==='full'?'Show more of the map':'Show more of the list');pads();
  }
@@ -349,7 +350,7 @@ window.Radar=w=>{
   let drag=null;
   const begin=(y,t,pull)=>{drag={y,top:sheetTop(),at:sheetTop(),t,v:0,last:y,moved:false,pull}};
   const follow=(y,t)=>{
-   if(!drag)return false;const d=y-drag.y;if(!drag.moved){if(Math.abs(d)<7||(drag.pull&&d<0))return false;drag.moved=true;feed.classList.remove('moving')}
+   if(!drag)return false;const d=y-drag.y;if(!drag.moved){if(Math.abs(d)<7||(drag.pull&&d<0))return false;drag.moved=true;feed.classList.remove('moving');feed.style.setProperty('--under','0px')}
    drag.v=.7*(y-drag.last)/Math.max(1,t-drag.t)+.3*drag.v;drag.last=y;drag.t=t;
    const pane=$('.mapPane').clientHeight;drag.at=Math.max(4,Math.min(pane-100,drag.top+d));feed.style.transform='translate3d(0,'+drag.at+'px,0)';return true;
   };
