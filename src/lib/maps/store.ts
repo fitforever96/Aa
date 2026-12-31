@@ -141,9 +141,6 @@ export async function leaveOut(x: { proposalId: ID; expectedRevision: string; ma
   });
 }
 
-/** A copy of a proposal has drawings of its own. */
-export const ownMaps = (p: Proposal): Proposal => (p.placementMaps ? { ...p, placementMaps: p.placementMaps.map((m) => ({ ...m, id: uid("map") })) } : p);
-
 // ───────────────────────── What a map may hold ─────────────────────────
 
 export const MOST_SHAPES = 300;
