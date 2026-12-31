@@ -180,6 +180,8 @@ export const Body = z
     /** designed = an art director arranges the pages afterwards; story = the earlier portrait layout. */
     layout: z.enum(["designed", "story"]),
     current: z.object({ hero: Hero, blocks: z.array(BlockWire.extend({ locked: z.boolean(), page: z.number().int().optional() })).max(90) }).nullable(),
+    /** Sentences of the current text that the facts no longer agree with. */
+    outdated: z.array(z.object({ id: z.string().max(80), text: z.string().max(600) })).max(24).default([]),
     /** Id of the block to rewrite in section mode. */
     section: z.string().max(80).nullable(),
     photos: z.array(z.object({ key: z.string().max(80), name: z.string().max(200), caption: z.string().max(400) })).max(24),
@@ -324,6 +326,9 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Story
           .join("\n")
       : "",
     body.current ? `CURRENT TEXT:\n${JSON.stringify(body.current, null, 1)}` : "",
+    body.outdated.length
+      ? `NO LONGER TRUE. The facts have changed since these sentences were written, whether or not the request mentions them. Write each of these blocks again in full, with its id, so that it makes the same point with the facts above. Don't return one of them as "keep":\n${body.outdated.map((x) => `- ${x.id}: “${x.text}”`).join("\n")}`
+      : "",
     body.transcript.length ? `CONVERSATION SO FAR:\n${body.transcript.map((t) => `${t.role === "user" ? "REP" : "YOU"}: ${t.text}`).join("\n")}` : "",
     `LENGTH: ${designed ? designedBudget(body.length, body.pages) : BUDGET[body.length === "auto" ? "full" : body.length]}`,
     target ? `SECTION REWRITE: rewrite only the block with id "${body.section}" (a ${target.kind} block).` : "",

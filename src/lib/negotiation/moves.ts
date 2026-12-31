@@ -4,14 +4,16 @@ import type { NegotiationReadT } from "../ai/tasks/negotiate";
 import { numbersIn, sameSchedule, scheduleFrom, TAG_OF } from "../composer/facts";
 import { visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, termMonthsOf } from "../engine/frequency";
-import { applyPct } from "../engine/money";
+import { applyPct, formatMoney } from "../engine/money";
+import { planOf } from "../engine/labor";
+import { priceProgram } from "../engine/pricing";
 import { adjustable, type Costs } from "../engine/profit";
 import { usd } from "../profit/format";
 import { uid } from "../ids";
 import { chargesOf, UNIT_LABEL, type Charge, type ChargeUnit } from "../quote/charges";
 import { addTerm, deviceNoun, deviceTag, removeProgram, termsOf, writeTerms } from "../quote/ledger";
 import type { Finding } from "../quote/match";
-import { splitSentences } from "../quote/read";
+import { factsOf, readFacts, splitSentences } from "../quote/read";
 import { deviceIn, fits as mayMean } from "../quote/devices";
 import { correct, routesOf, type Route } from "../quote/understood";
 import { scopeOf, statedTerm, timingOf } from "../writer/scope";
@@ -61,6 +63,15 @@ export function mainPrice(p: Proposal, programId: ID | null = null): Charge | nu
   const all = pricesOf(p, programId);
   return all.find((c) => c.phase === "recurring") ?? all.find((c) => c.phase === "initial") ?? all[0] ?? null;
 }
+/** What the first service costs on its own line, also when it is a multiple of the regular price. */
+const initialOf = (p: Proposal, programId: ID | null): Charge[] => chargesOf(p).filter((c) => c.phase === "initial" && c.unit === "once" && (programId == null || c.programId === programId));
+const INITIAL = /\binitial\b|\bfirst (?:service|visit|treatment|one|1)\b|\b(?:set|start)[ -]?up\b/i;
+/** Is an amount about the initial service? The customer's words around it decide, or else the line of the quote it was tied to. */
+function aboutInitial(words: string, line: string, cents: Cents): boolean {
+  const said = factsOf(readFacts(words), "price").find((f) => f.cents === cents);
+  return !!said && (said.role === "initial" || INITIAL.test(said.label)) ? true : INITIAL.test(line) && said?.unit !== "visit" && said?.unit !== "month";
+}
+const stepOf = (c: Charge) => (c.step ? `service ${c.step.index + 1} of ${c.step.of}` : "");
 export const routeOf = (p: Proposal, programId: ID | null, device: string): Route | null => {
   const pr = p.programs.find((x) => x.id === programId);
   return (pr && routesOf(pr).find((r) => r.key === device)) ?? null;
@@ -171,9 +182,23 @@ export function movesFrom(p: Proposal, r: NegotiationReadT, message: string): Re
       }
       const target = mainPrice(p, named?.id ?? (p.programs.length === 1 ? p.programs[0].id : null));
       const list = pricesOf(p, named?.id ?? null);
-      if (!target) ask("Which price should change?");
-      else if (!named && p.programs.length > 1) ask(`Which price should be ${usd(cents)}?`, list.slice(0, 5).map((x) => ({ label: `${p.programs.find((q) => q.id === x.programId)?.name ?? x.label}, now ${priceText(x)}`, moves: [{ ...base, programId: x.programId, kind: "price", chargeId: x.id, cents }] })));
-      else {
+      const to = (x: Charge): Move => ({ ...base, programId: x.programId, kind: "price", chargeId: x.id, cents });
+      const option = (x: Charge) => ({ label: `${[p.programs.length > 1 || !x.step ? (p.programs.find((q) => q.id === x.programId)?.name ?? x.label) : "", stepOf(x)].filter(Boolean).join(", ").replace(/^./, (l) => l.toUpperCase())}, now ${priceText(x)}`, moves: [to(x)] });
+      // "Can you do the first service for $400?" leaves the regular price alone.
+      if (aboutInitial(words, c.currentTerm, cents)) {
+        const first = initialOf(p, named?.id ?? null);
+        if (first.length > 1) ask(`Which initial service should be ${usd(cents)}?`, first.slice(0, 5).map(option));
+        else if (!first.length) ask(`There is no initial charge on the quote. Which price should be ${usd(cents)}?`, list.slice(0, 5).map(option));
+        else if (first[0].cents === cents) out.notes.push(`The initial service is already ${usd(cents)}.`);
+        else push(to(first[0]));
+      } else if (!target) ask("Which price should change?");
+      else if (!named && p.programs.length > 1) ask(`Which price should be ${usd(cents)}?`, list.slice(0, 5).map(option));
+      else if (target.step) {
+        // Each service of this rotation has its own price, so one amount can mean one of them or all.
+        const steps = list.filter((x) => x.step);
+        const each = c.amountPer === "visit" || c.amountPer === "not_stated";
+        ask(each ? `The services of this rotation have different prices. Which one should be ${usd(cents)}?` : `The services of this rotation have different prices. What should each one cost?`, each ? [...steps.slice(0, 6).map(option), { label: `Every service ${usd(cents)}`, moves: steps.map((x) => ({ ...to(x), id: uid("move") })) }] : []);
+      } else {
         const m = priceMove(p, target, cents, c.amountPer);
         if ("text" in m) ask(m.text, m.options.map((o) => ({ label: o.label, moves: [{ ...base, programId: target.programId, kind: "price", chargeId: target.id, cents: o.cents, note: o.note }] })));
         else if (m.cents === target.cents) out.notes.push(`The price is already ${priceText(target)}.`);
@@ -282,7 +307,7 @@ export function describe(p: Proposal, m: Move): MoveText {
     }
     case "price": {
       const c = chargesOf(p).find((x) => x.id === m.chargeId);
-      return { label: c?.phase === "initial" && c.unit === "once" ? "Setup charge" : c?.phase === "extra" ? c.label : "Price", from: c ? priceText(c) : "", to: c ? priceText({ ...c, cents: m.cents }) : usd(m.cents), current: c ? priceText(c) : "" };
+      return { label: c?.phase === "initial" && c.unit === "once" ? (planOf(pr) ? "Initial service" : "Setup charge") : c?.phase === "extra" ? c.label : c?.step ? `Price of ${stepOf(c)}` : "Price", from: c ? priceText(c) : "", to: c ? priceText({ ...c, cents: m.cents }) : usd(m.cents), current: c ? priceText(c) : "" };
     }
     case "discount": {
       const all = pricesOf(p, m.programId);
@@ -291,7 +316,7 @@ export function describe(p: Proposal, m: Move): MoveText {
     }
     case "waive": {
       const c = chargesOf(p).find((x) => x.phase === m.phase && x.programId === m.programId);
-      return { label: m.phase === "initial" ? "Setup charge" : "Equipment charge", from: c ? priceText(c) : "", to: "Waived", current: c ? priceText(c) : "" };
+      return { label: m.phase === "initial" ? (planOf(pr) ? "Initial service" : "Setup charge") : "Equipment charge", from: c ? priceText(c) : "", to: "Waived", current: c ? priceText(c) : "" };
     }
     case "work":
       return { label: "Added work", from: "Not included", to: m.text, current: main };
@@ -309,6 +334,7 @@ const ORDER: Move["kind"][] = ["remove", "status", "count", "add", "frequency", 
 /** Apply moves through the ledger of accepted terms. Used on a copy for every option, and once for the one that is chosen. */
 export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[]): void {
   const was = dealNow(p);
+  const tied = p.programs.filter(followsRegular).map((pr) => ({ id: pr.id, cents: priceProgram(p, pr).initial.finalCents }));
   for (const m of [...moves].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
     const text = describe(p, m);
     const by = { origin: "negotiation" as const, source: `Agreed change. ${text.label}: ${text.to.replace(/\.$/, "")}.` };
@@ -350,6 +376,11 @@ export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[])
     }
   }
   writeTerms(p, catalog);
+  // A monthly price has no price per service to multiply. An initial service that followed one keeps the amount it had.
+  for (const { id, cents } of tied) {
+    const pr = p.programs.find((x) => x.id === id);
+    if (cents && pr && followsRegular(pr) && priceProgram(p, pr).initial.finalCents == null) correct(p, { programId: id }, { edit: "setup", cents }, { origin: "negotiation", source: `The initial service stays ${formatMoney(cents)}.` });
+  }
   dropOutdated(was, p);
 }
 

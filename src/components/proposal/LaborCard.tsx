@@ -13,7 +13,7 @@ import { areaMinutes, AREAS, DOOR, doorFault, doorRound, doorsFault, doorsOf, ho
 import { formatMinutes, formatMoney } from "@/lib/engine/money";
 import { firstService, regularPrice, resolveRate, stepsText, type PricePoint, type ProgramPricingResult } from "@/lib/engine/pricing";
 import { nowISO } from "@/lib/ids";
-import { compared, doorNoun, ensurePlan, entered, keepPrice, MODE_LABEL, setRate, setTimes, takeCalculated, workedOut } from "@/lib/quote/labor";
+import { baseRate, compared, doorNoun, ensurePlan, entered, keepPrice, MODE_LABEL, setRate, setTimes, takeCalculated, workedOut } from "@/lib/quote/labor";
 import { correct } from "@/lib/quote/understood";
 import type { AssumptionVersion, Cents, CommonAreas, LaborPlan, PriceMode, Proposal, ServiceProgram } from "@/lib/types";
 import type { StepProps } from "./types";
@@ -62,7 +62,10 @@ export function PriceChoice({ p, pr, r, change }: Omit<Props, "active">) {
     <div className={clsx("rounded-xl border px-3.5 py-3", c.kept ? "hairline" : "border-warn/40 bg-warn/[0.07]")} data-testid="price-choice">
       <p className="text-[13.5px] leading-snug">
         <span className="text-ink2">{workedOut(p, pr).replace(/^./, (x) => x.toUpperCase())} comes to </span>
-        <b className="num">{formatMoney(c.calculated)}</b>
+        <b className="num">
+          {formatMoney(c.calculated)}
+          {c.per === "month" && " a month"}
+        </b>
         <span className="text-ink2">
           , {formatMoney(Math.abs(c.difference))} {more ? "more" : "less"} than {estimated ? "the earlier estimate" : `your price${per}`}.
         </span>
@@ -91,7 +94,7 @@ function Rate({ p, pr, change, active }: Omit<Props, "r">) {
   const usual = active?.assumptions.laborRateCentsPerHour;
   const rate = plan || !usual ? resolveRate(p, pr) : { cents: p.assumptions.sampleRate ? usual : resolveRate(p).cents, source: "default" as const };
   const own = rate.source === "proposal_override";
-  const base = p.customer.laborRateOverrideCents ?? p.assumptions.laborRateCentsPerHour;
+  const base = baseRate(p, usual);
   const changed = own && rate.cents !== base;
   const set = (cents: Cents | null) => change((d, x) => setRate(d, x, cents, usual));
   const remember = async () => {
@@ -106,7 +109,8 @@ function Rate({ p, pr, change, active }: Omit<Props, "r">) {
         if (x.labor?.rateCents != null) return;
         d.assumptions = { ...d.assumptions, laborRateCentsPerHour: rate.cents };
         delete d.assumptions.sampleRate;
-        d.laborRateOverrideCents = null;
+        // A customer with a rate of their own would fall back to that one.
+        if (d.customer.laborRateOverrideCents == null) d.laborRateOverrideCents = null;
         if (d.assumptionsVersionId === active.id) d.assumptionsVersionId = v.id;
       });
       toast(`New proposals start at ${formatMoney(rate.cents)} an hour. The ones you have keep theirs.`, "ok");
@@ -517,12 +521,13 @@ export function FirstFigures({ pr, r, narrow }: { pr: ServiceProgram; r: Program
     );
   }
   const own = pr.pricing.initialOverride;
+  const monthly = pr.pricing.recurringOverride?.basis === "month";
   return (
     <div className={grid} data-testid="first-figures">
       <Figure label="Initial service" value={f.initial == null ? OPEN_WORDS[r.initial.needs ?? "initial"] : f.regular ? "No charge" : formatMoney(f.initial)} sub={r.initial.basis === "times" ? `${timesText(pr.pricing.initialTimes!.times)} the regular price` : r.initial.basis === "estimate" ? "From the earlier estimate" : own?.assumed ? "Nobody mentioned one" : undefined} />
       <Figure label="One-time equipment" value={formatMoney(f.equipment)} />
       {f.other > 0 && <Figure label="Other one-time charges" value={formatMoney(f.other)} />}
-      <Figure strong label="First service total" value={f.total == null ? "Open" : formatMoney(f.total)} />
+      {monthly && f.regular ? f.equipment + f.other > 0 && <Figure strong label="Once, besides the monthly price" value={formatMoney(f.equipment + f.other)} /> : <Figure strong label="First service total" value={f.total == null ? "Open" : formatMoney(f.total)} />}
       <Figure label="Ongoing price per service" value={r.recurring?.steps ? stepsText(r.recurring.steps) : f.ongoing == null ? (pr.pricing.recurringOverride?.basis === "month" ? `${formatMoney(pr.pricing.recurringOverride.cents)} a month` : "Open") : formatMoney(f.ongoing)} />
     </div>
   );

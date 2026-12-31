@@ -2,9 +2,11 @@ import type { Proposal } from "../types";
 import { formatMoney } from "../engine/money";
 import { priceProposal } from "../engine/pricing";
 import { frequencyLabel } from "../engine/frequency";
+import { areasText, planOf } from "../engine/labor";
 import { lengthName } from "../pdf/condense";
 import { chargesOf, includedOf, UNIT_LABEL } from "../quote/charges";
 import { displayLabel } from "../quote/display";
+import { doorsText } from "../quote/labor";
 import { termsOf } from "../quote/ledger";
 import { blockTexts } from "../quote/match";
 import { isAppBlock } from "../story/blocks";
@@ -40,12 +42,15 @@ function fields(p: Proposal): Map<string, { group: ChangeGroup; label: string; v
     const devices = s.routes.map((r) => `${r.total.toLocaleString("en-US")} ${r.lines.every((e) => e.status) ? (r.existing === r.total ? "existing " : r.added === r.total ? "new " : "") : ""}${r.noun}`);
     set(`${pr.id}:devices`, "scope", `${pr.name} devices`, devices.join(", ") || pr.equipment.filter((e) => e.quantity > 0).map((e) => `${e.quantity} ${e.name}`).join(", "));
     if (!s.once) set(`${pr.id}:coverage`, "scope", `${pr.name} coverage`, s.routes.map((r) => (r.coverage.rotates ? `${Math.round(r.coverage.perVisit).toLocaleString("en-US")} ${r.short} at each visit, every one covered ${r.coverage.cycle}` : `All ${r.total.toLocaleString("en-US")} ${r.short} at every visit`)).join("; "));
-    if (pr.apartmentsPerVisit) set(`${pr.id}:apartments`, "scope", `${pr.name} rotation`, `${pr.apartmentsPerVisit} apartments at each visit`);
+    const plan = planOf(pr);
+    if (pr.apartmentsPerVisit) set(`${pr.id}:apartments`, "scope", `${pr.name} rotation`, !plan ? `${pr.apartmentsPerVisit} apartments at each visit` : `${doorsText(p, pr)}${s.once ? "" : plan.doors ? ", one group at each service" : " at each service"}`);
+    if (plan?.areas.list.length) set(`${pr.id}:areas`, "scope", `${pr.name} common areas`, areasText(plan.areas.list).replace(/^./, (x) => x.toUpperCase()));
   }
   for (const c of chargesOf(p)) {
     const name = p.programs.find((x) => x.id === c.programId)?.name;
-    const label = c.phase === "recurring" ? `${name} · recurring price` : c.phase === "initial" ? `${name} · ${c.unit === "project" ? "project total" : "initial service"}` : c.shared || (c.phase === "equipment" && !several) ? c.label : c.phase === "equipment" ? `${name} · ${c.label.toLowerCase()}` : c.label;
-    set(`price:${c.lineId ?? (c.phase === "equipment" ? c.id : `${c.programId}:${c.phase}`)}`, "price", label, `${formatMoney(c.cents)}${c.unit === "visit" || c.unit === "month" ? ` ${UNIT_LABEL[c.unit]}` : ""}${c.each != null ? ` (${formatMoney(c.each)} each)` : ""}`);
+    const label = c.step ? `${name} · service ${c.step.index + 1} of ${c.step.of}` : c.phase === "recurring" ? `${name} · recurring price` : c.phase === "initial" ? `${name} · ${c.unit === "project" ? "project total" : "initial service"}` : c.shared || (c.phase === "equipment" && !several) ? c.label : c.phase === "equipment" ? `${name} · ${c.label.toLowerCase()}` : c.label;
+    // Every service of a rotation has its own line, or only the last one would be compared.
+    set(`price:${c.lineId ?? (c.phase === "equipment" ? c.id : `${c.programId}:${c.phase}${c.step?.index ? `:${c.step.index}` : ""}`)}`, "price", label, `${formatMoney(c.cents)}${c.unit === "visit" || c.unit === "month" ? ` ${UNIT_LABEL[c.unit]}` : ""}${c.each != null ? ` (${formatMoney(c.each)} each)` : ""}`);
   }
   for (const x of includedOf(p)) set(`price:${x.programId}:recurring`, "price", `${p.programs[x.program].name} · ${p.programs[x.program].chargeType === "one_time" ? "project total" : "recurring price"}`, "Included");
   set("fees", "terms", "Fees", feesNote(p));

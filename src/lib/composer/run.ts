@@ -345,6 +345,8 @@ async function claudeTurn(t: ClaudeTurn) {
     const sections = p.document.sections.filter((s) => s.enabled);
     // A story from the offline engine is shown to Claude as the starting point of a revision.
     const prev = base ? upgradeStory(p.story ?? composeStory(p, sections), p, sections) : null;
+    // The writer sees the text as it was, with what the change made untrue marked in it. In what counts from here on, those sentences are already out.
+    const shown = base?.story ? upgradeStory(structuredClone(base.story), p, sections) : prev;
     const chosen = new Set(p.document.options.show?.pictures?.use ?? []);
     const photos = pictures.flatMap((a, i) => (mayChoose(p, a) ? [{ key: a.id, name: `Picture ${i + 1}${isPlan(a) ? ", a floor plan or map" : ""}${chosen.has(a.id) ? ", the rep wants it in the document" : ""}${markOn(p, a.id) ? ", with a ring around the spot that matters" : ""}`, caption: captionOf(a).slice(0, 400) }] : [])).slice(-24);
     // "Page two" is the second page the rep is looking at.
@@ -354,7 +356,7 @@ async function claudeTurn(t: ClaudeTurn) {
     try {
       const like = prev ? null : await styleReference(p, request);
       if (like) built = ` Built like your style reference “${like.name.replace(/\.\w{2,4}$/, "")}”, without anything about that customer.`;
-      const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages, library: deps.capabilities, style: like?.style });
+      const body = storyBody(p, sections, { mode: prev ? "revise" : "new", request, chat: history, prev: shown, photos, lookup: work.lookup, attachments: plainFiles(attachments), pages, library: deps.capabilities, style: like?.style });
       const r = await aiCall<StoryOutput>("/api/ai/story", body, settings, signal);
       if (r.meta) calls.push(r.meta);
       const known = [request, ...said.earlier, ...said.files.map((f) => f.text), work.lookup ?? "", JSON.stringify(body.facts), ...addedLines(p, sections)];
