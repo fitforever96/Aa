@@ -2,21 +2,30 @@
 // scripts/stamp-sw.cjs fills in the release and its files after the static build.
 const BUILD = "dev";
 const FILES = [];
+// Field Intelligence: its page and small parts are stored with the app, its large files when they are first used.
+const FIELD = [];
+const FIELD_LARGE = [];
 const VERSION = `ops-${BUILD}`;
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
-const SHELL = ["/", "/new", "/compose", "/intel", "/residential", "/proposal", "/estimates", "/maps", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
+const SHELL = ["/", "/new", "/compose", "/intel", "/residential", "/proposal", "/estimates", "/maps", "/field", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
 // The map editor: one page, and two parts it fetches when they are needed. maps/build.mjs writes them.
 const EDITOR = ["/map-editor/index.html", "/map-editor/pdf.js", "/map-editor/plan.js"].map((p) => BASE + p);
 const NO_EDITOR = '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0a0a0c;color:#f5f5f7;font:16px/1.5 sans-serif"><p style="max-width:320px;padding:24px;text-align:center">The map editor isn\'t on this device yet. Connect to the internet once, then open the map again.</p>';
+// Behind this empty page the app itself says that the workspace isn't on the device yet.
+const NO_FIELD = '<!doctype html><meta name="color-scheme" content="dark"><title>Field Intelligence</title><body style="background:#0b0b0d">';
+/** A file with its content in its name never changes, so a stored one is right for every release. */
+const FIXED = /[.-][0-9a-f]{8,}\.\w+$/;
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
 
 self.addEventListener("install", (e) => {
-  const fresh = [...SHELL, ...EDITOR, ...FONTS].map((u) => new Request(u, { cache: "reload" }));
+  const field = FIELD.map((f) => BASE + f);
+  const fresh = [...SHELL, ...EDITOR, ...FONTS, ...field.filter((f) => !FIXED.test(f))].map((u) => new Request(u, { cache: "reload" }));
+  const fixed = [...FILES.map((f) => BASE + f), ...field.filter((f) => FIXED.test(f))];
   e.waitUntil(
     caches
       .open(VERSION)
-      .then((c) => Promise.all([...fresh, ...FILES.map((f) => BASE + f)].map((u) => c.add(u).catch(() => null))))
+      .then((c) => Promise.all([...[...fresh, ...fixed].map((u) => c.add(u).catch(() => null)), ...FIELD_LARGE.map((f) => keep(c, BASE + f))]))
       .then(() => self.skipWaiting()),
   );
 });
@@ -31,6 +40,9 @@ self.addEventListener("activate", (e) => {
       .then(() => self.clients.claim()),
   );
 });
+
+/** A large file somebody has used already goes along to the new release, so it isn't loaded again. */
+const keep = (c, key) => caches.match(key).then((old) => old && c.put(key, old)).catch(() => null);
 
 /** What this release stored comes first, then what the last one left. */
 const find = (req) => caches.open(VERSION).then((c) => c.match(req)).then((hit) => hit || caches.match(req));
@@ -80,6 +92,27 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
+  // Field Intelligence, the same way. What it loads when somebody opens it is kept from then on.
+  if (rel.startsWith("/intelligence/")) {
+    const page = /\/(?:index\.html)?$/.test(rel);
+    const key = BASE + (page ? "/intelligence/index.html" : rel);
+    const load = () => fetch(key, { cache: "no-cache" }).then((res) => store(key, res));
+    const last = () => caches.match(key);
+    e.respondWith(
+      caches
+        .open(VERSION)
+        .then((c) => c.match(key))
+        .then((hit) => hit || (FIXED.test(rel) ? last().then((old) => (old ? store(key, old) : load())) : load().catch(() => last().then((old) => old || (page ? new Response(NO_FIELD, { headers: { "Content-Type": "text/html" } }) : Response.error()))))),
+    );
+    return;
+  }
+
+  // Dated copies of agency files: the newest one there is, and without internet the last one that was read.
+  if (rel.startsWith("/field-data/")) {
+    e.respondWith(FIXED.test(rel) ? find(req).then((hit) => hit || fetch(req).then((res) => store(req, res))) : fetch(req).then((res) => store(req, res)).catch(() => find(req).then((hit) => hit || Response.error())));
+    return;
+  }
+
   // Pages: network-first, fall back to cached page (query strings ignored so /proposal?id=… works offline).
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((res) => store(url.pathname, res)).catch(() => find(url.pathname).then((hit) => hit || find(BASE + "/"))));
@@ -100,7 +133,8 @@ self.addEventListener("message", (e) => {
   const urls = e.data.urls.filter((u) => {
     try {
       const x = new URL(u);
-      return x.origin === self.location.origin && !x.pathname.startsWith(BASE + "/api/");
+      // Field Intelligence has its own rule above. Asked for here, its page would be stored a second time under another name.
+      return x.origin === self.location.origin && !["/api/", "/intelligence/", "/field-data/"].some((p) => x.pathname.startsWith(BASE + p));
     } catch {
       return false;
     }

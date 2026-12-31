@@ -1,0 +1,38 @@
+/* The room the app's menu leaves for the workspace: all of it, clear of the notch and the home bar, and never a second scrollbar. */
+.field-room {
+  --field-bar: 54.75px;
+  height: calc(100dvh - var(--field-bar) - env(safe-area-inset-bottom));
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  overflow: hidden;
+}
+@media (min-width: 1024px) {
+  /* The menu stands at the side here. */
+  .field-room { --field-bar: 0px; }
+}
+
+/* Four corners around the sign of the tool that opens. They close in once. */
+.field-lens {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  color: rgb(var(--red-text));
+}
+.field-lens::before,
+.field-lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid rgb(var(--line) / 0.34);
+  clip-path: polygon(0 0, 16px 0, 16px 16px, 0 16px, 0 calc(100% - 16px), 16px calc(100% - 16px), 16px 100%, 0 100%);
+  animation: field-lens 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.field-lens::after { transform: scaleX(-1); --flip: -1; }
+@keyframes field-lens {
+  0% { opacity: 0; transform: scale(calc(var(--flip, 1) * 1.28), 1.28); }
+  100% { opacity: 1; transform: scale(var(--flip, 1), 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-lens::before, .field-lens::after { animation: none; }
+}

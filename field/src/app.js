@@ -13,7 +13,7 @@ function readSaved(){try{return JSON.parse(localStorage.getItem(savedKey)||'[]')
 const restored=readSaved();const saved=new Map((Array.isArray(restored)?restored:[]).filter(l=>l?.id&&l?.name&&l?.sources?.length&&typeof l.date==='string'&&keys.includes(l.category)).map(l=>[l.id,l]));
 let cap={},view='radar',period=90,area='Detroit, MI',query='',category='',tab='all',selected='',origin='Snapshot',asOf=stamp,scanNotes=[],stampTime='',mode='map',focusSite=null,analysis=null,sourceLead=null,siteTab='facts',seat='parcel',siteNotes=[],siteQuery='',runAI=false,locate=false,scopes=keys.slice(),lens='priority';
 let list=group([...Records.leads,...Secondary],asOf,period),available=list,cleanView=()=>{},job=null,tipTimer,delayId;
-let checked=new Map(),changes=new Map(),cache=new Map(),savedScroll=0;
+let checked=new Map(),changes=new Map(),handed=new Map(),cache=new Map(),savedScroll=0;
 const control=()=>$('#filter'), choose=(o)=>o.value,find=id=>list.find(x=>x.id===id)||saved.get(id), current=()=>find(selected);
 function alertTip(msg){let t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(tipTimer);tipTimer=setTimeout(()=>t.classList.remove('on'),3500)}
 function box(title,html){
@@ -40,10 +40,10 @@ function openPublicFacility(f,when){
  showSite(l,site,f.scopeNotes||[],when);
 }
 function head(){
- bar.innerHTML='<div class="barInside"><div class="brand"><span class="mark">ORKIN</span><b></b>Proposal Studio</div><nav class="nav" aria-label="Intelligence">'+
+ bar.innerHTML='<div class="barInside">'+(cap.embedded?'':'<div class="brand"><span class="mark">ORKIN</span><b></b>Proposal Studio</div>')+'<nav class="nav" aria-label="Intelligence">'+
  btn('header','Opportunity Radar','Radar',view==='radar'?'active':'','radar')+btn('header','<span class="fullLabel">Autonomous Site Intelligence</span><span class="shortLabel">Site Intelligence</span>','Scan',view==='site'?'active':'','site')+
  btn('header','<span class="fullLabel">Reports &amp; bids</span><span class="shortLabel">Reports &amp; bids</span>','FileCheck2',view==='field'?'active':'','field')+
- '</nav><div class="row headerRight">'+btn('guide','<span>Guide</span>','Info','quiet')+btn('status','<span class="conn '+(origin==='Snapshot'?'stale':'')+'"></span><span class="statusText">Data sources</span>','Layers','quiet')+ico('settings','Research settings','SlidersHorizontal','quiet')+(cap.embedded?ico('exit','Close workspace','X','quiet'):'')+'</div></div>';
+ '</nav><div class="row headerRight">'+btn('guide','<span>Guide</span>','Info','quiet')+btn('status','<span class="conn '+(origin==='Snapshot'?'stale':'')+'"></span><span class="statusText">Data sources</span>','Layers','quiet')+ico('settings','Research settings','SlidersHorizontal','quiet')+'</div></div>';
 }
 function main(){cleanView();cleanView=()=>{};head();document.title=(view==='radar'?'Opportunity Radar':view==='field'?'Reports & bids':siteName)+' | Proposal Studio';
  $('.nav [data-v="site"]').setAttribute('aria-label',siteName);
@@ -51,9 +51,28 @@ function main(){cleanView();cleanView=()=>{};head();document.title=(view==='rada
  $('[data-a="guide"]').title=view==='field'?'Reading reports and finding bids':'Quick tour and map key';
  $('[data-a="status"]').setAttribute('aria-label','Data sources');if(view==='radar')drawRadar();
  else if(view==='field'){
+  if(!Files.ready('reports')){waiting('reports','Loading the agency records');return}
   cleanView=FieldDesk.render(app,{cap,open:openPublicFacility,box,copy},requestedRecord);
   requestedRecord=null;
- }else drawSite()}
+ }else drawSite();
+ tell()}
+/** A view whose records are still on their way. It draws itself once they are here. */
+function waiting(name,label){
+ app.innerHTML='<div class="waiting" role="status"><p>'+esc(label)+'…</p><i></i><i></i></div>';
+ const mine=view;
+ Files.load(name).then(()=>{if(view===mine)main()},e=>{if(view===mine)app.innerHTML='<div class="empty panel"><h2>Not on this device yet</h2><p>'+esc(e.message)+'</p>'+btn('again','Try again','RefreshCcw','primary')+'</div>'});
+}
+/** Runs once the parcel outlines are here. They are a file of their own and usually are by the time somebody asks. */
+function withParcels(run){
+ if(Files.ready('parcels'))return run();
+ alertTip('Loading property outlines…');
+ Files.load('parcels').then(run,e=>failure(e.message));
+}
+/** Tells the app where the rep is. Not during the tour, which only borrows the screen. */
+function tell(){
+ if(tour)return;
+ IntelBridge.state({view,address:view==='site'?String(focusSite?.address||'').slice(0,240):'',unsaved:[...changes].some(([k,v])=>v.trim()&&handed.get(k)!==v.trim())});
+}
 function pin(l){return ico('pin',saved.has(l.id)?'Remove from saved':'Save opportunity','Pin',saved.has(l.id)?'saved':'',l.id)}
 const segment=(act,names,active)=>Object.entries(names).map(([key,label])=>btn(act,esc(label),'',key===active?'active':'',key)).join('');
 const scopeInfo=()=>esc(area)+' · '+(origin==='Snapshot'?'Records captured '+fmt(stamp,true):esc(origin)+' · '+esc(stampTime));
@@ -362,12 +381,13 @@ async function handoff(){
  const c=load('Review notes','Waiting for review in Proposal Studio.');
  try{
   const result=await IntelBridge.request('handoff',{address:focusSite.address,site:focusSite.name,notes},c.signal);
+  if(result?.ok){handed.set(noteKey(),notes);tell()}
   if(end(c))alertTip(result?.ok?'Notes accepted in Proposal Studio.':'No notes added.')
  }catch(e){if(end(c))failure(e.message)}
 }
 document.addEventListener('input',e=>{
  if(e.target.id==='filter'){query=e.target.value;renderResults()}
- if(e.target.id==='observations')changes.set(noteKey(),e.target.value);
+ if(e.target.id==='observations'){changes.set(noteKey(),e.target.value);tell()}
  if(e.target.id==='address')siteQuery=e.target.value;
 });
 document.addEventListener('change',e=>{
@@ -384,7 +404,7 @@ document.addEventListener('submit',e=>{
   const territory=$('#area').value.trim(),days=Number($('#days').value),types=$$('[name="type"]:checked:not(:disabled)').map(choose),ai=!!$('#useai')?.checked,geo=!!$('#geocode')?.checked;
   if(!types.length||!territory){$('#setError').hidden=false;$('#setError').textContent='Choose a territory and at least one available source.';return}
   runScan({territory,days,types,ai,geo})
- }else if(e.target.id==='addressForm')lookupSite($('#address').value)
+ }else if(e.target.id==='addressForm'){const wanted=$('#address').value;withParcels(()=>lookupSite(wanted))}
 });
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(!b)return;
@@ -394,12 +414,12 @@ document.addEventListener('click',e=>{
   case 'agency':
     requestedRecord=focusSite;view='field';main();window.scrollTo(0,0);return;
   case 'guide':return view==='field'?box('Reports & bids guide',FieldDesk.boxHelp):box('Quick tour & map key',FieldGuide.key());
-  case 'startTour':return startTour();
+  case 'startTour':return withParcels(startTour);
   case 'prevTour':return tourStep(tour.index-1);
   case 'nextTour':return tourStep(tour.index+1);
   case 'endTour':return finishTour();
-  case 'pickOccupant':{const choice=addressChoices[Number(v)];addressChoices=[];if(choice)return openLead(choice);return}
-  case 'contacts':return openLead(l,'contacts');
+  case 'pickOccupant':{const choice=addressChoices[Number(v)];addressChoices=[];if(choice)return withParcels(()=>openLead(choice));return}
+  case 'contacts':return withParcels(()=>openLead(l,'contacts'));
   case 'areas':return box('Square footage',ContactUI.sizes(Insight.profile(focusSite,sourceLead),focusSite));
   case 'copychannel':{
    const c=Insight.profile(focusSite,sourceLead).contacts[Number(v)];if(c)return copy(c.value);return
@@ -408,7 +428,7 @@ document.addEventListener('click',e=>{
    const p=Insight.profile(focusSite,sourceLead);
    return copy([focusSite.name,focusSite.address,...Insight.describe(p),...(sourceLead?[sourceLead.opener]:[]),'Sources',...p.refs.map(x=>x.url)].join('\n'))
   }
-  case 'exit':return IntelBridge.close();
+  case 'again':return main();
   case 'header':
    cancel();if(view===v)return;
    if(view==='radar')savedScroll=$('#leads').scrollTop;
@@ -429,8 +449,9 @@ document.addEventListener('click',e=>{
   case 'score':return how(l);
   case 'clear':tab='all';query=category='';lens='priority';control().value='';cancel();renderResults();break;
   case 'record':return evidence(l);
-  case 'call':return outreach(l);
+  case 'call':return withParcels(()=>outreach(l));
   case 'brief':
+   if(!Files.ready('parcels'))return withParcels(()=>b.click());
    if(l?.address&&cap.configured&&runAI&&!cache.get(l.id)?.site?.webResult&&l.category!=='bid'){
     openLead(l);return lookupSite(l.address,true,true)
    }
@@ -439,7 +460,7 @@ document.addEventListener('click',e=>{
    }
    return openLead(l);
   case 'copycall':return copy(l.opener);
-  case 'csv':return saveCSV();
+  case 'csv':return withParcels(saveCSV);
   case 'snapshot':
    cancel();asOf=stamp;origin='Snapshot';stampTime=category=query=selected='';savedScroll=0;lens='priority';area='Detroit, MI';period=90;scopes=keys.slice();tab='all';runAI=locate=false;scanNotes=[];list=group([...Records.leads,...Secondary],stamp,period);view='radar';main();break;
   case 'section':siteTab=v;renderFacts();break;
@@ -525,7 +546,23 @@ document.addEventListener('keydown',e=>{
  }
 });
 
-cap=await IntelBridge.init();
-if(['site','field'].includes(cap.view))view=cap.view;else if(parent===window&&location.hash==='#reports')view='field';
-main();if(cap.failed)alertTip('Workspace connection unavailable. Using public record tools only.')
+/** The app's menu, its Back button, or an address handed over with it. Never a paid search. */
+function show(next,address){
+ if(tour)finishTour();
+ if(address){withParcels(()=>{if(focusSite&&matches(address,focusSite.address)){view='site';main()}else lookupSite(address,false,false)});return}
+ if(next===view)return;
+ if(view==='radar')savedScroll=$('#leads')?.scrollTop||0;
+ cancel();view=next;main();window.scrollTo(0,0);
+}
+// The first picture comes before the work: the page is painted, then it fills itself.
+await new Promise(go=>{setTimeout(go,60);requestAnimationFrame(()=>setTimeout(go))});
+const records=Files.load('records').then(()=>'',e=>e.message);
+cap=await IntelBridge.init();view=cap.view||'radar';
+const missing=await records;
+if(missing){app.innerHTML='<div class="empty panel"><h2>Not on this device yet</h2><p>'+esc(missing)+'</p></div>';return}
+list=available=group([...Records.leads,...Secondary],asOf,period);
+IntelBridge.onShow(show);main();
+if(cap.address)show('site',cap.address);
+if(cap.failed)alertTip('The connection to the app is missing. Close Field Intelligence and open it again from the menu.');
+(window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>Files.rest(),{timeout:4000});
 })();
