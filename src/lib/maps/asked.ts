@@ -29,6 +29,8 @@ const SENTENCES = /[;!?\n]+|\.(?!\d)/;
 const LINKS = /\s*(,|:|–|—|\s-\s|[()&+/]|\b(?:and|plus|then|with)\b)\s*/;
 /** A number without a name of its own: "two at the window", "another by the fridge". */
 const PART = new RegExp(`^(?:.*\\s)?(\\d+|another)\\s+(more\\s+|others?\\s+)?(?:${PLACE})\\b`);
+/** What explains the two of "two monitors at the entrance, one on each side" instead of adding to it. */
+const BOTH_SIDES = /^1 (?:on|at) (?:each|either) side(?: of (?:it|the [a-z -]*[a-rt-z]))?$/;
 
 const ADDS = "add|place|put|install|include|insert|mark";
 const CHANGES = `${ADDS}|move|shift|slide|relocate|remove|delete|erase|drop|take|turn|rotate|resize|widen|rename|label|make|split|open|close|draw|change|keep|leave|set|line`;
@@ -72,6 +74,7 @@ export function devicesAskedFor(text: string): number | null {
       }
       if (found.length) named = true;
       if (found.length || !counts.length) continue;
+      if (!plus && named && counts[counts.length - 1].n === 2 && BOTH_SIDES.test(bit)) continue;
       const part = PART.exec(bit);
       if (part) {
         // "Two in the kitchen, one by the door" can be two or three. "And one by the door" is three.
