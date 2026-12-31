@@ -9,13 +9,14 @@ import { useWakeLock } from "@/components/chat/keepGoing";
 import { Sheet, Spinner } from "@/components/ui";
 import { withBase } from "@/lib/base";
 import { useEngine, useSettings } from "@/lib/client";
-import { openField, type Ask, type FieldFrame, type FieldHandlers, type FieldState, type FieldView } from "@/lib/field/host";
+import { openField, type Ask, type FieldFrame, type FieldHandlers, type FieldNote, type FieldState, type FieldView } from "@/lib/field/host";
 import * as records from "@/lib/field/records";
 import type { NationalAnswer, ReadOptions } from "@/lib/field/records";
 import { findDocuments, radarScan, siteBrief } from "@/lib/field/research";
 import { askCompanion, companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { shelf } from "@/lib/field/store";
 import type { FieldSearch } from "@/lib/field/types";
+import { NotesDialog } from "./NotesDialog";
 import { FIELD_TOOLS, fieldHref } from "./tools";
 import { useStay } from "./useStay";
 
@@ -46,6 +47,8 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   const [round, setRound] = useState(0);
   const [asking, setAsking] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
+  /** Notes the rep wants in a proposal, and who waits for the answer. */
+  const [review, setReview] = useState<{ note: FieldNote; done: (saved: boolean) => void } | null>(null);
   const stay = useStay(unsaved);
   useWakeLock(asking > 0);
 
@@ -106,6 +109,17 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
         address,
         setup,
         handlers,
+        // The dialog stays open even when the workspace stops waiting. What the rep has written there is not thrown away.
+        reviewDraft: (note) =>
+          new Promise((resolve) =>
+            setReview({
+              note,
+              done: (saved) => {
+                setReview(null);
+                resolve(saved);
+              },
+            }),
+          ),
         ready: () => setState("open"),
         late: () => setState({ failed: navigator.onLine === false ? OFFLINE : FAILED }),
         state: follow,
@@ -182,6 +196,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           )}
         </div>
       )}
+      {review && <NotesDialog note={review.note} onDone={review.done} />}
       <Sheet
         open={stay.asking}
         onClose={stay.stay}
