@@ -39,7 +39,7 @@ const AT = {
   deskPrice: ".fdHint",
   search: '#fdForm button[type="submit"]',
   stop: '[data-fd="cancel"]',
-  found: ".fdItem.doc",
+  found: '#fdList [data-fd="choose"]',
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -318,7 +318,7 @@ export const FIELD = {
     out.push(h.pass("no_result", "No result came afterwards", !results.some((m) => m.result), results.map((m) => m.error ?? "a result").join(", ")));
     // A request that was already being answered shows up twice: as begun, and as cut off.
     out.push(h.pass("once", "Nothing was asked again by itself", calls.filter((c) => c.status === 200).length <= 1 && calls.length <= 2, `${calls.length} entries`));
-    out.push(h.pass("kept", "The pages found before are still there", (await count(page, AT.found)) === before, `${await count(page, AT.found)} of ${before}`));
+    out.push(h.pass("kept", "The pages found before are still there", before > 0 && (await count(page, AT.found)) === before, `${await count(page, AT.found)} of ${before}`));
     out.push(h.pass("again", "It can be searched again", await at(page, AT.search).isEnabled().catch(() => false)));
     s.expected = false;
     return out;
