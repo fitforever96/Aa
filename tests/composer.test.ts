@@ -223,7 +223,9 @@ describe("what leaves the device", () => {
     expect(calls.length).toBeGreaterThanOrEqual(3);
     const sent = JSON.stringify(calls);
     expect(sent).not.toContain(SECRET);
-    for (const word of ["47.31", "7731", "4731", "laborRate", "rateCents", "MinutesEach", "yieldPerTech", "margin", "commission"]) expect(sent).not.toContain(word);
+    // A block's random id can hold any digits, "blk_35e4731e-…" among them. It says nothing about a cost.
+    const readable = sent.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "id");
+    for (const word of ["47.31", "7731", "4731", "laborRate", "rateCents", "MinutesEach", "yieldPerTech", "margin", "commission"]) expect(readable).not.toContain(word);
   });
 
   it("the conversation, the accepted terms and the attached files do reach Claude", async () => {

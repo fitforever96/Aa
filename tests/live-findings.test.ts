@@ -236,6 +236,19 @@ describe("true sentences that were once left out", () => {
   });
 });
 
+describe("what a rep could type about the site", () => {
+  const all = () => offers(job(), 80).counter!.proposal;
+  it("is no promise of ours", () => {
+    const fine = ["We complete inspections twice a month.", "Door 3 is repainted every year.", "Building 2 is closed every weekend.", "Dock 4 is swept every week by your team.", "Trucks back into docks 3 to 9 every week.", "Line 3 runs every other week.", "A complete inspection report goes to the site contact after each visit.", "Two routes lead to the yard.", "There are two routes to the roof.", "Two groups of doors face the yard.", "Both groups of employees eat inside.", "Orkin visits twice a month.", "We walk the full perimeter at each visit."];
+    for (const p of [job(), offers(job(), 20).counter!.proposal]) expect(titles(p, fine)).toEqual(fine.map(() => "ok"));
+    expect(titles(all(), ["Both groups of employees eat inside.", "Two groups of doors face the yard."])).toEqual(["ok", "ok"]);
+  });
+  it("and what is one has to be right", () => {
+    expect(titles(job(), ["Dock 4 is checked weekly.", "We service the site weekly.", "A full exterior check twice a month.", "A full exterior check at every visit."])).toEqual(["Schedule doesn't match the quote", "Schedule doesn't match the quote", "More coverage than the quote", "Can be read as more coverage"]);
+    expect(titles(job(), ["A full exterior check at every visit on its own route.", "Every visit includes a full inspection of the dock doors."])).toEqual(["ok", "ok"]);
+  });
+});
+
 describe("phones and tablets keep what they had", () => {
   it("in every one of these points", () => {
     pretendDesktop(false);

@@ -62,8 +62,9 @@ const SET = new RegExp(
     `\\b(?:all|every|each|both|any)\\b${NOT_TIME}(?:\\s+(?:of|the|your|our|these|those|its|\\d[\\d,]*))*\\s+(?:${ANY_DEVICE}|routes?|groups?|sets?|points?|units?)\\b`,
     `\\b(?:all|each|every (?:1|one)|every single (?:1|one)|both)\\s+(?:(?:is|are|get|gets|will|being|still)\\b|of\\s+(?:them|these|those)\\b|(?:of\\s+)?(?:the\\s+|your\\s+)?\\d[\\d,]*\\b${NOT_TIME}|(?:[a-z]+ly\\s+)?${DONE}\\b)`,
     "\\bevery (?:1|one)\\b(?!\\s+of\\s+(?:our|your)\\b)",
-    // "A full exterior check every month", "a complete reading of the perimeter": all of it once.
-    "\\b(?:full|complete|entire|whole|total)\\s+(?:[\\w-]+\\s+){0,2}?(?:coverage|routes?|set|checks?|inspections?|readings?|rounds?|circuits?|sweeps?|pass(?:es)?|looks?)\\b",
+    "\\b(?:full|complete|entire|whole|total)\\s+(?:[\\w-]+\\s+){0,2}?(?:coverage|routes?|set)\\b",
+    // "A full exterior check every month", "a complete reading of the perimeter": all of it once. "We complete inspections" is a verb.
+    "\\b(?:full|entire|whole|(?:a|the|1|each|every|another|our|your|single)\\s+complete)\\s+(?:[\\w-]+\\s+){0,2}?(?:checks?|inspections?|readings?|rounds?|circuits?|sweeps?|pass(?:es)?)\\b",
     "\\b100\\s?%\\s+(?:of\\b|coverage\\b)",
     "\\bcoverage\\b",
   ].join("|"),
@@ -210,7 +211,7 @@ function roleOf({ before, after, own, rest, clause, back, alone, counted, span }
   if (REPORT_AFTER.test(after)) return ["report", clause];
   if (SERVICE_AFTER.test(after)) return ["service", clause];
   // "Dock 4 is seen every two weeks": a place comes up as often as the visits do, whatever was said about the stations before.
-  if (AT_PLACE.test(own) && !NAMED.test(own) && !SET.test(own)) return ["service", own];
+  if (AT_PLACE.test(own) && !NAMED.test(own) && !SET.test(own)) return !alone && theirs(rest) ? null : ["service", own];
   // "80 exterior stations, each checked monthly" and "each station: once a month": what is checked was named just before.
   const near = alone || !(SET.test(own) || NAMED.test(own)) ? `${back} ${clause}` : own;
   if (span) return whole(own) && ACTS.test(own) ? ["coverage", own] : null;

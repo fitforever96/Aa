@@ -199,7 +199,7 @@ const TURNS = new RegExp(
   "i",
 );
 /** "The full set of devices" and "the same set each week" are the opposite of taking turns, and so are "the remaining stations until all 40 are done". */
-const takesTurns = (s: string) => TURNS.test(onDesktop() ? s.replace(/\b(?:full|complete|entire|whole|same)\s+sets?\b/gi, " ").replace(/\b(?:other|remaining)\b(?=[^.]*\b(?:until|till)\s+(?:all|every|each)\b)/gi, " ") : s);
+const takesTurns = (s: string) => TURNS.test(onDesktop() ? s.replace(/\b(?:full|complete|entire|whole|same)\s+sets?\b/gi, " ").replace(/\b(?:other|remaining)\b(?=[^.]*\b(?:until|till)\s+(?:all|every|each)\b)/gi, " ").replace(/\bgroups?\s+of\s+(?!\d|(?:the|your|our|these|those|all)\s+(?:\d|[\w-]+\s+)?(?:stations?|devices?|traps?)\b|(?:[\w-]+\s+){0,2}(?:stations?|devices?|traps?)\b)/gi, " ") : s);
 /** "three services", but not "two services a month". */
 const SERVICES = /\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|1\d) (?:(?:separate|different|distinct|recurring|coordinated|scheduled|pest|ongoing) ){0,2}(?:services|programs)\b(?! (?:a|an|per|each|every|in (?:one|the same) visit)\b)/i;
 const OFFERS = /\b(?:we|our|orkin|technicians?|services?|serviced|treat\w*|clean\w*|inspect\w*|visits?|will|program|includ\w+|monthly|weekly|quarterly|schedule\w*)\b/i;
@@ -249,6 +249,8 @@ const unique_ = (xs: string[]) => [...new Set(xs.filter(Boolean))];
 const quoteSays = (list: Sold[], coverage = false) => unique_([scheduleSays(list), ...(coverage || list.some((x) => x.routes.some((r) => r.coverage.rotates)) ? list.filter((x) => !x.once).flatMap((x) => x.routes.map(routeSays)) : [])]).join(". ").concat(".");
 const pricesSay = (list: Charge[]) => unique_(list.filter((c) => c.phase !== "option").map((c) => `${formatMoney(c.cents).replace(/\.00$/, "")} ${UNIT_LABEL[c.unit]}`)).join(", ") || "No price";
 
+/** "A full exterior check at every visit", while each visit takes some of the stations. */
+const FULL_EACH = /\b(?:full|entire|whole|(?:a|the|one|each|our|your)\s+complete)\s+(?:(?:exterior|perimeter|station|building|site|route|outside)\s+){0,2}(?:checks?|inspections?|rounds?|circuits?|readings?|sweeps?)\s+(?:of\s+(?:the\s+|your\s+|all\s+)?(?:\w+\s+)?(?:exterior|perimeter|building|site|stations?|route|property)\s+)?(?:at|on|during|with)\s+(?:each|every|both)\s+(?:visits?|services?)\b/i;
 const MORE_THAN_MEANT = "Can be read as more coverage";
 const OFTEN = /\b(?:once|twice|(?:\d+|two|three|four|five|six)\s+times)\s+(?:a|per|each|every)\s+(?:week|month|quarter|year)\b|\bevery\s+(?:other\s+|(?:\d+|two|three|four|six)\s+)?(?:weeks?|months?|quarters?)\b|\b(?:twice|semi|bi)[- ]?(?:weekly|monthly)\b/i;
 /**
@@ -269,7 +271,7 @@ export function withShare(q: QuoteFacts, sentence: string): string | null {
 /** Words that say a visit covers only some of the devices. */
 const SHARES = /\b(?:rotat\w*|alternat\w*|tak(?:e|es|ing) turns|in turns?|routes?|groups?|sections?|half|halves|thirds?|quarter of|portions?|parts? of|some of|split|divid\w*|at a time|remaining|the (?:other|rest)|\d[\d,]*\s+(?:of|at|per|each|on|every))\b/i;
 /** "Both routes", "4 groups": how many groups a sentence speaks of. */
-const GROUPED = /\b(both|\d{1,2})\s+(?:(?:rotating|alternating|equal|even|separate|different|smaller|service|station|exterior|interior|outside|inside)\s+)*(routes?|groups?)\b(?!\s+(?:of\s+(?!\d|the\s+\d|stations?\b|devices?\b|traps?\b)|into\b|inside\b|indoors\b|in\b|out\b|from\b|for\s+(?:rodents?|mice|rats?|pests?|them)\b))/g;
+const GROUPED = /\b(both|\d{1,2})\s+(?:(?:rotating|alternating|equal|even|separate|different|smaller|service|station|exterior|interior|outside|inside)\s+)*(routes?|groups?)\b(?!\s+(?:of\s+(?!\d|the\s+\d|stations?\b|devices?\b|traps?\b)|into\b|inside\b|indoors\b|in\b|out\b|from\b|to\b|onto\b|off\b|leads?\b|leading\b|for\s+(?:rodents?|mice|rats?|pests?|them)\b))/g;
 const LISTED = /\broutes?\s+([a-h])\s*(?:and|&)\s*(?:routes?\s+)?([a-h])\b(?!\s*(?:,|and|&)\s*(?:routes?\s+)?[a-h]\b)/;
 /** Only some of them: "the other 2 groups", "the next 2 groups". */
 const SUBSET = /\b(?:other|next|remaining|following|first|last|these|those|another|per|up to|at least|more than)\s+(?:the\s+)?$/;
@@ -334,6 +336,8 @@ function scheduleConflict(q: QuoteFacts, s: string, whole: FrequencySpec[]): Con
   // "Every two weeks or so" is a fair word for twice a month.
   const mine = periodsIn(s).filter((p) => p.role === "service" && !(loosely(p) && about(q, p.about, p.clause).some((x) => Math.abs(pace(x.pr.frequency) - p.perYear) <= p.perYear * 0.12)));
   const spoken = periodsIn(s).some((p) => p.role === "service");
+  // "Building 2 is closed every weekend" is no weekly service.
+  if (!spoken && /\bweekends?\b/.test(text) && !/\b(?:weekly|(?:every|each|per|a|once a|twice a)\s+week)\b/.test(text)) return null;
   const schedules = mine.length || spoken
     ? mine.flatMap((p) => {
         const f = readCadence(serviceOnly(s, p));
@@ -485,6 +489,9 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   if (own && scope === "all") {
     const g = groupConflict(q, s.replace(TURNED_DOWN, " "));
     if (g) return g;
+    const [turn] = turningIn(q);
+    if (turn && FULL_EACH.test(s) && !SHARES.test(s) && turningIn(q).length === q.programs.filter((x) => !x.once).flatMap((x) => x.routes).length)
+      return { kind: "coverage", severity: "warn", title: MORE_THAN_MEANT, source: q.source("coverage") || q.source("cover_all"), consequence: `Each visit takes ${num(Math.round(turn.r.coverage.perVisit))} of the ${num(turn.r.total)} ${turn.r.short}.`, fixes: ["wording", "manual"], expected: quoteSays([turn.x], true) };
     const c = reachConflict(q, s.replace(TURNED_DOWN, " "), of("coverage").some((f) => !f.all));
     if (c) return c;
   }
