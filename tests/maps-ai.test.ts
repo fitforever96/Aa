@@ -376,6 +376,7 @@ describe("What isn't fit to send never leaves", () => {
 
 describe("Numbers in the rep's own words", () => {
   it.each<[string, number | null]>([
+    ["Add two monitors immediately inside the entrance, one on each side.", 2],
     ["A 60 × 40 ft clinic, entrance on the left, front desk and two monitors along the back wall.", 2],
     ["Twenty-four exterior bait stations around the building", 24],
     ["Blank 60 by 40 ft\noutline 1,1 59,1 59,39 1,39\nrow of 4 monitors from 5,3 to 40,3", 4],
@@ -391,7 +392,6 @@ describe("Numbers in the rep's own words", () => {
     ["two monitors at the entrance, one to the left and one to the right", null],
     ["80 bait stations around the perimeter, 40 on route A and 40 on route B", null],
     ["Lobby bar with 11 stools and 6 floor drains behind the bar", null],
-    ["Add two monitors immediately inside the entrance, one on each side.", null],
     ["Place one monitor on each side of each receiving door.", null],
     ["Put a monitor on either side of each door.", null],
     ["about ten monitors along the left wall", null],
@@ -401,6 +401,8 @@ describe("Numbers in the rep's own words", () => {
     ["monitors along the wall", null],
     ["a monitor by the sink and the fridge", null],
     ["two monitors by the doors", null],
+    ["two monitors at the doors, one on each side of the doors", null],
+    ["two monitors at the door and one on each side of the window", null],
     ["2 rows of 5 monitors", null],
     ["at dock 4 monitors", null],
     ["Place the two monitors on the left wall", null],
