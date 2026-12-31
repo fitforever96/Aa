@@ -111,7 +111,7 @@ export default async function run(t, { profileAt }) {
       let far = await apart(b.page, ...shots);
       // The edges of one line of text come out differently now and then, also between two runs of one build. Only what stays different counts.
       for (let n = 0; n < 4 && far; n++) {
-        if (n) for (const x of two) (await x.page.setViewportSize({ ...x.page.viewportSize(), width: x.page.viewportSize().width - 1 }), await x.page.setViewportSize({ ...x.page.viewportSize(), width: x.page.viewportSize().width + 1 }));
+        if (n) await Promise.all(two.map((x) => go(x)));
         await sleep(700);
         far = await apart(b.page, ...(await Promise.all(two.map((x) => still(x.page)))));
       }

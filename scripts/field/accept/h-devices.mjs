@@ -49,6 +49,16 @@ const judge = (touch) => {
     if (!e.textContent.trim() || s.visibility === "hidden" || s.display === "none" || s.display === "inline" || e.closest("[hidden], .sr, .sr-only, .psGeo")) continue;
     if (/(hidden|clip)/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 1 && s.textOverflow !== "ellipsis" && s.webkitLineClamp === "none" && e.clientWidth > 2) out.push(`cut off: ${name(e)}`);
   }
+  // The hint in an empty field is words too.
+  const pen = document.createElement("canvas").getContext("2d");
+  for (const e of root.querySelectorAll("input[placeholder]")) {
+    // Not clientWidth: a search field's leaves the padding out already. Both browsers keep about 18 px of it for the button that clears it.
+    const s = getComputedStyle(e), { r, share } = seen(e), room = r.width - ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"].reduce((n, k) => n + parseFloat(s[k]), 0) - (e.type === "search" ? 18 : 0);
+    if (e.value || s.visibility === "hidden" || room < 3 || share < 0.98) continue;
+    pen.font = s.font;
+    const needs = pen.measureText(e.placeholder).width;
+    if (needs > room + 1) out.push(`cut off: the hint in #${e.id} "${e.placeholder}" needs ${Math.round(needs)} px and has ${Math.round(room)}`);
+  }
   return [...new Set(out)];
 };
 /** Things that can be scrolled up and down inside something else that can: what a finger gets lost in. */
@@ -133,7 +143,7 @@ export default async function run(t, { engine, profile }) {
       await screen("desk portals");
     }
     writeFileSync(`${OUT}/h-${engine}-${size.replace(/ /g, "-")}.txt`, found.join("\n"));
-    const kinds = { "Nothing is wider than the screen, and nothing lies off it": /wider than|off the screen|app around it scrolls|zoomed/, "Nothing lies under something else": /lies under/, "No word is cut off": /cut off/, "Nothing scrolls inside something that scrolls": /scroll inside a scroll/, ...(phone ? { "Everything to tap has 44 px": /small for a finger(?!.*psGeoCredit)/ } : {}) };
+    const kinds = { "Nothing is wider than the screen, and nothing lies off it": /wider than|off the screen|app around it scrolls|zoomed/, "Nothing lies under something else": /lies under/, "No word is cut off": /cut off/, "Nothing scrolls inside something that scrolls": /scroll inside a scroll/, ...(touch ? { "Everything to tap has 44 px": /small for a finger/ } : {}) };
     for (const [what, re] of Object.entries(kinds)) {
       const bad = found.filter((x) => re.test(x));
       await t.ok(`${what} (${size})`, !bad.length, `${bad.length}: ${bad.slice(0, 6).join(" · ")}`);
