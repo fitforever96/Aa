@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {data,order,script,inline,read,bytes,icons,fill,values} from '../field/parts.mjs';
+import {data,order,script,inline,read,bytes,icons,fill,values,motion} from '../field/parts.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url)),folder=path.resolve(process.argv[2]??path.join(root,'public/intelligence'));
 const LIMIT=700; // KB. The page is stored with every release, on every device.
@@ -33,9 +33,9 @@ const css=fonts.map(([w,url])=>face('Inter',w,url,'woff2')).join('')+face('Displ
 const early=[...[400,600].map(w=>'<link rel="preload" as="font" type="font/woff2" crossorigin href="'+fonts.find(f=>f[0]===w)[1]+'">'),'<link rel="preload" as="fetch" crossorigin href="'+later.records+'">'].join('');
 
 const page=fill(read('src/page.html'),{
- '<style>/*CSS*/':early+'\n<style>'+css+read('src/style.css')+read('src/field.css'),
+ '<style>/*CSS*/':early+'\n<style>'+css+read('src/style.css')+read('src/field.css')+motion.css(),
  '<!--ICONS-->':icons(code.join('\n')+read('src/page.html')),
- '<!--SCRIPTS-->':inline(before)+'\n'+code.map(inline).join('\n')
+ '<!--SCRIPTS-->':[before,motion.js(),...code].map(inline).join('\n')
 });
 const size=Math.round(Buffer.byteLength(page)/1024);
 if(size>LIMIT)throw Error('index.html has '+size+' KB. Above '+LIMIT+' KB something heavy has slipped into the page.');
