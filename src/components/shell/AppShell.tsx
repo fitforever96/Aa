@@ -15,9 +15,12 @@ import { Intro } from "./Intro";
 import { ResidentialIcon } from "../residential/ResidentialIcon";
 import { BUILD_ID } from "@/lib/build";
 import { Rail } from "../desktop/Rail";
+import { nameOf } from "../desktop/Frame";
 import { useDesktopLook } from "../desktop/useDesktopLook";
 import type { DesktopSurface } from "../desktop/eligibility";
 import { useFolded, useFrameState } from "@/lib/desktop/view";
+import { useWorkspace } from "@/lib/desktop/workspace";
+import { openQuestion } from "@/lib/quote/understood";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
@@ -66,9 +69,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const folded = useFolded();
   const lastSurface = useRef<DesktopSurface | null>(null);
   // While a proposal opens, the frame stays the way it was until the proposal says what it shows.
-  const surface = path === "/" ? "dashboard" : path === "/intel" ? "research" : path !== "/proposal" ? null : frame?.at === undefined ? lastSurface.current : frame.at;
+  const surface = path === "/" ? "dashboard" : path === "/intel" ? "research" : path === "/estimates" ? "estimates" : path !== "/proposal" ? null : frame?.at === undefined ? lastSurface.current : frame.at;
   lastSurface.current = surface;
   const desk = useDesktopLook(surface) ? surface : null;
+  const current = useWorkspace(!!desk);
 
   useEffect(() => {
     const onPop = () => (poppedBack.current = true);
@@ -139,6 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Rail
             at={desk}
             frame={frame}
+            current={current ? { id: current.id, name: nameOf(current), negotiable: !openQuestion(current)?.blocking } : null}
             residential={sideLink(
               NAV.find((n) => n.href === "/residential")!,
               path,

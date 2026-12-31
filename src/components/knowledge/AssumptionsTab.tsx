@@ -1,5 +1,6 @@
 "use client";
 
+import { perService } from "@/lib/desktop/scope";
 import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, publishAssumptions } from "@/lib/db";
@@ -79,7 +80,7 @@ export function AssumptionsTab() {
       </Card>
       <Card>
         <Toggle checked={a.minimumCharge.enabled} onChange={(v) => set((x) => void (x.minimumCharge.enabled = v))} label="Optional minimum charge" description="Only used when you switch it on for a service on the Pricing step." />
-        {a.minimumCharge.enabled && <MoneyField label="Minimum per visit" cents={a.minimumCharge.cents} onChange={(c) => set((x) => void (x.minimumCharge.cents = c ?? 0))} />}
+        {a.minimumCharge.enabled && <MoneyField label={`Minimum ${perService()}`} cents={a.minimumCharge.cents} onChange={(c) => set((x) => void (x.minimumCharge.cents = c ?? 0))} />}
       </Card>
 
         </div>

@@ -2,6 +2,7 @@ import type { Cents, ID, PriceRef, Proposal, ServiceProgram } from "../types";
 import { frequencyLabel } from "../engine/frequency";
 import { priceProposal, type ProgramPricingResult } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
+import { onDesktop, perService } from "../desktop/scope";
 import { deviceNoun, deviceTag } from "./devices";
 
 export type ChargeUnit = "visit" | "month" | "project" | "once";
@@ -29,8 +30,22 @@ export interface Charge {
   confirmed: boolean;
 }
 
-export const UNIT_LABEL: Record<ChargeUnit, string> = { visit: "per visit", month: "per month", project: "for the project", once: "one time" };
-export const UNIT_CAPTION: Record<ChargeUnit, string> = { visit: "Per service visit", month: "Per month", project: "One-time charge", once: "One-time charge" };
+export const UNIT_LABEL: Record<ChargeUnit, string> = {
+  get visit() {
+    return perService();
+  },
+  month: "per month",
+  project: "for the project",
+  once: "one time",
+};
+export const UNIT_CAPTION: Record<ChargeUnit, string> = {
+  get visit() {
+    return onDesktop() ? "Per service" : "Per service visit";
+  },
+  month: "Per month",
+  project: "One-time charge",
+  once: "One-time charge",
+};
 
 /** How a charge is billed, as printed next to it: "Per service visit", "$310 each, one-time charge". */
 export const captionOf = (c: Pick<Charge, "unit" | "each">): string => (c.each != null ? `${formatMoney(c.each).replace(/\.00$/, "")} each, one-time charge` : UNIT_CAPTION[c.unit]);

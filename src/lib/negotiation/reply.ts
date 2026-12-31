@@ -1,5 +1,8 @@
 import type { Proposal, ServiceProgram } from "../types";
+import { normalizeNumberWords } from "../commands/parse";
 import { numbersIn } from "../composer/facts";
+import { fewer } from "../desktop/coverage";
+import { onDesktop, perService } from "../desktop/scope";
 import { chargesOf } from "../quote/charges";
 import { LEAK, quoteFacts, sentenceConflict } from "../quote/match";
 import { deviceNoun } from "../quote/ledger";
@@ -146,10 +149,12 @@ export function draftReply(c: Comparison, id: PathId): string {
 
 const PROMISE = /\b(?:guarantee[ds]?|same[- ]day|within \d+ (?:hours?|minutes?)|immediate(?:ly)?|right away|eradicat\w+|eliminat\w+|has been (?:approved|updated|changed)|is (?:now )?approved)\b/i;
 const UNIT = /^\s*(?:(?:per|a|each) (visit|month)\b|\/\s*(visit|month|mo)\b|(monthly)\b)/i;
+/** On the desktop the same price is said "per service". */
+const afterAmount = (t: string) => (onDesktop() ? t.replace(/^(\s*(?:per|a|each) |\s*\/\s*)(?:completed )?service\b/i, "$1visit") : t);
 /** Every amount with the unit written right after it, if there is one. */
 const amounts = (t: string) =>
   [...t.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)/g)].map((m) => {
-    const unit = UNIT.exec(t.slice(m.index! + m[0].length));
+    const unit = UNIT.exec(afterAmount(t.slice(m.index! + m[0].length)));
     return { cents: Math.round(Number(m[1].replace(/,/g, "")) * 100), unit: unit ? (/^visit$/i.test(unit[1] ?? unit[2] ?? "") ? "visit" : "month") : null };
   });
 const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0 })}`;
@@ -176,10 +181,13 @@ export function replyIssues(text: string, x: Path, keep: Path, message: string):
   for (const a of found) {
     const hits = known.filter((c) => c.cents === a.cents);
     if (!hits.length) add(`${dollars(a.cents)} isn’t a price in this option.`, `Write no amount other than a current price and ${PRICE}.`);
-    else if (a.unit && !hits.some((c) => c.unit === a.unit)) add(`${dollars(a.cents)} isn’t charged per ${a.unit}.`, "Write each price with the unit it has in the terms.");
+    else if (a.unit && !hits.some((c) => c.unit === a.unit)) add(`${dollars(a.cents)} isn’t charged ${a.unit === "visit" ? perService() : "per month"}.`, "Write each price with the unit it has in the terms.");
   }
   const changed = x.prices.filter((c) => c.changed);
   if (changed.length && !changed.some((c) => found.some((a) => a.cents === c.cents))) add(`It doesn’t give the new price of ${priceOf(x)}.`, `Write ${PRICE} exactly once.`);
+  // Less coverage is part of the offer, so the customer has to read it before they agree.
+  const less = onDesktop() ? fewer(keep.proposal, x.proposal) : null;
+  if (less && !new RegExp(`\\b${less.each}\\b`).test(normalizeNumberWords(text))) add(`It doesn’t say that only ${num(less.each)} of ${num(less.total)} would be checked at each service.`, `Say that ${num(less.each)} of the ${num(less.total)} are checked at each service, and how long it takes until every one was checked.`);
   const inside = LEAK.exec(text)?.[0];
   if (inside) add(`“${inside}” is internal and shouldn’t go to the customer.`, `Leave out “${inside}”.`);
   const terms = [...customerTerms(x.proposal), ...customerTerms(keep.proposal)];

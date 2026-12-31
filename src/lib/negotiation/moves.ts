@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { Cents, DeviceStatus, EquipmentItem, FrequencySpec, ID, Proposal, ServiceProgram } from "../types";
 import type { NegotiationReadT } from "../ai/tasks/negotiate";
 import { numbersIn, sameSchedule, scheduleFrom, TAG_OF } from "../composer/facts";
@@ -210,13 +211,13 @@ function priceMove(p: Proposal, c: Charge, cents: Cents, per: Per): { cents: Cen
   if (c.unit === "project" || c.unit === "once") return { cents };
   const months = pr ? termMonthsOf(pr, p.document.options.contractMonths) : 12;
   const perMonth = pr ? visitsPerCalendarMonth(pr.frequency) : null;
-  const month = (): { cents: Cents; note: string } | null => (perMonth && cents % perMonth === 0 ? { cents: cents / perMonth, note: `${usd(cents)} a month is ${usd(cents / perMonth)} per visit at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : null);
+  const month = (): { cents: Cents; note: string } | null => (perMonth && cents % perMonth === 0 ? { cents: cents / perMonth, note: `${usd(cents)} a month is ${usd(cents / perMonth)} ${perService()} at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : null);
   if (per === c.unit) return { cents };
   if (per === "month" && c.unit === "visit") {
     const m = month();
     return m ?? { text: `${usd(cents)} a month doesn’t divide evenly into visits. What should one visit cost?`, options: [] };
   }
-  if (per === "visit" && c.unit === "month") return perMonth ? { cents: cents * perMonth, note: `${usd(cents)} per visit is ${usd(cents * perMonth)} a month at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : { text: `The quote bills by the month. What monthly price matches ${usd(cents)} per visit?`, options: [] };
+  if (per === "visit" && c.unit === "month") return perMonth ? { cents: cents * perMonth, note: `${usd(cents)} ${perService()} is ${usd(cents * perMonth)} a month at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : { text: `The quote bills by the month. What monthly price matches ${usd(cents)} ${perService()}?`, options: [] };
   if (per === "year" || per === "total") {
     const span = per === "year" ? 12 : months;
     const units = c.unit === "month" ? span : perMonth ? perMonth * span : null;

@@ -2,6 +2,9 @@ import { ANY_DEVICE, DEVICE_WORDS, deviceIn, type DeviceKey } from "./devices";
 import type { BillUnit, Cents, DeviceStatus, FrequencySpec, ServiceCategory } from "../types";
 import { detectServices, excludesInterior, normalizeNumberWords, parseFrequency } from "../commands/parse";
 import { dollarsToCents } from "../engine/money";
+import { onDesktop } from "../desktop/scope";
+import { periodsIn, serviceOnly } from "./periods";
+import { withoutResearch } from "./research";
 
 /**
  * Reads plain sentences into facts about the sale. The same reader is used for what the rep typed
@@ -16,7 +19,8 @@ type Body =
   /** Devices at each visit. `count` for equal groups, `groups` when the visits differ, `all` for every device. */
   | { kind: "coverage"; device?: DeviceKey; count?: number; of?: number; share?: number; groupCount?: number; groups?: number[]; all?: boolean; overlap?: true }
   | { kind: "cover_all"; count?: number; every: { n: number; unit: "visit" | "week" | "month" | "quarter" | "year" } }
-  | { kind: "cadence"; frequency: FrequencySpec }
+  /** `implied`: it stands only in what is said about every device, so any stated schedule beats it. */
+  | { kind: "cadence"; frequency: FrequencySpec; implied?: true }
   | { kind: "term"; months: number }
   | { kind: "fee"; fee: "initial" | "equipment" | "extra"; state: FeeState }
   | { kind: "exclude"; what: "interior" | "recurring" | "monthly_charge" | "new_equipment" | "site_size" | "installation" }
@@ -111,7 +115,9 @@ const COLON = new RegExp(`^(.*?(?:\\b${WHO}${ADV}\\s+${WROTE}${TAIL}|\\b${LETTER
  * Separate the rep's own directions from correspondence pasted into the message. A customer's
  * email is evidence: it can explain a request but never sets a price or a scope by itself.
  */
-export function splitEvidence(text: string): { directions: string; evidence: string } {
+export function splitEvidence(said: string): { directions: string; evidence: string } {
+  // What was marked as research on the desktop is neither: nobody saw it on site, sold it or asked for it.
+  const text = onDesktop() ? withoutResearch(said) : said;
   const keep: string[] = [];
   const quoted: string[] = [];
   const lines = text.replace(/\r/g, "").split("\n");
@@ -613,9 +619,16 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
 
 // ───────────────────────── Everything together ─────────────────────────
 
-/** Read every sentence. `index` is the sentence position, so the last word on a subject can win. */
-export function readFacts(text: string): Fact[] {
+/**
+ * Read every sentence. `index` is the sentence position, so the last word on a subject can win.
+ * In `directions`, "all 40 stations are checked monthly" is the schedule when no other one is given.
+ * In a finished `document` it only says how often every station is reached.
+ */
+export function readFacts(text: string, from: "directions" | "document" = "directions"): Fact[] {
   const out: Fact[] = [];
+  const own = onDesktop();
+  /** Schedules that stand only in what is said about every device. */
+  const implied: Fact[] = [];
   splitSentences(text).forEach((raw, index) => {
     const t = normalizeNumberWords(raw).toLowerCase();
     const push = (b: Body | null) => b && out.push({ ...b, quote: raw, index } as Fact);
@@ -632,13 +645,26 @@ export function readFacts(text: string): Fact[] {
     else if (/\binclud(?:es?|ing)\b[^.]{0,60}\binstall(?:ation)?\b|\binstall(?:ation)?(?:\s+labor)?\s+(?:is\s+)?included\b/.test(t)) push({ kind: "installation", state: "included" });
     readDevices(r, t).forEach(push);
     // Coverage and prices are taken out first: "covered once per month" and "$500 per month" are not schedules.
-    const cadence = readCadence(rest.replace(/\$\s?[\d,.]+\s*(?:k\b)?\s*(?:\/|per|a|each|every)?\s*(?:visit|month|mo|service|week)?\b/g, " "));
-    if (cadence) push({ kind: "cadence", frequency: cadence });
+    const unpriced = rest.replace(/\$\s?[\d,.]+\s*(?:k\b)?\s*(?:\/|per|a|each|every)?\s*(?:visit|month|mo|service|week)?\b/g, " ");
+    if (own) {
+      const periods = periodsIn(unpriced);
+      for (const p of periods) if (p.role === "coverage" && p.times === 1) push({ kind: "cover_all", every: p.every, ...(p.count ? { count: p.count } : {}) });
+      const schedule = readCadence(serviceOnly(unpriced));
+      if (schedule) push({ kind: "cadence", frequency: schedule });
+      else if (from === "directions" && periods.some((p) => p.role === "coverage")) {
+        const f = readCadence(unpriced);
+        if (f) implied.push({ kind: "cadence", frequency: f, implied: true, quote: raw, index });
+      }
+    } else {
+      const cadence = readCadence(unpriced);
+      if (cadence) push({ kind: "cadence", frequency: cadence });
+    }
     const months = readTerm(t);
     if (months) push({ kind: "term", months });
     push(readRecord(raw));
     push(readConcern(raw));
   });
+  if (implied.length && !out.some((f) => f.kind === "cadence")) out.push(implied.at(-1)!);
   return out;
 }
 

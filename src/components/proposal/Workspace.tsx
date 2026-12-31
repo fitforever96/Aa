@@ -1,5 +1,7 @@
 "use client";
 
+import { onDesktop } from "@/lib/desktop/scope";
+import { openedProposal } from "@/lib/desktop/workspace";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
@@ -138,6 +140,10 @@ export function Workspace() {
     if (wide && opened && urlStep == null) address(step, at, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide, opened, urlStep]);
+  // Opening a proposal makes it the one the navigation and the dashboard lead to, in this tab.
+  useEffect(() => {
+    if (proposal?.id && onDesktop()) openedProposal(proposal.id);
+  }, [proposal?.id]);
   useFrame(!id || missing ? null : proposal || at ? at : undefined, wide && proposal ? { id: proposal.id, name: nameOf(proposal), negotiable: !openQuestion(proposal)?.blocking } : null, show);
 
   const goStep = (n: number) => {

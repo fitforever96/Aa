@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { Cents, DeviceStatus, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceProgram, TermKind, TermOrigin, TermState } from "../types";
 import { coverageOf, deviceStatus, devicesPerVisit, setCoverage, setQuantity, type Coverage } from "../engine/coverage";
 import { frequencyLabel, termMonthsOf } from "../engine/frequency";
@@ -235,10 +236,10 @@ export function openQuestion(p: Proposal, prices: ProgramPricingResult[] = price
       const total = loose.unit === "once" || loose.unit === "project";
       return {
         id: loose.id,
-        text: total ? `${formatMoney(cents)} was given as a total. How should it be billed?` : `Is ${formatMoney(cents)} per visit or per month?`,
+        text: total ? `${formatMoney(cents)} was given as a total. How should it be billed?` : `Is ${formatMoney(cents)} ${perService()} or per month?`,
         options: total
-          ? [...(per && per * visits === cents ? [{ label: `${formatMoney(per)} per visit`, apply: place(pr, "visit", "recurring", per) }] : []), ...(cents % months === 0 ? [{ label: `${formatMoney(cents / months)} per month`, apply: place(pr, "month", "recurring", cents / months) }] : []), { label: "One-time charge", apply: place(pr, "once", "charge") }]
-          : [{ label: "Per visit", apply: place(pr, "visit", "recurring") }, { label: "Per month", apply: place(pr, "month", "recurring") }],
+          ? [...(per && per * visits === cents ? [{ label: `${formatMoney(per)} ${perService()}`, apply: place(pr, "visit", "recurring", per) }] : []), ...(cents % months === 0 ? [{ label: `${formatMoney(cents / months)} per month`, apply: place(pr, "month", "recurring", cents / months) }] : []), { label: "One-time charge", apply: place(pr, "once", "charge") }]
+          : [{ label: perService().replace("p", "P"), apply: place(pr, "visit", "recurring") }, { label: "Per month", apply: place(pr, "month", "recurring") }],
         blocking: true,
       };
     }
@@ -254,11 +255,11 @@ export function openQuestion(p: Proposal, prices: ProgramPricingResult[] = price
     for (const phase of ["recurring", "initial"] as const) {
       const ov = phase === "recurring" ? pr.pricing.recurringOverride : pr.pricing.initialOverride;
       if (!ov?.assumed || !ov.cents) continue;
-      const unit = phase === "initial" ? (pr.chargeType === "one_time" ? "for the job" : "to start") : ov.basis === "month" ? "per month" : "per visit";
+      const unit = phase === "initial" ? (pr.chargeType === "one_time" ? "for the job" : "to start") : ov.basis === "month" ? "per month" : perService();
       return { id: `photo:${phase}:${pr.id}`, text: `I read ${formatMoney(ov.cents)} ${unit}${name} from your attachment. Is that right?`, options: [{ label: `Yes, ${formatMoney(ov.cents)}`, apply: confirmPrice(pr.id, phase, ov.cents) }], blocking: true };
     }
     if (pr.chargeType === "recurring" && !pr.pricing.recurringOverride && r.recurring)
-      return { id: `price:${pr.id}`, text: `No price was given${name}. ${formatMoney(r.recurring.finalCents)} per visit was worked out from time on site. Use it?`, options: [{ label: `Use ${formatMoney(r.recurring.finalCents)}`, apply: confirmPrice(pr.id, "recurring", r.recurring.finalCents) }], blocking: true };
+      return { id: `price:${pr.id}`, text: `No price was given${name}. ${formatMoney(r.recurring.finalCents)} ${perService()} was worked out from time on site. Use it?`, options: [{ label: `Use ${formatMoney(r.recurring.finalCents)}`, apply: confirmPrice(pr.id, "recurring", r.recurring.finalCents) }], blocking: true };
     if (!pr.pricing.initialOverride) {
       const cents = r.initial.finalCents;
       if (pr.chargeType === "one_time") return { id: `price:${pr.id}`, text: `No price was given${name}. ${formatMoney(cents)} was worked out from time on site. Use it?`, options: [{ label: `Use ${formatMoney(cents)}`, apply: confirmPrice(pr.id, "initial", cents) }], blocking: true };

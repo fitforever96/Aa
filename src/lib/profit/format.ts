@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { Cents } from "../types";
 import type { Source } from "../engine/profit";
 import { fmtNum, formatMoney } from "../engine/money";
@@ -19,4 +20,10 @@ export const ptsChange = (n: number | null) => {
   return signed(r, `${short(Math.abs(r))} ${Math.abs(r) === 1 ? "pt" : "pts"}`);
 };
 export const SOURCE: Record<Source, string> = { you: "Your figure", usual: "Usual cost", estimate: "App estimate", catalog: "Equipment list", quote: "From the quote" };
-export const PER_LABEL = { visit: "per visit", month: "per month", once: "once" } as const;
+export const PER_LABEL = {
+  get visit() {
+    return perService();
+  },
+  month: "per month",
+  once: "once",
+};

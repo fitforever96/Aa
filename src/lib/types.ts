@@ -1063,6 +1063,8 @@ export interface Settings {
     apiKey?: string;
     /** The same two for OpenAI: its own key, under the same rules, and its own authorization. */
     openai?: { key: string; consent: boolean };
+    /** How often each connection was changed. Says nothing about the key itself. */
+    connections?: { claude?: number; openai?: number };
     researchEnabled: boolean;
     /** Only the chosen AI may write or revise. On unless it was switched off. */
     requireClaude?: boolean;

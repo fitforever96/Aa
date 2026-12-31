@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { BillUnit, Cents, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, SpecialtyItem, TermOrigin, TermState } from "../types";
 import { countWord, devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
@@ -217,7 +218,8 @@ const coreNames = (name: string): string[] =>
     .filter((x) => x.length > 2);
 const nameWords = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3 && !COMMON.has(w));
 
-function mentions(sentence: string, pr: ServiceProgram): number {
+/** How clearly a sentence speaks of one service: its name and its kind of work. */
+export function mentions(sentence: string, pr: ServiceProgram): number {
   const t = sentence.toLowerCase();
   const words = nameWords(pr.name);
   const named = words.filter((w) => t.includes(w.replace(/s$/, ""))).length;
@@ -440,7 +442,7 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
       if (pr && isOnce(p, pr)) f.role = "project";
       else {
         const visits = pr ? (visitsPerYear(pr.frequency) * months) / 12 : 0;
-        const each = pr && visits ? `, which is ${formatMoney(roundCents(f.cents / visits))} per visit or ${formatMoney(roundCents(f.cents / months))} per month` : "";
+        const each = pr && visits ? `, which is ${formatMoney(roundCents(f.cents / visits))} ${perService()} or ${formatMoney(roundCents(f.cents / months))} per month` : "";
         out.questions.push(`You gave ${formatMoney(f.cents)} as a total for the agreement${each}. How should it be billed?`);
         add(f, { kind: "price", state: "unknown", cents: f.cents, unit: "once", phase: "recurring", programId: pr?.id ?? null });
         continue;
@@ -476,7 +478,7 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
       }
       add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "once", phase: "equipment", text: line?.label ?? said, refId: line?.id, programId: pr.id });
     } else if (f.either && !once) {
-      out.questions.push(`Is ${formatMoney(f.cents)} per visit, or for the full month?`);
+      out.questions.push(`Is ${formatMoney(f.cents)} ${perService()}, or for the full month?`);
       add(f, { kind: "price", state: "unknown", cents: f.cents, phase: "recurring", programId: pr.id });
     } else if (once) {
       if (f.role === "recurring" && f.unit !== "visit") {
@@ -486,14 +488,14 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
       else add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "project", phase: "initial", programId: pr.id });
     } else if (f.role === "recurring" || (f.role === "open" && own && f.unit !== "once" && !(slot && slot.phase !== "recurring"))) {
       if (f.role === "open" && !f.unit && /\btotal\b/i.test(f.label)) {
-        out.questions.push(`Is ${formatMoney(f.cents)} the price per visit, per month, or the total for the agreement?`);
+        out.questions.push(`Is ${formatMoney(f.cents)} the price ${perService()}, per month, or the total for the agreement?`);
         add(f, { kind: "price", state: "unknown", cents: f.cents, phase: "recurring", programId: pr.id });
         continue;
       }
       const perMonth = visitsPerCalendarMonth(pr.frequency) === 1 && pr.pricing.recurringOverride?.basis === "month";
       add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: f.unit === "month" || (f.unit == null && perMonth) ? "month" : "visit", phase: "recurring", programId: pr.id });
     } else if (f.role === "project" && !f.subject && !slot) {
-      out.questions.push(`Is ${formatMoney(f.cents)} the total for the whole agreement? This is a recurring service, so it needs a price per visit or per month.`);
+      out.questions.push(`Is ${formatMoney(f.cents)} the total for the whole agreement? This is a recurring service, so it needs a price ${perService()} or per month.`);
       add(f, { kind: "price", state: "unknown", cents: f.cents, unit: "project", phase: "recurring", programId: pr.id });
     } else if (slot?.phase === "initial") add(f, { kind: "price", state: "confirmed", cents: f.cents, unit: "once", phase: "initial", programId: pr.id });
     else charge(f, pr, slot?.line);

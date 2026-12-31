@@ -13,6 +13,7 @@ import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { CustomerPdf } from "@/lib/useCustomerPdf";
 import type { DocLength, Proposal } from "@/lib/types";
 import { Paper } from "@/components/desktop/Paper";
+import { STATUS_ID } from "@/components/desktop/ReviewStatus";
 
 type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
 
@@ -24,13 +25,13 @@ const countOf = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 const listOf = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** "2 pages, portrait, fitted" while it is ready, or that it is being made. */
-export function DocumentStatus({ proposal, doc }: { proposal: Proposal; doc: CustomerPdf }) {
+export function DocumentStatus({ proposal, doc, plain }: { proposal: Proposal; doc: CustomerPdf; /** Only what the file is. Whether it is being checked is said in one other place. */ plain?: boolean }) {
   const length = lengthName(proposal.document.options);
   const count = countOf(doc.pdf?.qa.pageCount ?? 0);
   const extra = (doc.pdf?.previews.length ?? 0) - (doc.pdf?.qa.pageCount ?? 0);
   return (
     <span className="flex items-center gap-1.5 font-normal normal-case tracking-normal" aria-live="polite">
-      {doc.rendering ? (
+      {doc.rendering && !plain ? (
         <>
           <Spinner size={12} /> <span className="hud-mono text-[10px] uppercase">Rendering</span>
         </>
@@ -146,9 +147,9 @@ export function DocumentCard({
           {children}
           {said}
           <div className="flex items-center justify-between gap-2 border-t hairline p-3">
-            <DocumentStatus proposal={proposal} doc={doc} />
+            <DocumentStatus proposal={proposal} doc={doc} plain />
             <div className="psx-row">
-              <button className="btn-secondary btn-sm" disabled={!doc.canExport} onClick={() => void send("download")}>
+              <button className="btn-secondary btn-sm" disabled={!doc.canExport} aria-describedby={STATUS_ID} onClick={() => void send("download")}>
                 <Download size={15} /> Download PDF
               </button>
               <button className="btn-secondary btn-sm" disabled={!doc.pdf} onClick={() => setViewer(0)}>
@@ -156,7 +157,6 @@ export function DocumentCard({
               </button>
             </div>
           </div>
-          {waits}
         </Card>
         {full}
       </div>

@@ -7,6 +7,8 @@ import { useToast } from "@/components/shell/Toast";
 import { BUILD_ID } from "@/lib/build";
 import { TRIAL_LABEL, type TrialLine, type TrialReport, type TrialStep } from "@/lib/composer/trial";
 import { useAI } from "@/lib/client";
+import { LiveCheck } from "@/components/desktop/LiveCheck";
+import { onDesktop } from "@/lib/desktop/scope";
 
 const STEPS = Object.keys(TRIAL_LABEL) as TrialStep[];
 
@@ -14,8 +16,11 @@ const STEPS = Object.keys(TRIAL_LABEL) as TrialStep[];
 const asText = (r: TrialReport) =>
   [`Proposal Studio check, ${new Date(r.at).toLocaleString("en-US")}`, `Build ${BUILD_ID} · ${r.model ?? "no answer"} · ${r.memory === "master" ? "your master memory" : "standard writing rules"}`, ...r.lines.map((l) => `${l.ok ? "Passed" : "Failed"}: ${TRIAL_LABEL[l.step]} (${l.secs} s). ${l.detail}`)].join("\n");
 
+/** On a computer the check has a place of its own and every result says what it belongs to. */
+export const EngineTest = () => (onDesktop() ? <LiveCheck /> : <TouchTest />);
+
 /** One tap: a made-up job goes through real Claude, the PDF and the Negotiation Assistant, and is deleted again. */
-export function EngineTest() {
+function TouchTest() {
   const AI = useAI().name;
   const toast = useToast();
   const [at, setAt] = useState<TrialStep | null>(null);

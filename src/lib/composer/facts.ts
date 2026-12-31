@@ -15,6 +15,8 @@ import { autoProgramName, autoTitle } from "../quote/naming";
 import { addDisplay, displayAsked, totalTopics } from "../quote/display";
 import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
 import { names, placesMoved, withPlaces } from "../quote/moved";
+import { researchIn } from "../quote/research";
+import { onDesktop, perService } from "../desktop/scope";
 import { factsOf, readFacts, splitEvidence, splitSentences, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 import { setLength } from "./length";
@@ -257,7 +259,7 @@ export class Sources {
     this.direct = direct;
     this.now = direct.filter((l) => l.origin === "now");
     this.evidence = [...splitSentences(split.evidence).map(line("evidence")), ...said.earlier.flatMap((m) => splitSentences(splitEvidence(m).evidence)).map(line("evidence"))];
-    const groups = [direct, this.evidence, ...said.earlier.map((m, i) => splitSentences(splitEvidence(m).directions).map((text): Line => ({ text, origin: isAsk(text, i > 0) ? "evidence" : "earlier" }))).reverse(), ...said.files.map((f) => splitSentences(f.text).map(line("file"))), splitSentences(said.lookup ?? "").map(line("lookup"))];
+    const groups = [direct, this.evidence, ...said.earlier.map((m, i) => splitSentences(splitEvidence(m).directions).map((text): Line => ({ text, origin: isAsk(text, i > 0) ? "evidence" : "earlier" }))).reverse(), ...said.files.map((f) => splitSentences(f.text).map(line("file"))), splitSentences([said.lookup, onDesktop() ? researchIn(said.request) : ""].filter(Boolean).join("\n")).map(line("lookup"))];
     this.all = groups.flat();
     for (const lines of groups) {
       if (!lines.length) continue;
@@ -322,10 +324,11 @@ export function numbersIn(text: string): number[] {
 
 const memo = new Map<string, Fact[]>();
 function read(text: string): Fact[] {
-  let f = memo.get(text);
+  const key = onDesktop() ? `\n${text}` : text;
+  let f = memo.get(key);
   if (!f) {
     if (memo.size > 500) memo.clear();
-    memo.set(text, (f = readFacts(text)));
+    memo.set(key, (f = readFacts(text)));
   }
   return f;
 }
@@ -467,6 +470,10 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const claimed = new Map<string, number>();
   for (const x of f.programs) for (const l of src.locate(x.quote)?.lines ?? []) claimed.set(l.text, (claimed.get(l.text) ?? 0) + 1);
 
+  // "Every station is checked monthly" gives the schedule only when no sentence states one. It never changes a schedule.
+  const given = !!base || src.all.some((l) => l.origin !== "lookup" && factsOf(read(l.text), "cadence").some((c) => !c.implied));
+  const schedulesOf = (list: Fact[]) => distinctSchedules(factsOf(list, "cadence").filter((c) => !(c.implied && given)));
+
   f.programs.forEach((x, i) => {
     const at = src.locate(x.quote);
     const listed = scheduleFrom(x);
@@ -488,12 +495,17 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     // The schedule: the app reads the quoted words itself.
     const differs = !was || !listed || !sameSchedule(listed, pr.frequency);
     if (differs) {
-      const own = distinctSchedules(factsOf(read(x.quote), "cadence"));
-      const line = at ? distinctSchedules(factsOf(readAll(at.lines), "cadence")) : [];
+      let own = schedulesOf(read(x.quote));
+      const line = at ? schedulesOf(readAll(at.lines)) : [];
+      // The sentence that was quoted only says how often every device is reached.
+      const reach = !!at && given && factsOf(readAll(at.lines), "cadence").some((c) => c.implied);
+      // One service and one schedule in the message belong together, whichever sentence was quoted.
+      const all = reach && f.programs.length === 1 ? schedulesOf(readAll(src.now)) : [];
+      if (!own.length && all.length === 1) own = all;
       let frequency = own.length === 1 ? own[0] : line.length === 1 && at!.lines.every((l) => (claimed.get(l.text) ?? 0) < 2) ? line[0] : listed;
       // "Monthly" in one sentence, "April through October" in another.
       if (frequency && frequency.kind !== "seasonal" && listed?.kind === "seasonal" && src.all.some((l) => l.origin !== "lookup" && factsOf(read(l.text), "cadence").some((c) => c.frequency.kind === "seasonal"))) frequency = listed;
-      if (frequency && at && allows(at.origin, !!was) && (own.length === 1 || line.length === 1 || TIME_WORD.test(at.text))) {
+      if (frequency && at && allows(at.origin, !!was) && (own.length === 1 || line.length === 1 || (TIME_WORD.test(at.text) && !reach))) {
         addTerm(p, { kind: "cadence", programId: pr.id, state: "confirmed", origin: from(at.origin), source: at.text, frequency });
         pr.frequency = { ...frequency };
         if (frequency.kind !== "one_time" && pr.chargeType === "one_time") {
@@ -505,7 +517,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         const once = frequency.kind === "one_time";
         pr.chargeType = once ? "one_time" : "recurring";
         pr.billing = { ...pr.billing, method: once ? "one_time" : "per_visit" };
-      } else if (frequency && at) refused(at.origin, frequencyLabel(frequency).toLowerCase());
+      } else if (frequency && at && !reach) refused(at.origin, frequencyLabel(frequency).toLowerCase());
       else if (was && x.quote && !at) note(`I couldn't find a new schedule for ${pr.name} in your message, so it stays ${frequencyLabel(pr.frequency).toLowerCase()}.`);
     }
 
@@ -822,9 +834,9 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       } else if (!said && phase === "recurring" && (fact.either || (!fact.unit && !pr.pricing.recurringOverride && !termsOf(p).some((t) => t.kind === "price" && t.phase === "recurring" && t.programId === pr!.id) && (visitsPerCalendarMonth(pr.frequency) ?? 1) > 1))) {
         // Two visits a month and one amount: half or double the price, depending on what was meant.
         addTerm(p, { ...say, kind: "price", state: "unknown", phase: "recurring", programId: pr.id });
-        questions.push(`Is ${usd(cents)}${subject} per visit, or for the full month?`);
+        questions.push(`Is ${usd(cents)}${subject} ${perService()}, or for the full month?`);
       } else if (said || (phase === "recurring" && fact.unit !== "term" && fact.unit !== "project")) addTerm(p, { ...say, kind: "price", state: "confirmed", phase: "recurring", unit: said ?? unit, programId: pr.id });
-      else unsure(`Is ${usd(cents)} the total for the whole agreement? This is a recurring service, so it needs a price per visit or per month.`, "project");
+      else unsure(`Is ${usd(cents)} the total for the whole agreement? This is a recurring service, so it needs a price ${perService()} or per month.`, "project");
     } else if (x.kind === "first_service") addTerm(p, { ...say, kind: "price", state: "confirmed", phase: once ? (termsOf(p).some((t) => t.kind === "price" && t.phase === "initial" && t.programId === pr.id) ? "charge" : "initial") : "initial", unit: once ? "project" : "once", text: once ? "Initial service" : undefined, programId: pr.id });
     else {
       const equipment = phase === "equipment" || fact.role === "equipment";
@@ -889,7 +901,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       const change = !base || EDIT.test(x.quote);
       switch (x.kind) {
         case "cadence":
-          return change && !fresh("cadence", pr) && (!base || !!pr);
+          return change && !fresh("cadence", pr) && (!base || (!!pr && !x.implied));
         case "devices":
           return change && !fresh("devices", null, (t) => t.device === x.device);
         case "coverage":

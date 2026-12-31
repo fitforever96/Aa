@@ -11,7 +11,7 @@ import type { DesktopSurface } from "./eligibility";
 import { nameOf, TopBar } from "./Frame";
 import { toolHref } from "./Rail";
 
-const TITLE: Record<DesktopSurface, string> = { dashboard: "Dashboard", research: "Pest Intelligence", review: "Proposal review", profit: "Profitability", negotiate: "Negotiation", handoff: "Operations handoff" };
+const TITLE: Record<DesktopSurface, string> = { dashboard: "Dashboard", research: "Pest Intelligence", estimates: "Estimates", review: "Proposal review", profit: "Profitability", negotiate: "Negotiation", handoff: "Operations handoff" };
 
 interface Props {
   p: Proposal;
@@ -36,16 +36,18 @@ export function ProposalTop({ p, at, saving, said, AI, onShow, onAsk, steps, ste
         at === "review" ? (
           <span title={nameOf(p)}>{nameOf(p)}</span>
         ) : (
-          <a
+          <Link
             href={toolHref(p.id, "review")}
             title={nameOf(p)}
             onClick={(e) => {
+              // A new tab or window opens the address. Here the proposal moves by itself, after saving what is typed.
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
               e.preventDefault();
               onShow("review");
             }}
           >
             {nameOf(p)}
-          </a>
+          </Link>
         )
       }
       at={TITLE[at]}

@@ -493,7 +493,8 @@ describe("a count nobody gave", () => {
     })();
     expect(p.programs.flatMap((x) => x.equipment)).toEqual([]);
     expect(turn.guards?.join(" ")).toMatch(/not how many devices it covers/);
-    expect(JSON.stringify(p.story)).not.toMatch(/\b20\b/);
+    // The time it was written can contain any number.
+    expect(JSON.stringify({ ...p.story, updatedAt: "" })).not.toMatch(/\b20\b/);
   });
 
   it("is a labeled suggestion for a bare request", async () => {

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 export const DESKTOP_MEDIA = "(min-width: 1200px) and (hover: hover) and (pointer: fine)";
 
-const surfaces = ["dashboard", "research", "review", "profit", "negotiate", "handoff"] as const;
+const surfaces = ["dashboard", "research", "estimates", "review", "profit", "negotiate", "handoff"] as const;
 export type DesktopSurface = (typeof surfaces)[number];
 const allowed: ReadonlySet<string> = new Set(surfaces);
 

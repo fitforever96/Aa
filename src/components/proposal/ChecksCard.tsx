@@ -5,7 +5,6 @@ import clsx from "clsx";
 import { AlertTriangle, Check, ChevronDown, CircleDashed, X } from "lucide-react";
 import { Card } from "@/components/ui";
 import { Collapse } from "@/components/motion";
-import { FactFold } from "@/components/desktop/Fold";
 import { qcSummary, stepFor, type QCCheck, type QCGroup } from "@/lib/qc";
 
 const GROUP_LABEL: Record<QCGroup, string> = { financial: "Prices", operational: "Scope and schedule", legal: "Promises and claims", document: "Document", visual: "Finished pages" };
@@ -24,7 +23,7 @@ function Mark({ s }: { s: QCCheck["status"] }) {
  * The quality checks in one line. What failed shows by itself with the way to put it right;
  * everything else is one tap away.
  */
-export function ChecksCard({ checks, onGo, line: asLine }: { checks: QCCheck[]; onGo: (step: number) => void; /** One line of the desktop's quality review instead of a card of its own. */ line?: boolean }) {
+export function ChecksCard({ checks, onGo }: { checks: QCCheck[]; onGo: (step: number) => void }) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const sum = qcSummary(checks);
@@ -69,12 +68,6 @@ export function ChecksCard({ checks, onGo, line: asLine }: { checks: QCCheck[]; 
         })}
     </>
   );
-  if (asLine)
-    return (
-      <FactFold label="Quality checks" value={`${sum.pass} / ${sum.pass + sum.warn + sum.fail}`} tone={sum.fail || sum.warn ? "warn" : undefined} note={sum.fail || sum.warn ? words : undefined} open={open} onToggle={() => setOpen(!open)} shown={first}>
-        {more}
-      </FactFold>
-    );
   return (
     <Card pad={false} className={clsx("overflow-hidden", sum.fail > 0 && "border-red/40")}>
       <button className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>

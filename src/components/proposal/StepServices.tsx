@@ -1,5 +1,6 @@
 "use client";
 
+import { perService } from "@/lib/desktop/scope";
 import clsx from "clsx";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Trash2, Plus, History } from "lucide-react";
@@ -72,9 +73,9 @@ export function StepServices(props: StepProps) {
         <div>
           <SectionTitle>How it is billed</SectionTitle>
           <Card className="space-y-3">
-            <Segmented value={pr.billing.method === "fixed_monthly" ? "fixed_monthly" : "per_visit"} onChange={(v) => set((x) => void (x.billing.method = v))} options={[{ value: "per_visit", label: "Per visit" }, { value: "fixed_monthly", label: "Per month" }]} />
+            <Segmented value={pr.billing.method === "fixed_monthly" ? "fixed_monthly" : "per_visit"} onChange={(v) => set((x) => void (x.billing.method = v))} options={[{ value: "per_visit", label: perService().replace("p", "P") }, { value: "fixed_monthly", label: "Per month" }]} />
             {pr.billing.method === "fixed_monthly" && (
-              <Toggle checked={pr.billing.fixedMonthlyApproved} onChange={(v) => set((x) => void (x.billing.fixedMonthlyApproved = v))} label="Show one monthly price" description="The price per visit, times the visits in a year, divided by 12. Until you turn this on, the proposal shows the price per visit." />
+              <Toggle checked={pr.billing.fixedMonthlyApproved} onChange={(v) => set((x) => void (x.billing.fixedMonthlyApproved = v))} label="Show one monthly price" description={`The price ${perService()}, times the visits in a year, divided by 12. Until you turn this on, the proposal shows the price ${perService()}.`} />
             )}
           </Card>
         </div>

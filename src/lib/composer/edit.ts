@@ -34,7 +34,7 @@ export interface EditResult {
   turn: ChatTurn;
 }
 
-async function save(base: Proposal, p: Proposal, turn: ChatTurn, opts: EditOptions): Promise<EditResult> {
+export async function save(base: Proposal, p: Proposal, turn: ChatTurn, opts: EditOptions): Promise<EditResult> {
   turn.changes = diff(base, p);
   turn.beforeVersionId = (await snapshotVersion(base, `Before: ${opts.say.slice(0, 80)}`)).id;
   turn.core = coreCheck(p);
@@ -42,14 +42,14 @@ async function save(base: Proposal, p: Proposal, turn: ChatTurn, opts: EditOptio
   return { proposal: await saveProposal(p), turn };
 }
 
-async function current(id: ID, stamp?: string): Promise<Proposal> {
+export async function current(id: ID, stamp?: string): Promise<Proposal> {
   const p = await db().proposals.get(id);
   if (!p) throw new Error("The proposal is no longer on this device.");
   if (stamp && p.updatedAt !== stamp) throw new NewerQuote();
   return p;
 }
 
-const reply = (text: string, guards: string[] = []): ChatTurn => ({ id: uid("turn"), role: "assistant", text, at: nowISO(), mode: "manual", guards });
+export const reply = (text: string, guards: string[] = []): ChatTurn => ({ id: uid("turn"), role: "assistant", text, at: nowISO(), mode: "manual", guards });
 
 /**
  * Change the quote outside the conversation: a correction, an answer to a question, an agreed
@@ -177,9 +177,9 @@ export function withField(b: StoryBlock, key: string, value: string): StoryBlock
 }
 
 const blockText = (b: StoryBlock) => blockFields(b).flatMap((f) => f.value.split(/(?<=[.!?])\s+|\n/)).filter(Boolean);
-const mapBlock = (b: StoryBlock, fn: (t: string) => string) => blockFields(b).reduce((x, f) => withField(x, f.key, f.value.split("\n").map(fn).filter(Boolean).join("\n")), b);
+export const mapBlock = (b: StoryBlock, fn: (t: string) => string) => blockFields(b).reduce((x, f) => withField(x, f.key, f.value.split("\n").map(fn).filter(Boolean).join("\n")), b);
 /** A block with nothing left to say is taken out. */
-const emptied = (b: StoryBlock): StoryBlock[] => {
+export const emptied = (b: StoryBlock): StoryBlock[] => {
   if (b.kind === "checks" || b.kind === "steps") {
     const items = b.items.filter((i) => i.title && i.body);
     return items.length > 1 ? [{ ...b, items }] : [];

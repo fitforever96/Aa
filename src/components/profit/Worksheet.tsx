@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { ChevronDown, Lock, Pencil, Scale } from "lucide-react";
 import { Callout, Card, Segmented, SectionTitle, Spinner } from "@/components/ui";
@@ -14,7 +14,10 @@ import { Answer, askFor, askKey, askOf, type Ask } from "./Answer";
 import { ReviewPanel } from "./ReviewPanel";
 import { WhatIf } from "./WhatIf";
 import { keep, useHost } from "@/components/desktop/keep";
+import { MarginFirst } from "@/components/desktop/MarginFirst";
 import { DeskProfit } from "@/components/desktop/Profit";
+import { Scenarios } from "@/components/desktop/Scenarios";
+import { onDesktop } from "@/lib/desktop/scope";
 import { useSheet } from "./useSheet";
 import { useAI } from "@/lib/client";
 
@@ -56,6 +59,9 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse, desk }: { pro
   const toast = useToast();
   const [view, setView] = useState<View>("combined");
   const [open, setOpen] = useState<"costs" | "whatif" | "review" | null>(null);
+  // On a computer the margin comes first, with the comparison in full view. Phones and tablets have the figures they had.
+  const computer = onDesktop();
+  const target = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const { profit, costs } = s;
   const hosts = [useHost(), useHost(), useHost(), useHost()];
@@ -190,9 +196,13 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse, desk }: { pro
   );
   const [trying, keptTrying] = keep(
     hosts[2],
-    <Section title="What if" value={open === "whatif" ? undefined : "Price, work or target"} open={open === "whatif"} onToggle={() => setOpen(open === "whatif" ? null : "whatif")}>
-      <WhatIf proposal={proposal} costs={costs} profit={profit} items={s.items} onChange={save} />
-    </Section>,
+    computer ? (
+      <Scenarios proposal={proposal} costs={costs} profit={profit} items={s.items} onChange={save} targetRef={target} />
+    ) : (
+      <Section title="What if" value={open === "whatif" ? undefined : "Price, work or target"} open={open === "whatif"} onToggle={() => setOpen(open === "whatif" ? null : "whatif")}>
+        <WhatIf proposal={proposal} costs={costs} profit={profit} items={s.items} onChange={save} />
+      </Section>
+    ),
   );
   const [review, keptReview] = keep(
     hosts[3],
@@ -220,7 +230,6 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse, desk }: { pro
           profit={profit}
           sums={f}
           shown={shown}
-          waiting={waiting}
           views={views}
           failed={failed}
           question={question && <Card>{question}</Card>}
@@ -228,7 +237,8 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse, desk }: { pro
           revenue={revenueLines}
           costs={(Object.keys(GROUP) as Group[]).map((g) => ({ key: g, lines: costLines(g) })).filter((g) => g.lines)}
           usual={usual}
-          trying={trying}
+          scenarios={trying}
+          target={target}
           review={review}
           apart={apart}
           onNegotiate={onNegotiate}
@@ -244,12 +254,29 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse, desk }: { pro
           </div>
           {failed}
 
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" aria-live="polite" data-testid="profit-figures">
-            <Figure label="Revenue" cents={f.revenue} />
-            <Figure label="Estimated expenses" cents={f.expenses} sub={f.expenses == null && f.known > 0 ? `${usd(f.known)} so far` : undefined} />
-            <Figure label="Estimated profit" cents={f.profit} sub={f.profit == null ? waiting : f.profit < 0 ? "A loss" : hrs(f.hours) === "—" ? undefined : `${hrs(f.hours)} of labor`.replace(" h ", " hours ")} tone={f.profit != null && f.profit < 0 ? "text-red" : undefined} />
-            <Figure label="Margin" text={pct(f.margin)} sub={f.margin == null ? (f.profit != null ? "No revenue" : waiting) : `${pct(f.markup)} markup on cost`} />
-          </div>
+          {computer ? (
+            <>
+              <Card>
+                <MarginFirst sums={f} period={profit.period} left={left} part={shown === "combined" ? "" : VIEW[shown]} />
+                <div className="mt-4 border-t hairline pt-3 text-[13px] text-ink2">
+                  Markup on cost <b className="num text-ink">{pct(f.markup)}</b>
+                </div>
+              </Card>
+              {profit.sums.combined.profit != null && (
+                <Card>
+                  <h3 className="mb-3 text-[16px] font-bold">Compare scenarios</h3>
+                  {trying}
+                </Card>
+              )}
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" aria-live="polite" data-testid="profit-figures">
+              <Figure label="Revenue" cents={f.revenue} />
+              <Figure label="Estimated expenses" cents={f.expenses} sub={f.expenses == null && f.known > 0 ? `${usd(f.known)} so far` : undefined} />
+              <Figure label="Estimated profit" cents={f.profit} sub={f.profit == null ? waiting : f.profit < 0 ? "A loss" : hrs(f.hours) === "—" ? undefined : `${hrs(f.hours)} of labor`.replace(" h ", " hours ")} tone={f.profit != null && f.profit < 0 ? "text-red" : undefined} />
+              <Figure label="Margin" text={pct(f.margin)} sub={f.margin == null ? (f.profit != null ? "No revenue" : waiting) : `${pct(f.markup)} markup on cost`} />
+            </div>
+          )}
 
           <div className="grid items-start gap-4 lg:grid-cols-[1.25fr_1fr]">
             <div className="min-w-0 space-y-4">
@@ -295,7 +322,7 @@ export function Worksheet({ proposal, onQuote, onNegotiate, onUse, desk }: { pro
             </div>
 
             <div className="min-w-0 space-y-4">
-              {trying}
+              {!computer && trying}
               {review}
               <p className="px-1 text-[12px] leading-relaxed text-ink3">{apart}</p>
             </div>

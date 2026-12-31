@@ -3,8 +3,10 @@ import { frequencyLabel } from "../engine/frequency";
 import { termsForProgram, termsOf } from "../quote/ledger";
 import { routesOf, type Route } from "../quote/understood";
 import { storyOf } from "../story/resolve";
+import { onDesktop } from "../desktop/scope";
 import { asSentence, capital, distinct } from "../writer/text";
 import { saleExclusions, scopeOf } from "../writer/scope";
+import { scopeState, taskLine, tasksOf, type TaskPlan } from "./tasks";
 
 /**
  * What the branch needs to start the job, taken from the accepted quote and the document the
@@ -12,7 +14,7 @@ import { saleExclusions, scopeOf } from "../writer/scope";
  * open question; a station number, a location, a contact or a date is never filled in by the app.
  */
 export interface KickoffList {
-  key: "sold" | "existing" | "purchase" | "install" | "recurring" | "rotation" | "first" | "access" | "reporting" | "customer" | "exclusions";
+  key: "sold" | "existing" | "purchase" | "install" | "recurring" | "rotation" | "first" | "start" | "access" | "reporting" | "customer" | "exclusions";
   title: string;
   items: string[];
   /** A checklist, in order. */
@@ -47,6 +49,8 @@ export interface Kickoff {
   sites: KickoffSite[];
   people: { role: string; who: string }[];
   questions: OpenQuestion[];
+  /** The work as one action for each place and route. Only the desktop has it. */
+  plan?: TaskPlan;
 }
 
 const num = (n: number) => n.toLocaleString("en-US");
@@ -66,7 +70,7 @@ function service(p: Proposal, pr: ServiceProgram): KickoffService {
   const add = (key: KickoffList["key"], title: string, items: string[]) => items.length && lists.push({ key, title, items });
 
   // What the customer read, word for word, including promises written into the scope.
-  add("sold", p.sold ? "Sold scope" : "Quoted scope", distinct([...lines, ...(card?.extra ?? []), ...(lines.length || card?.extra?.length ? [] : [asSentence(s.timing)])], 0.8));
+  add("sold", soldTitle(p), distinct([...lines, ...(card?.extra ?? []), ...(lines.length || card?.extra?.length ? [] : [asSentence(s.timing)])], 0.8));
   if (routes.length) {
     const fresh = routes.filter((r) => r.added || r.replaced);
     const unclear = routes.filter((r) => !known(r));
@@ -78,6 +82,9 @@ function service(p: Proposal, pr: ServiceProgram): KickoffService {
   if (!s.once && routes.length) add("rotation", "Rotation", routes.flatMap((r) => (r.coverage.rotates ? [...groupsText(r), `All ${num(r.total)} ${r.short} are covered ${r.coverage.cycle}.`] : [routes.length > 1 ? `${capital(r.short)} have no groups. All ${num(r.total)} at every visit.` : `No groups. All ${nameList(r)} at every visit.`])));
   return { id: pr.id, name: card?.title || pr.name, timing: s.timing, lists };
 }
+
+/** On a computer the sheet says how far the branch may rely on the scope. */
+const soldTitle = (p: Proposal) => (p.sold ? "Sold scope" : !onDesktop() ? "Quoted scope" : scopeState(p).tag);
 
 /** Device work sold without a device count. */
 const uncounted = (p: Proposal, pr: ServiceProgram) => !scopeOf(p, pr).routes.length && pr.services.some((s) => DEVICE_WORK.includes(s));
@@ -148,10 +155,16 @@ export function kickoffOf(p: Proposal): Kickoff {
   // An option that was offered and not taken is not sold.
   const offered = p.specialtyItems.filter((x) => x.approved && x.name.trim()).map((o) => `Not ordered: ${o.name.replace(/^optional\s*:?\s*/i, "").replace(/^./, (x) => x.toUpperCase())}. It was offered as an option.`);
   const records = termsOf(p).filter((t) => t.kind === "record" && t.text).map((t) => asSentence(t.text!));
+  const plan = onDesktop() ? tasksOf(p) : undefined;
   const shared: KickoffList[] = [
-    firstVisit(p, c.contactName),
+    ...(plan
+      ? [
+          { key: "first" as const, title: "Tasks, in this order", items: plan.tasks.map(taskLine), steps: true },
+          { key: "start" as const, title: "Once, before the route starts", items: plan.start.map((t) => t.action), steps: true },
+        ]
+      : [firstVisit(p, c.contactName)]),
     { key: "access", title: "Access", items: access.length ? access : ["Not in the quote. See the open questions."] },
-    { key: "reporting", title: "Reporting", items: records.length ? records : ["The quote promises no particular report."] },
+    { key: "reporting", title: plan ? "Confirmed reports and promises" : "Reporting", items: plan ? (plan.commitments.length ? plan.commitments.map((x) => x.text) : ["Nobody promised a particular report."]) : records.length ? records : ["The quote promises no particular report."] },
     { key: "customer", title: "What the customer takes care of", items: lists?.kind === "twoLists" ? lists.left.items : [] },
     { key: "exclusions", title: "Not included", items: [...(lists?.kind === "twoLists" ? distinct([...saleExclusions(p), ...lists.right.items], 0.85) : saleExclusions(p)), ...offered] },
   ];
@@ -168,7 +181,7 @@ export function kickoffOf(p: Proposal): Kickoff {
     address: [r.address, r.metro].filter((x, i, a) => x && a.indexOf(x) === i && x !== r.name).join(", "),
     services: [],
     lists: [
-      { key: "sold" as const, title: p.sold ? "Sold scope" : "Quoted scope", items: [asSentence([s.title, frequencyLabel(s.frequency)].filter((x, i, a) => x && !a.slice(0, i).some((y) => y.toLowerCase().includes(x.toLowerCase()))).join(", ")), ...(r.units ? [`${num(r.units)} units.`] : []), ...(r.aptsPerVisit ? [`Up to ${num(r.aptsPerVisit)} apartments at each visit.`] : []), ...(r.notes.trim() ? [asSentence(r.notes)] : [])] },
+      { key: "sold" as const, title: soldTitle(p), items: [asSentence([s.title, frequencyLabel(s.frequency)].filter((x, i, a) => x && !a.slice(0, i).some((y) => y.toLowerCase().includes(x.toLowerCase()))).join(", ")), ...(r.units ? [`${num(r.units)} units.`] : []), ...(r.aptsPerVisit ? [`Up to ${num(r.aptsPerVisit)} apartments at each visit.`] : []), ...(r.notes.trim() ? [asSentence(r.notes)] : [])] },
     ],
   }));
   const questions = questionsFor(p).map((q) => ({ ...q, answer: said(q.id) }));
@@ -186,6 +199,7 @@ export function kickoffOf(p: Proposal): Kickoff {
     sites: [{ id: p.property.id, name: others.length ? `${site}, all properties` : site, address, services, lists: shared.filter((l) => l.items.length) }, ...others],
     people,
     questions: [...questions, ...extra],
+    ...(plan ? { plan } : {}),
   };
 }
 

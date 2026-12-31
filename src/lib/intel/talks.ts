@@ -30,6 +30,8 @@ export interface Talk {
   title: string;
   updatedAt: string;
   turns: TalkTurn[];
+  /** The proposal the rep linked it to. Only this device knows it: it is never part of a request. */
+  proposalId?: ID;
 }
 
 /** Pictures of the last questions go along again, so "and the second one?" can be answered. */
@@ -46,13 +48,19 @@ export const deleteTalk = (t: Talk) => db().meta.bulkDelete([talkKey(t.id), ...t
 export const today = () => new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
 /** A question is saved before anything is sent, so a failure or a closed app never loses it. */
-export async function addQuestion(talk: Talk | null, text: string, files: PreparedAttachment[]): Promise<Talk> {
+export async function addQuestion(talk: Talk | null, text: string, files: PreparedAttachment[], proposalId?: ID | null): Promise<Talk> {
   const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, kind: f.kind, ...(f.preview ? { thumb: await smaller(f.preview, 240, 0.7).catch(() => undefined) } : {}) })));
   const turn: TalkTurn = { id: uid("say"), role: "user", text, at: nowISO(), ...(attachments.length ? { attachments } : {}) };
-  const next: Talk = talk ? { ...talk, turns: [...talk.turns, turn] } : { id: uid("talk"), title: text.replace(/\s+/g, " ").slice(0, 90), updatedAt: nowISO(), turns: [turn] };
+  const next: Talk = talk ? { ...talk, turns: [...talk.turns, turn] } : { id: uid("talk"), title: text.replace(/\s+/g, " ").slice(0, 90), updatedAt: nowISO(), turns: [turn], ...(proposalId ? { proposalId } : {}) };
   if (files.length) await db().meta.put({ key: talkFilesKey(turn.id), value: files.map(({ preview: _, ...f }) => f) });
   await save(next);
   return next;
+}
+
+/** Links a conversation that had no proposal yet. */
+export async function linkTalk(id: ID, proposalId: ID) {
+  const t = await getTalk(id);
+  if (t) await db().meta.put({ key: talkKey(id), value: { ...t, proposalId } });
 }
 
 /** Takes back a question without an answer, for the box to be edited. */

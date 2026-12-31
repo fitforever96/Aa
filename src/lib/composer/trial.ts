@@ -1,7 +1,8 @@
 import type { AIMeta } from "../ai/meta";
 import { AIError, aiCall } from "../client";
 import { deleteProposal } from "../actions";
-import { db, getSettings } from "../db";
+import { AIS, madeBy, type AIName } from "../ai/who";
+import { db, getSettings, type StudioDB } from "../db";
 import { formatMoney } from "../engine/money";
 import { readRequest } from "../negotiation/read";
 import { exportConflicts, runQC } from "../qc";
@@ -52,8 +53,11 @@ export async function clearTrial(): Promise<void> {
   await db().meta.delete(LEFT);
 }
 
-export async function runTrial(opts: { signal?: AbortSignal; onStep?: (s: TrialStep) => void; onLine?: (l: TrialLine) => void } = {}): Promise<TrialReport> {
-  const { signal } = opts;
+export async function runTrial(opts: { signal?: AbortSignal; onStep?: (s: TrialStep) => void; onLine?: (l: TrialLine) => void; /** A place of its own for the sample, apart from the real proposals. */ store?: StudioDB; /** The AI whose answers count. Another one's is a failure. */ ai?: AIName } = {}): Promise<TrialReport> {
+  const { signal, store } = opts;
+  const expected = (model: string | undefined, provider?: string) => {
+    if (opts.ai && (provider === "local" || !model || madeBy(model).id !== opts.ai)) throw new Error(`${AIS[opts.ai].name} was asked, and the answer came from ${provider === "local" ? "the offline writer" : (model ?? "somewhere unknown")}.`);
+  };
   const out: TrialReport = { at: new Date().toISOString(), model: null, memory: null, lines: [] };
   let p: Proposal | null = null;
   const step = async (s: TrialStep, run: () => Promise<{ ok: boolean; detail: string }>) => {
@@ -73,13 +77,14 @@ export async function runTrial(opts: { signal?: AbortSignal; onStep?: (s: TrialS
     opts.onLine?.(line);
   };
   const turn = async (request: string) => {
-    const r = await composeTurn({ proposalId: p?.id ?? null, request, attachments: [], useAI: true, length: "auto", signal });
+    const r = await composeTurn({ proposalId: p?.id ?? null, request, attachments: [], useAI: true, length: "auto", signal, ...(store ? { store } : {}) });
     p = r.proposal;
-    await db().meta.put({ key: LEFT, value: p.id });
+    if (!store) await db().meta.put({ key: LEFT, value: p.id });
+    expected(r.turn.source?.model, r.turn.source?.provider);
     if (r.turn.source) [out.model, out.memory] = [r.turn.source.model ?? out.model, r.turn.source.memory ?? out.memory];
     return p;
   };
-  await clearTrial();
+  if (!store) await clearTrial();
   try {
     await step("write", async () => {
       const r = trialQuote(await turn(JOB), 18000);
@@ -97,13 +102,14 @@ export async function runTrial(opts: { signal?: AbortSignal; onStep?: (s: TrialS
       return { ok: !wrong.length, detail: wrong.length ? wrong.join(" ") : `${qa.pageCount} ${qa.pageCount === 1 ? "page" : "pages"}, with the new price and none of the old one` };
     });
     await step("request", async () => {
-      const { reading } = await readRequest(aiCall, p!, CUSTOMER, "customer", await getSettings(), signal);
+      const { reading, meta } = await readRequest(aiCall, p!, CUSTOMER, "customer", await getSettings(), signal);
+      if (opts.ai) expected(meta?.model, meta?.provider);
       const f = reading.moves.find((m) => m.kind === "frequency");
       const ok = f?.kind === "frequency" && f.frequency.kind === "twice_monthly";
       return { ok, detail: ok ? "Understood: two visits a month at the same price. Nothing was changed." : `Read as: ${reading.ask || reading.question?.text || "nothing"}` };
     });
   } finally {
-    await clearTrial();
+    if (!store) await clearTrial();
   }
   return out;
 }

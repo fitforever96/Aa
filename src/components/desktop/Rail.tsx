@@ -4,7 +4,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import { BookOpen, Calculator, ChartNoAxesCombined, ClipboardCheck, FileText, FolderOpen, Handshake, LayoutDashboard, Plus, ScanSearch, Settings as Cog, type LucideIcon } from "lucide-react";
-import type { FrameState } from "@/lib/desktop/view";
+import type { ActiveProposal, FrameState } from "@/lib/desktop/view";
 import type { DesktopSurface } from "./eligibility";
 
 const TOOLS: { at: DesktopSurface; label: string; icon: LucideIcon; to: string }[] = [
@@ -32,8 +32,8 @@ function Item({ href, icon: Icon, label, on, onClick }: { href: string; icon: Lu
 }
 
 /** The left navigation of the Commercial desktop screens. Residential comes in as the link it always was. */
-export function Rail({ at, frame, residential, name, title }: { at: DesktopSurface; frame: FrameState | null; residential: ReactNode; name: string; title: string }) {
-  const p = frame?.active;
+export function Rail({ at, frame, current, residential, name, title }: { at: DesktopSurface; frame: FrameState | null; /** The proposal the rep is working on, on screens that don't show one. */ current?: ActiveProposal | null; residential: ReactNode; name: string; title: string }) {
+  const p = frame?.active ?? current;
   return (
     <aside className="psx-rail">
       <Link href="/" className="psx-brand" aria-label="Orkin Proposal Studio">
@@ -48,15 +48,16 @@ export function Rail({ at, frame, residential, name, title }: { at: DesktopSurfa
         <Item href="/" icon={LayoutDashboard} label="Dashboard" on={at === "dashboard"} />
         <Item href="/intel" icon={ScanSearch} label="Pest Intelligence" on={at === "research"} />
         <div className="psx-original">{residential}</div>
-        <Item href="/estimates" icon={Calculator} label="Estimates" />
+        <Item href="/estimates" icon={Calculator} label="Estimates" on={at === "estimates"} />
         <Item href="/library" icon={FolderOpen} label="Library" />
         <Item href="/knowledge" icon={BookOpen} label="Knowledge" />
       </nav>
       {p && (
-        <nav aria-label={`Active proposal: ${p.name}`}>
-          <h2 className="psx-label" title={p.name}>
-            Active proposal
-          </h2>
+        <nav aria-label={`Active account: ${p.name}`}>
+          <h2 className="psx-label">Active account</h2>
+          <p className="psx-active" title={p.name}>
+            {p.name}
+          </p>
           {TOOLS.filter((t) => t.at !== "negotiate" || p.negotiable || at === "negotiate").map((t) => (
             <Item
               key={t.at}

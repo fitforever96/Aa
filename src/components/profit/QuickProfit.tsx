@@ -13,6 +13,8 @@ import { pct, usd } from "@/lib/profit/format";
 import { mapCosts, proposalFromQuick, quickProposal, useCosts, type CostRow, type Quick } from "@/lib/profit/quick";
 import { loadSheet, profitSettings, startCosts } from "@/lib/profit/sheet";
 import type { AssumptionVersion, EquipmentItem, Proposal, Settings } from "@/lib/types";
+import { MarginFirst } from "@/components/desktop/MarginFirst";
+import { onDesktop, perService } from "@/lib/desktop/scope";
 import { ProfitSheet } from "./ProfitSheet";
 import { useSheet } from "./useSheet";
 
@@ -25,16 +27,29 @@ export function QuickProfit({ q, onChange, settings, version, catalog }: { q: Qu
   const { ready, profit } = useSheet(estimate);
   const [open, setOpen] = useState<"sheet" | "use" | null>(null);
   const f = profit.sums.combined;
+  const computer = onDesktop();
   return (
     <Card hud className="space-y-4">
-      <p className="text-[14px] leading-snug text-ink2">What would this job make? Uses the devices above.</p>
+      {computer && ready && q.cents != null && (
+        <div className="border-b hairline pb-5" data-testid="quick-profit">
+          <MarginFirst sums={f} period={profit.period} left={profit.missing.length} narrow />
+        </div>
+      )}
+      <p className="text-[14px] leading-snug text-ink2">What would this job make? Uses the devices {computer ? "of the labor calculator" : "above"}.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <MoneyField label="Price" cents={q.cents} onChange={(cents) => onChange({ ...q, cents })} />
         <Select label="How often" value={q.every as (typeof EVERY)[number]["value"]} onChange={(every) => onChange({ ...q, every })} options={EVERY} />
       </div>
-      <Segmented value={q.unit} onChange={(unit) => onChange({ ...q, unit })} options={[{ value: "visit", label: "Per visit" }, { value: "month", label: "Per month" }]} />
+      <Segmented
+        value={q.unit}
+        onChange={(unit) => onChange({ ...q, unit })}
+        options={[
+          { value: "visit", label: perService().replace("p", "P") },
+          { value: "month", label: "Per month" },
+        ]}
+      />
       <Toggle label="The devices are already in place" description="Turn this off when you have to buy them." checked={q.existing} onChange={(existing) => onChange({ ...q, existing })} />
-      {ready && f.profit != null && (
+      {!computer && ready && f.profit != null && (
         <div className="flex items-center justify-between gap-3 rounded-xl border hairline px-3.5 py-3" data-testid="quick-profit">
           <span className="text-[13.5px] text-ink2">Estimated profit, {profit.period.toLowerCase()}</span>
           <span className={clsx("num text-[17px] font-bold", f.profit < 0 && "text-red")}>
@@ -135,7 +150,20 @@ function UseSheet({ q, from, catalog, onClose }: { q: Quick; from: Proposal; cat
             {rows.map((r) => {
               const on = !off.has(r.id);
               return (
-                <button key={r.id} role="checkbox" aria-checked={on} aria-label={`${r.label}: ${r.value}`} className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left" onClick={() => setOff((o) => { const n = new Set(o); if (!n.delete(r.id)) n.add(r.id); return n; })}>
+                <button
+                  key={r.id}
+                  role="checkbox"
+                  aria-checked={on}
+                  aria-label={`${r.label}: ${r.value}`}
+                  className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left"
+                  onClick={() =>
+                    setOff((o) => {
+                      const n = new Set(o);
+                      if (!n.delete(r.id)) n.add(r.id);
+                      return n;
+                    })
+                  }
+                >
                   <span className={clsx("flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", on ? "border-red bg-red text-white" : "hairline")}>{on && <Check size={14} strokeWidth={3} />}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] text-ink">{r.label}</span>

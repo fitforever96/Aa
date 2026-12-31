@@ -1,3 +1,4 @@
+import { inUnits } from "../desktop/scope";
 import type { ID, Proposal, ProposalSection, ScopeCard, Story, StoryBlock } from "../types";
 import { firstSentences } from "../pdf/condense";
 import { captionOf, chargesOf, includedOf, type Charge } from "../quote/charges";
@@ -75,7 +76,7 @@ export function priceBlock(p: Proposal): StoryBlock | null {
 function optionBlocks(p: Proposal): StoryBlock[] {
   return p.specialtyItems
     .filter((s) => s.approved && s.name.trim())
-    .map((s) => ({ id: `option-${s.id}`, role: "options", kind: "charge", priority: 1, title: s.name, price: { specialty: s.name }, priceLabel: s.basis && s.priceCents != null && !p.document.options.show?.noPrices ? ` ${s.basis === "each" ? "each" : `/ ${s.basis.replace(/^per /, "")}`}` : "", text: s.description }));
+    .map((s) => ({ id: `option-${s.id}`, role: "options", kind: "charge", priority: 1, title: s.name, price: { specialty: s.name }, priceLabel: s.basis && s.priceCents != null && !p.document.options.show?.noPrices ? ` ${s.basis === "each" ? "each" : `/ ${inUnits(s.basis).replace(/^per /, "")}`}` : "", text: s.description }));
 }
 
 function guaranteeBlock(sections: ProposalSection[]): StoryBlock | null {
