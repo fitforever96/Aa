@@ -7,10 +7,13 @@
  *
  * Options: --on=out         the build with maps
  *          --off=FOLDER     the same made with NEXT_PUBLIC_PLACEMENT_MAPS=off. Parts g and h need it.
+ *          --live=FOLDER    the files of the release that is out now, to update from it in part g
  *          --engine=webkit  only this browser. Safari's engine is looked for in WEBKIT, then where Playwright keeps it.
  *          --only=iphone    only this device, in part f
  *          --out=map-report where pictures of failures, PDFs and results.json go
  *          --loud           names every check with its time
+ *
+ * It needs Playwright (npm install --no-save playwright) and pdftoppm (poppler-utils), and ends with 1 when a check fails.
  *
  * Parts: a keyboard only, b two proposals and the PDF, c trouble, d the AI, e privacy and the quote, f devices,
  *        g old proposals, offline and the switch, h Residential.
@@ -27,7 +30,7 @@ for (const file of files.filter((f) => !wanted.length || wanted.includes(f[0])))
   for (const engine of (part.engines ?? ["chromium"]).filter((e) => !only || e === only)) {
     const from = Date.now(), t = checks(file[0], engine), site = await serve(ON), browser = await launch(engine);
     try {
-      await part.default(t, { engine, browser, site, profile: (more) => profile(browser, site, more) });
+      await part.default(t, { engine, browser, site, profile: (more) => profile(browser, site, more), profileAt: (at, more) => profile(browser, at, more) });
     } catch (e) {
       await t.ok("The part ran to its end", false, e.message.split("\n").slice(0, 4).join(" "));
     }

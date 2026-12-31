@@ -55,6 +55,7 @@ export default async function run(t, { profile }) {
   await page.getByRole("button", { name: "Prepare handoff" }).click();
   const field = await download(page, "e-technician", { button: "Get the technician’s map" }), words = field.text.join(" ");
   await t.ok("The technician's file has every note", NOTES.every((n) => words.includes(n)), words.slice(0, 500));
+  await t.ok("The search that found nothing in the customer's file finds them here", /PRIVATE-NOTE/.test(inside(field.bytes)));
   await t.ok("with the groups and where each point stands", /Group A/i.test(words) && /Group B/i.test(words) && /6 ft right, 4 ft down/.test(words), words.slice(0, 500));
   await t.ok("Every page of it says that it is internal", field.text.every((x) => /INTERNAL ONLY/i.test(x)) && /internal/i.test(field.called), field.called);
   await t.ok("It says that nothing is sold yet", field.text.every((x) => /NOT SOLD/i.test(x)));

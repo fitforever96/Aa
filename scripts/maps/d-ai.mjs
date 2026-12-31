@@ -52,6 +52,8 @@ export default async function run(t, { profile }) {
     return e;
   };
 
+  await t.ok("The search for private words finds them where they are kept", PRIVATE.test(JSON.stringify(rows[1])) && PRIVATE.test("the dog, gate code 9920") && !PRIVATE.test(JSON.stringify(ROOM)));
+
   // ── Without a key, and without permission
   for (const [name, how] of [["No key", { key: false, consent: false }], ["No permission", { key: true, consent: false }]]) {
     await set(how);

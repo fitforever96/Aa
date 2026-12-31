@@ -1,0 +1,259 @@
+// The same work on every screen: mouse, trackpad, fingers, both at once, upright and sideways, on a full map and without motion.
+import { arg, flat, made, seed, SIZES, sleep, stored } from "./stage.mjs";
+import { editor, openMap, same, until } from "./map.mjs";
+
+export const engines = ["chromium", "webkit"];
+
+/** The most a map can hold: 300 shapes and 500 points. */
+const DENSE = {
+  version: 1, id: "map-dense", title: "Northline Demo Packaging", area: "Whole floor", width: 400, depth: 230, angle: -16, pitch: 52, demo: false, verified: false, scope: "", source: "Manual", assumptions: [],
+  objects: Array.from({ length: 300 }, (_, i) => ({ id: `s${i}`, kind: ["rack", "crate", "table", "machine", "shelf", "column"][i % 6], label: "", x: 14 + (i % 25) * 15.5, y: 14 + Math.floor(i / 25) * 17.5, w: 9, d: 4, angle: 0 })),
+  pins: Array.from({ length: 500 }, (_, i) => ({ id: `p${i}`, type: ["Bait station", "Monitor", "Snap trap", "Insect light"][Math.floor(i / 125)], where: `Aisle ${(i % 25) + 1}, bay ${Math.floor(i / 25) + 1}`, note: "", group: "", x: 6 + (i % 25) * 16.1, y: 7 + Math.floor(i / 25) * 11.2 })),
+};
+
+/** Fingers on the glass. Chromium takes them like a real screen would; in Safari's engine the events are made in the page. */
+async function fingers(page, engine) {
+  const line = engine === "chromium" ? await page.context().newCDPSession(page) : null;
+  let down = 0;
+  const send = async (points) => {
+    const type = points.length > down ? "touchStart" : points.length < down ? "touchEnd" : "touchMove";
+    if (line) await line.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    else
+      await page.frames().find((f) => /map-editor/.test(f.url())).evaluate(
+        ({ points, down }) => {
+          const view = document.getElementById("view"), last = (window.lastSpots ??= []), most = Math.max(points.length, down);
+          for (let i = 0; i < most; i++) {
+            const [x, y] = points[i] ?? last[i], type = i >= points.length ? "pointerup" : i >= down ? "pointerdown" : "pointermove";
+            last[i] = [x, y];
+            view.dispatchEvent(new PointerEvent(type, { pointerId: 70 + i, pointerType: "touch", isPrimary: i === 0, clientX: x, clientY: y, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1, bubbles: true, cancelable: true }));
+          }
+        },
+        { points, down },
+      );
+    down = points.length;
+    await sleep(16);
+  };
+  const way = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  return {
+    async drag(from, to, steps = 8) {
+      await send([from]);
+      for (let i = 1; i <= steps; i++) await send([way(from, to, i / steps)]);
+      await send([]);
+    },
+    async pinch([a, b], [c, d], steps = 8) {
+      await send([a]);
+      await send([a, b]);
+      for (let i = 1; i <= steps; i++) await send([way(a, c, i / steps), way(b, d, i / steps)]);
+      await send([d]);
+      await send([]);
+    },
+  };
+}
+
+/** What is wrong with the layout in the editor right now: cut off, too small for a finger, or a field an iPhone would zoom into. */
+const layout = (page, touch) =>
+  page.frames().find((f) => /map-editor/.test(f.url())).evaluate((touch) => {
+    const out = [], W = innerWidth, H = innerHeight, root = document.querySelector("dialog[open]") ?? document.body;
+    if (document.documentElement.scrollWidth > W + 1) out.push(`the page is ${document.documentElement.scrollWidth - W} px too wide`);
+    for (const b of root.querySelectorAll("button, input, select, textarea, a")) {
+      const r = b.getBoundingClientRect(), css = getComputedStyle(b), name = (b.getAttribute("aria-label") || b.textContent || b.id).trim().slice(0, 30);
+      if (!r.width || !r.height || css.visibility === "hidden" || css.opacity === "0" || b.type === "file" || b.type === "checkbox" || b.type === "radio") continue;
+      // What scrolls may be below. What stands still has to be on the screen.
+      let box = b.parentElement, rolls = false;
+      while (box && box !== document.body) (/(auto|scroll)/.test(getComputedStyle(box).overflowY + getComputedStyle(box).overflowX) && (rolls = true), (box = box.parentElement));
+      if (!rolls && (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1)) out.push(`“${name}” is cut off`);
+      if (touch && b.tagName === "BUTTON" && (r.height < 36 || r.width < 36)) out.push(`“${name}” is ${Math.round(r.width)} × ${Math.round(r.height)} px`);
+      if (touch && /INPUT|TEXTAREA|SELECT/.test(b.tagName) && parseFloat(css.fontSize) < 16 && b.type !== "range") out.push(`“${name}” has ${css.fontSize} text, so an iPhone zooms in`);
+    }
+    return [...new Set(out)];
+  }, touch);
+
+export default async function run(t, { profile, engine }) {
+  const only = arg("only").split(",").filter(Boolean), rows = made();
+  rows.find((p) => p.id === "depot").placementMaps = [DENSE];
+  for (const size of Object.keys(SIZES).filter((s) => !only.length || only.includes(s))) {
+    const touch = !!SIZES[size].hasTouch, mouse = !touch || size === "touch laptop", narrow = SIZES[size].viewport.width < 900;
+    const s = await profile({ size, calm: false }), page = await s.page(), on = (name) => `${size}: ${name}`;
+    t.watch(page);
+    await seed(page, s.base, rows);
+    const press = (l) => (touch ? l.tap() : l.click());
+    await page.goto(`${s.base}/proposal?id=diner&step=3`);
+    await press(page.getByRole("button", { name: "Create map" }).first());
+    const e = editor(page);
+    await e.ready();
+    if (touch && !mouse) await t.ok(on("the new map opens without calling up the keyboard"), !(await e.f.locator("input:focus, textarea:focus").count()));
+    let wrong = await layout(page, touch && !mouse);
+    await t.ok(on("the first question fits the screen"), !wrong.length, wrong.join("; "));
+    await t.picture(`${size}-new`);
+    await press(e.act("blank"));
+    await e.f.locator("#newWidth").waitFor();
+    await press(e.act("makeBlank"));
+    await e.dialog.waitFor({ state: "hidden" });
+    await sleep(500);
+
+    // ── Walls and devices by tapping
+    const box = await e.canvas.boundingBox(), at = (x, y) => [Math.round(box.x + box.width * x), Math.round(box.y + box.height * y)];
+    const tap = ([x, y]) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    const hidden = await page.frames().find((f) => /map-editor/.test(f.url())).evaluate(() => {
+      const r = document.getElementById("view").getBoundingClientRect(), spots = [];
+      for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) spots.push(document.elementFromPoint(r.left + (r.width * i) / 10, r.top + (r.height * j) / 10)?.id === "view");
+      return spots.filter((x) => !x).length / spots.length;
+    });
+    await t.ok(on("at least three quarters of the map are free to draw on"), hidden < 0.25, `${Math.round(hidden * 100)} % covered`);
+    for (const c of [[0.3, 0.35], [0.7, 0.35], [0.7, 0.65], [0.3, 0.65]]) (await tap(at(...c)), await sleep(touch ? 380 : 60));
+    await press(e.act("closewall"));
+    await t.reads(on("four taps and Close outline make four walls"), async () => (await e.drawing()).shapes.length, 4);
+    await press(e.act("tool", "pin"));
+    const spots = [[0.36, 0.42], [0.64, 0.42], [0.36, 0.58]];
+    for (const c of spots) (await tap(at(...c)), await sleep(touch ? 380 : 60));
+    const last = at(0.56, 0.5);
+    await tap(last);
+    let d = await e.drawing();
+    const [p, q, r, z] = d.pins, sx = (q.x - p.x) / (0.28 * box.width), sy = (r.y - p.y) / (0.16 * box.height);
+    await t.ok(on("each tap sets one device"), d.pins.length === 4, d.pins.length);
+    await t.ok(on("exactly where it was tapped"), sx > 0 && same(sx, sy, sx * 0.05) && same(z.x, p.x + (last[0] - at(...spots[0])[0]) * sx, 0.6) && same(z.y, p.y + (last[1] - at(...spots[0])[1]) * sy, 0.6), JSON.stringify([d.pins, sx, sy]));
+    const count = async () => (await e.drawing()).pins.length, places = async () => JSON.stringify((await e.drawing()).pins);
+    const hand = touch ? await fingers(page, engine) : null;
+
+    // ── No accidental moves
+    if (hand) {
+      await press(e.act("tool", "pin"));
+      await hand.drag(at(0.45, 0.45), at(0.55, 0.55));
+      await t.ok(on("a finger that slides across the map sets no device"), (await count()) === 4);
+      await press(e.act("tool", "select"));
+      const before = await places();
+      await hand.drag(at(...spots[0]), at(0.5, 0.5));
+      await t.ok(on("moving the plan with a finger on a device leaves the device alone"), (await places()) === before, await places());
+      await press(e.act("fit"));
+      await sleep(450);
+      await hand.pinch([at(...spots[0]), at(0.6, 0.55)], [at(0.25, 0.3), at(0.75, 0.7)]);
+      await t.ok(on("a pinch that starts on a device moves nothing"), (await places()) === before, await places());
+      await t.ok(on("a pinch zooms the map, not the page"), (await page.evaluate(() => Math.round(visualViewport.scale * 100) + Math.round(scrollX + scrollY))) === 100, await page.evaluate(() => `${visualViewport.scale} ${scrollX} ${scrollY}`));
+      await press(e.act("fit"));
+      await sleep(450);
+      await tap(at(...spots[0]));
+      await t.reads(on("a tap picks the device"), async () => flat(await e.f.locator("#status").innerText()), /Device 01/);
+      await hand.drag(at(...spots[0]), at(0.5, 0.42));
+      d = await e.drawing();
+      await t.ok(on("the picked device follows the finger"), same(d.pins[0].x, p.x + 0.14 * box.width * sx, 1.2) && same(d.pins[0].y, p.y, 1.2) && d.pins.slice(1).every((x, i) => same(x.x, [q, r, z][i].x)), JSON.stringify(d.pins));
+      await press(e.act("undo"));
+      await t.ok(on("one undo puts it back"), (await places()) === before, await places());
+    }
+    if (mouse) {
+      if (touch) await press(e.act("tool", "select"));
+      else await e.act("tool", "select").click();
+      const before = await places();
+      await page.mouse.move(...at(...spots[1]));
+      await page.mouse.down();
+      await page.mouse.move(...at(0.6, 0.45), { steps: 6 });
+      await page.mouse.up();
+      d = await e.drawing();
+      await t.ok(on("the mouse carries a device"), same(d.pins[1].x, q.x - 0.04 * box.width * sx, 0.8) && same(d.pins[1].y, q.y + 0.03 * box.height * sy, 0.8), JSON.stringify([q, d.pins[1]]));
+      await e.act("undo").click();
+      await t.ok(on("and undo puts it back"), (await places()) === before);
+      // A trackpad: two fingers move the plan, a pinch zooms at the pointer. The mark for it is Ctrl, as browsers send it.
+      await page.mouse.move(...at(0.5, 0.5));
+      await page.mouse.wheel(12, 40);
+      await sleep(250);
+      await e.act("tool", "pin").click();
+      await page.mouse.click(...at(0.44, 0.5));
+      d = await e.drawing();
+      const moved = d.pins.at(-1), want = [p.x + (at(0.44, 0.5)[0] - at(...spots[0])[0]) * sx, p.y + (at(0.44, 0.5)[1] - at(...spots[0])[1]) * sy];
+      await t.ok(on("two fingers on a trackpad move the plan"), same(moved.x - want[0], 12 * sx, 0.8) && same(moved.y - want[1], 40 * sy, 0.8), JSON.stringify([moved, want, sx]));
+      await e.act("undo").click();
+      await e.act("fit").click();
+      await sleep(450);
+      await page.mouse.move(...at(0.44, 0.5));
+      await page.keyboard.down("Control");
+      for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -30);
+      await page.keyboard.up("Control");
+      await sleep(300);
+      await page.mouse.click(...at(0.44, 0.5));
+      d = await e.drawing();
+      await t.ok(on("a trackpad pinch zooms at the pointer"), same(d.pins.at(-1).x, want[0], 0.6) && same(d.pins.at(-1).y, want[1], 0.6) && (await page.evaluate(() => devicePixelRatio)) === (SIZES[size].deviceScaleFactor ?? 1), JSON.stringify([d.pins.at(-1), want]));
+      await e.act("undo").click();
+      await e.act("fit").click();
+    }
+
+    // ── The layout, upright and sideways
+    wrong = await layout(page, touch && !mouse);
+    await t.ok(on("every control of the editor fits and is large enough"), !wrong.length, wrong.join("; "));
+    await t.picture(`${size}-map`);
+    if (touch && !mouse) {
+      const { width, height } = page.viewportSize(), before = await places();
+      await page.setViewportSize({ width: height, height: width });
+      await sleep(500);
+      wrong = await layout(page, true);
+      await t.ok(on("turned around everything still fits"), !wrong.length, wrong.join("; "));
+      await t.ok(on("and the drawing is the same"), (await places()) === before);
+      await page.setViewportSize({ width, height });
+      await sleep(400);
+    }
+    if (narrow || touch) {
+      await press(e.act("tool", "select"));
+      const list = e.act("tab", "items");
+      if (await list.isVisible().catch(() => false)) await press(list);
+      wrong = await layout(page, touch && !mouse);
+      await t.ok(on("the list of devices fits"), !wrong.length, wrong.join("; "));
+      await t.picture(`${size}-list`);
+    }
+
+    // ── Done
+    await press(e.act("done"));
+    await e.f.locator("#destination").waitFor();
+    wrong = await layout(page, touch && !mouse);
+    await t.ok(on("the last question fits the screen"), !wrong.length, wrong.join("; "));
+    await t.picture(`${size}-done`);
+    await press(e.act("attach"));
+    await e.gone();
+    await t.ok(on("the map is in the proposal"), (await until(() => stored(page, "proposals", "diner"), (x) => x.placementMaps?.length === 1)).placementMaps?.[0].pins.length === 4);
+    await t.ok(on("the proposal isn’t wider than the screen"), await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await t.picture(`${size}-card`);
+
+    // ── A full map, and fast changes of the view
+    await openMap(page, s.base, "depot", { button: /^Edit map$/ });
+    await sleep(900);
+    const frame = page.frames().find((f) => /map-editor/.test(f.url()));
+    await frame.evaluate(() => {
+      window.gaps = [];
+      let was = performance.now();
+      const tick = (now) => (window.gaps.push(now - was), (was = now), requestAnimationFrame(tick));
+      requestAnimationFrame(tick);
+    });
+    for (let i = 0; i < 10; i++) {
+      await press(e.act(i % 2 ? "3d" : "plan"));
+      await sleep(70);
+    }
+    for (const a of ["in", "in", "out", "in", "out", "fit"]) await press(e.act(a));
+    await press(e.act("plan"));
+    await sleep(700);
+    const gaps = (await frame.evaluate(() => window.gaps)).sort((x, y) => x - y);
+    await t.ok(on("after ten fast changes of the view it shows what was pressed last"), (await e.f.locator("#cam2").getAttribute("aria-pressed")) === "true" && (await e.f.locator("#cam3").getAttribute("aria-pressed")) === "false");
+    await t.ok(on("the full map never stands still for a second"), gaps.at(-1) < 1000, `longest ${Math.round(gaps.at(-1))} ms`);
+    console.log(`  ${size} (${engine}), 300 shapes and 500 points: half of the pictures within ${Math.round(gaps[Math.floor(gaps.length / 2)])} ms, 95 of 100 within ${Math.round(gaps[Math.floor(gaps.length * 0.95)])} ms, longest ${Math.round(gaps.at(-1))} ms`);
+    await t.ok(on("and nothing on it has moved"), (await e.drawing()).pins.every((x, i) => same(x.x, DENSE.pins[i].x, 0.02) && same(x.y, DENSE.pins[i].y, 0.02)));
+    await t.picture(`${size}-full`);
+    await t.ok(on("no errors on the page"), !s.errors.length, s.errors.join(" | "));
+    await s.ctx.close();
+  }
+
+  // ── Somebody who asked for less motion
+  if (only.length) return;
+  for (const calm of [true, false]) {
+    const s = await profile({ calm }), page = await s.page();
+    t.watch(page);
+    await seed(page, s.base, rows);
+    const e = await openMap(page, s.base, "depot", { button: /^Edit map$/ });
+    await sleep(1200);
+    await e.act("plan").click();
+    await sleep(1200);
+    await e.act("3d").click();
+    await sleep(60);
+    const early = await e.canvas.screenshot();
+    await sleep(1200);
+    const late = await e.canvas.screenshot();
+    if (calm) await t.ok("With less motion the new view is there at once", early.equals(late));
+    else await t.ok("Without that wish it glides there", !early.equals(late));
+    await s.ctx.close();
+  }
+}

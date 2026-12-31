@@ -4,13 +4,22 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const playwright = createRequire(import.meta.url)("playwright");
+export const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const { devices } = playwright;
 export const arg = (name, fallback = "") => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 /** The build with maps, the build with the switch off, and where pictures and files go. */
 export const ON = resolve(arg("on", "out"));
 export const OFF = arg("off") ? resolve(arg("off")) : "";
+/** The release that is out there now, to update from it. */
+export const LIVE = arg("live") ? resolve(arg("live")) : "";
+/** The number of a build is the only thing that always differs between two of them, so it reads the same here. */
+export const sameNumber = (root) => {
+  const { build } = JSON.parse(readFileSync(join(root, "build.json"), "utf8"));
+  return (text) => text.replaceAll(build, "same".padEnd(build.length, "0"));
+};
 export const OUT = resolve(arg("out", "map-report"));
 mkdirSync(OUT, { recursive: true });
 /** --loud also names what passes, with the time. */
@@ -25,9 +34,14 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 /**
  * Serves one build under /Aa/ like GitHub Pages does. `edit` changes the text of a file on its way out.
  * down() takes the whole server away, which is what no connection looks like to a page and to its worker.
+ * use() puts another build at the same address, which is what a release looks like.
  */
-export async function serve(root, edit = (text) => text) {
-  if (!existsSync(join(root, "build.json"))) throw new Error(`There is no build in ${root}. Make one with scripts/build-pages.sh.`);
+export async function serve(first, edit = (text) => text) {
+  const built = (at) => {
+    if (!existsSync(join(at, "build.json"))) throw new Error(`There is no build in ${at}. Make one with scripts/build-pages.sh.`);
+    return at;
+  };
+  let root = built(first);
   const asked = [], lines = new Set();
   const answer = (q, r) => {
     const at = decodeURIComponent(new URL(q.url, "http://x").pathname);
@@ -48,7 +62,7 @@ export async function serve(root, edit = (text) => text) {
     });
   const down = () => new Promise((ok) => (server.close(ok), lines.forEach((s) => s.destroy())));
   await up();
-  return { base: `http://localhost:${port}/Aa`, asked, up, down };
+  return { base: `http://localhost:${port}/Aa`, asked, up, down, use: (at) => (root = built(at)) };
 }
 
 // ─────────────────────────── Browsers ───────────────────────────
@@ -151,7 +165,7 @@ export const quiet = (page, base) => page.goto(`${base}/build.json`);
 
 let ready;
 /** The proposals of made.ts, made once for a run. */
-export const made = () => structuredClone((ready ??= JSON.parse(execFileSync(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "scripts/maps/made.ts"], { maxBuffer: 64e6 }).toString())));
+export const made = () => structuredClone((ready ??= JSON.parse(execFileSync(process.execPath, [createRequire(import.meta.url).resolve("tsx/cli"), "scripts/maps/made.ts"], { cwd: ROOT, maxBuffer: 64e6 }).toString())));
 /** Starts the app once, so its storage exists, and puts these proposals in it. */
 export async function seed(page, base, rows = made(), more = {}) {
   await page.goto(`${base}/`);
