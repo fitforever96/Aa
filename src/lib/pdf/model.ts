@@ -3,7 +3,8 @@ import type { Asset, CoverStyle, DocLength, Proposal, ProposalSection } from "..
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
-import { chargesOf, includedOf, openOf, type Charge } from "../quote/charges";
+import { planOf } from "../engine/labor";
+import { captionOf as unitsOf, chargesOf, includedOf, openOf, type Charge } from "../quote/charges";
 import { OPEN_PRICE } from "../story/open";
 import { shownTotals } from "../quote/totals";
 import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
@@ -35,6 +36,8 @@ export interface PdfProgram {
   name: string;
   frequency: string;
   billingLabel: string;
+  /** What is billed each time we come: "completed service". Older quotes keep the words they went out with. */
+  billedEach: string;
   monthly: string | null;
   /** Every charge of this service once, the recurring price first. */
   charges: PdfCharge[];
@@ -92,7 +95,7 @@ function coverStats(p: Proposal): { value: string; label: string }[] {
   return out.slice(0, 3);
 }
 
-const EXTRA_SUB: Record<Charge["unit"], string> = { visit: "per completed service visit", month: "billed monthly", project: "one-time charge", once: "one-time" };
+const EXTRA_SUB: Record<Exclude<Charge["unit"], "visit">, string> = { month: "billed monthly", project: "one-time charge", once: "one-time" };
 const PHASE_ORDER: Charge["phase"][] = ["recurring", "initial", "extra", "equipment", "option"];
 
 export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
@@ -101,11 +104,16 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
   const charges = noPrices ? [] : chargesOf(p, results).filter((c) => c.phase !== "option");
   // The switch in the Pricing step prints the agreement's total under each service instead.
   const totals = noPrices || p.document.options.showContractTotals ? [] : shownTotals(p).list;
+  /** A service priced by the rep's own entries is billed "per service". Older quotes keep the words they went out with. */
+  const planned = (id: string | null) => p.programs.some((x) => x.id === id && !!planOf(x));
+  const each = (id: string | null) => `completed service${planned(id) ? "" : " visit"}`;
   const card = (c: Charge, frequency: string): PdfCharge => {
     const base = { kind: c.phase, value: formatMoney(c.cents) };
-    if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: "Per service visit", sub: frequency };
+    // The services of a rotation that differ carry their own name, so the customer can tell them apart.
+    if (c.step) return { ...base, label: c.label, sub: unitsOf(c).replace(/^./, (x) => x.toLowerCase()) };
+    if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: planned(c.programId) ? "Per service" : "Per service visit", sub: frequency };
     if (c.phase === "initial") return c.unit === "project" ? { ...base, label: "Project total", sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
-    return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : EXTRA_SUB[c.unit] };
+    return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : c.unit === "visit" ? `per ${each(c.programId)}` : EXTRA_SUB[c.unit] };
   };
   const free = noPrices ? [] : includedOf(p);
   const open = noPrices ? [] : openOf(p, results);
@@ -118,10 +126,11 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       name: pr.name,
       frequency: frequencyLabel(pr.frequency),
       billingLabel: billing?.customerLabel ?? (pr.chargeType === "one_time" ? "one-time service" : "per completed service visit"),
+      billedEach: each(pr.id),
       monthly,
       charges: [
         ...free.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: pr.chargeType === "one_time" ? "initial" : "recurring", value: "Included", label: x.label, sub: "no separate charge" })),
-        ...open.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: x.unit === "project" ? "initial" : "recurring", value: OPEN_PRICE, label: x.unit === "project" ? "Project total" : "Per service visit", sub: x.unit === "project" ? "one-time charge" : frequencyLabel(pr.frequency) })),
+        ...open.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: x.unit === "project" ? "initial" : "recurring", value: OPEN_PRICE, label: x.unit === "project" ? "Project total" : "Per service", sub: x.unit === "project" ? "one-time charge" : frequencyLabel(pr.frequency) })),
         ...charges
           .filter((c) => c.programId === pr.id && !c.shared)
           .sort((a, b) => PHASE_ORDER.indexOf(a.phase) - PHASE_ORDER.indexOf(b.phase))

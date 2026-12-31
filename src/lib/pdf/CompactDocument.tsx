@@ -191,7 +191,7 @@ function CompactBody({ s, m, size, band, narrow }: { s: ProposalSection; m: PdfM
                   {m.programs.length > 1 ? `${p.name}: ` : ""}
                   <Text style={{ color: C.red }}>{p.frequency}</Text>
                 </Text>
-                <Text style={{ fontSize: size - 1.2, color: C.ink3 }}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : "per completed service visit"}`}</Text>
+                <Text style={{ fontSize: size - 1.2, color: C.ink3 }}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : `per ${p.billedEach}`}`}</Text>
               </View>
             ))}
           </View>
@@ -568,7 +568,7 @@ export function OnePage({ m, level, W, H, variant = 0 }: { m: PdfModel; level: n
             {m.programs.map((p, i) => (
               <Text key={i} style={{ fontSize: size, color: C.ink2 }}>
                 <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: size + 2, color: C.red, textTransform: "uppercase" }}>{p.frequency}</Text>
-                {m.programs.length > 1 ? `  ${p.name}` : ""} · {p.billingLabel === "one-time service" ? "one-time service" : `billed ${p.monthly ? "monthly" : "per completed visit"}`}
+                {m.programs.length > 1 ? `  ${p.name}` : ""} · {p.billingLabel === "one-time service" ? "one-time service" : `billed ${p.monthly ? "monthly" : `per ${p.billedEach.replace("service visit", "visit")}`}`}
               </Text>
             ))}
             <P t={s.body} size={size} />
