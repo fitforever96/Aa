@@ -73,7 +73,7 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
     }
   };
 
-  const row = "flex min-h-[56px] cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface2/60 has-[:focus-visible]:bg-surface2";
+  const row = "flex min-h-[56px] scroll-mb-4 cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface2/60 has-[:focus-visible]:bg-surface2";
   const dot = (on: boolean) => <span aria-hidden className={clsx("h-[18px] w-[18px] shrink-0 rounded-full border-2 transition", on ? "border-red bg-red shadow-[inset_0_0_0_3px_rgb(var(--surface))]" : "border-ink3/60")} />;
   return (
     <Sheet

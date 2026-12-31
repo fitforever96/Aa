@@ -85,7 +85,7 @@ const open = async (to = "/field?view=radar") => {
 };
 const BIRCH = "120 Birch St, Detroit, MI 48201";
 const note = { action: "handoff", id: "n1", input: { address: BIRCH, site: "Birch Street Diner", notes: "Door gap at the dock." } };
-const SHEET = "Add your notes to a proposal", LEAVE = "Leave without your notes?";
+const SHEET = "Add your notes to a proposal", LEAVE = "Your notes aren’t in a proposal yet";
 const site = async (name: string, line1: string, over: Partial<Proposal> = {}) => {
   const p = proposalWith(deviceProgram(6, 12));
   p.customer.name = p.property.name = name;
@@ -250,6 +250,37 @@ describe("moving", () => {
     expect(window.history.length).toBe(steps + 3);
   });
 
+  it("Back right after a step leads back too, although the step was never drawn", async () => {
+    await open();
+    await state("radar");
+    const f = frame()!;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { channel: "intel:1", action: "state", view: "site", address: BIRCH }, origin: window.location.origin, source: f.contentWindow }));
+      const back = new Promise((r) => window.addEventListener("popstate", r, { once: true }));
+      window.history.back();
+      await back;
+    });
+    expect(at()).toBe("/field?view=radar");
+    expect(shown()).toEqual([["radar", undefined]]);
+  });
+
+  it("a word from just before Back doesn't undo it", async () => {
+    await open();
+    await state("radar");
+    await state("site", BIRCH);
+    const steps = window.history.length;
+    await act(async () => window.history.back());
+    await until(() => shown().length === 1);
+    await state("site", BIRCH, true);
+    expect(at()).toBe("/field?view=radar");
+    await state("radar", "", true);
+    expect(at()).toBe("/field?view=radar");
+    expect(window.history.length).toBe(steps);
+    // What the rep does afterwards counts again.
+    await state("field");
+    expect(at()).toBe("/field?view=field");
+  });
+
   it("the menu switches the tool without loading the workspace again", async () => {
     await open();
     await state("radar");
@@ -284,6 +315,7 @@ describe("leaving with notes that are in no proposal", () => {
     await show(<FieldPage />);
     await says({ action: "ready" });
     await answered("configure");
+    await says({ action: "state", view: "radar", address: "", unsaved: false });
     await says({ action: "state", view: "site", address: BIRCH, unsaved: true });
   };
   const link = () => {
@@ -299,12 +331,12 @@ describe("leaving with notes that are in no proposal", () => {
     await typed();
     const { a, gone } = link();
     await act(async () => a.click());
-    expect(text()).toContain(`What you wrote about ${BIRCH} isn’t in a proposal yet.`);
+    expect(text()).toContain(`Stay to add what you wrote about ${BIRCH} to a proposal, or to copy it.`);
     expect(gone).not.toHaveBeenCalled();
     await press("Stay", dialog(LEAVE)!);
     expect(dialog(LEAVE)).toBeNull();
     await act(async () => a.click());
-    await press("Leave without them", dialog(LEAVE)!);
+    await press("Leave", dialog(LEAVE)!);
     expect(gone).toHaveBeenCalledTimes(1);
   });
 
@@ -352,7 +384,7 @@ describe("leaving with notes that are in no proposal", () => {
     await says({ action: "close" });
     expect(dialog(LEAVE)).toBeTruthy();
     expect(frame()).toBeTruthy();
-    await press("Leave without them", dialog(LEAVE)!);
+    await press("Leave", dialog(LEAVE)!);
     expect(pushed).toHaveBeenCalledWith("/");
   });
 });

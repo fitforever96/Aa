@@ -184,8 +184,9 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
 /** What happens right now, from the search itself. */
 function doing({ action }: ResponseFunctionWebSearch): string {
   if (action.type === "search") {
-    const words = plain(action.queries?.join(", ") || action.query, 160);
-    return words && `Searching: ${words}`;
+    // It asks several things at once, in the language of search engines. The rep reads the first one in plain words.
+    const all = [...new Set((action.queries?.length ? action.queries : [action.query ?? ""]).map((q) => plain(q.replace(/\b(?:site|filetype|inurl|intitle):\S+/gi, " ").replace(/\bOR\b|["()]/g, " "), 120)))].filter(Boolean);
+    return all.length ? `Searching: ${all[0]}${all.length > 1 ? ` and ${all.length - 1} more` : ""}` : "";
   }
   const url = webUrl(action.url);
   return url ? `Reading ${hostOf(url)}` : "";

@@ -53,7 +53,7 @@ window.Radar=w=>{
    btn('settings','<span class="place"><b>'+esc(s.area)+'</b><small id="scopeShort"></small></span>'+ic('ChevronDown',14),'MapPin','region')+btn('scan','Scan territory','Radar','primary')+'</div></div>';
  }
  function draw(){
-  w.app.innerHTML='<div class="radar'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
+  w.app.innerHTML='<div class="radarPage'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
    '<div class="overMap"><div id="scan" class="scanBox" role="status" hidden></div><div id="legend" class="mapKey"></div></div><div id="detail" class="detail"></div></section>'+
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
    '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
@@ -82,7 +82,7 @@ window.Radar=w=>{
   if(!map)return;
   const pane=$('.mapPane'),over=!inline.matches&&card?.offsetHeight?card.offsetHeight+58:16,hid=sheeted.matches?pane.clientHeight-sheetTop():0;
   const top=($('.head')?.offsetHeight||0)+26;
-  map.pad({t:top,r:16,b:Math.max(over,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0});
+  map.pad({t:top,r:16,b:Math.max(over,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0,foot:!inline.matches&&card?.offsetHeight&&pane.clientWidth<760?card.offsetHeight+10:0});
   $('#radar')?.style.setProperty('--card',Math.max(over-46,hid)+'px');
  }
 
@@ -339,8 +339,8 @@ window.Radar=w=>{
   const {cap}=w,line=(name,text,ok)=>'<li><span class="conn '+(ok?'':'stale')+'"></span><div><b>'+esc(name)+'</b><small>'+esc(text)+'</small></div></li>';
   const own=Object.entries(s.runs).map(([k,r])=>line(Scan.names[k]||k,plural(r.items.length,'record')+(r.at?' · Scanned '+clock(r.at):' · Captured '+fmt(r.day,true)),!!r.at)).join('');
   const notes=[...new Set(Object.values(s.runs).flatMap(r=>r.warnings||[]))],bad=s.problems||[];
-  w.box('Data sources','<h3>In this list</h3><ul class="status">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
-   '<h3>What can be asked</h3><ul class="status">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
+  w.box('Data sources','<h3>In this list</h3><ul class="statusList">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
+   '<h3>What can be asked</h3><ul class="statusList">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
    line('Federal bids',cap.sam?cap.companion?'Straight from SAM.gov.':'From the public SAM.gov file'+(cap.copies?.bids?.date?' of '+fmt(cap.copies.bids.date,true):'')+'.':'Not connected. The Bid desk links to SAM.gov.',cap.sam)+
    line('Web research',cap.ai?'With your '+cap.ai+' account, only when you ask'+(cap.research==='auto'?' or open a brief':'')+'.':'Connect your AI in the app’s Settings.',!!cap.ai)+'</ul>'+
    (notes.length?'<details class="notes"><summary>Limits of these records '+ic('ChevronDown',15)+'</summary><ul>'+notes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+
@@ -360,7 +360,9 @@ window.Radar=w=>{
  /** The sheet follows the finger and stops at one of three heights. Only its upper part moves it, the list scrolls by itself. */
  function sheet(){
   const feed=$('#feed'),list=$('#leads'),off=new AbortController(),{signal}=off;setSheet(s.sheet,false);
-  let drag=null;
+  let drag=null,dropped=-1e4;
+  // The tap that ends a drag isn't meant for the button under it.
+  feed.addEventListener('click',e=>{if(e.detail&&performance.now()-dropped<300){e.stopPropagation();e.preventDefault()}},{capture:true,signal});
   const begin=(y,t,pull)=>{drag={y,top:sheetTop(),at:sheetTop(),t,v:0,last:y,moved:false,pull}};
   const follow=(y,t)=>{
    if(!drag)return false;const d=y-drag.y;if(!drag.moved){if(Math.abs(d)<7||(drag.pull&&d<0))return false;drag.moved=true;feed.classList.remove('moving');feed.style.setProperty('--under','0px')}
@@ -370,13 +372,14 @@ window.Radar=w=>{
   const drop=()=>{
    const d=drag;drag=null;if(!d?.moved)return;
    const pane=$('.mapPane').clientHeight,goal=d.at+d.v*190,near=['full','half','low'].map(k=>[Math.abs(goal-(k==='low'?pane-116:pane*SHEET[k])),k]).sort((a,b)=>a[0]-b[0])[0][1];setSheet(near);
-   // The tap that ends a drag isn't meant for the button under it.
-   feed.addEventListener('click',e=>{e.stopPropagation();e.preventDefault()},{capture:true,once:true,signal});setTimeout(()=>feed.dispatchEvent(new Event('settled')),0);
+   dropped=performance.now();
   };
   for(const el of [$('#grip'),$('.feedTop'),$('#tabs')]){
    el.addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0)begin(e.clientY,e.timeStamp)},{signal});
    el.addEventListener('pointermove',e=>{if(drag&&e.isPrimary&&follow(e.clientY,e.timeStamp)&&!el.hasPointerCapture(e.pointerId))try{el.setPointerCapture(e.pointerId)}catch{}},{signal});
    for(const k of ['pointerup','pointercancel'])el.addEventListener(k,drop,{signal});
+   // Without this the browser takes a quick flick for one of its own, and the next tap only ends that.
+   el.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault()},{passive:false,signal});
   }
   // Pulling the list down when it is at its beginning takes the sheet along.
   list.addEventListener('touchstart',e=>{if(e.touches.length===1&&list.scrollTop<=0&&s.sheet==='full')begin(e.touches[0].clientY,e.timeStamp,true)},{passive:true,signal});

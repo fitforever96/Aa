@@ -20,17 +20,15 @@ export interface ResearchCtx {
 }
 
 /**
- * The line next to each paid action, for both AIs. Worked out from LIMITS and the prices of 2026-12-31 for a
- * million tokens: Claude 4 dollars in and 20 out, OpenAI 8 and 40, and one cent for a search with both. The pages of
- * one search are taken as 10,000 tokens with Claude and 5,000 to 9,000 with OpenAI. What was read before is read again
- * at every further step, at a twentieth of the price. A run that needs half of its searches costs the lower
- * amount (with Claude: scan 41 cents, brief 32, documents 16), one that uses them all the higher one (with OpenAI: 112,
- * 87, 52). The live test in scripts/live/field.mjs reports what a run really cost.
+ * The line next to each paid action, for both AIs. Measured in the first real run on 2026-12-31, by the services' own
+ * count of tokens and their prices of that day: a territory with four signals 49 cents with Claude and 42 with
+ * OpenAI, one address 48 and 43, documents 29 to 32 and 18 to 25. The limits above end a run at about one dollar.
+ * scripts/live/field.mjs reports the cost of every real run, so these lines can follow it.
  */
 export const COST = {
-  scan: "Usually 40 cents to a dollar on your own account.",
-  brief: "Usually 30 to 90 cents on your own account.",
-  documents: "Usually 15 to 50 cents on your own account.",
+  scan: "Usually 40 to 60 cents on your own account.",
+  brief: "Usually 40 to 60 cents on your own account.",
+  documents: "Usually 15 to 35 cents on your own account.",
 } as const;
 
 export const radarScan = (input: { territory: string; categories: string[]; days: number; geocode?: boolean }, ctx: ResearchCtx) => {
@@ -86,7 +84,7 @@ function ask<T extends Result>(task: Task, query: Query, ctx: ResearchCtx, place
       say(`Asking ${AIS[ai].name}`);
       const { data } = await aiCall<T>("/api/ai/field", { task, ...query }, settings, stop.signal, (words) => words && say(words));
       clearTimeout(timer);
-      if (locate) await pin(places(data), locate, stop.signal, data.warnings);
+      if (locate) await pin(places(data), locate, stop.signal, data.warnings, say);
       return data;
     } catch (e) {
       throw new AIError(aboutResearch(late ? fault("timeout", "", null, ai) : asFault(e), ai, task));
@@ -96,12 +94,17 @@ function ask<T extends Result>(task: Task, query: Query, ctx: ResearchCtx, place
   });
 }
 
+/** Nobody waits longer than this for pins. The research is done by then, and what has no position is still in the list. */
+const PINS_MS = 25_000;
 /** Looks up the first twelve addresses. The research is paid for by then, so a failed lookup never costs the result. */
-async function pin(all: Place[], locate: NonNullable<ResearchCtx["locate"]>, signal: AbortSignal, warnings: string[]) {
+async function pin(all: Place[], locate: NonNullable<ResearchCtx["locate"]>, signal: AbortSignal, warnings: string[], say: (words: string) => void) {
   const open = all.filter((p) => p.address);
   const some = open.slice(0, 12);
+  if (!some.length) return;
+  say(`Finding ${some.length === 1 ? "the address" : `${some.length} addresses`} on the map`);
+  const end = Date.now() + PINS_MS;
   let found = 0;
-  for (let i = 0; i < some.length && !signal.aborted; i += 3)
+  for (let i = 0; i < some.length && !signal.aborted && Date.now() < end; i += 3)
     await Promise.all(
       some.slice(i, i + 3).map(async (p) => {
         const at = await locate(p.address, signal).catch(() => null);

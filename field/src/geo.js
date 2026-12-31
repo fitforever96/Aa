@@ -21,7 +21,7 @@ window.Geo=(()=>{
 .psGeoCtrls{position:absolute;right:14px;bottom:calc(var(--low,0px) + 44px);display:grid;gap:1px;border-radius:11px;overflow:hidden;background:#ffffff1c;border:1px solid #ffffff1c}
 .psGeo .psGeoCtl{display:grid;place-items:center;width:40px;height:40px;min-height:0;padding:0;border:0;border-radius:0;background:#0f141bf2;color:#dfe6ee;cursor:pointer}
 .psGeo .psGeoCtl:not(:disabled):hover{background:#1c2430;color:#fff}.psGeo .psGeoCtl:disabled{color:#596474;opacity:1;cursor:default}.psGeo .psGeoCtl:focus-visible{outline:2px solid #fff;outline-offset:-3px}
-.psGeoFoot{position:absolute;right:14px;bottom:calc(var(--low,0px) + 10px);display:flex;align-items:center;gap:12px;max-width:calc(100% - 28px);white-space:nowrap;color:#aab6c4;font-size:11px}
+.psGeoFoot{position:absolute;right:14px;bottom:calc(var(--low,0px) + var(--foot,0px) + 10px);display:flex;align-items:center;gap:12px;max-width:calc(100% - 28px);white-space:nowrap;color:#aab6c4;font-size:11px}
 .psGeoFoot a{color:inherit;text-decoration:none;text-shadow:0 1px 3px #000}.psGeoFoot a:hover{color:#fff;text-decoration:underline}.psGeoFoot a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .psGeo.tight .psGeoRead{display:none}
 .psGeoRead{font:500 10.5px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums;color:#8d9bab;text-shadow:0 1px 3px #000}
@@ -370,6 +370,8 @@ window.Geo=(()=>{
   root.addEventListener('lostpointercapture',e=>release(e,true));
   root.addEventListener('click',e=>{if(dragged&&e.detail&&own(e)){e.stopPropagation();e.preventDefault()}},true);
   root.addEventListener('contextmenu',e=>{if(own(e))e.preventDefault()});
+  // Without this the browser takes a quick flick for one of its own, and the next tap only ends that.
+  root.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
   let lately=-1e4,clicks=false;
   /** A wheel turns in clicks of a fixed size. A trackpad sends many small steps. The first one decides for the whole movement. */
   function turns(e){
@@ -437,8 +439,8 @@ window.Geo=(()=>{
    root,pins,choose,
    /** New results. The view only follows when asked to. */
    items(list,{selected:id=active,show=false}={}){active=id??null;take(list);if(show&&pts.length)go(around(pts,pts.length===1?14.2:15),520);wake()},
-   /** What lies over the map at each side. low is what covers its whole width from below. */
-   pad({low=0,...p}){root.style.setProperty('--low',low+'px');const next={...inset,...p};if(JSON.stringify(next)===JSON.stringify(inset))return;inset=next;if(!touched&&!start&&fitted&&!flight)fit();else{arranged=null;wake()}},
+   /** What lies over the map at each side. low is what covers its whole width from below, foot what only the last line has to clear. */
+   pad({low=0,foot=0,...p}){root.style.setProperty('--low',low+'px');root.style.setProperty('--foot',foot+'px');const next={...inset,...p};if(JSON.stringify(next)===JSON.stringify(inset))return;inset=next;if(!touched&&!start&&fitted&&!flight)fit();else{arranged=null;wake()}},
    fit:()=>fit(true),view:()=>({...now}),mapped:()=>pts.length,settled:()=>!frame,closer:list=>go(around(list.filter(usable).map(o=>({...point(o.lat,o.lon)})),16),480)
   });
  }

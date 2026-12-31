@@ -93,18 +93,71 @@ window.DeskBids = (() => {
     const at = zoned(v.at, v.zone || 'America/New_York'), [h, m] = v.at.slice(11).split(':');
     return { day: v.at.slice(0, 10), time: clock(+h, +m), zone: zones[v.zone || 'America/New_York'] || v.zone, at, exact: at !== null };
   }
+  /* ---------- dates in the notice's own sentences ---------- */
+  const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const M_ = '(' + MONTHS.join('|') + '|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\b\\.?', D_ = '(\\d{1,2})(?![\\d:])(?:st|nd|rd|th)?', AND_ = '(?:\\s*(?:-|\u2013|and|&|to|through|or)\\s*' + D_ + ')?', Y_ = '(?:,?\\s+(20\\d\\d))?';
+  /** Every date a sentence names, with its place in the sentence. Without a year only the months before the response date count. */
+  function datesIn(text, near) {
+    const out = [], put = (index, y, m, ...ds) => {
+      const make = d => { const at = Y => Y + '-' + pad(m) + '-' + pad(d); if (y) return at(y); return [0, -1].map(k => at(+near.slice(0, 4) + k)).find(x => near && isDay(x) && x <= near && between(x, near) <= 180) || ''; };
+      const days = ds.filter(Boolean).map(d => make(+d));
+      if (days.length && days.every(isDay)) out.push({ index, days: days.sort() });
+    };
+    const month = w => MONTHS.findIndex(m => m.startsWith(w.toLowerCase().slice(0, 3))) + 1, verb = (w, y) => /^may$/i.test(w) && !(/^(?:May|MAY)$/.test(w) && y);
+    for (const m of text.matchAll(new RegExp('\\b' + M_ + '\\s+' + D_ + AND_ + Y_, 'gi'))) if (!verb(m[1], m[4])) put(m.index, m[4], month(m[1]), m[2], m[3]);
+    for (const m of text.matchAll(new RegExp('\\b' + D_ + AND_ + '\\s+' + M_ + Y_, 'gi'))) if (!verb(m[3], m[4]) && m[4]) put(m.index, m[4], month(m[3]), m[1], m[2]);
+    for (const m of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(20\d\d|\d\d)\b/g)) put(m.index, m[3].length === 2 ? '20' + m[3] : m[3], +m[1], m[2]);
+    for (const m of text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) put(m.index, m[1], +m[2], m[3]);
+    return out.sort((a, b) => a.index - b.index);
+  }
+  const VISIT = /\b(?:site|facility|job)[ -]?(?:visits?|walks?|walk[ -]?throughs?|tours?|inspections?)\b|\bwalk[ -]?throughs?\b|\bpre-?(?:bid|proposal|quote)\b[^.]{0,30}\b(?:conference|meeting|visit)\b/i;
+  const NO_VISIT = /\bno site (?:visit|walk)|\b(?:visits?|walks?|tours?|walk[ -]?throughs?)\b[^.]{0,30}\b(?:not|isn.t|won.t)\b(?: be)? (?:scheduled|planned|offered|held|conducted|available|provided)|\bnot scheduled\b/i;
+  const OPTIONAL = /\bnot (?:be )?(?:mandatory|required)\b|\boptional\b|\bencouraged\b|\bvoluntary\b/i;
+  const ASK = /\b(?:questions?|inquir(?:y|ies))\b/i, LIMIT = /\b(?:due|deadline|cut-?off|(?:no|not) later than|on or before|by|until|prior to|before)\b/i;
+  const ANSWERS = /\b(?:answers?|responses?)\b[^.]{0,90}\b(?:will be|provided|posted|published|issued)\b/i, OTHER = /\b(?:quot(?:e|ation)s?|offers?|proposals?|bids?|responses?|rfi)\b[^.]{0,25}\b(?:due|deadline|close)/i;
+  /**
+   * What the notice's own sentences say about the site visit and the question cutoff. A date counts only when it stands
+   * right behind its subject and before the response date. Everything else is named as unread, never guessed.
+   */
+  function said(notice) {
+    const due = moment(notice.deadline).day, near = due || (isDay(notice.posted) ? addDays(notice.posted, 120) : ''), out = {};
+    const fits = days => days.every(d => !near || d <= near && between(d, near) <= 240);
+    for (const f of notice.facts || []) {
+      const text = String(f.text || ''), kind = { visit: 'walk', questions: 'questions' }[f.kind];
+      if (!kind || out[kind]?.days) continue;
+      const topic = (kind === 'walk' ? VISIT : ASK).exec(text), dates = datesIn(text, near);
+      if (kind === 'walk' && NO_VISIT.test(text) || kind === 'questions' && ANSWERS.test(text)) continue;
+      const from = topic ? topic.index : 0, first = topic && dates.find(d => d.index > from), between_ = first ? text.slice(from, first.index) : '';
+      const lone = !first && topic && dates.length === 1 && !OTHER.test(text) ? dates[0] : null, hit = first && !OTHER.test(between_) ? first : lone;
+      if (hit && fits(hit.days) && (kind === 'walk' || LIMIT.test(text))) out[kind] = { days: hit.days, mandatory: kind === 'walk' && !OPTIONAL.test(text) && /\bmandatory\b|\battendance is required\b|\bmust attend\b|\brequired to attend\b/i.test(text), optional: kind === 'walk' && OPTIONAL.test(text) };
+      else out[kind] ||= { unread: true };
+    }
+    return out;
+  }
+  /** "Jan 5 and 6, 2027" */
+  const daysText = days => { const say = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }), [a, b] = [days[0], days.at(-1)]; return say(a) + (b === a ? '' : ' and ' + (a.slice(0, 7) === b.slice(0, 7) ? +b.slice(8) : say(b))) + ', ' + b.slice(0, 4); };
+
+  /** Nothing is due any more under a notice that was canceled, awarded or closed. */
+  const OVER = ['Canceled', 'Awarded', 'Closed'];
   /** The next date that decides whether the bid can go on, and anything mandatory that has already passed. */
   function controlling(notice, review = {}, now) {
-    const tz = homeZone(), today = dayIn(now, tz), list = [];
+    const tz = homeZone(), today = dayIn(now, tz), list = [], over = OVER.find(x => x === status(notice, now)) || '';
+    if (over) return { list, next: null, missed: [], eligibility: false, unread: [], over };
     const add = (kind, label, m, extra = {}) => { if (m?.day) list.push({ kind, label, m, over: m.at !== null ? m.at <= now : m.day < today, left: daysLeft(m, now, tz), ...extra }); };
     const due = moment(notice.deadline), own = entered(review.due);
     add('due', 'Response due', own || due);
     add('walk', review.walk?.mandatory ? 'Mandatory site walk' : 'Site walk', entered(review.walk), { mandatory: review.walk?.mandatory === true, attended: review.walk?.attended === true });
     add('questions', 'Questions due', entered(review.questions));
+    // What the rep has entered counts. Until then the notice's own sentences do, marked as such.
+    const own_ = said(notice), settled = k => review[k]?.state === 'none' || review[k]?.state === 'set' && !!review[k].at, names = { walk: 'site visit', questions: 'question cutoff' }, unread = Object.keys(own_).filter(k => own_[k].unread && !settled(k)).map(k => names[k]);
+    for (const [k, v] of Object.entries(own_)) if (v.days && !settled(k)) {
+      const day = v.days.find(d => d >= today) || v.days.at(-1);
+      add(k, k === 'questions' ? 'Questions due' : v.mandatory ? 'Mandatory site visit' : v.optional ? 'Optional site visit' : 'Site visit', { day, time: '', zone: '', at: null, exact: false }, { fromText: true, days: v.days, mandatory: v.mandatory, attended: false });
+    }
     list.sort((a, b) => (a.m.at ?? Date.parse(a.m.day)) - (b.m.at ?? Date.parse(b.m.day)));
     const ahead = list.filter(x => !x.over && !(x.kind === 'walk' && x.attended));
     const missed = list.filter(x => x.over && x.mandatory && !x.attended);
-    return { list, next: ahead.find(x => x.kind !== 'walk' || x.mandatory) || ahead[0] || null, missed, eligibility: missed.length > 0 };
+    return { list, next: ahead.find(x => x.kind !== 'walk' || x.mandatory || x.fromText) || ahead[0] || null, missed, eligibility: missed.length > 0, unread, over: '' };
   }
 
   /* ---------- two versions of one official record ---------- */
@@ -136,12 +189,12 @@ window.DeskBids = (() => {
   }
 
   /* ---------- contracts that end ---------- */
-  /** The review dates before a contract ends: chosen marks only, each once, with where today stands. */
-  function reviewDates(end, today, marks = MARKS, done = []) {
+  /** The review dates before a contract ends: chosen marks only, each once, with where today stands. `saved`: the day it was put on the list. */
+  function reviewDates(end, today, marks = MARKS, done = [], saved = '') {
     if (!isDay(end)) return [];
     const rows = [...new Set(marks)].sort((a, b) => b - a).map(days => ({ days, date: addDays(end, -days), done: done.includes(days) }));
     let next = false;
-    return rows.map(r => { const left = between(today, r.date), state = r.done ? 'done' : left <= 0 ? 'due' : !next ? (next = true, 'next') : 'later'; return { ...r, left, state }; });
+    return rows.map(r => { const left = between(today, r.date), state = saved && r.date < saved ? 'passed' : r.done ? 'done' : left <= 0 ? 'due' : !next ? (next = true, 'next') : 'later'; return { ...r, left, state }; });
   }
   /** Where the marks sit on the line from today (or the earliest mark ahead) to the last end. 0 to 1. */
   function track(contract, today) {
@@ -164,7 +217,8 @@ window.DeskBids = (() => {
   const abbreviated = new Set('ST RD DR LN CT PL SQ FT MT JR SR MR MRS BLVD PKWY HWY MKT CTR SVCS SVC MFG BLDG'.split(' '));
   /** Readable case for names that a register keeps in capitals. Mixed case stays as it is. */
   const cased = (s, soft) => /[a-z]{2}/.test(String(s || '')) ? String(s) : String(s || '').replace(/,(?=\S)/g, ', ').replace(/[^\s\-/(),]+/g, (w, i) => { const l = w.toLowerCase(), bare = w.replace(/[.,']/g, ''); return upper.has(bare) || /\d/.test(w) || bare.length > 1 && !/[AEIOUY]/.test(bare) && !abbreviated.has(bare) ? w : i && (small.has(l) || soft && plainWords.has(l)) ? l : l.charAt(0).toUpperCase() + l.slice(1); });
-  const title = s => cased(s, false);
+  // "2nd" is no word: registers and readers turn it into "2Nd" or "2ND".
+  const title = s => cased(s, false).replace(/\b(\d+)(ST|ND|RD|TH)\b/gi, (_, n, end) => n + end.toLowerCase());
   /** What an agency describes: a sentence, so the usual words stay small. */
   const scope = s => {
     // The city writes the fund, the amendment and the department first. The work starts at "To provide".
@@ -214,5 +268,5 @@ window.DeskBids = (() => {
     const rows = events.filter(e => isDay(e.date)).flatMap(e => ['BEGIN:VEVENT', 'UID:' + safe(e.id) + '-' + e.date + '@field.proposalstudio', 'DTSTAMP:' + new Date(now).toISOString().replace(/[-:]|\.\d+/g, ''), 'DTSTART;VALUE=DATE:' + e.date.replace(/-/g, ''), 'SUMMARY:' + safe(e.title), 'DESCRIPTION:' + safe(e.text), ...(/^https:\/\//.test(e.url || '') ? ['URL:' + safe(e.url)] : []), 'TRANSP:TRANSPARENT', 'END:VEVENT']);
     return rows.length ? ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Proposal Studio//Contract review dates//EN', ...rows, 'END:VCALENDAR', ''].map(fold).join('\r\n') : '';
   }
-  return { DAY, MARKS, isDay, addDays, dayIn, between, homeZone, longDay, moment, spell, daysLeft, zoned, zones, status, statusText, statusHelp, facts, papers, reasons, entered, controlling, same, compare, sitesOf, reviewDates, track, left, title, scope, office, buyer, brief, holder, stretched, stretch, urgent, ours, steps, place, money, calendar };
+  return { said, daysText, OVER, DAY, MARKS, isDay, addDays, dayIn, between, homeZone, longDay, moment, spell, daysLeft, zoned, zones, status, statusText, statusHelp, facts, papers, reasons, entered, controlling, same, compare, sitesOf, reviewDates, track, left, title, scope, office, buyer, brief, holder, stretched, stretch, urgent, ours, steps, place, money, calendar };
 })();
