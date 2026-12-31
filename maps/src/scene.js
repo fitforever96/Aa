@@ -234,8 +234,8 @@ function sheetFor(n,r,px){
  if(!sheet||sheet.r!==r||sheet.px!==px||sheet.rows<rows)sheet={r,px,cell,cols,rows:rows+1,canvas:canvasOf(cols*cell,(rows+1)*cell),has:[]};
  return sheet;
 }
-const fontsReady=()=>{sheet=null};
-if(typeof document!=='undefined')document.fonts?.ready.then(fontsReady);
+// Numbers painted before the typeface was there are painted again.
+if(typeof document!=='undefined')document.fonts?.ready.then(()=>{sheet=null});
 
 /** What lies behind the site: its light, a field of dots and a red glow below. On the screen it is a picture of its own that stays put. */
 function ground(q,W,H,px,cx=W/2,cy=H/2){

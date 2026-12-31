@@ -282,7 +282,7 @@ function frame(t){
  if(!moving&&!stale&&!reveal){if(rough){wake();return}if(fine)return}
  stale=false;fine=!rough;
  // Hundreds of lights are the most work of all. A device that can hardly keep up does without them while things move.
- shine=rough&&pace.part<.8?0:Math.min(1,shine+ms/200);
+ shine=limit(shine+(rough&&pace.part<.8?-ms/100:ms/200),0,1);
  const best=Math.min(devicePixelRatio||1,3,Math.sqrt(6e6/(stageW*stageH))),want=rough?pace.ratio(best):best;
  const w=Math.max(1,Math.round(stageW*want)),h=Math.max(1,Math.round(stageH*want));pr=w/stageW;
  if(view.width!==w||view.height!==h){view.width=w;view.height=h}
