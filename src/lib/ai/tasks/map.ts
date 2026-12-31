@@ -162,7 +162,8 @@ function checkedPins(pins: Pin[], m: Pick<Plan, "width" | "depth">, there: Plan[
 }
 const notes = (list: string[]) => {
   must(list.length <= 30, "it lists too many assumptions");
-  return list.map((s) => words(s, 280));
+  // They only tell the rep what to check. An empty or a long one is no reason to lose the drawing.
+  return list.filter((s) => s.trim()).map((s) => words(s, 1000));
 };
 
 /** Two decimals are an eighth of an inch. More would only make a long plan longer. */
