@@ -117,7 +117,7 @@ function openMap(obj,{pid='',mid='',save=true,ref=null,plan=false}={}){
  const next=normalize(obj);
  m=next;active=pid;editing=mid;rev++;reference=ref;group='';tool='select';tab='items';selection=null;undo=[];redo=[];draftText='';revisionTarget=null;revisionDraft='';
  first=hover=cursor=relocating=null;chain=[];dirty=false;main.className='';
- measure();camera.open(plan,m.angle,m.pitch);if(modal.open)hide(view);if(save)sync();refresh();reveal=reduce.matches?0:-1;draw();
+ measure();camera.open(plan,m.angle,m.pitch);if(modal.open)hide(view);if(save)sync();refresh();reveal=motionOff?0:-1;draw();
 }
 function newDrawing(obj,ref=null,plan=false){
  if(inside&&editing)throw Error('Close this map first, then add another one from the proposal.');
@@ -180,7 +180,7 @@ function remove(){
 /* ───── The panel ───── */
 function listPanel(){
  if(picked())return inspect();
- const palette=MapScene.colors(m),local=btn('locateLocal','Quick sketch','WandSparkles',ai?'ghost':'primary');
+ const palette=MapScene.signals(m),local=btn('locateLocal','Quick sketch','WandSparkles',ai?'ghost':'primary');
  const choices=m.pins.some(p=>p.group)?'<div class="tabs" data-rove="tabs">'+['','A','B'].map(k=>btn('group',k?'Group '+k:'All','',group===k?'on':'','data-v="'+k+'" aria-pressed="'+(group===k)+'"')).join('')+'</div>':'';
  const visible=m.pins.map((p,i)=>({...p,i})).filter(p=>!group||p.group===group);
  return '<div class="row between"><h3>Placements ('+visible.length+')</h3>'+btn('manual','Add','Plus','ghost')+'</div>'+
@@ -233,17 +233,41 @@ function hints(){
 function refresh(){
  write(el('site'),'<span>'+esc(m.title)+'</span>'+icon('Pencil'));view.setAttribute('aria-label','Map of '+m.title+', '+m.area+'. '+many(m.pins.length,'device')+', '+many(m.objects.length,'shape')+'.');
  el('meta').innerHTML='<span>'+esc(m.area)+'</span><b class="tag '+(m.verified?'ok':'')+'">'+(m.demo?'Example':m.verified?'Checked':'Draft')+'</b>';
- const palette=[...MapScene.colors(m)],of=k=>m.pins.reduce((n,p)=>n+(p.type===k&&(!group||p.group===group)),0);
+ const palette=[...MapScene.signals(m)],of=k=>m.pins.reduce((n,p)=>n+(p.type===k&&(!group||p.group===group)),0);
  el('legend').innerHTML=palette.slice(0,4).map(([k,c])=>'<span><i class="dot" style="--dot:'+c+'"></i>'+esc(k.slice(0,22))+' · '+of(k)+'</span>').join('')+(palette.length>4?'<span>+ '+(palette.length-4)+' more</span>':'');
  toolbar();panel();draw()
 }
 
 /* ───── The picture ─────
-   One drawing per displayed frame at most, and none while nothing moves. */
+   The model is drawn only on demand. A separate, pointer-transparent layer
+   animates at rest, with the same projection and a single clock across views. */
+const atmosphere=MapAtmosphere(()=>draw());
+let motionOff=reduce.matches;
+function motionControls(){
+ const label=motionOff?'Play map motion':'Pause map motion';
+ for(const button of document.querySelectorAll('[data-a=mapMotion]')){
+  button.title=label;button.setAttribute('aria-label',label);button.classList.toggle('paused',motionOff);
+  button.innerHTML=motionOff?icon('Play'):'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg>';
+ }
+}
+function motion(off){
+ motionOff=off;atmosphere.pause(off);motionControls();
+ if(off){reveal=0;showStart=-2000;camera.settle()}
+ if(!atmosphere.active||el('presenter').hidden)draw();
+}
+reduce.addEventListener('change',e=>motion(e.matches));
+let onScreen=true;
+const visibleMap=()=>atmosphere.sleep(document.hidden||modal.open||!onScreen);
+if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(([entry])=>{
+ onScreen=entry.isIntersecting;visibleMap();
+}).observe(document.body);
+document.addEventListener('visibilitychange',visibleMap);
+new MutationObserver(visibleMap).observe(modal,{attributes:true,attributeFilter:['open']});
+atmosphere.pause(motionOff);motionControls();visibleMap();
 let raf=0,last=0,stageW=0,stageH=0,pr=1,marks=[],reveal=0,calmAt=0,stale=true,fine=false,shine=1;
 /** What the renderer remembers of the site from one frame to the next. */
 const picture={};
-const camera=Camera({lens:v=>MapScene.lens(m,stageW||1,stageH||1,v),stage:()=>[stageW||1,stageH||1],still:()=>reduce.matches});
+const camera=Camera({lens:v=>MapScene.lens(m,stageW||1,stageH||1,v),stage:()=>[stageW||1,stageH||1],still:()=>motionOff});
 /** Looks after the hands and the camera with the next picture. draw() also asks for a new picture when neither has moved. */
 const wake=()=>{if(!raf)raf=requestAnimationFrame(frame)},draw=()=>{stale=true;wake()};
 const lens=()=>MapScene.lens(m,stageW,stageH,camera.view());
@@ -287,12 +311,14 @@ function frame(t){
  const w=Math.max(1,Math.round(stageW*want)),h=Math.max(1,Math.round(stageH*want));pr=w/stageW;
  if(view.width!==w||view.height!==h){view.width=w;view.height=h}
  // On whole pixels, so that a picture which only moves is as sharp as a new one.
- const v=camera.view(),opt={...v,panX:Math.round(v.panX*pr),panY:Math.round(v.panY*pr),live:true,unit:pr,lod:rough&&pr<1.2?9:5,moving:rough,group,reference,alpha:refOpacity,
+ const v=camera.view(),opt={...v,panX:Math.round(v.panX*pr),panY:Math.round(v.panY*pr),live:true,spatial:true,unit:pr,lod:rough&&pr<1.2?9:5,moving:rough,group,reference,alpha:refOpacity,
   keep:carried&&selection.list==='objects'?null:picture,stretch:rough&&pace.part<1?.09:0,shine};
  if(selection)opt[selection.list==='objects'?'object':'pin']=selection.i;
  if(reveal){if(reveal<0)reveal=t;opt.reveal=(t-reveal)/740;if(opt.reveal>=1){reveal=0;delete opt.reveal}}
  const cam=MapScene.draw(view,m,opt);marks=cam.marks;
  if(first||cursor)overlay(view.getContext('2d'),cam);
+ if(rough||tool!=='select')atmosphere.reset();
+ else atmosphere.mount(el('lights'),m,cam,pr,stageW,stageH,selection);
  paintDone.port2.postMessage(cam.load);
  if(reveal||!camera.resting||rough)wake();else if(shine<1)draw();
 }
@@ -328,7 +354,7 @@ function measure(){const r=view.getBoundingClientRect();if(r.width>0&&r.height>0
 /** So many pixels on the screen, in feet on the site. */
 const feet=px=>stageW>0&&stageH>0?px/lens().sc:0;
 new ResizeObserver(()=>{
- if(!measure())return;const g=el('ground'),k=Math.min(devicePixelRatio||1,2);g.width=Math.round(stageW*k);g.height=Math.round(stageH*k);MapScene.backdrop(g);
+ if(!measure())return;const g=el('ground'),k=Math.min(devicePixelRatio||1,2);g.width=Math.round(stageW*k);g.height=Math.round(stageH*k);MapScene.backdrop(g,true);
  // In the same moment, or the old picture would show stretched for one frame.
  cancelAnimationFrame(raf);raf=0;stale=true;frame(performance.now());
 }).observe(view);
@@ -351,7 +377,7 @@ function straight(p){
 function find(p){
  const glass=p.type!=='mouse';let near=Infinity,found=null;
  for(const k of marks){const d=Math.hypot(k.x/pr-p.x,k.y/pr-p.y);if(d<Math.max(k.r/pr+4,glass?22:13)&&d<near){near=d;found={list:'pins',i:k.i}}}
- if(found||!camera.plan)return found;
+ if(found||!camera.plan)return found||atmosphere.pick(p);
  const L=lens(),{x,y}=L.floor(p.x,p.y),pad=(glass?7:3)/L.sc;let score=Infinity;
  m.objects.forEach((o,i)=>{const a=o.angle*Math.PI/180,dx=x-o.x,dy=y-o.y,rx=Math.abs(dx*Math.cos(a)+dy*Math.sin(a)),ry=Math.abs(dy*Math.cos(a)-dx*Math.sin(a));
   if(rx<o.w/2+pad&&ry<o.d/2+pad&&o.w*o.d<score){found={list:'objects',i};score=o.w*o.d}});
@@ -360,10 +386,11 @@ function find(p){
 let carried=null,prevTap=null;
 const gestures=Gestures(view,camera,{
  wake,hit:p=>tool==='select'?find(p):null,hand:()=>tool==='pan',
- press(){if(dirty)try{editSave()}catch(err){alertMsg(err);return false}return true},
+ // A paused camera applies wheel zoom immediately, without a spring step to request a repaint.
+ press(){if(motionOff)draw();if(dirty)try{editSave()}catch(err){alertMsg(err);return false}return true},
  hover(p){
-  if(!p){if(hover){hover=null;draw()}view.classList.remove('over');return}
-  if(tool==='select'){view.classList.toggle('over',!!find(p));return}
+  if(!p){atmosphere.point(null);if(hover){hover=null;draw()}view.classList.remove('over');return}
+  if(tool==='select'){const found=find(p);atmosphere.point(found);view.classList.toggle('over',!!found);return}
   if(cursor){cursor=null;hints()}
   if(first){hover=straight(pointAt(p,true));draw()}
  },
@@ -532,7 +559,7 @@ document.addEventListener('keydown',e=>{
   return
  }
  if(e.key==='Escape'){e.preventDefault();escape();return}
- if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();const at=cursor||picked(),[x,y]=at?lens().point(at.x,at.y):[stageW/2,stageH/2];camera.zoom(e.key==='-'?1/1.3:1.3,x,y,true);wake();return}
+ if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();const at=cursor||picked(),[x,y]=at?lens().point(at.x,at.y):[stageW/2,stageH/2];camera.zoom(e.key==='-'?1/1.3:1.3,x,y,true);draw();return}
  if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();next(e.key==='PageDown'?1:-1,e.shiftKey?'objects':'pins');return}
  if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();if(tool==='wall'&&chain.length)step(true);else if(selection)remove();return}
  const what=LETTERS[e.key.length===1?e.key.toLowerCase():e.key];if(!what||e.repeat)return;
@@ -748,25 +775,36 @@ window.addEventListener('storage',e=>{if(e.key===Keep.key(active,editing)&&!e.ne
 let showIndex=0,showStart=0;
 const sequence=['hero','plan','reverse','routes'];
 function present(index=0){
+ atmosphere.reset();
  const host=el('presenter');if(host.hidden)opener=mark(document.activeElement);showIndex=index%4;host.hidden=false;main.inert=true;$('header').inert=true;camera.settle();
  const mode=sequence[showIndex],count=m.pins.length;
  const noun=new Set(m.pins.map(t=>t.type)).size===1&&count?m.pins[0].type.toLowerCase():'placement';
  const headline=(count===0?'Site layout':(count<11?['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten'][count]:count)+' '+noun+(count===1||noun.endsWith('s')?'':'s'))+'.';
  const title=[headline,'Placement plan.','Another angle.','Service routes.'][showIndex];
  const txt=mode==='routes'?[...new Set(m.pins.map(p=>p.group||'All'))].map(k=>(k==='All'?'All services':'Group '+k)+' · '+m.pins.filter(p=>(p.group||'All')===k).length).join('   /   '):m.scope||m.title;
- write(host,'<canvas id="movieGround"></canvas><canvas id="movie" role="img" aria-label="'+esc(title+' '+m.area)+'"></canvas><div class="showbar"><h3>Proposal Studio</h3><div class="row">'+btn('full','','Fullscreen','icon','aria-label="Full screen"')+btn('stop','','X','icon','aria-label="End the presentation"')+'</div></div><div id="sceneCopy"><div class="smallcap">'+esc(m.area.slice(0,47))+'</div><h1>'+esc(title.slice(0,49))+'</h1><p>'+esc(txt.length>142?txt.slice(0,138)+'…':txt)+'</p><hr></div><div class="showbar"><small>'+esc(m.title.slice(0,36))+' · '+(m.demo?'Fictional example':m.verified?'Checked':'Conceptual layout')+'</small><div class="row">'+btn('replay','','RotateCcw','icon','aria-label="Play this view again"')+btn('next',showIndex===3?'Overview':'Next view')+'</div></div>');
+ write(host,'<canvas id="movieGround"></canvas><canvas id="movie" role="img" aria-label="'+esc(title+' '+m.area)+'"></canvas><canvas id="movieLights" aria-hidden="true"></canvas><div class="showbar"><h3>Proposal Studio</h3><div class="row">'+btn('mapMotion','','','icon')+btn('full','','Fullscreen','icon','aria-label="Full screen"')+btn('stop','','X','icon','aria-label="End the presentation"')+'</div></div><div id="sceneCopy"><div class="smallcap">'+esc(m.area.slice(0,47))+'</div><h1>'+esc(title.slice(0,49))+'</h1><p>'+esc(txt.length>142?txt.slice(0,138)+'…':txt)+'</p><hr></div><div class="showbar"><small>'+esc(m.title.slice(0,36))+' · '+(m.demo?'Fictional example':m.verified?'Checked':'Conceptual layout')+'</small><div class="row">'+btn('replay','','RotateCcw','icon','aria-label="Play this view again"')+btn('next',showIndex===3?'Overview':'Next view')+'</div></div>');
  if(!host.contains(document.activeElement))host.querySelector('[data-a="next"]').focus({preventScroll:true});
+ motionControls();
+ const movie=el('movie'),probe=(e,lock)=>{
+  const p=atmosphere.pick({x:e.offsetX,y:e.offsetY,type:e.pointerType||'mouse'});
+  atmosphere.point(p,lock);movie.style.cursor=p?'pointer':'';
+ };
+ movie.addEventListener('pointermove',e=>probe(e,false));
+ movie.addEventListener('pointerleave',()=>atmosphere.point(null));
+ movie.addEventListener('pointerup',e=>probe(e,true));
  showStart=performance.now();draw()
 }
 function paintShow(t){
  const c=el('movie');if(!c)return;
- const rect=c.getBoundingClientRect(),r=Math.min(2.5,devicePixelRatio||1,Math.sqrt(6e6/(rect.width*rect.height))),k=reduce.matches?1:limit((t-showStart)/1250,0,1),v=sequence[showIndex];
+ const rect=c.getBoundingClientRect(),r=Math.min(2,devicePixelRatio||1,Math.sqrt(2600000/(rect.width*rect.height)))*atmosphere.sharpness(m),k=motionOff?1:limit((t-showStart)/1250,0,1),v=sequence[showIndex];
  const w=Math.round(rect.width*r),h=Math.round(rect.height*r);if(!w||!h)return;
- if(c.width!==w||c.height!==h){c.width=w;c.height=h;const g=el('movieGround');g.width=w;g.height=h;MapScene.backdrop(g)}
+ if(c.width!==w||c.height!==h){c.width=w;c.height=h;const g=el('movieGround');g.width=w;g.height=h;MapScene.backdrop(g,true)}
  const cam={angle:m.angle+(v==='reverse'?154:0)-3*(1-k)**3,pitch:v==='reverse'?56:m.pitch,plan:v==='plan'||v==='routes',theater:v==='hero',reveal:k<1?k:null,zoom:1-(1-k)**3*.045};
- MapScene.draw(c,m,{...cam,live:true,moving:k<1,unit:r});if(k<1)draw()
+ const render=pose=>MapScene.draw(c,m,{...pose,live:true,spatial:true,orbit:!cam.plan,moving:k<1,unit:r,lod:m.objects.length>90?5:0});
+ if(k<1){render(cam);draw()}
+ else atmosphere.mount(el('movieLights'),m,null,r,rect.width,rect.height,null,{view:cam,render});
 }
-function stopShow(){el('presenter').hidden=true;main.inert=false;$('header').inert=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});const back=opener&&document.querySelector(opener);opener=null;(shown(back)?back:view).focus({preventScroll:true});draw()}
+function stopShow(){atmosphere.reset();el('presenter').hidden=true;main.inert=false;$('header').inert=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});const back=opener&&document.querySelector(opener);opener=null;(shown(back)?back:view).focus({preventScroll:true});draw()}
 
 /* ───── Changes in words ─────
    Every change is shown first and undone in one step. */
@@ -844,6 +882,7 @@ const notices=()=>show('What this editor is made with','<pre class="notices" tab
 /* ───── What every control does ───── */
 async function action(a,v){
  if(a==='stop'&&asking)return stopAsking();
+ if(a==='mapMotion')return motion(!motionOff);
  if(busy)return;
  if(dirty&&!['editSave','delete','discard','exit','leaveKept','leaveLost','cancel'].includes(a))editSave();
  if(tool==='move'&&['undo','redo','done','tab','manual','present','new','details','textEdit'].includes(a))take('select');
@@ -899,8 +938,8 @@ async function action(a,v){
  case 'tab':{const same=tab===v&&!selection;tab=v;selection=null;main.className=media.matches&&(main.className!=='expanded'||!same)?'expanded':'';panel();hints();draw();break}
  case 'fold':main.className=main.className==='focus'?'':'focus';panel();break;
  case 'undo':case 'redo':step(a==='undo');break;
- case 'fit':camera.look(camera.plan,true);wake();break;
- case 'in':case 'out':camera.zoom(a==='in'?1.4:1/1.4,stageW/2,stageH/2,true);wake();break;
+ case 'fit':camera.look(camera.plan,true);draw();break;
+ case 'in':case 'out':camera.zoom(a==='in'?1.4:1/1.4,stageW/2,stageH/2,true);draw();break;
  case '3d':case 'plan':{const above=a==='plan';if(!above&&tool!=='select'&&tool!=='pan')take('select');camera.look(above);toolbar();draw();break}
  case 'locate':case 'locateLocal':await locate(a==='locate'&&ai);break;
  case 'acceptPins':if(proposed){draftText='';group='';const next=proposed;proposed=null;hide();apply(next)}break;

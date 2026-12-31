@@ -13,6 +13,13 @@ export function editor(page) {
     /** The first visible control for an action. */
     act: (a, v) => f.locator(`[data-a="${a}"]${v === undefined ? "" : `[data-v="${v}"]`}:visible`).first(),
     canvas: f.locator("#view"),
+    /** A number for the drawing alone. The light above it has a canvas of its own and keeps moving when the drawing rests. Two frames
+     * have to pass first, so that a view that is still gliding has moved on, however slow the computer is. */
+    drawn: () =>
+      f.locator("#view").evaluate(async (c) => {
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+        return new Uint32Array(c.getContext("2d").getImageData(0, 0, c.width, c.height).data.buffer).reduce((n, x) => (Math.imul(n, 31) + x) | 0, c.width * 7919 + c.height);
+      }),
     dialog: f.locator("dialog[open]").first(),
     title: async () => flat(await f.locator("#modalTitle").textContent({ timeout: 800 }).catch(() => "")),
     said: async () => flat(await f.locator("dialog[open] [role=alert]:visible, #toast:visible").allTextContents().then((x) => x.join(" ")).catch(() => "")),

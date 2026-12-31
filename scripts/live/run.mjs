@@ -774,7 +774,18 @@ async function rejectedKey(s, memo) {
     await page.reload();
     await settled(page);
     await page.getByLabel("Message the proposal engine").fill(r.say);
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const tap = () => page.getByRole("button", { name: "Send", exact: true }).click();
+    await page.evaluate(() => {
+      const from = performance.now(), log = (window.tapLog = []), name = (e) => e?.closest?.("button")?.getAttribute("aria-label") ?? e?.tagName;
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) document.addEventListener(type, (e) => log.push(`${Math.round(performance.now() - from)} ms ${type} on ${name(e.target)}, scrolled to ${Math.round(scrollY)}`), true);
+    });
+    await tap();
+    // Right after it has opened, the page scrolls to the newest message by itself. A tap in this moment can miss. The words stay in the box then, and a person taps again.
+    await sleep(1500);
+    if ((await page.getByLabel("Message the proposal engine").inputValue()) === r.say) {
+      console.log(`  R1: the first tap on Send did nothing: ${(await page.evaluate(() => window.tapLog)).join("; ") || "the page noticed no tap"}`);
+      await tap();
+    }
     await faultCard(page).waitFor({ timeout: 120_000 });
     const card = clean(await faultCard(page).innerText());
     await shot(s, "R1-fault");

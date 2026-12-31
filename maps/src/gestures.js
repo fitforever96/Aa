@@ -12,7 +12,8 @@
 
  /** ed: what the editor does with it. wake asks for the next frame, and apply is called in it. */
  root.Gestures=function(view,camera,ed){
-  const down=new Map();let g=null,fresh=false,over=null,wheel=null;
+  // owed: the camera has moved since the last picture, by fingers that were gone before the next one.
+  const down=new Map();let g=null,fresh=false,over=null,wheel=null,owed=false;
   const spot=e=>{const r=view.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top,type:e.pointerType||'mouse'}};
   const start=(id,p,more)=>({id,type:p.type,from:{...p},last:{...p},moved:false,track:[],...more});
 
@@ -41,7 +42,7 @@
 
   /** Everything since the last frame, once. Tells whether the picture has changed. */
   function apply(){
-   let moved=false;
+   let moved=owed;owed=false;
    if(wheel){const w=wheel;wheel=null;if(w.x||w.y)camera.move(w.x,w.y);if(w.by!==1)camera.zoom(w.by,w.at.x,w.at.y);moved=true}
    if(squeeze){const s=squeeze;squeeze=null;camera.pinch(s.at,s.at,s.by,s.turn);moved=true}
    if(over){ed.hover(over);over=null}
@@ -77,7 +78,7 @@
 
   function end(e,lost){
    const p=down.get(e.pointerId);if(!p)return;
-   if(!lost){Object.assign(p,spot(e));fresh=true;apply()}
+   if(!lost){Object.assign(p,spot(e));fresh=true;owed=apply()}
    down.delete(e.pointerId);const was=g;
    if(was?.pinch){
     // The finger that stays longer starts again, and only after a clear movement.

@@ -44,7 +44,8 @@ async function fingers(page, engine) {
       await send([a]);
       await send([a, b]);
       for (let i = 1; i <= steps; i++) await send([way(a, c, i / steps), way(b, d, i / steps)]);
-      await send([d]);
+      // One finger leaves, the other stays where it is, as on a hand.
+      await send([c]);
       await send([]);
     },
   };
@@ -103,10 +104,10 @@ export default async function run(t, { profile, engine }) {
     /** Until the picture stands still: a slow computer needs longer to glide to the whole plan. */
     const rest = async () => {
       await sleep(150);
-      for (let last = await e.canvas.screenshot(), n = 0; n < 30; n++) {
+      for (let last = await e.drawn(), n = 0; n < 30; n++) {
         await sleep(150);
-        const now = await e.canvas.screenshot();
-        if (now.equals(last)) return;
+        const now = await e.drawn();
+        if (now === last) return;
         last = now;
       }
     };
@@ -155,10 +156,10 @@ export default async function run(t, { profile, engine }) {
       await t.ok(on("moving the plan with a finger on a device leaves the device alone"), (await places()) === before, await places());
       await press(e.act("fit"));
       await rest();
-      const still = () => page.evaluate(() => `${Math.round(visualViewport.scale * 100)} ${Math.round(scrollX)} ${Math.round(scrollY)}`), window = await still(), small = await e.canvas.screenshot();
+      const still = () => page.evaluate(() => `${Math.round(visualViewport.scale * 100)} ${Math.round(scrollX)} ${Math.round(scrollY)}`), window = await still(), small = await e.drawn();
       await hand.pinch([await seen(p.x, p.y), await seen(38, 20)], [await seen(p.x - 6, p.y - 3), await seen(46, 24)]);
-      await sleep(300);
-      await t.ok(on("a pinch zooms the map, not the page"), (await still()) === window && !small.equals(await e.canvas.screenshot()), `${window} before, ${await still()} after`);
+      const other = await until(async () => (await e.drawn()) !== small, (x) => x);
+      await t.ok(on("a pinch zooms the map, not the page"), (await still()) === window && other, `${window} before, ${await still()} after`);
       await t.ok(on("a pinch that starts on a device moves nothing"), (await places()) === before, await places());
       await press(e.act("fit"));
       await rest();
@@ -211,16 +212,16 @@ export default async function run(t, { profile, engine }) {
       await t.ok(on("two fingers on a trackpad move the plan"), d.pins.length === 5 && same(d.pins.at(-1).x, 26 + 12 * k, 0.8) && same(d.pins.at(-1).y, 22 + 40 * k, 0.8), JSON.stringify([d.pins.at(-1), k]));
       await press(e.act("undo"));
       await fresh();
-      const wide = await e.canvas.screenshot();
+      const wide = await e.drawn();
       await page.mouse.move(...here);
       await page.keyboard.down("Control");
       for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -30);
       await page.keyboard.up("Control");
       await sleep(300);
-      const close = await e.canvas.screenshot();
+      const close = await e.drawn();
       await page.mouse.click(...here);
       d = await e.drawing();
-      await t.ok(on("a trackpad pinch zooms at the pointer, and the page stays as it is"), !wide.equals(close) && d.pins.length === 5 && same(d.pins.at(-1).x, 26, 0.6) && same(d.pins.at(-1).y, 22, 0.6) && (await page.evaluate(() => devicePixelRatio)) === (SIZES[size].deviceScaleFactor ?? 1), JSON.stringify(d.pins.at(-1)));
+      await t.ok(on("a trackpad pinch zooms at the pointer, and the page stays as it is"), wide !== close && d.pins.length === 5 && same(d.pins.at(-1).x, 26, 0.6) && same(d.pins.at(-1).y, 22, 0.6) && (await page.evaluate(() => devicePixelRatio)) === (SIZES[size].deviceScaleFactor ?? 1), JSON.stringify(d.pins.at(-1)));
       await press(e.act("undo"));
       await press(e.act("fit"));
     }
@@ -300,11 +301,11 @@ export default async function run(t, { profile, engine }) {
     await sleep(1200);
     await e.act("3d").click();
     await sleep(60);
-    const early = await e.canvas.screenshot();
+    const early = await e.drawn();
     await sleep(1200);
-    const late = await e.canvas.screenshot();
-    if (calm) await t.ok("With less motion the new view is there at once", early.equals(late));
-    else await t.ok("Without that wish it glides there", !early.equals(late));
+    const late = await e.drawn();
+    if (calm) await t.ok("With less motion the new view is there at once", early === late);
+    else await t.ok("Without that wish it glides there", early !== late);
     await s.ctx.close();
   }
 }

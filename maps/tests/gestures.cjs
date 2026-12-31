@@ -43,3 +43,11 @@ test('two fingers: a pinch that is not quite straight doesn’t turn the site, a
  // The finger that stays longer moves nothing by itself.
  m.send('pointerup',{pointerId:1,clientX:390,clientY:200});m.send('pointermove',{pointerId:2,clientX:612,clientY:303});assert.deepEqual(m.frame(),[]);m.send('pointerup',{pointerId:2,clientX:612,clientY:303});assert.equal(m.calls.filter(c=>c[0]==='tap').length,0);assert.equal(m.g.held,false);
 });
+test('what happens between two frames is drawn with the next one, even when the fingers are gone by then',()=>{
+ const drawn=m=>{m.calls.length=0;return m.g.apply()};
+ const m=make('iPhone');m.send('pointerdown',{pointerId:1,clientX:400});m.send('pointerdown',{pointerId:2,clientX:600});m.send('pointermove',{pointerId:1,clientX:350});m.send('pointermove',{pointerId:2,clientX:650});
+ m.send('pointerup',{pointerId:2,clientX:650});m.send('pointerup',{pointerId:1,clientX:350});
+ assert.equal(m.calls.filter(c=>c[0]==='pinch').length,1,'the whole pinch, once');assert.equal(drawn(m),true,'so there is something new to show');assert.deepEqual(m.calls,[],'which isn’t used a second time');assert.equal(drawn(m),false);
+ const n=make('iPhone');n.send('pointerdown',{});n.send('pointermove',{clientX:640});n.rest();n.send('pointerup',{clientX:640});assert.equal(n.calls.filter(c=>c[0]==='turn').length,1);assert.equal(drawn(n),true,'a turn as well');assert.equal(drawn(n),false);
+ const o=make('iPhone');o.send('pointerdown',{});o.send('pointerup',{});assert.equal(drawn(o),false,'a tap moves nothing');
+});
