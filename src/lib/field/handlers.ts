@@ -101,18 +101,19 @@ interface Scan {
 
 const STATES = "AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming|PR Puerto Rico"
   .split("|")
-  .map((s) => ({ code: s.slice(0, 2), names: [s.slice(0, 2).toLowerCase(), s.slice(3).toLowerCase()] }));
+  .flatMap((s) => [s.slice(0, 2), s.slice(3)].map((name) => ({ code: s.slice(0, 2), name: name.toLowerCase() })))
+  // West Virginia ends like Virginia, so the longer name is tried first.
+  .sort((a, b) => b.name.length - a.name.length);
 
 /** "Detroit, MI" is a city and its state, "Wayne County, Michigan" is searched as the whole state. Null when no state is named. */
 export function areaOf(territory: string): { state: string; city?: string } | null {
   const said = territory.toLowerCase().replace(/[.,]/g, " ").replace(/\b\d{5}\b/g, " ").replace(/\s+/g, " ").trim();
-  for (const { code, names } of STATES)
-    for (const name of names) {
-      if (said === name) return { state: code };
-      if (!said.endsWith(` ${name}`)) continue;
-      const before = said.slice(0, -name.length - 1);
-      return /\b(?:county|counties|metro|statewide|area|region|southeast|greater)\b/.test(before) ? { state: code } : { state: code, city: before.replace(/(^|[\s-])\w/g, (c) => c.toUpperCase()) };
-    }
+  for (const { code, name } of STATES) {
+    if (said === name) return { state: code };
+    if (!said.endsWith(` ${name}`)) continue;
+    const before = said.slice(0, -name.length - 1);
+    return /\b(?:county|counties|metro|statewide|area|region|southeast|greater)\b/.test(before) ? { state: code } : { state: code, city: before.replace(/(^|[\s-])\w/g, (c) => c.toUpperCase()) };
+  }
   return null;
 }
 
