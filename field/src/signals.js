@@ -19,13 +19,16 @@ function topic(r){
  if(r.code==='F814')return 'waste';
  if(r.code==='F812')return 'cleaning';
  const t=String(r.title||'');
+ if(/screens? missing/i.test(t))return 'envelope';
  if(/drain|moisture|leak|plumbing/i.test(t))return 'moisture';
  if(/refuse|waste|garbage|dumpster/i.test(t))return 'waste';
  if(/clutter|storage|unused/i.test(t))return 'storage';
  if(/exterior|door|opening|roof/i.test(t))return 'envelope';
  return 'cleaning';
 }
-const roles={hospital:'Environmental services director',nursing:'Administrator or environmental services lead',lodging:'Director of engineering or executive housekeeper',food:'General manager or food safety lead'};
+const roles={hospital:'Environmental services director',nursing:'Administrator or environmental services lead',assisted:'Administrator or maintenance lead',lodging:'Director of engineering or executive housekeeper',housing:'Property manager or maintenance supervisor',tickets:'Facilities manager or building representative',food:'General manager or food safety lead'};
+const kindNames={food:'Detroit food service',nursing:'Nursing facility',assisted:'Assisted living',hospital:'Hospital',lodging:'Hotel',housing:'Apartment community',tickets:'Commercial building'};
+const isTicket=r=>/^City ticket\b/.test(r.title||'')||r.dismissed===true||r.paid===true;
 const isDay=d=>/^\d{4}-\d\d-\d\d$/.test(d||'');
 const plain=s=>String(s||'').normalize('NFKD').toUpperCase().replace(/[^\p{L}\d]+/gu,' ').trim();
 const correctedOn=r=>[r.correctedDate,r.correctionDate].find(isDay)||'';
@@ -35,6 +38,10 @@ const say=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',
 function disposition(r){
  const s=String(r.status||''),said=String(r.disposition||'').toLowerCase(),on=correctedOn(r);
  const is=(word,re)=>said===word||re.test(s);
+ if(r.dismissed===true||/^Dismissed\b/i.test(s))return {key:'withdrawn',label:'Dismissed'};
+ if(r.paid===true||/^Paid in full\b/i.test(s))return {key:'paid',label:'Fine paid in full'};
+ if(/^No decision yet\b/i.test(s))return {key:'planned',label:'No decision yet'};
+ if(isTicket(r))return {key:'open',label:s.split('. ')[0].replace(/\.$/,'')||'Decision not stated'};
  if(is('withdrawn',/\b(?:withdrawn|rescinded|vacated|dismissed)\b/i))return {key:'withdrawn',label:'Withdrawn'};
  if(is('superseded',/\b(?:superseded|replaced by|amended by)\b/i))return {key:'superseded',label:'Replaced by a later version'};
  if(r.disputed===true||is('disputed',/\b(?:disput\w*|appeal(?:ed)?|IDR|IIDR)\b/i))return {key:'disputed',label:'Dispute pending'+(on?', correction date '+say(on):'')};
@@ -79,18 +86,18 @@ function profile(f){
   if(!groups.has(k))groups.set(k,new Map());
   const days=groups.get(k);
   // Two rows on one day are one date. It counts as corrected only when every row of that day is.
-  days.set(date,(days.get(date)??true)&&state.key==='corrected');
+  days.set(date,(days.get(date)??true)&&['corrected','paid'].includes(state.key));
   dates.add(date);
   if(k==='pest')pestDates.add(date);
   if(cleanTopics.includes(k))sanDates.add(date);
  }
  const ordered=[...groups].map(([key,ds])=>({key,count:ds.size,last:[...ds.keys()].sort().pop(),dates:[...ds].map(([date,corrected])=>({date,corrected})).sort((a,b)=>a.date.localeCompare(b.date)),label:profiles[key][0],question:profiles[key][1],step:profiles[key][2]})).sort((a,b)=>b.count-a.count||b.last.localeCompare(a.last));
  const kind=f.kind||'food',role=roles[kind]||'Facilities manager';
- const defaults={lodging:'How do housekeeping and engineering coordinate room inspections while minimizing disruption to guests?',hospital:'How do environmental services, facilities and food service coordinate preventive inspections across this campus?',nursing:'Who coordinates environmental services, dining and facilities reviews at this location?',food:'Who reviews receiving, food storage and closing checks with the team?'};
+ const defaults={lodging:'How do housekeeping and engineering coordinate room inspections while minimizing disruption to guests?',hospital:'How do environmental services, facilities and food service coordinate preventive inspections across this campus?',nursing:'Who coordinates environmental services, dining and facilities reviews at this location?',assisted:'Who follows up on housekeeping, kitchen and maintenance checks at this home?',housing:'How do maintenance and the office track pest and trash requests until the unit is checked again?',tickets:'Who looks after the waste area and the outside of this building between pickups?',food:'Who reviews receiving, food storage and closing checks with the team?'};
  const has=Object.fromEntries(Object.keys(profiles).filter(k=>k!=='pest').map(k=>[k,groups.has(k)]));
  const corrected=found.filter(x=>x.state.key==='corrected').length;
  return {kind,role,topics:ordered,dates:dates.size,sanitation:sanDates.size,prevention:ordered.some(t=>['storage','moisture','envelope'].includes(t.key)),pest:pestDates.size,actions,repeat:ordered.some(x=>x.count>1),repeatSanitation:ordered.some(t=>t.count>1&&cleanTopics.includes(t.key)),question:ordered[0]?.question||defaults[kind]||defaults.food,
-  ...has,findings:found,latest:found[0]?.date||'',corrected,allCorrected:found.length>0&&corrected===found.length,disputed:found.some(x=>x.state.key==='disputed')};
+  ...has,findings:found,latest:found[0]?.date||'',corrected,allCorrected:found.length>0&&corrected===found.length,settled:found.length>0&&found.every(x=>['corrected','paid'].includes(x.state.key)),disputed:found.some(x=>x.state.key==='disputed')};
 }
 /** The latest report with a finding and everything the records say happened after it. */
 function latest(f){
@@ -105,6 +112,7 @@ const upper=s=>s.charAt(0).toUpperCase()+s.slice(1);
 /** The word a sentence uses for a topic, as narrow as the codes allow: a plumbing code names no leak, F812 names food. */
 function wordFor(key,rows){
  const titles=rows.filter(x=>x.key===key).map(x=>String(x.record.title||''));
+ if(titles.length&&titles.every(t=>/^City ticket · /.test(t))){const own=[...new Set(titles.map(t=>t.slice(14)))];return own[0].charAt(0).toLowerCase()+own[0].slice(1)}
  if(key==='moisture'&&titles.length&&titles.every(t=>/plumbing/i.test(t)))return 'plumbing';
  if(key==='moisture'&&titles.length&&titles.every(t=>/drain/i.test(t)))return 'drainage';
  if(key==='cleaning'&&titles.length&&titles.every(t=>/^F812\b|food handling/i.test(t)))return 'food sanitation';
@@ -113,16 +121,37 @@ function wordFor(key,rows){
 /** One short sentence for the rep. It says what the record says, and never what the place is like today. */
 function why(f){
  const p=profile(f),top=p.topics[0];
- if(!top){
-  const m=measures(f)[0];
-  if(m)return upper(m[1].split(' · ')[0].toLowerCase())+': '+m[0].toLocaleString('en-US')+'. No report is loaded for this site yet.';
-  return (f.records||[]).length?'Inspected, with no cleaning, entry or pest code in these records.':'No report is loaded for this site yet.';
+ if(!top)return plainly(f);
+ const last=p.findings.filter(x=>x.date===top.last&&(top.count<2||x.key===top.key)).map(x=>x.state.key),state=k=>last.every(x=>x===k),ticket=p.findings.every(x=>isTicket(x.record));
+ const after=state('corrected')?', and since corrected.':state('paid')?'. The fine is paid.':last.includes('disputed')?', and the finding is disputed.':last.includes('planned')?ticket?', without a decision yet.':', with a correction plan filed.':'.';
+ if(ticket){
+  if(top.count>1)return 'The city wrote tickets on '+top.count+' dates for '+wordFor(top.key,p.findings)+', last on '+say(top.last)+after;
+  return 'The city wrote a ticket on '+say(top.last)+' for '+listed(p.topics.filter(t=>t.last===top.last).map(t=>wordFor(t.key,p.findings)))+after;
  }
- const last=p.findings.filter(x=>x.date===top.last&&(top.count<2||x.key===top.key)).map(x=>x.state.key),state=k=>last.every(x=>x===k);
- const after=state('corrected')?', and since corrected.':last.includes('disputed')?', and the finding is disputed.':last.includes('planned')?', with a correction plan filed.':'.';
  if(top.count>1)return upper(wordFor(top.key,p.findings))+' was cited on '+top.count+' separate report dates, last on '+say(top.last)+after;
  const all=p.topics.filter(t=>t.last===top.last).map(t=>wordFor(t.key,p.findings));
  return upper(listed(all))+(all.length>1||['envelope','environment'].includes(top.key)?' were':' was')+' cited on '+say(top.last)+after;
+}
+/** The same in a few words, for a row whose date stands beside it. */
+function brief(f){
+ const p=profile(f),top=p.topics[0];
+ if(!top)return Number.isFinite(f.score)?'Federal score '+f.score+' of 100'+(f.score<60?', below passing':', passed'):f.kind==='housing'?'No federal score on record':f.ruleViolation===true?'Rule violation within the last year':f.kind==='assisted'?'No rule violation within the last year':plainly(f);
+ const rows=p.findings.filter(x=>x.date===top.last&&(top.count<2||x.key===top.key)),all=k=>rows.every(x=>x.state.key===k),ticket=p.findings.every(x=>isTicket(x.record));
+ const after=all('corrected')?', since corrected':all('paid')?', fine paid':rows.some(x=>x.state.key==='disputed')?', dispute pending':rows.some(x=>x.state.key==='planned')?ticket?', no decision yet':', correction plan filed':ticket?'':all('open')?', no correction on record':'';
+ if(top.count>1)return upper(wordFor(top.key,p.findings))+(ticket?' ticketed on ':' cited on ')+top.count+' dates'+after;
+ const what=listed(p.topics.filter(t=>t.last===top.last).map(t=>wordFor(t.key,p.findings)));
+ return ticket?'City ticket for '+what+after:upper(what)+' cited'+after;
+}
+/** A place without a dated finding: what else is on record, or that nothing is loaded. */
+function plainly(f){
+ if(Number.isFinite(f.score))return 'The last federal inspection gave '+f.score+' of 100 points'+(isDay(f.scoreDate)?' on '+say(f.scoreDate):'')+'. '+(f.score<60?'60 is needed to pass.':'60 or more passes.');
+ if(f.kind==='housing')return 'No federal inspection score is on record for this community.';
+ if(f.ruleViolation===true)return 'The state noted a rule violation within the last year. Its list doesn\u2019t say which rule.';
+ if(f.kind==='assisted')return 'No rule violation is noted within the last year. The license '+(isDay(f.licenseTo)?'runs until '+say(f.licenseTo)+'.':'has no end date on this list.');
+ if((f.records||[]).some(r=>r.dismissed))return 'Every city ticket on this list was dismissed.';
+ if((f.records||[]).length)return 'Inspected, with no cleaning, entry or pest code in these records.';
+ const m=measures(f)[0];
+ return (m?upper(m[1].split(' · ')[0].toLowerCase())+': '+m[0].toLocaleString('en-US')+'. ':'')+'No report is loaded for this site yet.';
 }
 const stages=['proposed','imposed','appealed','reduced','final'];
 /**
@@ -142,28 +171,29 @@ function fines(f){
 function measures(f){
  const at=s=>s?.date&&isDay(s.date)?s.date:'';
  return [[f.certifiedBeds,'Certified beds',f.source,'Beds certified for Medicare or Medicaid. Not rooms, and not the number of residents.',at(f.source)],
-  [f.licensedBeds,'Licensed beds',f.licensedSource||f.source,'Beds the state licence allows. They can be more than the beds in use.',at(f.licensedSource||f.source)],
+  [f.licensedCapacity,'Licensed capacity',f.source,'People the state license allows here. Not beds in use, and not the residents of today.',at(f.source)],
   [f.hospitalBeds,'Reported beds · FY end '+(f.bedPeriodEnd||''),f.bedSource,'Hospital beds on the yearly cost report, counted at the end of that fiscal year.',f.bedPeriodEnd||at(f.bedSource)],
   [f.operatorBeds,'Operator-reported beds',f.operatorSource,'Beds the operator states on its own page.',at(f.operatorSource)],
   [f.rooms,'Guest rooms',f.source,'Rooms the hotel states for this property. Not beds.',at(f.source)],
-  [f.units,'Units',f.unitSource||f.source,'Apartments or homes at this address.',at(f.unitSource||f.source)],
+  [f.units,'Apartments',f.unitSource||f.source,'Homes in this community. Not buildings, and not residents.',at(f.unitSource||f.source)],
+  [f.floorArea,'Floor area, sq ft',f.source,'From the assessor\u2019s records, all floors. Never the area to be serviced.',at(f.source)],
   [f.occupancy,'Avg. residents / day',f.source,'An average head count. It is not capacity.',at(f.source)]].filter(([n,,s])=>Number.isFinite(n)&&n>=0&&s?.url);
 }
 function facts(f){
  const p=profile(f);
- return [p.kind==='food'?'Detroit food service':p.kind==='nursing'?'Nursing facility':p.kind==='lodging'?'Hotel':'Hospital', ...measures(f).map(([n,k])=>k+' '+n)].join(' · ');
+ return [kindNames[p.kind]||'Facility', ...measures(f).map(([n,k])=>k+' '+n)].join(' · ');
 }
 function strategy(f){
  const p=profile(f);
  return [{title:'Verify the site and scope',detail:'Confirm the current operator, occupancy and service areas with the '+p.role.toLowerCase()+'. Ask what has changed since the published records.'},
  ...p.topics.slice(0,4).map(t=>({title:t.label,detail:t.step})),
- {title:'Confirm access and handoffs',detail:['nursing','hospital'].includes(p.kind)?'Coordinate with environmental services. Ask about visitor procedures, restricted areas, food service and linen routes. Exclude patient and resident information.':p.kind==='lodging'?'Agree on room access with housekeeping. Review linen movement, laundry, waste and guest-service escalation with the manager.':'Review receiving, cleaning verification and waste collection schedules with the site lead.'},
+ {title:'Confirm access and handoffs',detail:['nursing','hospital','assisted'].includes(p.kind)?'Coordinate with environmental services. Ask about visitor procedures, restricted areas, food service and linen routes. Exclude patient and resident information.':p.kind==='lodging'?'Agree on room access with housekeeping. Review linen movement, laundry, waste and guest-service escalation with the manager.':p.kind==='housing'?'Agree on unit access with the office. Review trash rooms, chutes, laundry, vacant units and how requests are closed.':p.kind==='tickets'?'Confirm who runs the building and who pays for pest and waste service. Review the waste area, loading doors and the outside walls.':'Review receiving, cleaning verification and waste collection schedules with the site lead.'},
  {title:'Review corrective work',detail:'Ask for the latest inspection or maintenance log. Separate resolved issues, open questions and your own observations before preparing a scope.'}];
 }
 function site(f){
  const p=profile(f),sources=[f.source,...measures(f).map(x=>x[2]),...f.records.map(x=>x.source)].filter(Boolean);
  const id='public-'+(f.ccn||f.id);
- return {id,address:f.address,name:f.name,lat:f.lat,lon:f.lon,fields:{operations:{status:'documented',text:facts(f),sources:[f.source,...measures(f).map(x=>x[2])]}},sources,contacts:f.phone?[{kind:'phone',scope:'site',value:f.phone,label:'Published main number',sources:[f.source]}]:[],suggestedRoles:[p.role],strategy:strategy(f),fieldRecord:f};
+ return {id,address:f.address,name:f.name,lat:f.lat,lon:f.lon,fields:{operations:{status:'documented',text:facts(f),sources:[f.source,...measures(f).map(x=>x[2])]}},sources,contacts:[...(f.phone?[{kind:'phone',scope:'site',value:f.phone,label:'Published main number',sources:[f.source]}]:[]),...(f.manager?.phone&&f.manager.phone!==f.phone?[{kind:'phone',scope:'organization',value:f.manager.phone,label:f.manager.name+', main number',sources:[f.source]}]:[])],suggestedRoles:[p.role],strategy:strategy(f),fieldRecord:f};
 }
 function officialDeadline(r,now=Date.now()){
  if(!r?.open||r.status!=='Open'||!/(?:Z|[+-]\d\d:?\d\d)$/i.test(String(r.deadline)))return null;
@@ -177,5 +207,5 @@ function calendar(r,now=Date.now()){
  const fold=line=>{let out='',bytes=0;const enc=new TextEncoder();for(const c of line){const len=enc.encode(c).length;if(bytes+len>73){out+='\r\n ';bytes=1}out+=c;bytes+=len}return out};
  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Proposal Studio//Federal notice review//EN','BEGIN:VEVENT','UID:'+safe(r.id)+'@field.proposalstudio','DTSTAMP:'+dt(now),'DTSTART:'+dt(time),'SUMMARY:Posted response deadline · '+safe(r.number||r.title),'DESCRIPTION:Verify current amendments and closing time on SAM.gov. '+safe(r.url),'URL:'+safe(r.url),'END:VEVENT','END:VCALENDAR',''].map(fold).join('\r\n');
 }
-return {profile,measures,facts,strategy,site,topic,officialDeadline,calendar,disposition,findings,latest,why,fines,stages,wordFor,isDay,say}
+return {profile,measures,facts,strategy,site,topic,officialDeadline,calendar,disposition,findings,latest,why,brief,fines,stages,wordFor,kindNames,isDay,say}
 })();
