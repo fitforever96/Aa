@@ -57,7 +57,7 @@ nav{border-left:1px solid #33383e;margin-left:15px;padding-left:14px;gap:1px}nav
 @media(hover:hover) and (min-width:1201px){.write:after{content:'E';font:12px var(--mono);padding:1px 5px;border:1px solid #586e83;border-radius:4px;color:#b5cdde}}
 
 /* Map */
-main{display:flex;flex:1;min-height:0}#work{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+main{display:flex;flex:1;min-height:0}#work{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;position:relative;--strip:71px}
 #details{min-height:88px;padding:12px 25px;background:#0e1116;border-bottom:1px solid #202630}#details>div:first-child{min-width:0}
 #site{display:flex;max-width:100%;font-size:clamp(20px,2vw,28px);letter-spacing:-1.2px;font-weight:700;background:none;border:0;padding:0;justify-content:start;min-height:30px}#site span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#site svg{color:var(--mut);width:15px}
 #meta{font-size:14px;color:var(--mut);gap:9px;padding-top:3px}#meta>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -70,10 +70,10 @@ main{display:flex;flex:1;min-height:0}#work{flex:1;min-width:0;display:flex;flex
 .rail i{height:1px;background:#333c48;margin:3px 5px}.rail button{padding:0;width:36px;min-height:37px;border:0;background:none;color:#d8e3f2}.keysButton{font-size:16px}
 #status{position:absolute;bottom:14px;left:20px;right:14px;font:12px/1.45 var(--mono);color:#b2c0ce;text-shadow:0 1px 6px #000;pointer-events:none;display:flex;gap:14px;justify-content:space-between}
 #heads{position:absolute;top:40px;left:20px;right:20px;text-align:center;pointer-events:none}#heads span{background:#121a22ea;box-shadow:0 2px 20px #0005;border:1px solid #445462;padding:6px 13px;color:#e8eff7;font-size:13px;display:inline-block;border-radius:9px}
-#shelf{position:absolute;bottom:42px;left:4%;max-width:92%;z-index:2;display:flex;gap:7px;align-items:center;overflow:auto;background:#10151ef5;border-radius:13px;box-shadow:0 10px 34px #0006;padding:7px;border:1px solid #344051}
+#shelf{position:absolute;bottom:calc(var(--strip) + 42px);left:4%;max-width:92%;z-index:2;display:flex;gap:7px;align-items:center;overflow:auto;background:#10151ef5;border-radius:13px;box-shadow:0 10px 34px #0006;padding:7px;border:1px solid #344051}
 #shelf:empty{display:none}#shelf input,#shelf select{width:160px;font-size:14px;min-height:38px;padding:5px 9px;margin:0;flex:none}#shelf input[type=number]{width:74px}#shelf button{min-height:38px;flex:none}#shelf select{padding-right:28px}
 #shelf label{display:flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap}
-#toolstrip{flex:none;height:71px;justify-content:center;gap:4px;padding:5px 8px;background:#0f1217;border-top:1px solid #242a32}
+#toolstrip{flex:none;height:var(--strip);justify-content:center;gap:4px;padding:5px 8px;background:#0f1217;border-top:1px solid #242a32}
 #toolstrip button{border:1px solid transparent;background:none;color:#c1ccd9;padding:0 clamp(7px,1vw,16px);min-height:44px}#toolstrip button.on{background:#232935;color:#fff;border-color:#37414e}#toolstrip button.on svg{color:var(--lit)}
 
 /* Panel */
@@ -128,10 +128,10 @@ kbd{font:12px/1 var(--mono);padding:3px 5px;border:1px solid #485365;border-bott
  main{display:grid;grid-template-columns:100%;grid-template-rows:minmax(0,1fr) minmax(150px,37%)}main.focus{grid-template-rows:minmax(0,1fr) 50px}main.expanded{grid-template-rows:minmax(130px,30%) minmax(0,1fr)}#work{min-height:0}
  #details{min-height:62px;padding:7px 13px;background:#0d1015}#site{font-size:19px;letter-spacing:-.65px;min-height:26px}#meta{font-size:12px;gap:7px;padding-top:1px}
  aside{border:0;border-top:1px solid var(--line);min-height:0;width:100%}#paneltabs{height:50px;padding:0 6px 0 9px}#paneltabs [data-a=fold]{display:inline-flex;flex:none;width:48px}#panel{padding:14px 14px 22px}main.focus #panel{display:none}
- #toolstrip{gap:2px;height:60px;padding:4px 5px;justify-content:space-around}#toolstrip button{flex:1;min-height:50px;padding:2px 4px}
+ #work{--strip:60px}#toolstrip{gap:2px;padding:4px 5px;justify-content:space-around}#toolstrip button{flex:1;min-height:50px;padding:2px 4px}
  #legend{left:11px;top:9px;gap:3px 10px;font-size:12px;max-width:calc(100% - 20px)}#heads{top:34px;left:6px;right:6px}#status{left:12px;bottom:10px;right:238px;align-items:flex-end}#status span+span{display:none}
  .rail{top:auto;transform:none;bottom:6px;right:7px;display:flex;padding:0;gap:0}.rail i,.keysLine,.keysButton{display:none}
- #shelf{bottom:58px;left:8px;max-width:calc(100% - 16px)}#shelf input:not([type=number]){width:140px}
+ #shelf{bottom:calc(var(--strip) + 58px);left:8px;max-width:calc(100% - 16px)}#shelf input:not([type=number]){width:140px}
  #presenter canvas{top:24%;height:65%;width:100%}#presenter:before{background:linear-gradient(#080b0f 19%,transparent 40%,transparent 76%,#080b0f 94%)}
  #sceneCopy{margin:2vh 6% auto;width:88%}#sceneCopy h1{font-size:clamp(24px,6vw,42px);margin:9px 0}#sceneCopy p{font-size:15px}#sceneCopy hr{display:none}.showbar{padding:12px 4%}
  .mhead,.mbody{padding:13px 16px}.mhead h2{font-size:21px}.mbody{gap:14px}.keys{grid-template-columns:1fr}
@@ -147,9 +147,11 @@ kbd{font:12px/1 var(--mono);padding:3px 5px;border:1px solid #485365;border-bott
 @media(max-height:540px){
  header{height:50px;padding:0 10px;gap:7px}.brand>span{font-size:25px}.brand b,#saveState,nav button span,.play span{display:none}nav{margin:0;padding:0;border:0}header button{padding:0 12px}.play{padding:0;min-width:44px}.write:after{display:none}
  #details{min-height:50px;padding:2px 12px}#site{font-size:16px;letter-spacing:-.4px}#meta{display:none}
- #toolstrip{height:50px;padding:2px 6px;gap:2px}#toolstrip button{flex-direction:row;gap:6px;min-height:44px;padding:0 9px;font-size:12px}
+ #work{--strip:50px}#toolstrip{padding:2px 6px;gap:2px}#toolstrip button{flex-direction:row;gap:6px;min-height:44px;padding:0 9px;font-size:12px}
  #legend{top:7px;left:12px;font-size:12px}#heads{top:7px}#status{bottom:8px;left:12px;right:236px}#status span+span{display:none}
- .rail{top:auto;transform:none;bottom:5px;right:6px;display:flex;padding:0;gap:0}.rail i,.keysLine,.keysButton{display:none}#shelf{bottom:55px;left:8px;max-width:calc(100% - 16px)}
+ .rail{top:auto;transform:none;bottom:5px;right:6px;display:flex;padding:0;gap:0}.rail i,.keysLine,.keysButton{display:none}
+ /* While a tool is in use its bar takes the place of the name, so the whole map is free to draw on. */
+ #shelf{top:0;bottom:auto;left:8px;right:176px;height:50px;padding:2px 0;max-width:none;background:#0e1116;border:0;border-radius:0;box-shadow:none}#shelf input:not([type=number]){width:132px}#work:has(#shelf:not(:empty)) #details>div:first-child{visibility:hidden}
  aside{width:clamp(270px,33vw,320px)}#paneltabs{height:48px;padding:0 6px}#paneltabs [data-a=fold]{display:inline-flex;flex:none;width:44px}#panel{padding:12px}
  main.focus aside{width:50px}main.focus .tablist,main.focus #panel{display:none}main.focus #paneltabs{border:0;padding:0 3px}
  .mhead{padding:6px 14px}.mhead h2{font-size:19px}.mbody{padding:13px 15px;gap:12px}.picks{max-height:46vh}.keys{grid-template-columns:1fr 1fr}

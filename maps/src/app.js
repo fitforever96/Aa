@@ -117,7 +117,7 @@ function openMap(obj,{pid='',mid='',save=true,ref=null,plan=false}={}){
  const next=normalize(obj);
  m=next;active=pid;editing=mid;rev++;reference=ref;group='';tool='select';tab='items';selection=null;undo=[];redo=[];draftText='';revisionTarget=null;revisionDraft='';
  first=hover=cursor=relocating=null;chain=[];dirty=false;main.className='';
- camera.open(plan,m.angle,m.pitch);if(modal.open)hide(view);if(save)sync();refresh();reveal=reduce.matches?0:-1;draw();
+ measure();camera.open(plan,m.angle,m.pitch);if(modal.open)hide(view);if(save)sync();refresh();reveal=reduce.matches?0:-1;draw();
 }
 function newDrawing(obj,ref=null,plan=false){
  if(inside&&editing)throw Error('Close this map first, then add another one from the proposal.');
@@ -323,9 +323,12 @@ function overlay(q,cam){
  }
  q.restore();
 }
+/** Keys can be faster than the first picture, so the stage is also measured when a map opens. Until it has a size, nothing may depend on it. */
+function measure(){const r=view.getBoundingClientRect();if(r.width>0&&r.height>0){stageW=r.width;stageH=r.height}return stageW>0&&stageH>0}
+/** So many pixels on the screen, in feet on the site. */
+const feet=px=>stageW>0&&stageH>0?px/lens().sc:0;
 new ResizeObserver(()=>{
- const r=view.getBoundingClientRect();if(!r.width||!r.height)return;
- stageW=r.width;stageH=r.height;const g=el('ground'),k=Math.min(devicePixelRatio||1,2);g.width=Math.round(stageW*k);g.height=Math.round(stageH*k);MapScene.backdrop(g);
+ if(!measure())return;const g=el('ground'),k=Math.min(devicePixelRatio||1,2);g.width=Math.round(stageW*k);g.height=Math.round(stageH*k);MapScene.backdrop(g);
  // In the same moment, or the old picture would show stretched for one frame.
  cancelAnimationFrame(raf);raf=0;stale=true;frame(performance.now());
 }).observe(view);
@@ -333,13 +336,14 @@ document.fonts?.ready.then(draw);
 
 /* ───── Hands on the map ───── */
 function pointAt(p,lock=false){
- const a=lens().floor(p.x,p.y);if(!lock&&(a.x<-.25||a.y<-.25||a.x>m.width+.25||a.y>m.depth+.25))return null;
+ const a=lens().floor(p.x,p.y);if(!Number.isFinite(a.x)||!Number.isFinite(a.y))return null;
+ if(!lock&&(a.x<-.25||a.y<-.25||a.x>m.width+.25||a.y>m.depth+.25))return null;
  return {x:round(limit(a.x,0,m.width)),y:round(limit(a.y,0,m.depth))}
 }
 /** A corner almost straight across or below from the last or the first one is meant to be exactly so. */
 function straight(p){
  if(tool!=='wall'||!first||!p)return p;
- const near=9/lens().sc;p={...p};
+ const near=feet(9);p={...p};
  for(const a of [first,chain[0]]){if(!a)continue;if(Math.abs(p.x-a.x)<near)p.x=a.x;if(Math.abs(p.y-a.y)<near)p.y=a.y}
  return p;
 }
@@ -382,7 +386,7 @@ const gestures=Gestures(view,camera,{
   m={...m,verified:false,[found.list]:m[found.list].map((x,i)=>i===found.i?item:x)};selection=found;return true
  },
  carry(p){
-  const {item,from,grip}=carried,at=pointAt(p,true);
+  const {item,from,grip}=carried,at=pointAt(p,true);if(!at)return;
   item.x=round(limit(from.x+at.x-grip.x,0,m.width));item.y=round(limit(from.y+at.y-grip.y,0,m.depth));
   if(selection.list==='objects')try{fit(item,m)}catch{}
   hints();
@@ -430,7 +434,7 @@ function place(p){
  if(!first){first=p;if(tool==='wall')chain=[p];toolbar();draw();say('Starts at '+fmt(p.x)+', '+fmt(p.y)+' feet');return}
  if(tool==='row')return addRow(first,p,count);
  if(tool==='wall'){
-  if(chain.length>2&&Math.hypot(p.x-chain[0].x,p.y-chain[0].y)<12/lens().sc)return finishWall();
+  if(chain.length>2&&Math.hypot(p.x-chain[0].x,p.y-chain[0].y)<Math.max(feet(12),.01))return finishWall();
   edge(first,p);first=p;chain.push(p);hover=null;sync();refresh();say('Corner '+chain.length+' at '+fmt(p.x)+', '+fmt(p.y)+' feet');return
  }
  if(tool==='object'){
@@ -445,9 +449,10 @@ function finishWall(){if(chain.length<3)throw Error('Set at least three corners 
 
 /* ───── Without a pointer ─────
    Arrow keys move a cross over the site, and Return does there what a tap would do. */
-const middleOfStage=()=>{const p=lens().floor(stageW/2,stageH/2);return {x:Math.round(limit(p.x,0,m.width)),y:Math.round(limit(p.y,0,m.depth))}};
+const middleOfStage=()=>{const p=lens().floor(stageW/2,stageH/2),at=(v,most)=>Math.round(limit(Number.isFinite(v)?v:most/2,0,most));return {x:at(p.x,m.width),y:at(p.y,m.depth)}};
 /** Moves the picture when something would be hidden behind the edge of the stage. */
 function intoView(p){
+ if(!(stageW>0&&stageH>0))return;
  const [x,y]=lens().point(p.x,p.y),pad=54,dx=x<pad?pad-x:x>stageW-pad?stageW-pad-x:0,dy=y<pad?pad-y:y>stageH-pad?stageH-pad-y:0;
  if(dx||dy)camera.nudge(0,0,dx/stageW,dy/stageH);
 }

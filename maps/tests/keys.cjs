@@ -32,6 +32,21 @@ suite('drawing without a pointer',async({page:open})=>{
  await key('d');assert.equal(await f.locator('[name=destination]:checked').inputValue(),'birch');await key('ArrowDown',2);assert.match(await f.locator('[data-a=attach]').innerText(),/^Attach to Harbor Clinic$/);await key('Control+Enter');await page.waitForFunction(()=>app.closed===1);
  const saved=await page.evaluate(()=>app.saved[0]);assert.equal(saved.proposalId,'harbor');assert.equal(saved.map.pins.length,5);assert.equal(saved.map.objects.length,7);assert.equal(saved.map.width,60);await page.close();
 
+ // Keys that are faster than the first layout: the frame has no size yet, and everything still lands on the site.
+ page=await open({viewport:{width:1200,height:800}});await page.goto(site.url);await page.waitForFunction(()=>window.up);
+ await page.evaluate(()=>{app.proposals=[{id:'birch',title:'Birch Street Diner',updated:1,revision:1,maps:[]}];mount('birch');document.querySelector('iframe').style.display='none'});
+ const early=()=>page.frames().find(x=>x.url().includes('ps=1'));for(let i=0;i<60&&!(early()&&await early().evaluate(()=>!!document.getElementById('brief')).catch(()=>false));i++)await page.waitForTimeout(50);
+ await early().evaluate(()=>{
+  const act=a=>document.querySelector('[data-a="'+a+'"]').click(),key=(key,n=1,o={})=>{for(let i=0;i<n;i++)document.getElementById('view').dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...o}))};
+  if(innerWidth)throw Error('the frame has a size');act('blank');act('makeBlank');
+  key('w');key('ArrowLeft',20);key('ArrowUp',10);key('Enter');key('ArrowRight',30);key('Enter');key('ArrowDown',12);key('Enter');key('ArrowLeft',30);key('Enter');key('c');
+  key('s');key('Enter');key('ArrowRight',4);key('ArrowDown',3);key('Enter');key('Escape');key('a');key('ArrowLeft',5);key('Enter');key('r');key('ArrowUp',5);key('Enter');key('ArrowRight',9);key('Enter');key('Escape');
+  key('PageDown');key('ArrowDown',10);key('+');key('f');
+ });
+ await page.waitForTimeout(350);await page.evaluate(()=>{document.querySelector('iframe').style.display='block'});const first=await page.evaluate(()=>JSON.parse(localStorage.getItem('ops-map-draft:birch:new')).map);
+ assert.deepEqual(first.objects.map(o=>[o.kind,Math.round(o.x),Math.round(o.y),Math.round(o.w)]),[['wall',25,10,30],['wall',40,16,12],['wall',25,22,30],['wall',10,16,12],['room',32,22,4]]);assert.equal(first.pins.length,5);assert.deepEqual([first.pins[0].x,first.pins[0].y],[25,21]);
+ assert.ok([...first.objects,...first.pins].every(o=>Number.isFinite(o.x)&&Number.isFinite(o.y)));await page.close();
+
  page=await open({viewport:{width:1440,height:900}});e=await inApp(site,page,{mapId:'dining',proposals:[{id:'birch',title:'Birch Street Diner',updated:1,revision:1,maps:[diner()]}]});f=e.f;await f.locator('[data-a=pickPin]').first().waitFor();
  // From the front to the back with the Tab key: every area once, every stop visible.
  await e.inside().evaluate(()=>document.getElementById('exit').focus());const stops=[await e.focus()];for(let i=0;i<40;i++){await page.keyboard.press('Tab');const at=await e.inside().evaluate(()=>{const a=document.activeElement;if(!a||a===document.body||!document.hasFocus())return null;const r=a.getBoundingClientRect(),s=getComputedStyle(a);return {name:a.id||a.dataset.a+(a.dataset.v===undefined?'':':'+a.dataset.v),seen:r.width>0&&r.height>0,ring:s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2||!!a.closest('.agent')}});if(!at)break;assert.ok(at.seen,at.name+' is hidden');assert.ok(at.ring,at.name+' shows no focus');stops.push(at.name)}
