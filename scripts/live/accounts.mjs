@@ -499,6 +499,36 @@ const steps = {
     return out;
   },
 
+  /** The notes say nothing about how often. A guess is named as one before the PDF goes out. */
+  async unsaid(s, name, memo, turn, h) {
+    const { page } = s, out = await DESK.start(s, name, memo, turn, h);
+    if (!memo.job) return out;
+    const about = memo.job.chat.flatMap((t) => t.assumptions ?? []).join(" ");
+    out.push(h.pass("assumed", "The chat says which schedule it assumed", /No schedule was given\. I used .+ service\./.test(about), about || "nothing was said"));
+    await h.go(s, `proposal?id=${memo.job.id}&step=7`);
+    const t = await ready(page);
+    out.push(h.pass("pointed_out", "The review points it out right under its status, with the way to change it", /^Ready to send/.test(t) && /Service frequency isn’t given You didn’t say how often\. The proposal says [\w -]+\. Tell the chat, or change it under Services\. Open Services/.test(t), t));
+    await h.shot(s, `${name}-review`, false);
+    return out;
+  },
+  /** Told once, the note is gone and the document says it. */
+  async told(s, name, memo, turn, h) {
+    const { page } = s, out = [];
+    await h.go(s, `compose?id=${memo.job.id}`);
+    const n = await page.locator("[data-turn]").count().catch(() => 0);
+    await page.getByLabel("Message the proposal engine").fill(turn.tell);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const got = await h.reply(page, memo.job.chat.filter((x) => x.role === "assistant").length);
+    out.push(h.pass("reply", "The request was answered", !got.fault, got.fault || `${n} turns before`));
+    if (got.fault) return out;
+    memo.job = got.job;
+    out.push(h.pass("monthly", "The proposal has the schedule that was given", memo.job.programs.every((x) => x.frequency.kind === "monthly"), memo.job.programs.map((x) => x.frequency.kind).join(", ")));
+    await h.go(s, `proposal?id=${memo.job.id}&step=7`);
+    const t = await ready(page);
+    out.push(h.pass("gone", "The review has nothing more to say about it", /^Ready to send/.test(t) && !/frequency isn’t given/.test(t), t));
+    return out;
+  },
+
   /** The smaller scope is agreed. The AI updates the wording, and the new document has to say the new coverage. */
   async applied(s, name, memo, turn, h) {
     const { page } = s, out = [];

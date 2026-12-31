@@ -25,7 +25,7 @@ const GOOD = [["sk", "ant", "api03", "simulated"].join("-"), ["sk", "proj", "sim
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
-const customer = (text: string) => ["Meridian Fold", "Northline", "Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
+const customer = (text: string) => ["Meridian Fold", "Northline", "Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow", "Brightwater"].find((c) => text.includes(c)) ?? "";
 
 const factsE = facts({
   details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
@@ -95,6 +95,20 @@ const wordsT = words([
   { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior service", bullets: ["Open, read and reset each interior trap."] }, { program: "p1", title: "Exterior service", bullets: ["Open each exterior station, record activity and replace bait where needed."] }] },
 ], { hero: { eyebrow: "CARTON PRODUCTION", subtitle: "Interior and Exterior Rodent Service", tagline: "Seal | Inspect | Record" } });
 
+/** The notes name no schedule, so its quote stays empty. Both real AIs assume monthly here, and "once a month" then changes nothing. */
+const factsU = facts({
+  details: [detail("customer", "Brightwater Demo Storage"), detail("city", "Akron"), detail("state", "Ohio"), detail("property_type", "Self storage site", "a self storage site")],
+  facility: "warehouse",
+  programs: [program({ name: "Exterior Rodent Monitoring", services: ["rodent", "exterior_baiting"], frequency: "monthly", quote: "" })],
+  devices: [stations({ status: "existing", quantity: 36, perVisit: 36, quote: "36 existing exterior stations", perVisitQuote: "all of them are inspected at every service" })],
+  prices: [price("per_visit", 310, "$310 per service"), price("first_service", 0, "No initial charge")],
+  title: "Exterior Rodent Monitoring",
+});
+const wordsU = words([
+  paragraph("The 36 exterior stations around the storage units are opened and read at every service, so a change along one side of the site shows."),
+  { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Open each station, record activity and replace bait where needed."] }] },
+], { hero: { eyebrow: "SELF STORAGE", subtitle: "Exterior Rodent Monitoring", tagline: "Inspect | Record | Compare" } });
+
 const factsF = facts({
   details: [detail("customer", "Birch Hollow Distribution"), detail("city", "Flint"), detail("state", "MI"), detail("property_type", "Bakery distribution center", "a bakery distribution center")],
   facility: "warehouse",
@@ -126,6 +140,7 @@ function factsFor(text: string): FactsT {
   if (/CURRENT PROPOSAL: none/.test(text)) {
     if (who === "Meridian Fold") return factsS;
     if (who === "Northline") return factsT;
+    if (who === "Brightwater") return factsU;
     if (who === "Alder Creek") return factsR;
     if (who === "Lakeside") return factsB;
     if (who === "Cedar Falls") return { ...factsC, programs: factsC.programs.map((p) => ({ ...p, quote: p.id === "p2" ? "Drain treatment monthly" : p.quote })), prices: [price("per_visit", 325, "at $325 per visit"), price("per_month", 310, "at $310 per month", { program: "p1" }), price("per_month", 525, "at $525 per month", { program: "p2" }), price("equipment_once", 4850, "Equipment is $4,850, billed once and separately", { label: "Equipment" }), price("extra_once", 0, "No other initial charge")], terms: [term("agreement_months", "11 month agreement", { value: 11 })] };
@@ -143,6 +158,7 @@ function factsFor(text: string): FactsT {
   const idOf = (kind: string) => new RegExp(`"id": "([^"]+)",\\s*"program": "p0",\\s*"kind": "${kind}"`).exec(text)?.[1] ?? "";
   const amount = /change the price to \$([\d,.]+) per visit/i.exec(now);
   if (amount) return nothing("Changed the price.", { prices: [price("per_visit", Number(amount[1].replace(/,/g, "")), `$${amount[1]} per visit`, { id: idOf("per_visit") })] });
+  if (/^service is once a month/i.test(now.trim())) return nothing("It is monthly service, as you say.");
   if (/two pages/i.test(now)) return nothing("Made it two pages.", { length: "two_page", wording: "all" });
   if (/customer (?:just )?(?:wrote|replied|asked)/i.test(now)) return nothing("They want every station checked at every visit for the same price. Nothing was changed.");
   if (/^correction/i.test(now.trim())) return nothing("Nothing had to change: it was already one job at $12,000.");
@@ -195,6 +211,7 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     const who = customer(text);
     if (who === "Meridian Fold") return wire(wordsS(/\b20 of\b|\b20 (?:stations|exterior)/.test(text) ? 20 : 40));
     if (who === "Northline") return wire(wordsT);
+    if (who === "Brightwater") return wire(wordsU);
     if (who === "Alder Creek") return wire(wordsR);
     if (who === "Lakeside") return wire(wordsB);
     if (who === "Cedar Falls") return wire(wordsC);

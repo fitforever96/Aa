@@ -282,6 +282,21 @@ describe("a frequency nobody gave", () => {
     expect(note(byHand)).toBeUndefined();
     expect(note(job())).toBeUndefined();
   });
+  it("is given once the rep confirms it in the chat, also when nothing changes by that", () => {
+    // Both real AIs assumed monthly. "Service is once a month" then changed nothing, and the note stayed.
+    const tell = (words: string, f = nothing("It is already twice a month.")) => {
+      const p = applyFacts(f, guess(), deps, said(words, NO_FREQUENCY)).proposal;
+      p.chat = guess().chat;
+      return p;
+    };
+    const p = tell("Service is twice a month.");
+    expect(p.programs[0].frequency.kind).toBe("twice_monthly");
+    expect(termsOf(p).filter((x) => x.kind === "cadence")).toMatchObject([{ source: "Service is twice a month.", state: "confirmed" }]);
+    expect(note(p)).toBeUndefined();
+    expect(note(tell("Service is twice a month.", nothing("Noted.", { programs: [program({ id: "p0", name: "Exterior Rodent Monitoring Program", services: ["rodent"], frequency: "twice_monthly", quote: "twice a month" })] })))).toBeUndefined();
+    // Another remark is no confirmation.
+    expect(note(tell("Make the opening shorter."))).toBeDefined();
+  });
   it("on phones and tablets nothing is added", () => {
     pretendDesktop(false);
     expect(runQC(guess()).some((c) => c.id === "op_freq_given")).toBe(false);
