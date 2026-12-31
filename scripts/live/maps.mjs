@@ -72,6 +72,11 @@ const rows = (all) => {
 };
 /** The office, whatever it is called exactly. */
 const office = (m) => m.objects.filter((o) => /office/i.test(o.label) && !["door", "wall", "window"].includes(o.kind)).sort((a, b) => b.w * b.d - a.w * a.d)[0];
+/** The building on a site: what its walls, rooms and doors reach, or the block it is drawn as. */
+const building = (m) => {
+  const all = of(m, "wall", "door", "window", "room", "building").map(box);
+  return { left: Math.min(...all.map((b) => b.left)), top: Math.min(...all.map((b) => b.top)), right: Math.max(...all.map((b) => b.right)), bottom: Math.max(...all.map((b) => b.bottom)) };
+};
 const middle = (all, k) => all.reduce((sum, o) => sum + o[k], 0) / all.length;
 const list = (m) => m.pins.map((p, i) => `${i + 1} ${p.type} at ${p.x}, ${p.y} (${p.where})`).join("; ");
 /** Every shape with its place and size. The order they are drawn in says nothing. */
@@ -257,6 +262,35 @@ export const MAPS = {
     out.push(h.pass("careful", "It says that a picture is no measurement", /photo/i.test(m.assumptions[0] ?? ""), m.assumptions.join(" / ")));
     out.push(...apart(s, from, turn, h, turn.brief));
     await h.shot(s, `${name}-card`, false);
+    return out;
+  },
+
+  /** Devices that stand outside. The plan needs ground around the building then, and the building keeps its real size. */
+  async around(s, name, memo, turn, h) {
+    const { page } = s, out = [], from = s.calls.length, before = (await mapsIn(h, page, memo)).length;
+    await h.go(s, `proposal?id=${memo.job.id}&step=3`);
+    await card(page).getByRole("button", { name: "Add another map" }).click();
+    await opened(page);
+    await part(page, "#brief").fill(turn.brief);
+    const wrong = await ask(page, "draftAI", null, h.WAIT);
+    if (wrong) return [h.pass("drawn", `${h.ai} drew the building`, false, wrong)];
+    await sleep(1200);
+    await h.shot(s, `${name}-3d`, false);
+    await act(page, "plan");
+    await sleep(700);
+    await h.shot(s, `${name}-plan`, false);
+    const held = await attach(page);
+    await Promise.allSettled(s.pending);
+    const all = await mapsIn(h, page, memo), m = all.at(-1);
+    out.push(h.pass("drawn", `${h.ai} drew the building, and it is one more map of the proposal`, !held && all.length === before + 1, held || all.map((x) => x.area).join(", ")));
+    if (all.length !== before + 1) return out;
+    const b = building(m), near = 0.6;
+    out.push(h.pass("size", "The building is 120 by 80 feet, as the rep said", Math.abs(b.right - b.left - 120) <= 1 && Math.abs(b.bottom - b.top - 80) <= 1, `${(b.right - b.left).toFixed(1)} × ${(b.bottom - b.top).toFixed(1)} on a plan of ${m.width} × ${m.depth}`));
+    const sides = [m.pins.filter((p) => p.y < b.top + near), m.pins.filter((p) => p.x > b.right - near), m.pins.filter((p) => p.y > b.bottom - near), m.pins.filter((p) => p.x < b.left + near)];
+    out.push(h.pass("points", "Twelve bait stations, each of them outside the walls", m.pins.length === 12 && m.pins.every((p) => /bait station/i.test(p.type)) && new Set(sides.flat()).size === 12, list(m)));
+    out.push(h.pass("around", "They stand on all four sides, well apart from each other", sides.every((x) => x.length > 0) && m.pins.every((p, i) => m.pins.every((q, k) => k <= i || Math.hypot(p.x - q.x, p.y - q.y) >= 10)), sides.map((x) => x.length).join(", ")));
+    out.push(h.pass("inside", "Every shape lies inside the plan", !outside(m).length, outside(m).map((x) => `${x.kind} ${x.label} at ${x.x}, ${x.y}`).join("; ")));
+    out.push(...apart(s, from, turn, h, turn.brief));
     return out;
   },
 
