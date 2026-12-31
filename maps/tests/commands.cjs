@@ -28,6 +28,9 @@ test('a whole row moves, is named and goes with one line',()=>{
  assert.deepEqual(run(m,'move devices 1, 2 and 4 to the right 1 ft').pins.map((p,i)=>Math.round((p.x-m.pins[i].x)*1000)/1000),[1,1,0,1,0,0]);
  assert.deepEqual(run(m,'remove devices 2 to 4').pins.map(p=>p.id),[0,4,5].map(i=>m.pins[i].id));
  assert.deepEqual(run(m,'label devices 1 and 6 Beside a door').pins.map(p=>p.where),['Beside a door','','','','','Beside a door']);
+ const mixed=run(m,'add bait station at 8,20; add bait station at 12,20; add rack at 30,20 size 6x4; add rack at 40,20 size 6x4');
+ assert.deepEqual(run(mixed,'move all bait stations down 2 ft').pins.map(p=>p.y),[2,2,2,2,2,2,22,22]);assert.deepEqual(run(mixed,'move all devices to the right 1.5 ft').pins.map((p,i)=>p.x-mixed.pins[i].x),Array(8).fill(1.5));
+ assert.deepEqual(run(mixed,'move all racks 3 ft left').objects.map(o=>o.x),[27,37]);assert.equal(run(mixed,'remove all the monitors').pins.length,2);assert.equal(run(mixed,'remove all shapes').objects.length,0);assert.throws(()=>run(mixed,'move all fly lights up 1 ft'),/nothing called fly lights/);
  // One device and a place, as before.
  assert.deepEqual((({x,y})=>[x,y])(run(m,'move device 1 to 7,8').pins[0]),[7,8]);assert.deepEqual((({x,y})=>[x,y])(run(m,'move 1 to 7, 8').pins[0]),[7,8]);
  for(const bad of ['move devices 1 to 5 to 10,10','move devices 5 to 1 down 2 ft','move devices 1 to 9 down 2 ft','move devices 1 to 6 up 5 ft'])assert.throws(()=>run(m,bad),Error,bad);

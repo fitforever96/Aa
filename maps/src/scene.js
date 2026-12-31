@@ -180,7 +180,17 @@ function parts(o,h,tall,right,front,simple,plan){
  case 'sink':top(2.9,T);plane(0,0,2.9*h,.72*W,.73*Dp,B);tube(0,0,2.9*h,r*.1,.02,D);break;
  default:ht=k==='fridge'?6*h:3.3*h;top(ht/h,k==='crate'?R:B);if(!simple)stripe(ht,3,false);box(0,0,ht,.81*W,.82*Dp,.2*h,T);
  }
- return out;
+ return describe(out,k,!(['bar','building','tree','plant','round'].includes(k)||(k==='rack'||k==='shelf')&&!simple&&!plan));
+}
+/** How a list of parts is built and how high it reaches. even: such shapes hide each other only where a top meets a side, so all
+    their sides may come first and all their tops after them. */
+function describe(list,kind,even){
+ let high=0,built=kind;
+ for(const e of list){
+  built+=e.t+(e.c||'')+(e.l||'');
+  if(e.p)for(let i=2;i<e.p.length;i+=3){if(e.p[i]>high)high=e.p[i]}else high=Math.max(high,e.z+(e.h||e.r));
+ }
+ return Object.assign(list,{built,high,even});
 }
 /** Below how many screen pixels per piece the inside of a shape is left out. */
 const pieces={rack:o=>o.w/lim(Math.round(o.w/4),2,28),shelf:o=>o.w/lim(Math.round(o.w/4),2,28),chair:o=>o.w*.4,round:o=>o.w*.3,table:o=>o.w*.3,desk:o=>o.w*.3,bar:o=>o.w*.12,plant:o=>o.w*.5,tree:o=>o.w*.5,building:o=>o.w/lim(Math.round(o.w/12),2,26),crate:o=>o.w*.4};
@@ -196,13 +206,20 @@ function model(o,h,tall,right,front,simple,plan){
 /* ───── Lights and numbers, painted once and stamped from then on. Only for the screen; print draws every one. ───── */
 const canvasOf=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const lights=new Map();
-function light(color){
- let c=lights.get(color);
+function light(color,size=96){
+ const key=color+size;let c=lights.get(key);
  if(!c){
-  c=canvasOf(96,96);const q=c.getContext('2d'),g=q.createRadialGradient(48,48,0,48,48,48);
-  g.addColorStop(0,color);g.addColorStop(1,color+'00');q.fillStyle=g;q.fillRect(0,0,96,96);lights.set(color,c);
+  if(lights.size>80)lights.clear();
+  c=canvasOf(size,size);const q=c.getContext('2d'),g=q.createRadialGradient(size/2,size/2,0,size/2,size/2,size/2);
+  g.addColorStop(0,color);g.addColorStop(1,color+'00');q.fillStyle=g;q.fillRect(0,0,size,size);lights.set(key,c);
  }
  return c;
+}
+/** A soft light of this colour, strongest (f) in the middle. */
+function glow(q,live,X,Y,r,color,f){
+ if(!(r>0))return;
+ if(live){q.globalAlpha=f;q.drawImage(light(color),X-r,Y-r,r*2,r*2);return}
+ const g=q.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,color+Math.round(f*255).toString(16).padStart(2,'0'));g.addColorStop(1,color+'00');q.fillStyle=g;q.fillRect(X-r,Y-r,r*2,r*2);
 }
 /** The disc of a point with its number. */
 function disc(q,x,y,r,color,label,px,small=1){
@@ -232,33 +249,59 @@ function ground(q,W,H,px,cx=W/2,cy=H/2){
 }
 const lineScale=(W,H)=>lim(Math.min(W,H)/540,.7,6);
 
-/** v.live: for the screen, on a clear canvas over the ground. v.unit: canvas pixels per CSS pixel. v.lod: pixels a detail needs to be drawn. */
+/** Gives back the camera, where every point was drawn, and load: how much of the site was painted, 0 when its picture was only moved.
+    v.live: for the screen, on a clear canvas over the ground. v.unit: canvas pixels per CSS pixel. v.lod: pixels a detail needs to be drawn.
+    v.keep: an object of the caller that remembers the picture of the site for the next frame. v.shine: how much of their light many
+    points give, from 0 to 1. */
 function draw(canvas,m,v={}){
- const W=canvas.width,H=canvas.height,q=canvas.getContext('2d',{alpha:!!v.live}),live=!!v.live;
- const cam=lens(m,W,H,v),{w,d,point,c,s,a,b,sc,cx,cy,plan,Z,tall}=cam;
- const px=lineScale(W,H),unit=v.unit||px;
+ const W=canvas.width,H=canvas.height,live=!!v.live,q=canvas.getContext('2d',{alpha:live});
+ const cam=lens(m,W,H,v),px=lineScale(W,H),stage={W,H,px,unit:v.unit||px,live};
+ q.setTransform(1,0,0,1,0,0);q.globalAlpha=1;q.lineJoin='round';q.lineCap='round';
+ if(live)q.clearRect(0,0,W,H);else ground(q,W,H,px,cam.cx,cam.cy);
+ const old=live&&v.keep?kept(v.keep,m,v,cam,stage):null;
+ if(old)q.drawImage(old.canvas,old.x,old.y,old.canvas.width*old.k,old.canvas.height*old.k);else site(q,m,v,cam,stage);
+ return {...cam,load:old?old.load:1,marks:v.geometryOnly?[]:pins(q,m,v,cam,stage)};
+}
+
+/** A camera that moves or zooms shows the same site again, only elsewhere or larger. Then the site is painted once, with some room
+    around it, and from then on its picture is moved. While the camera turns, every picture is a new one and nothing is kept.
+    v.stretch: how far a picture may be stretched before it is painted anew. */
+function kept(keep,m,v,cam,{W,H,px,unit}){
+ const {c,s,a,sc,cx,cy}=cam,view=[c,s,a].join(),key=[view,v.object,v.reference?v.alpha:'',v.lod,px,unit,W,H,m.width,m.depth].join();
+ const turning=v.moving&&keep.view!==view;
+ if(turning||keep.key!==key||keep.objects!==m.objects||keep.reference!==v.reference)keep.at=null;
+ Object.assign(keep,{view,key,objects:m.objects,reference:v.reference});
+ if(turning)return null;
+ const lies=load=>{const p=keep.at,k=sc/p.sc;return {canvas:keep.canvas,k,x:cx-p.cx*k,y:cy-p.cy*k,load}};
+ if(keep.at){
+  const l=lies(0),p=keep.at,right=l.x+keep.canvas.width*l.k,bottom=l.y+keep.canvas.height*l.k;
+  // Whatever of the site is on the stage has to be on the picture too.
+  if(Math.abs(l.k-1)<=(v.stretch||0)+1e-9&&(l.x<=0||p.left>=0)&&(l.y<=0||p.top>=0)&&(right>=W||p.right<=keep.canvas.width)&&(bottom>=H||p.bottom<=keep.canvas.height))return l;
+ }
+ const box=(x,y)=>{const e=[[0,0],[cam.w,0],[cam.w,cam.d],[0,cam.d]].map(([u,n])=>cam.point(u,n)),X=e.map(p=>p[0]),Y=e.map(p=>p[1]),up=cam.tall*1.4*sc*cam.b+30*px,out=30*px+4*sc;
+  return {left:Math.min(...X)-out+x,right:Math.max(...X)+out+x,top:Math.min(...Y)-up+y,bottom:Math.max(...Y)+out+14*px+y}};
+ const b=box(0,0),room=v.moving?.2:0,mx=b.left<0||b.right>W?Math.round(W*room):0,my=b.top<0||b.bottom>H?Math.round(H*room):0,w=W+2*mx,h=H+2*my;
+ keep.canvas??=canvasOf(w,h);if(keep.canvas.width!==w||keep.canvas.height!==h){keep.canvas.width=w;keep.canvas.height=h}
+ const q=keep.canvas.getContext('2d');q.clearRect(0,0,w,h);q.lineJoin='round';q.lineCap='round';
+ const there=lens(m,W,H,{...v,panX:(v.panX||0)+mx,panY:(v.panY||0)+my});site(q,m,v,there,{W:w,H:h,px,unit,live:true});
+ keep.at={sc,cx:there.cx,cy:there.cy,...box(mx,my)};
+ return lies(w*h/(W*H));
+}
+
+/** The floor and everything that stands on it. */
+function site(q,m,v,cam,{W,H,px,unit,live}){
+ const {w,d,point,c,s,a,b,sc,cx,cy,plan,Z,tall}=cam;
  // How much of what stands up is left on the way to the plan, and how much of the plan is there already.
  const lift=plan?0:Math.min(1,b/.35),flat=plan?1:1-ramp(b,0,.17);
- const line=(p,r,color=ink,l=.7)=>{q.beginPath();q.moveTo(p[0],p[1]);q.lineTo(r[0],r[1]);q.strokeStyle=color;q.lineWidth=l*px;q.stroke()};
  function poly(P,fill,stroke,l=.7){
    q.beginPath();q.moveTo(P[0][0],P[0][1]);for(let j=1;j<P.length;j++)q.lineTo(P[j][0],P[j][1]);q.closePath();
    if(fill){q.fillStyle=fill;q.fill()} if(stroke){q.lineWidth=l*px;q.strokeStyle=stroke;q.stroke()}
  }
- /** A soft light of this colour, strongest (f) in the middle. */
- function glow(X,Y,r,color,f){
-   if(!(r>0))return;
-   if(live){q.globalAlpha=f*shown;q.drawImage(light(color),X-r,Y-r,r*2,r*2);q.globalAlpha=shown;return}
-   const g=q.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,color+Math.round(f*255).toString(16).padStart(2,'0'));g.addColorStop(1,color+'00');q.fillStyle=g;q.fillRect(X-r,Y-r,r*2,r*2);
- }
- let shown=1;const alpha=n=>{shown=n;q.globalAlpha=n};
- q.setTransform(1,0,0,1,0,0);q.globalAlpha=1;q.lineJoin='round';q.lineCap='round';
- if(live)q.clearRect(0,0,W,H);else ground(q,W,H,px,cx,cy);
- const p4=(x,y,l,h,z=0)=>[point(x,y,z),point(l,y,z),point(l,h,z),point(x,h,z)];
- const floorQuad=p4(0,0,w,d);
+ const floorQuad=[point(0,0),point(w,0),point(w,d),point(0,d)];
  if(live){
    // A blurred shadow for every frame would be the slowest part of the picture. Wide, faint outlines look the same.
    q.beginPath();floorQuad.forEach(([X,Y],i)=>i?q.lineTo(X,Y+14*px):q.moveTo(X,Y+14*px));q.closePath();q.strokeStyle='#000000';
-   for(const [l,f] of [[56,.035],[44,.035],[34,.065],[24,.09],[16,.125],[8,.14]]){q.globalAlpha=f;q.lineWidth=l*px;q.stroke()}
+   for(const [l,f] of [[54,.04],[40,.06],[28,.09],[16,.14],[7,.15]]){q.globalAlpha=f;q.lineWidth=l*px;q.stroke()}
    q.globalAlpha=1;q.fillStyle='#00000059';q.fill();
  }else{q.shadowColor='#000000e6';q.shadowOffsetY=14*px;q.shadowBlur=25*px;poly(floorQuad,'#080e15');q.shadowColor='transparent';q.shadowBlur=0;q.shadowOffsetY=0}
  if(lift){
@@ -275,53 +318,63 @@ function draw(canvas,m,v={}){
  if(v.reference&&plan){q.save();q.globalAlpha=v.alpha??.56;q.drawImage(v.reference,...point(0,0),w*sc,d*sc);q.restore()}
 
  // What a shape needs to get from its own coordinates to the screen: two directions on the floor and one upwards.
- const placed=m.objects.map((o,id)=>{
+ const visible=[],zz=sc*b;
+ m.objects.forEach((o,id)=>{
+   const X=o.x-w/2,Y=o.y-d/2,ox=cx+(X*c-Y*s)*sc,oy=cy+(X*s+Y*c)*a*sc,far=(Math.hypot(o.w,o.d)*.5+14)*sc;
+   if(ox<-far||ox>W+far||oy<-far||oy>H+far)return;
    const A=(o.angle||0)*rad,cc=Math.cos(A),ss=Math.sin(A),u=c*cc-s*ss,vv=s*cc+c*ss;
-   return {o,id,u,vv,cc,ss,ox:cx+((o.x-w/2)*c-(o.y-d/2)*s)*sc,oy:cy+((o.x-w/2)*s+(o.y-d/2)*c)*a*sc,dist:(o.x-w/2)*s+(o.y-d/2)*c};
- }).sort((A,B)=>A.dist-B.dist);
- const floorKind=o=>o.kind==='room'||o.kind==='parking',seen=({o,ox,oy})=>{const e=Math.hypot(o.w,o.d)*sc*.5+14*sc;return ox>-e&&ox<W+e&&oy>-e&&oy<H+e};
- const visible=placed.filter(seen);
+   visible.push({o,id,u,vv,cc,ss,ox,oy,xx:sc*u,xy:-sc*vv,yx:sc*a*vv,yy:sc*a*u,dist:X*s+Y*c});
+ });
+ visible.sort((A,B)=>A.dist-B.dist);
+ const floorKind=o=>o.kind==='room'||o.kind==='parking';
  // Contact shadows, all of one softness in one go.
  const standing=visible.filter(({o})=>!floorKind(o)&&!['wall','window','door'].includes(o.kind));
  for(let k=3;k>=0;k--){
    q.beginPath();
-   for(const {o,u,vv,ox,oy} of standing){
-     const f=(1+k)*Math.min(o.w,o.d,1.6)*.095,X=o.w/2+f,Y=o.d/2+f,ax=X*u*sc,ay=X*vv*sc*a,bx=-Y*vv*sc,by=Y*u*sc*a;
-     q.moveTo(ox-ax-bx,oy-ay-by);q.lineTo(ox+ax-bx,oy+ay-by);q.lineTo(ox+ax+bx,oy+ay+by);q.lineTo(ox-ax+bx,oy-ay+by);q.closePath();
+   for(const {o,ox,oy,xx,xy,yx,yy} of standing){
+     const f=(1+k)*Math.min(o.w,o.d,1.6)*.095,X=o.w/2+f,Y=o.d/2+f,ax=X*xx,ay=X*yx,bx=Y*xy,by=Y*yy;
+     q.moveTo(ox-ax-bx,oy-ay-by);q.lineTo(ox+ax-bx,oy+ay-by);q.lineTo(ox+ax+bx,oy+ay+by);q.lineTo(ox-ax+bx,oy-ay+by);
    }
    q.fillStyle=k?'#02070b30':'#00050a87';q.fill();
  }
 
  // On the screen a face this small shows no light running over it. Print shows everything.
- const zz=sc*b,lod=(v.lod||0)*unit,sheen=live?36*unit:0,round=live?9*unit:0;
- function paint(list,{u,vv,ox,oy}){
-   const xx=sc*u,xy=-sc*vv,yx=sc*a*vv,yy=sc*a*u;
-   for(let i=0;i<list.length;i++){
-     const e=list[i],p=e.p;
-     if(e.t===TUBE){tube(e,ox+e.x*xx+e.y*xy,oy+e.x*yx+e.y*yy-e.z*zz);continue}
-     if(e.t===GLOW){glow(ox,oy-e.z*zz,e.r*sc,e.c,e.f);continue}
-     if(e.t===TOP&&(Math.abs(p[3]-p[0])+Math.abs(p[7]-p[4]))*sc>sheen){
-       // Large enough to show how the light runs over it.
-       for(let j=0;j<p.length;j+=12){
-         const z=oy-p[j+2]*zz,x0=ox+p[j]*xx+p[j+1]*xy,y0=z+p[j]*yx+p[j+1]*yy,x2=ox+p[j+6]*xx+p[j+7]*xy,y2=z+p[j+6]*yx+p[j+7]*yy;
-         const g=q.createLinearGradient(x0,y0,x2,y2);g.addColorStop(0,e.a);g.addColorStop(1,e.b);q.fillStyle=g;
-         q.beginPath();q.moveTo(x0,y0);q.lineTo(ox+p[j+3]*xx+p[j+4]*xy,z+p[j+3]*yx+p[j+4]*yy);q.lineTo(x2,y2);q.lineTo(ox+p[j+9]*xx+p[j+10]*xy,z+p[j+9]*yx+p[j+10]*yy);q.closePath();q.fill();
-       }
-       continue;
-     }
-     const n=e.t===EDGE?e.n:4;
-     q.beginPath();
-     for(let j=0;j<p.length;j+=3){
-       const X=ox+p[j]*xx+p[j+1]*xy,Y=oy+p[j]*yx+p[j+1]*yy-p[j+2]*zz,at=(j/3)%n;
-       if(!at)q.moveTo(X,Y);else q.lineTo(X,Y);
-       if(at===n-1&&n>2)q.closePath();
-     }
-     if(e.t===EDGE){q.strokeStyle=e.c;q.lineWidth=e.wide?Math.max(e.l*px,sc*e.wide):e.l*px;q.stroke()}
-     else{q.fillStyle=e.c;q.fill()}
+ const lod=(v.lod||0)*unit,sheen=live?36*unit:0,round=live?9*unit:0;
+ let shown=1;const alpha=n=>{shown=n;q.globalAlpha=n};
+ /** Adds quads or lines to the path. An outline ends with a line back to its first corner: closing it properly makes the browser
+     measure the whole path so far, every time. */
+ function trace(p,n,{ox,oy,xx,xy,yx,yy},outline){
+   for(let j=0;j<p.length;){
+     const X=ox+p[j]*xx+p[j+1]*xy,Y=oy+p[j]*yx+p[j+1]*yy-p[j+2]*zz;q.moveTo(X,Y);j+=3;
+     for(let i=1;i<n;i++,j+=3)q.lineTo(ox+p[j]*xx+p[j+1]*xy,oy+p[j]*yx+p[j+1]*yy-p[j+2]*zz);
+     if(outline)q.lineTo(X,Y);
    }
  }
- function tube(e,X,Y){
-   const rx=e.r*sc,ry=rx*a,dy=zz*e.h,y=Y-dy;
+ /** How the light runs over a large face. */
+ function sheenOn(p,j,e,{ox,oy,xx,xy,yx,yy}){
+   const z=oy-p[j+2]*zz,X=i=>ox+p[j+i]*xx+p[j+i+1]*xy,Y=i=>z+p[j+i]*yx+p[j+i+1]*yy,g=q.createLinearGradient(X(0),Y(0),X(6),Y(6));
+   g.addColorStop(0,e.a);g.addColorStop(1,e.b);q.fillStyle=g;q.beginPath();q.moveTo(X(0),Y(0));for(const i of [3,6,9])q.lineTo(X(i),Y(i));q.fill();
+ }
+ /** Paints equal shapes together, part by part: all.at is where each one stands, all.list what it is made of. */
+ function paint(list,...at){paintAll(at.map(()=>list),at)}
+ function paintAll(lists,at){
+   for(let i=0;i<lists[0].length;i++){
+     const e=lists[0][i],t=e.t;
+     if(t===TUBE){for(let k=0;k<at.length;k++)tube(lists[k][i],at[k]);continue}
+     if(t===GLOW){for(const g of at)glow(q,live,g.ox,g.oy-e.z*zz,e.r*sc,e.c,e.f*shown);q.globalAlpha=shown;continue}
+     let open=false;
+     for(let k=0;k<at.length;k++){
+       const p=lists[k][i].p;
+       if(t===TOP&&(Math.abs(p[3]-p[0])+Math.abs(p[7]-p[4]))*sc>sheen)continue;
+       if(!open){q.beginPath();open=true}
+       trace(p,t===EDGE?e.n:4,at[k],t===EDGE&&e.n>2);
+     }
+     if(open)if(t===EDGE){q.strokeStyle=e.c;q.lineWidth=e.wide?Math.max(e.l*px,sc*e.wide):e.l*px;q.stroke()}else{q.fillStyle=e.c;q.fill()}
+     if(t===TOP)for(let k=0;k<at.length;k++){const p=lists[k][i].p;if((Math.abs(p[3]-p[0])+Math.abs(p[7]-p[4]))*sc>sheen)for(let j=0;j<p.length;j+=12)sheenOn(p,j,e,at[k])}
+   }
+ }
+ function tube(e,{ox,oy,xx,xy,yx,yy}){
+   const X=ox+e.x*xx+e.y*xy,Y=oy+e.x*yx+e.y*yy-e.z*zz,rx=e.r*sc,ry=rx*a,dy=zz*e.h,y=Y-dy;
    if(dy>.15){
      if(rx>round){const g=q.createLinearGradient(X-rx,y,X+rx,y);g.addColorStop(0,dim(e.c,.84));g.addColorStop(1,dim(e.c,.32));q.fillStyle=g}else q.fillStyle=dim(e.c,.58);
      q.beginPath();q.ellipse(X,Y,rx,ry,0,0,pi);q.lineTo(X-rx,y);q.lineTo(X+rx,y);q.fill();
@@ -345,7 +398,7 @@ function draw(canvas,m,v={}){
    }
    if(plan)list.length=0;
    list.push({t:TOP,c:cap,a:dim(cap,1.13),b:dim(cap,.84),p:lid},{t:EDGE,c:ink,l:.66,p:lid,n:4});
-   paint(list,at);
+   return describe(list,o.kind,true);
  }
  /** A door on the far side stands in its frame. One on the near side, and every door on the plan, shows how it opens. */
  function door(at){
@@ -375,24 +428,39 @@ function draw(canvas,m,v={}){
    const top=[];for(let i=0;i<4;i++)top.push(Q[i*2],Q[i*2+1],z+height);
    list.push({t:FACE,c,p:top},{t:EDGE,c:ink,l:.6,p:[...edges,...top],n:4});paint(list,at);
  }
- function object(at){
-   const {o,id,u,vv}=at,k=o.kind;
-   if(k==='wall'||k==='window')wall(at);
-   else if(k==='door')door(at);
-   else{
-     const right=vv>0,front=u>0,simple=!!lod&&!!pieces[k]&&pieces[k](o)*sc<lod,top=(k==='rack'||k==='shelf')&&flat;
-     if(top!==1)paint(model(o,Z,tall,right,front,simple,false),at);
-     // From above, shelves close to the plain blocks of the plan.
-     if(top){alpha(top);paint(model(o,Z,tall,right,front,simple,true),at);alpha(1)}
-   }
-   if(v.object===id){
-     const X=o.w/2,Y=o.d/2,r=.04*Z,p=[-X,-Y,r,X,-Y,r,X,Y,r,-X,Y,r];
-     paint([{t:FACE,c:'#50d7ff28',p},{t:EDGE,c:'#58e5ff',l:1.6,p,n:4}],at);
-     for(let j=0;j<12;j+=3)glow(at.ox+sc*(p[j]*u-p[j+1]*vv),at.oy+sc*a*(p[j]*vv+p[j+1]*u),7*px,'#4edfff',.866);
-   }
+ /** The frame around the shape that is selected. */
+ function chosen(at){
+   const X=at.o.w/2,Y=at.o.d/2,r=.04*Z,p=[-X,-Y,r,X,-Y,r,X,Y,r,-X,Y,r];
+   paint([{t:FACE,c:'#50d7ff28',p},{t:EDGE,c:'#58e5ff',l:1.6,p,n:4}],at);
+   for(let j=0;j<12;j+=3)glow(q,live,at.ox+p[j]*at.xx+p[j+1]*at.xy,at.oy+p[j]*at.yx+p[j+1]*at.yy,7*px,'#4edfff',.866);
+   q.globalAlpha=1;
  }
- for(const o of visible)if(floorKind(o.o))object(o);
- for(const o of visible)if(!floorKind(o.o))object(o);
+ // From back to front. But what is built alike comes together as long as nothing in between touches it: a hall full of racks
+ // is painted with a handful of strokes then, and looks exactly the same.
+ const groups=[],doorway={high:7*Z};
+ function add(at){
+   const {o,ox,oy,xx,xy,yx,yy}=at,k=o.kind,right=at.vv>0,front=at.u>0;
+   const simple=!!lod&&!!pieces[k]&&pieces[k](o)*sc<lod,above=k==='rack'||k==='shelf'?flat:0;
+   const list=k==='door'?doorway:k==='wall'||k==='window'?wall(at):model(o,Z,tall,right,front,simple,above===1);
+   let by=k==='door'?()=>door(at):list.even?null:()=>paint(list,at);
+   // On the way to the plan, shelves close to the plain blocks they are there.
+   if(above&&above<1)by=()=>{paint(list,at);alpha(above);paint(model(o,Z,tall,right,front,simple,true),at);alpha(1)};
+   if(v.object===at.id){const own=by||(()=>paint(list,at));by=()=>{own();chosen(at)}}
+   const X=(Math.abs(xx)*o.w+Math.abs(xy)*o.d)/2+px,Y=(Math.abs(yx)*o.w+Math.abs(yy)*o.d)/2+px,box=[ox-X,oy-Y-list.high*zz,ox+X,oy+Y];
+   const meets=e=>e[0]<box[2]&&e[2]>box[0]&&e[1]<box[3]&&e[3]>box[1];
+   if(!by)for(let i=groups.length-1,far=Math.max(0,i-48);i>=far;i--){
+     const g=groups[i],e=g.all;
+     if(!g.by&&g.built===list.built){
+       g.at.push(at);g.lists.push(list);g.boxes.push(box);
+       e[0]=Math.min(e[0],box[0]);e[1]=Math.min(e[1],box[1]);e[2]=Math.max(e[2],box[2]);e[3]=Math.max(e[3],box[3]);return;
+     }
+     if(meets(e)&&g.boxes.some(meets))break;
+   }
+   groups.push({built:list.built,by,at:[at],lists:[list],boxes:[box],all:box.slice()});
+ }
+ for(const o of visible)if(floorKind(o.o))add(o);
+ for(const o of visible)if(!floorKind(o.o))add(o);
+ for(const g of groups)if(g.by)g.by();else paintAll(g.lists,g.at);
  // Names of rooms, readable from above.
  const named=plan?1:1-ramp(b,0,.09);
  if(named)for(const {o,ox,oy,u,vv} of visible)if(o.kind==='room'&&o.label){
@@ -404,13 +472,13 @@ function draw(canvas,m,v={}){
  q.beginPath();
  for(let i=0;i<4;i++){const f=floorQuad[i];for(const delta of [1,3]){const to=floorQuad[(i+delta)%4];q.moveTo(f[0],f[1]);q.lineTo(f[0]+(to[0]-f[0])*.036,f[1]+(to[1]-f[1])*.036)}}
  q.strokeStyle=highlight;q.lineWidth=1.5*px;q.stroke();
- if(v.geometryOnly)return {...cam,marks:[]};
- return {...cam,marks:pins(q,m,v,{cam,W,H,px,unit,lift,live,buildings:placed.filter(({o})=>o.kind==='building'),glow,line})};
 }
 
 /** The points, above everything else. Gives back where each one was drawn. */
-function pins(q,m,v,{cam,W,H,px,unit,lift,live,buildings,glow,line}){
- const {c,s,a,b,sc,cx,cy,w,d,tall}=cam,palette=colors(m),n=m.pins.length,marks=[];
+function pins(q,m,v,cam,{W,H,px,unit,live}){
+ const {c,s,a,b,sc,cx,cy,w,d,tall}=cam,palette=colors(m),n=m.pins.length,marks=[],lift=cam.plan?0:Math.min(1,b/.35);
+ const buildings=lift?m.objects.filter(o=>o.kind==='building').map(o=>({o,cc:Math.cos((o.angle||0)*rad),ss:Math.sin((o.angle||0)*rad)})):[];
+ const line=(p,r,color,l)=>{q.beginPath();q.moveTo(p[0],p[1]);q.lineTo(r[0],r[1]);q.strokeStyle=color;q.lineWidth=l*px;q.stroke()};
  let size=Math.min(W,H)*.026;
  if(n>16)size*=n>90?.52:.68;
  size=lim(size,unit*7,unit*16);
@@ -428,7 +496,7 @@ function pins(q,m,v,{cam,W,H,px,unit,lift,live,buildings,glow,line}){
    const r=rr*(v.pin===i?1.22:1)*(.4+.6*phase);
    // Keep far-side exterior stations visibly outside the roof line in angled views.
    let raise=r*(n>25?.38:.96),hidden=false;
-   if(lift)for(const {o,cc,ss} of buildings){
+   for(const {o,cc,ss} of buildings){
      const roof=Math.min(tall*.77,Math.min(o.w,o.d)*.34),shift=roof*b/a,dx=pin.x+s*shift-o.x,dy=pin.y+c*shift-o.y;
      if(Math.abs(dx*cc+dy*ss)<=o.w/2&&Math.abs(dy*cc-dx*ss)<=o.d/2){hidden=true;raise=Math.max(raise,(roof+.8)*b*sc+r*1.34)}
    }
@@ -437,9 +505,15 @@ function pins(q,m,v,{cam,W,H,px,unit,lift,live,buildings,glow,line}){
  }
  const many=n>40,inside=k=>k.x>-60*unit&&k.x<W+60*unit&&k.y>-60*unit&&k.y<H+60*unit,shown=marks.filter(inside);
  for(const {x,y,r,anchorY,phase,hidden,color} of shown){
-   if(!many&&!hidden)glow(x,anchorY,r*3.3,color,.416*phase);
-   glow(x,y,r*2.32,color,(many?.62:.459)*phase);
+   if(live&&many){
+     // Hundreds of lights: each in its exact size and on whole pixels, which is the quickest way to put a picture on another.
+     if(v.shine===0)break;
+     const l=light(color,Math.max(2,Math.round(r*4.64)));q.globalAlpha=.62*phase*(v.shine??1);q.drawImage(l,Math.round(x-l.width/2),Math.round(y-l.width/2));continue;
+   }
+   if(!hidden)glow(q,live,x,anchorY,r*3.3,color,.416*phase);
+   glow(q,live,x,y,r*2.32,color,.459*phase);
  }
+ q.globalAlpha=1;
  for(const {x,y,r,anchorY,phase,hidden,raise,color} of shown){
    if(!raise)continue;
    q.globalAlpha=phase*lift;
