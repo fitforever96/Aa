@@ -141,7 +141,7 @@ test('Web-only institutional contacts, candidates and measurements use their evi
   assert.match(text(summary),/50,000 sq ft/);
   assert.match(text(panel),/Web research/);
   assert.match(text(panel),/Sam Shapiro/);
-  assert.match(text(panel),/paid Claude web search/);
+  assert.match(text(panel),/your own AI account/);assert.match(text(panel),/Only the public address is sent/);
   assert.match(text(printed),/Suggested roles/);
   assert.doesNotMatch(text(panel),/Public directory/);
 });
