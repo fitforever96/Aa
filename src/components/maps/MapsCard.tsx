@@ -10,7 +10,7 @@ import { Card, SectionTitle } from "@/components/ui";
 import { nameOf } from "@/components/desktop/Frame";
 import { db } from "@/lib/db";
 import { mapsOn } from "@/lib/maps/on";
-import { leaveOut, mapsOf, removeMap, revisionOf, saveMap, whyClosed } from "@/lib/maps/store";
+import { leaveOut, mapsOf, putBack, removeMap, revisionOf, whyClosed } from "@/lib/maps/store";
 import type { PlacementMap } from "@/lib/maps/types";
 import type { ID, Proposal } from "@/lib/types";
 import { MapEditor, type SavedMap } from "./MapEditor";
@@ -40,7 +40,7 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
   const editor = useOpenMap();
   const root = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
-  const [removed, setRemoved] = useState<PlacementMap | null>(null);
+  const [removed, setRemoved] = useState<{ map: PlacementMap; at: number } | null>(null);
   const [fresh, setFresh] = useState<ID | null>(null);
   const maps = mapsOf(p);
   const closed = whyClosed(p);
@@ -60,7 +60,7 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
   if (!mapsOn()) return null;
 
   /** What is on screen is stored first. The change then starts from exactly that. */
-  const change = async (run: (at: { proposalId: ID; expectedRevision: string }) => Promise<Proposal>) => {
+  const change = async (run: (x: { proposalId: ID; expectedRevision: string }) => Promise<Proposal>) => {
     setBusy(true);
     try {
       return await commit(async () => {
@@ -75,15 +75,11 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
       setBusy(false);
     }
   };
-  const remove = async (m: PlacementMap) => {
-    if (await change((at) => removeMap({ ...at, mapId: m.id }))) setRemoved(m);
+  const remove = async (map: PlacementMap, at: number) => {
+    if (await change((x) => removeMap({ ...x, mapId: map.id }))) setRemoved({ map, at });
   };
-  const undo = async (m: PlacementMap) => {
-    const back = await change(async (at) => {
-      const next = await saveMap({ ...at, map: m });
-      return m.leftOut ? leaveOut({ proposalId: p.id, expectedRevision: revisionOf(next), mapId: m.id, out: true }) : next;
-    });
-    if (back) setRemoved(null);
+  const undo = async (was: { map: PlacementMap; at: number }) => {
+    if (await change((x) => putBack({ ...x, ...was }))) setRemoved(null);
   };
 
   const add = !closed && (
@@ -91,7 +87,7 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
       <Plus size={14} /> {maps.length ? "Add another map" : "Create map"}
     </button>
   );
-  const rows = maps.map((m) => (
+  const rows = maps.map((m, i) => (
     <div key={m.id} data-map={m.id} className={clsx("flex items-start gap-3.5 p-3.5", fresh === m.id && "bg-ok/[0.06]")}>
       <MapPicture map={m} className={clsx("w-[112px] sm:w-[132px]", m.leftOut && "opacity-50")} />
       <div className="min-w-0 flex-1">
@@ -106,10 +102,10 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
             <button className="btn-secondary btn-sm" onClick={() => editor.show(m.id)}>
               <Pencil size={13} /> Edit map
             </button>
-            <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void change((at) => leaveOut({ ...at, mapId: m.id, out: !m.leftOut }))}>
+            <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void change((x) => leaveOut({ ...x, mapId: m.id, out: !m.leftOut }))}>
               {m.leftOut ? "Put in the PDF" : "Leave out of the PDF"}
             </button>
-            <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void remove(m)} aria-label={`Remove the map ${m.area || m.title}`}>
+            <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void remove(m, i)} aria-label={`Remove the map ${m.area || m.title}`}>
               <Trash2 size={15} />
             </button>
           </div>
@@ -138,7 +134,7 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
         )}
         {removed && (
           <div role="status" className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-            <span className="min-w-0 flex-1 break-words text-ink2">The map “{removed.area || removed.title}” was removed.</span>
+            <span className="min-w-0 flex-1 break-words text-ink2">The map “{removed.map.area || removed.map.title}” was removed.</span>
             <button className="btn-secondary btn-sm shrink-0" disabled={busy} onClick={() => void undo(removed)}>
               <RotateCcw size={13} /> Undo
             </button>
