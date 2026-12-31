@@ -48,8 +48,8 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
 
   /** Where the workspace is. `asked` while the app sent it there and it hasn't said that it arrived. */
   const at = useRef({ view, address, asked: true });
-  const now = useRef({ engine, settings, view, address, stay });
-  now.current = { engine, settings, view, address, stay };
+  const now = useRef({ engine, settings, router, view, address, stay });
+  now.current = { engine, settings, router, view, address, stay };
 
   // It is told once which AI answers, so this waits until the app knows it. From then on nothing closes it but the rep.
   const seen = useRef(false);
@@ -94,7 +94,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
         late: () => setState({ failed: navigator.onLine === false ? OFFLINE : FAILED }),
         state: follow,
         close: () => {
-          now.current.stay.ask(() => router.push("/"));
+          now.current.stay.ask(() => now.current.router.push("/"));
           return false;
         },
       });
@@ -105,7 +105,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       frame.current?.();
       frame.current = null;
     };
-  }, [known, round, router]);
+  }, [known, round]);
 
   /** The workspace moved. The page's address goes along: a new step for another tool or site, the same step for the rest. */
   function follow(s: FieldState) {
@@ -186,7 +186,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           </div>
         }
       >
-        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay, and add it to one from the inspection plan, or copy it.</p>
+        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.</p>
       </Sheet>
     </main>
   );

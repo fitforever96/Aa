@@ -44,6 +44,10 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
   // What is chosen stays in sight when the search has moved on.
   const rows = chosen && !shown.includes(chosen) ? [chosen, ...shown] : shown;
 
+  const pick = (id: string) => {
+    setChoice(id);
+    setProblem(null);
+  };
   const save = async () => {
     if (saving.current || !text.trim() || !(choice === NEW || chosen)) return;
     saving.current = true;
@@ -69,14 +73,30 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
       open
       onClose={() => !saving.current && onDone(false)}
       title="Add your notes to a proposal"
+      // What has to be read before the last tap stands right above it, however long the list is.
       footer={
-        <div className="flex items-center justify-end gap-2.5">
-          <button className="btn-ghost" disabled={busy} onClick={() => onDone(false)}>
-            Cancel
-          </button>
-          <button className="btn-primary" disabled={busy || !text.trim() || !(choice === NEW || chosen)} onClick={() => void save()}>
-            {busy && <Spinner />} {choice === NEW ? "Start the draft" : "Add to internal notes"}
-          </button>
+        <div className="space-y-3">
+          {problem ? (
+            <div role="alert">
+              <Callout tone="red">{problem}</Callout>
+            </div>
+          ) : (
+            chosen?.address === "other" && (
+              <div role="status">
+                <Callout tone="warn" title="This proposal is for another address">
+                  Your notes are from {note.address || "another site"}. {chosen.name} is at {chosen.place}. Add them only if that is what you want.
+                </Callout>
+              </div>
+            )
+          )}
+          <div className="flex items-center justify-end gap-2.5">
+            <button className="btn-ghost" disabled={busy} onClick={() => onDone(false)}>
+              Cancel
+            </button>
+            <button className="btn-primary" disabled={busy || !text.trim() || !(choice === NEW || chosen)} onClick={() => void save()}>
+              {busy && <Spinner />} {choice === NEW ? "Start the draft" : "Add to internal notes"}
+            </button>
+          </div>
         </div>
       }
     >
@@ -107,7 +127,7 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
           )}
           <div className="divide-hair overflow-hidden rounded-xl border hairline">
             <label className={row}>
-              <input type="radio" name={id} className="sr-only" checked={choice === NEW} onChange={() => setChoice(NEW)} />
+              <input type="radio" name={id} className="sr-only" checked={choice === NEW} onChange={() => pick(NEW)} />
               {dot(choice === NEW)}
               <span className="min-w-0 flex-1">
                 <span className="block text-[14.5px] font-semibold leading-snug">New proposal for this site</span>
@@ -117,7 +137,7 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
             </label>
             {rows.map((t) => (
               <label key={t.id} className={row}>
-                <input type="radio" name={id} className="sr-only" checked={choice === t.id} onChange={() => setChoice(t.id)} />
+                <input type="radio" name={id} className="sr-only" checked={choice === t.id} onChange={() => pick(t.id)} />
                 {dot(choice === t.id)}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14.5px] font-semibold leading-snug">{t.name}</span>
@@ -142,16 +162,6 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
             </p>
           ))}
         </fieldset>
-        {chosen?.address === "other" && (
-          <Callout tone="warn" title="This proposal is for another address">
-            Your notes are from {note.address || "another site"}. {chosen.name} is at {chosen.place}. Add them only if that is what you want.
-          </Callout>
-        )}
-        {problem && (
-          <div role="alert">
-            <Callout tone="red">{problem}</Callout>
-          </div>
-        )}
       </div>
     </Sheet>
   );
