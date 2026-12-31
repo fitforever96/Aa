@@ -2,11 +2,12 @@ import type { Proposal } from "../types";
 import { openQuestions, settledQuestions, settledText, type Kickoff, type KickoffList } from "./kickoff";
 import { commercialKey, hashOf } from "../quote/key";
 import { handoffState, type HandoffState } from "./store";
+import { mapsOf } from "../maps/read";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
-/** What an edited email was written for: the deal, where it stands, and the answers so far. */
-export const emailKey = (p: Proposal) => hashOf([commercialKey(p), handoffState(p), p.handoff?.answers ?? {}, p.handoff?.extra ?? []]);
+/** What an edited email was written for: the deal, where it stands, the answers so far, and the maps. */
+export const emailKey = (p: Proposal) => hashOf([commercialKey(p), handoffState(p), p.handoff?.answers ?? {}, p.handoff?.extra ?? [], ...mapsOf(p).map((m) => [m.id, m.savedAt, m.leftOut])]);
 
 /** Plain text for the branch, ready to edit and paste. It is never sent by the app. */
 export function kickoffEmail(p: Proposal, k: Kickoff, state: HandoffState, changes: string[] = []): { subject: string; body: string } {

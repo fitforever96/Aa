@@ -1,6 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelSale, confirmSale } from "@/lib/ops/store";
+import { emailKey, kickoffEmail } from "@/lib/ops/email";
+import { kickoffOf, mapLine, openQuestions, settledQuestions } from "@/lib/ops/kickoff";
+import { cancelSale, confirmSale, emptyHandoff, handoffState, mapsForBranch, releaseHandoff } from "@/lib/ops/store";
 import { changeStatus, deleteProposal, duplicateProposal } from "@/lib/actions";
 import { composeTurn } from "@/lib/composer/run";
 import { toFacts } from "@/lib/composer/facts";
@@ -121,6 +123,17 @@ describe("a map in a proposal", () => {
     expect(mapsOf(await put(two, blank({ id: "c", title: "Harbor Point, gate 4", pins: [pin({})] })))[2].title).toBe("Harbor Point, gate 4");
     await duplicateProposal(one.id);
     expect((await mapDrafts()).slice(0, 2).every((x) => /\(copy\), started \w{3} \d+, \d+:\d\d [AP]M$/.test(x.title))).toBe(true);
+  });
+
+  it("put into the proposal of another customer, it doesn't take the first one's name along", async () => {
+    const harbor = await quote();
+    const lakeside = await quote(B);
+    const [m] = mapsOf(await put(harbor, receiving({ title: "Harbor Point Logistics" })));
+    const copy = mapsOf(await put(lakeside, { ...m, id: "copy" }))[0];
+    expect([copy.title, copy.area]).toEqual(["Lakeside Demo Warehouse", m.area]);
+    // A name the rep typed stays, also when the map is saved again.
+    expect(mapsOf(await put(lakeside, { ...copy, title: "Lakeside, building 2" }))[0].title).toBe("Lakeside, building 2");
+    expect(mapsOf(await put(lakeside, { ...copy, title: "Harbor Point Logistics" }))[0].title).toBe("Harbor Point Logistics");
   });
 });
 
@@ -269,6 +282,63 @@ describe("what a map may hold", () => {
   });
   it("knows every shape the renderer draws", () => {
     expect([...KINDS].sort()).toEqual([...(globalThis as unknown as { MapScene: { kinds: string[] } }).MapScene.kinds].sort());
+  });
+});
+
+describe("the branch's sheet", () => {
+  const grouped = (m: PlacementMap) => ({ ...m, pins: m.pins.map((x, i) => ({ ...x, group: i < 3 ? ("A" as const) : i < 5 ? ("B" as const) : ("" as const), note: `NOTE ${i}` })) });
+  const mapsOn = (p: Proposal, maps?: PlacementMap[]) => kickoffOf(p, maps).sites[0].lists.find((l) => l.key === "maps")?.items;
+
+  it("names every map with its points by kind and group", () => {
+    expect(mapLine(receiving({ verified: true }))).toBe("Receiving suite, 6 points. Multi-catch trap: 3. Insect monitor: 2. Inspection point: 1.");
+    expect(mapLine(grouped(receiving({ verified: true })))).toBe("Receiving suite, 6 points. Multi-catch trap: 3 (group A). Insect monitor: 2 (group B). Inspection point: 1 (no group).");
+    expect(mapLine(perimeter({ leftOut: true, pins: perimeter().pins.map((x, i) => ({ ...x, group: i % 3 ? "A" : "" })) }))).toBe("Building perimeter, 6 points. Bait station: 6 (4 in group A, 2 in no group). Sizes and positions still have to be checked on site. Not in the customer’s proposal.");
+    expect(mapLine(blank({ verified: true }))).toBe("Office suite, the layout only.");
+  });
+
+  it("has them on the sheet and in the email, and is what it always was without a map", async () => {
+    const before = await quote();
+    const p = await put(await put(before, grouped(receiving())), perimeter());
+    expect(mapsOn(p)).toEqual([...mapsOf(p).map(mapLine), "The technician’s map is a separate internal PDF with the position, group and note of every point."]);
+    const mail = kickoffEmail(p, kickoffOf(p), handoffState(p)).body;
+    expect(mail).toContain("Placement maps\n- Receiving suite, 6 points. Multi-catch trap: 3 (group A).");
+    // Notes stay in the technician's map: the email may be forwarded.
+    expect(mail).not.toContain("NOTE");
+    const { sites, ...others } = kickoffOf(p);
+    expect({ ...others, sites: [{ ...sites[0], lists: sites[0].lists.filter((l) => l.key !== "maps") }] }).toEqual(kickoffOf(before));
+    expect(emailKey(p)).not.toBe(emailKey(before));
+    vi.stubEnv("NEXT_PUBLIC_PLACEMENT_MAPS", "off");
+    expect([kickoffOf(p), emailKey(p)]).toEqual([kickoffOf(before), emailKey(before)]);
+  });
+
+  it("takes the maps of what was sold, not a later change", async () => {
+    const p = await put(await quote(), receiving());
+    expect((await mapsForBranch(p)).map((m) => m.area)).toEqual(["Receiving suite"]);
+    const sold = await releaseHandoff((await confirmSale(p.id)).id);
+    // Only another way in could still change them, such as a backup of another device.
+    await d.proposals.put({ ...sold, placementMaps: [perimeter()] });
+    const later = await stored(p.id);
+    expect((await mapsForBranch(later)).map((m) => m.area)).toEqual(["Receiving suite"]);
+    expect(mapsOn(later, await mapsForBranch(later))![0]).toMatch(/^Receiving suite/);
+    // Without the saved copy there is only the proposal itself.
+    await d.versions.clear();
+    expect((await mapsForBranch(later)).map((m) => m.area)).toEqual(["Building perimeter"]);
+  });
+
+  it("doesn't ask what the map shows, and keeps an answer that was given before", async () => {
+    const p = await quote(B); // 120 new stations
+    const asked = (q: Proposal) => openQuestions(kickoffOf(q)).map((x) => x.text).join("\n");
+    const stations = (n: number) => blank({ width: 400, depth: 200, pins: Array.from({ length: n }, (_, i) => pin({ id: `s${i}`, x: 1 + i * 3, group: "A" })) });
+    expect(asked(p)).toMatch(/Where do the 120 new stations go\?/);
+    expect(asked({ ...p, placementMaps: [stations(119)] })).toMatch(/Where do the 120 new stations go\?/);
+    expect(asked({ ...p, placementMaps: [stations(120)] })).not.toMatch(/Where do the 120 new stations go\?/);
+    const id = kickoffOf(p).questions.find((q) => q.id.startsWith("place:"))!.id;
+    const told = { ...p, placementMaps: [stations(120)], handoff: { ...emptyHandoff(), answers: { [id]: "North side first." } } };
+    expect(settledQuestions(kickoffOf(told)).map((q) => q.answer)).toEqual(["North side first."]);
+    // Groups count only when every station is in one.
+    const route = await quote(A);
+    expect(asked({ ...route, placementMaps: [stations(120)] })).not.toMatch(/are in each group/);
+    expect(asked({ ...route, placementMaps: [{ ...stations(120), pins: stations(120).pins.map((x, i) => (i ? x : { ...x, group: "" })) }] })).toMatch(/Which stations are in each group\?/);
   });
 });
 
