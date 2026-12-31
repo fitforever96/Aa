@@ -5,7 +5,7 @@ const FILES = [];
 const VERSION = `ops-${BUILD}`;
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
-const SHELL = ["/", "/new", "/compose", "/intel", "/residential", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
+const SHELL = ["/", "/new", "/compose", "/intel", "/residential", "/proposal", "/estimates", "/maps", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
 // The map editor: one page, and two parts it fetches when they are needed. maps/build.mjs writes them.
 const EDITOR = ["/map-editor/index.html", "/map-editor/pdf.js", "/map-editor/plan.js"].map((p) => BASE + p);
 const NO_EDITOR = '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0a0a0c;color:#f5f5f7;font:16px/1.5 sans-serif"><p style="max-width:320px;padding:24px;text-align:center">The map editor isn\'t on this device yet. Connect to the internet once, then open the map again.</p>';

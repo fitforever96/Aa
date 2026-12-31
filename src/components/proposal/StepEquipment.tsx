@@ -15,6 +15,7 @@ import { formatMoney, fmtNum } from "@/lib/engine/money";
 import { planRotation } from "@/lib/engine/rotation";
 import { DEVICE_STATUS } from "@/lib/quote/understood";
 import type { EquipmentAllocation } from "@/lib/types";
+import { MapsCard } from "@/components/maps/MapsCard";
 import { ProgramTabs } from "./ProgramTabs";
 import { prog, type StepProps } from "./types";
 
@@ -174,6 +175,8 @@ export function StepEquipment(props: StepProps) {
           })}
         </div>
       </div>
+
+      <MapsCard key={p.id} p={p} commit={props.commit} step={3} />
 
       <More label="Inspection areas" note={pr.zones.length ? pr.zones.map((z) => z.label).join(", ") : "None yet. They add time to the estimate."}>
         <div className="divide-hair -my-2">
