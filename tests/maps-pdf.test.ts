@@ -4,7 +4,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_BASE_PATH = `${process.cwd()}/public`;
   (globalThis as { window?: unknown }).window = { location: { origin: "" } };
 });
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream, StandardFonts, type PDFPage } from "pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts, type PDFPage } from "pdf-lib";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { createElement } from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
@@ -53,6 +53,8 @@ function drawing(page: PDFPage): string {
   const all = c instanceof PDFArray ? c.asArray().map((r) => page.doc.context.lookup(r)) : [c];
   return all.map((s) => new TextDecoder("latin1").decode(decodePDFRawStream(s as PDFRawStream).decode())).join("\n");
 }
+/** Where the links of a page stand and where they lead. */
+const links = (page: PDFPage) => (page.node.Annots()?.asArray() ?? []).map((r) => page.doc.context.lookup(r, PDFDict)).map((a) => [a.get(PDFName.of("Rect"))?.toString(), String(a.get(PDFName.of("Dest")) ?? page.doc.context.lookup(a.get(PDFName.of("A"))))]);
 const secret = (over: Partial<PlacementMap> = {}): PlacementMap => receiving({ assumptions: ["SECRET assumption about the dock"], source: "SECRET source", pins: receiving().pins.map((x, i) => ({ ...x, note: `SECRET note ${i + 1}`, group: i % 2 ? "A" : "B" })), ...over });
 
 describe("the customer's file", () => {
@@ -94,7 +96,9 @@ describe("the customer's file", () => {
     for (let i = 0; i < n; i++) {
       expect(drawing(is.getPage(i)), `page ${i + 1}`).toBe(drawing(was.getPage(i)));
       expect(is.getPage(i).getSize()).toEqual(was.getPage(i).getSize());
+      expect(links(is.getPage(i))).toEqual(links(was.getPage(i)));
     }
+    expect(links(is.getPage(0)).join()).toContain("investment");
     expect(is.getTitle()).toBe(was.getTitle());
   });
 
