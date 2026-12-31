@@ -774,7 +774,11 @@ async function rejectedKey(s, memo) {
     await page.reload();
     await settled(page);
     await page.getByLabel("Message the proposal engine").fill(r.say);
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const tap = () => page.getByRole("button", { name: "Send", exact: true }).click();
+    await tap();
+    // The card about the refused key can come in this very moment and push the box away under the finger. The words stay in it, and a person taps again.
+    await sleep(1500);
+    if ((await page.getByLabel("Message the proposal engine").inputValue()) === r.say) await tap();
     await faultCard(page).waitFor({ timeout: 120_000 });
     const card = clean(await faultCard(page).innerText());
     await shot(s, "R1-fault");
