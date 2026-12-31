@@ -88,6 +88,8 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
       action: { type: "search", queries: [q], sources: i < failed ? [] : [...pages.map((p) => p.url), ...others].map((url) => ({ type: "url", url })) },
       results: i < failed ? null : findings.filter((f) => !f.invented && f.words && f.how === "result").map((f) => ({ type: "text_result", url: f.url, title: f.title ?? "A page", snippet: `Home. ${f.words} Read more.` })),
     })),
+    // As the real one does now and then: a search that doesn't say what it was.
+    { type: "web_search_call", id: "ws_bare", status: "completed" },
     ...pages.filter((p) => (p.how ?? "opened") === "opened").map((p, i) => ({ type: "web_search_call", id: `op_${i}`, status: "completed", action: { type: "open_page", url: p.url } })),
     { type: "message", id: "msg_1", role: "assistant", status: "completed", content: end === "declined" ? [{ type: "refusal", refusal: "No." }] : [{ type: "output_text", text, annotations }] },
   ];

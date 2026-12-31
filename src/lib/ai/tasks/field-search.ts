@@ -156,12 +156,13 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
   record(ctx, { model: response.model, stop_reason: response.status ?? null, usage: { input_tokens: input_tokens - cached, cache_read_input_tokens: cached, output_tokens } }, id, started);
 
   const calls = response.output.filter((o) => o.type === "web_search_call");
-  const searches = calls.filter((c) => c.action.type === "search");
+  const searches = calls.filter((c) => c.action?.type === "search");
   const pages: Findings["pages"] = [];
   const own = new Map<string, string>();
   const opened = new Set<string>();
   for (const c of calls) {
-    if (c.status === "failed") continue;
+    // One that failed, or that came without saying what it was, found nothing.
+    if (c.status === "failed" || !c.action) continue;
     if (c.action.type === "search") for (const s of c.action.sources ?? []) pages.push({ url: s.url });
     else if (c.action.url && webUrl(c.action.url)) {
       pages.push({ url: c.action.url });
@@ -182,7 +183,9 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
 }
 
 /** What happens right now, from the search itself. */
-function doing({ action }: ResponseFunctionWebSearch): string {
+function doing({ action }: Partial<Pick<ResponseFunctionWebSearch, "action">>): string {
+  // OpenAI now and then reports a search without saying what it was.
+  if (!action) return "";
   if (action.type === "search") {
     // It asks several things at once, in the language of search engines. The rep reads the first one in plain words.
     const all = [...new Set((action.queries?.length ? action.queries : [action.query ?? ""]).map((q) => plain(q.replace(/\b(?:site|filetype|inurl|intitle):\S+/gi, " ").replace(/\bOR\b|["()]/g, " "), 120)))].filter(Boolean);
