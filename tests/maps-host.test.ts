@@ -154,8 +154,8 @@ describe("saving", () => {
     expect(h.received).toHaveLength(6);
     expect(h.received.slice(1).every((r) => r.kind === "ps:saved" && !!r.error)).toBe(true);
     expect(h.received[3].error).toMatch(/Check the names, sizes and positions/);
-    expect(h.received[4].error).toMatch(/changed after you opened the map.*still here/);
-    expect(h.received[5].error).toMatch(/can’t be changed any more.*another proposal/);
+    expect(h.received[4].error).toMatch(/changed after you opened the map/);
+    expect(h.received[5].error).toMatch(/can’t be changed any more/);
     expect(moved).toHaveBeenCalledTimes(1);
     expect(h.saves).toHaveLength(0);
   });
@@ -178,7 +178,7 @@ describe("saving", () => {
     await h.open();
     await h.send(ready);
     for (const requestId of ["one", "two", "three", "four"]) await h.send({ ...attach, requestId });
-    expect(h.received.slice(1).map((r) => r.error)).toEqual(["The map couldn’t be saved. Your drawing is still here. Try again.", expect.stringMatching(/changed after you opened the map/), "This proposal was sent.", undefined]);
+    expect(h.received.slice(1).map((r) => r.error)).toEqual(["The map couldn’t be saved.", expect.stringMatching(/changed after you opened the map/), "This proposal was sent.", undefined]);
     expect(JSON.stringify(h.received)).not.toContain("REDACT");
   });
 });

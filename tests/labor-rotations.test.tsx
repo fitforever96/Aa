@@ -19,7 +19,10 @@ import { tasksOf } from "@/lib/ops/tasks";
 import { buildPdfModel } from "@/lib/pdf/model";
 import { chargesOf } from "@/lib/quote/charges";
 import { compared, setTimes } from "@/lib/quote/labor";
+import { matchReport } from "@/lib/quote/match";
 import { totalsFor } from "@/lib/quote/totals";
+import { generateDocument } from "@/lib/writer/generate";
+import { rotationCheck } from "@/lib/writer/rationale";
 import { confirmPrice, newCharge } from "@/lib/quote/understood";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT, defaultSettings } from "@/lib/seed";
 import type { PropertyModel, Proposal, ServiceProgram } from "@/lib/types";
@@ -127,7 +130,9 @@ describe("a rotation with different numbers", () => {
     // The initial service is the first of the round, so eleven follow: the second, the third, the first …
     confirmPrice(pr.id, "initial", 160000)(p);
     expect(year(p)).toEqual([3 * 80000 + 4 * 80000 + 4 * 50000, 760000, 760000]);
-    expect(totalsFor(p, ["annual"]).list[0]).toMatchObject({ caption: "Recurring service after the initial one, 12 months" });
+    expect(totalsFor(p, ["annual"]).list[0]).toMatchObject({ label: "Annual service total after the initial service" });
+    // The classic layouts print the total over the agreement, and say the same.
+    expect(buildPdfModel(p, []).programs[0].contractTotal).toBe("$7,600.00 over 12 months, after the initial service");
   });
 
   it("has a monthly total only when whole rounds fit into a month", () => {
@@ -136,7 +141,7 @@ describe("a rotation with different numbers", () => {
     p.property.apartmentCount = 65;
     setDoors(pr, [40, 25]);
     confirmPrice(pr.id, "initial", 0)(p);
-    expect(totalsFor(p, ["monthly"]).list).toMatchObject([{ cents: 130000, caption: "Every month" }]);
+    expect(totalsFor(p, ["monthly"]).list).toMatchObject([{ cents: 130000, label: "Monthly total", caption: "Every month" }]);
     expect(year(p)).toEqual([12 * 130000, 12 * 130000, 12 * 130000]);
   });
 
@@ -171,14 +176,17 @@ describe("the first service takes the place of a regular one", () => {
     p.programs = [pr];
     Object.assign(pr.pricing, { recurringOverride: { cents: 15000, locked: true, lockedAt: "", note: "" }, initialOverride: { cents: 40000, locked: true, lockedAt: "", note: "" } });
     expect(year(p)).toEqual([12 * 15000, 12 * 15000, 12 * 15000]);
-    expect(totalsFor(p, ["annual"]).list[0].caption).toBe("Recurring service, 12 months");
+    expect(totalsFor(p, ["annual"]).list[0]).toMatchObject({ label: "Annual service total", caption: "Recurring service, 12 months" });
+    expect(buildPdfModel(p, []).programs[0].contractTotal).toBe("$1,800.00 over 12 months");
   });
 
   it("a monthly price is billed every month, and the monthly total says from when it holds", () => {
     const [p, pr] = hourly("twice_monthly");
-    expect(totalsFor(p, ["monthly"]).list).toMatchObject([{ cents: 63000, caption: "Every month after the first" }]);
+    expect(totalsFor(p, ["monthly"]).list).toMatchObject([{ cents: 63000, label: "Monthly total after the first month" }]);
     pr.billing = { ...pr.billing, method: "fixed_monthly", fixedMonthlyApproved: true };
     expect(year(p)).toEqual([12 * 63000, 12 * 63000, 12 * 63000]);
+    expect(totalsFor(p, ["annual"]).list[0].label).toBe("Annual service total");
+    expect(buildPdfModel(p, []).programs[0].contractTotal).toBe("$7,560.00 over 12 months");
   });
 });
 
@@ -232,8 +240,13 @@ describe("an initial service in a negotiation", () => {
     const r = movesFrom(p, { ask: "", samePrice: false, question: "", changes: [{ ...blank, kind: "price", amount: 250, amountPer: "visit", words: said, currentTerm: "Monthly service: $315 per service" }, { ...blank, kind: "price", amount: 400, amountPer: "total", words: said, currentTerm: "Initial service: $630 one time" }] }, said);
     expect(r.moves).toMatchObject([{ chargeId: `${pr.id}:recurring`, cents: 25000 }, { chargeId: `${pr.id}:initial`, cents: 40000 }]);
     expect(amounts(after(p, r.moves))).toEqual([40000, 25000]);
-    const both = ask(p, "Can you do $250 per service and the first service for $400?");
-    expect(amounts(after(p, both.moves))).toEqual([40000, 25000]);
+    expect(amounts(after(p, ask(p, "Can you do $250 per service and the first service for $400?").moves))).toEqual([40000, 25000]);
+    expect(amounts(after(p, ask(p, "After the initial service can you do $250 per service?").moves))).toEqual([50000, 25000]);
+  });
+  it("a discount on the first service leaves the regular price alone", () => {
+    const [p] = hourly();
+    for (const words of ["Can you take 20% off the first service?", "Could we get $126 off the initial service?"]) expect(amounts(after(p, ask(p, words).moves)), words).toEqual([50400, 31500]);
+    expect(amounts(after(p, ask(p, "Can you do 10% off?").moves))).toEqual([56700, 28350]);
   });
   it("the counteroffer is about the same price", () => {
     const [p, pr] = hourly();
@@ -302,5 +315,63 @@ describe("what the branch gets", () => {
   it("without doors or areas a job keeps its one line", () => {
     const [p] = job("one_time");
     expect(tasksOf(p).tasks).toHaveLength(1);
+  });
+});
+
+describe("what the app writes about a rotation is true", () => {
+  const kinds: ServiceProgram["frequency"]["kind"][] = ["weekly", "five_day_weekly", "biweekly", "twice_monthly", "monthly", "bimonthly", "quarterly"];
+  it.each(kinds)("%s, for every size of round", (kind) => {
+    const held: string[] = [];
+    for (const doors of [60, 50, 40, 30, 20, 8, 120]) {
+      const [p, pr] = job(kind, "multifamily");
+      p.kind = "multifamily_rotation";
+      p.property.apartmentCount = 120;
+      pr.labor!.areas = { list: ["Lobby", "Laundry"], by: "total", minutes: 10 };
+      setDoors(pr, [doors]);
+      confirmPrice(pr.id, "initial", 0)(p);
+      p.document.sections = generateDocument(p, { settings: deps.settings, capabilities: deps.capabilities, includeGuarantee: false, includeReporting: false });
+      for (const f of matchReport(p).findings.filter((x) => x.severity === "fail" && x.kind !== "price")) held.push(`${doors}: ${f.title}: ${f.found}`);
+    }
+    expect(held).toEqual([]);
+  });
+  it("says a round of less than a month in weeks", () => {
+    const time = (kind: ServiceProgram["frequency"]["kind"], doors: number) => {
+      const [p, pr] = job(kind, "multifamily");
+      p.property.apartmentCount = 120;
+      setDoors(pr, [doors]);
+      return rotationCheck(p.property, pr)!.time;
+    };
+    expect([time("weekly", 60), time("weekly", 40), time("weekly", 30), time("weekly", 8), time("five_day_weekly", 40), time("monthly", 30)]).toEqual(["about 2 weeks", "about 3 weeks", "about 1 month", "about 4 months", "3 service days", "about 4 months"]);
+  });
+  it("the classic layout names the rotation and the common areas beside the price", () => {
+    const [p, pr] = job("monthly", "multifamily");
+    p.property.apartmentCount = 120;
+    pr.labor!.areas = { list: ["Lobby", "Laundry", "Trash rooms"], by: "total", minutes: 10 };
+    setDoors(pr, [30]);
+    const { covers } = buildPdfModel(p, []).programs[0];
+    expect(covers).toMatch(/30 of the 120 apartments/);
+    expect(covers).toMatch(/lobby, laundry and trash rooms/);
+    expect(covers).not.toMatch(/\$|minute|hour/);
+  });
+  it("an hour that costs nothing is no rate", () => {
+    const [p, pr] = job();
+    pr.labor!.minutes = 60;
+    const was = priceProgram(p, pr).recurring!.finalCents;
+    p.laborRateOverrideCents = 0;
+    expect(priceProgram(p, pr).recurring!.finalCents).toBe(was);
+  });
+});
+
+describe("after an agreed negotiation", () => {
+  it("the app no longer asks whether the calculated price should replace the deal", () => {
+    const [p, pr] = job();
+    pr.labor!.minutes = 90;
+    confirmPrice(pr.id, "initial", 0)(p);
+    applyMoves(p, readHere(p, "Can you do $250 per service?").moves, SEED_EQUIPMENT);
+    expect(chargesOf(p).map((c) => c.cents)).toEqual([25000]);
+    expect(compared(p, pr)).toMatchObject({ own: 25000, calculated: 31500, kept: true });
+    // Another time afterwards is a new comparison, and still only that.
+    pr.labor!.minutes = 120;
+    expect(compared(p, pr)).toMatchObject({ own: 25000, calculated: 42000, kept: false });
   });
 });

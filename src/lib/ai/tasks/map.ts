@@ -51,7 +51,7 @@ WHAT THE REP SAYS
 - No prices, people, phone numbers, license plates, findings, treatments, safety claims or promises. No HTML or markup.
 
 COORDINATES
-- Feet. The origin is the upper left corner of the plan; x grows to the right, y downward. The top edge is north and the back, the bottom edge is south and the front, unless the rep says otherwise.
+- Feet. The origin is the upper left corner of the plan; x grows to the right, y downward. The top edge is north and the back, the bottom edge is south and the front, unless the rep says otherwise. Left and right are those of the plan.
 - x and y are always the center. w and d are the full size before turning. angle turns a shape clockwise around its center, in degrees. Keep shapes square to each other where the site is.
 - The whole outline of every shape lies inside the plan.
 - wall, window, door: w is the length, d the thickness, about 0.4. angle is 0 when it runs left to right and 90 when it runs up and down. Along an outer edge the center lies just inside: y 0.3 at the top, x width minus 0.3 on the right.
@@ -122,6 +122,29 @@ function checked(m: Plan) {
   };
 }
 
+/** How far a shape may reach over the edge and still be pulled in: a wall drawn on the very edge does that by half its thickness. */
+const OVER = 0.5;
+/**
+ * The editor takes no map with a shape that reaches out of the plan. A small overshoot is pulled in the way the editor
+ * does it with a shape drawn by hand: it moves inward, and one that is longer than the plan is cut to it. Nothing else
+ * moves. Anything that reaches further is a mistake, and the whole answer goes.
+ */
+function pulledIn(o: Plan["objects"][number], m: Pick<Plan, "width" | "depth">): Plan["objects"][number] {
+  const turn = (o.angle * Math.PI) / 180;
+  const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const reach = (w: number, d: number) => [(w * c + d * s) / 2, (w * s + d * c) / 2];
+  const over = ([x, y]: number[]) => Math.max(x - o.x, y - o.y, o.x + x - m.width, o.y + y - m.depth);
+  if (over(reach(o.w, o.d)) <= 0.001) return o;
+  must(over(reach(o.w, o.d)) <= OVER, "a shape reaches out of the plan");
+  const square = Math.min(c, s) < 0.001;
+  const [alongW, alongD] = c > s ? [m.width, m.depth] : [m.depth, m.width];
+  const [w, d] = square ? [Math.min(o.w, alongW), Math.min(o.d, alongD)] : [o.w, o.d];
+  const [x, y] = reach(w, d);
+  must(2 * x <= m.width + 0.001 && 2 * y <= m.depth + 0.001, "a shape reaches out of the plan");
+  const into = (v: number, half: number, side: number) => Math.round(1000 * Math.min(Math.max(v, half), side - half)) / 1000;
+  return { ...o, w, d, x: into(o.x, x, m.width), y: into(o.y, y, m.depth) };
+}
+
 type Pin = z.infer<typeof Device>;
 const spotOf = (p: Pick<Pin, "type" | "x" | "y">) => `${p.type.toLowerCase()}|${p.x.toFixed(2)}|${p.y.toFixed(2)}`;
 function checkedPins(pins: Pin[], m: Pick<Plan, "width" | "depth">, there: Plan["pins"]) {
@@ -166,7 +189,7 @@ function changed(m: z.infer<typeof ReviseWire>["map"], old: Plan, text: string, 
       originalIndex: from,
     };
   });
-  const objects = base.objects.map((o) => old.objects.find((b) => b.kind === o.kind && b.label === o.label && SIZES.every((k) => near(b[k], o[k], 0.01))) ?? o);
+  const objects = base.objects.map((o) => old.objects.find((b) => b.kind === o.kind && b.label === o.label && SIZES.every((k) => near(b[k], o[k], 0.01))) ?? pulledIn(o, base));
   return { ...base, objects, pins, assumptions: notes(m.assumptions) };
 }
 
@@ -223,7 +246,10 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<MapAn
     const { map: m } = await callJSON(ctx, { ...ask(), schema: DraftWire });
     if (!m.objects.length && !m.pins.length) refuse(ctx, "invalid", `${ai} found nothing to draw.`, "Describe the size of the site and what stands in it, or use a clearer photo. One side can be 8 to 2,000 feet.");
     const review = photos.length ? "Drawn from photos. Check sizes, hidden areas and every position on site." : "Drawn from your description. Check sizes and positions on site.";
-    const map = sound(() => ({ title: words(m.title, 120), area: words(m.area, 120), ...checked(m), pins: checkedPins(m.pins, m, []), assumptions: [review, ...notes(m.assumptions)] }), wrong);
+    const map = sound(() => {
+      const base = checked(m);
+      return { title: words(m.title, 120), area: words(m.area, 120), ...base, objects: base.objects.map((o) => pulledIn(o, base)), pins: checkedPins(m.pins, m, []), assumptions: [review, ...notes(m.assumptions)] };
+    }, wrong);
     const missing = missingShapes(text, map.objects);
     if (missing) differs(`You asked for ${missing.asked} ${missing.name} and ${ai} drew ${missing.got}.`);
     count(text, map.pins);
