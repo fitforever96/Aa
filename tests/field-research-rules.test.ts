@@ -5,7 +5,7 @@ import { ensureSeeded, setDB, StudioDB } from "@/lib/db";
 import type { BriefDraft, ScanDraft, SiteBrief } from "@/lib/field/evidence";
 import { cues } from "@/lib/field/evidence";
 import { findDocuments, radarScan, siteBrief } from "@/lib/field/research";
-import { NAMES, answers, using, type Finding } from "./field-research";
+import { NAMES, answers, sent, using, type Finding } from "./field-research";
 // @ts-expect-error The kit's own engine has no types.
 import * as kit from "../field/engine.mjs";
 // @ts-expect-error Neither has its document search.
@@ -217,6 +217,15 @@ describe("What never reaches the rep, whichever AI wrote it", () => {
       }
     });
 
+  it("a phone number from the local newspaper, whose address has the city in it too", async () => {
+    const paper = "https://www.emberherald.example.com/contact";
+    for (const ai of NAMES) {
+      const { site } = await brief(ai, others(PAGES, [3, { url: paper }], [4, { url: paper }]));
+      expect(site.contacts.map((c) => c.scope), AIS[ai].name).toEqual(["site", "site", "site"]);
+      expect(site.decisionMakers).toEqual([]);
+    }
+  });
+
   it("a page the search didn't find, even when the AI cites it", async () => {
     for (const ai of NAMES) {
       const { site } = await brief(ai, [...PAGES.map((p) => ({ ...p, invented: true })), page(NEWS, "Nothing to see here.")]);
@@ -266,6 +275,19 @@ describe("What OpenAI shows as a page's own words", () => {
     const { site, warnings } = await how("neither");
     expect(strict(site)).toEqual([0, 0, 0]);
     expect(warnings.join(" ")).toMatch(/no page confirms this exact address in its own words/);
+  });
+});
+
+describe("A line that is only half cited, as Claude often writes it", () => {
+  const half = [{ ...page(NEWS, "It opens a 120,000 square foot distribution center on 2026-12-26.", undefined, { title: "Local business news" }), before: "**Ember Works**, Ember, MI: " }];
+  it("goes along whole, so that the claim can be understood", async () => {
+    await scan("claude", [LEAD], half);
+    const { evidence } = JSON.parse(JSON.parse(sent[1].body).messages[0].content);
+    expect(evidence).toEqual([{ id: 1, title: "Local business news", host: "records.example.org", claim: half[0].said, line: `Ember Works, Ember, MI: ${half[0].said}`, snippet: half[0].words }]);
+  });
+  it("proves only what is inside the citation", async () => {
+    expect((await scan("claude", [LEAD], half)).opportunities).toEqual([]);
+    expect((await scan("claude", [LEAD], [{ ...half[0], title: "Ember Works comes to Ember, MI" }])).opportunities).toHaveLength(1);
   });
 });
 

@@ -23,6 +23,8 @@ export interface Finding {
   title?: string;
   /** When the page was last changed, as the service writes it. */
   age?: string;
+  /** What stands in the same line before it, outside the citation. */
+  before?: string;
   /** What the AI writes. */
   said: string;
   /** The page's own words. Without them the citation comes without an excerpt. */
@@ -65,6 +67,7 @@ function fromClaude({ queries = ["birch hall foods toledo"], findings = [], othe
         }),
       ]),
       ...findings.flatMap((f) => [
+        ...(f.before ? block({ type: "text", text: "" }, { type: "text_delta", text: f.before }) : []),
         ...block({ type: "text", text: "", citations: [] }, { type: "text_delta", text: f.said }, { type: "citations_delta", citation: { type: "web_search_result_location", url: f.url, title: f.title ?? "A page", encrypted_index: "INDEX", cited_text: f.words ?? "" } }),
         ...block({ type: "text", text: "" }, { type: "text_delta", text: "\n" }),
       ]),
@@ -80,7 +83,7 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
   const pages = [...new Map(findings.filter((f) => !f.invented).map((f) => [f.url, f])).values()];
   let text = "";
   const annotations = findings.map((f) => {
-    text += `- ${f.said}${f.words ? ` "${f.words}"` : ""} `;
+    text += `- ${f.before ?? ""}${f.said}${f.words ? ` "${f.words}"` : ""} `;
     const start_index = [...text].length;
     text += `([${host(f.url)}](${own(f.url)}))`;
     const end_index = [...text].length;

@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Response, ResponseFunctionWebSearch, ResponseOutputText } from "openai/resources/responses/responses";
+import type { Response, ResponseFunctionWebSearch, ResponseIncludable, ResponseOutputText } from "openai/resources/responses/responses";
 import { hostOf, pageKey, plain, webUrl, type Findings } from "../../field/evidence";
 import { AIHttpError, record, type AICtx } from "../engine";
 import type { Fault, FaultKind } from "../meta";
@@ -23,7 +23,7 @@ export interface SearchAsk {
 }
 
 /** Room for the thinking and the answer. Only a ceiling. */
-const ROOM = 12_000;
+const ROOM = 16_000;
 
 /** An error the rep reads as it is. */
 export function refuse(ctx: AICtx, kind: FaultKind, message: string, action: string): never {
@@ -78,6 +78,8 @@ async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk,
     if (msg.stop_reason === "refusal") throw new AIHttpError(422, "Claude declined this request.", "refused", id);
     if (msg.stop_reason === "max_tokens" || msg.stop_reason === "model_context_window_exceeded") throw new AIHttpError(502, "Claude's answer was cut off.", "truncated", id);
     record(ctx, msg, id, started);
+    let text = "";
+    const marks: { from: number; b: Anthropic.Beta.Messages.BetaTextBlock }[] = [];
     for (const b of msg.content) {
       if (b.type === "web_search_tool_result") {
         if (!Array.isArray(b.content)) out.failed++;
@@ -86,7 +88,14 @@ async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk,
           for (const r of b.content) if (r.type === "web_search_result") out.found.pages.push({ url: r.url, title: r.title, date: r.page_age ?? undefined });
         }
       }
-      if (b.type === "text") for (const c of b.citations ?? []) if (c.type === "web_search_result_location") out.found.cited.push({ url: c.url, title: c.title ?? undefined, claim: b.text, excerpt: c.cited_text });
+      if (b.type === "text") marks.push({ from: text.length, b });
+      text += b.type === "text" ? b.text : "\n";
+    }
+    // One line often comes in pieces, and only the piece with the citation is backed by it.
+    for (const { from, b } of marks) {
+      const behind = text.indexOf("\n", from + b.text.trimEnd().length);
+      const line = text.slice(text.lastIndexOf("\n", from - 1) + 1, behind < 0 ? undefined : behind);
+      for (const c of b.citations ?? []) if (c.type === "web_search_result_location") out.found.cited.push({ url: c.url, title: c.title ?? undefined, claim: bare(b.text), line: bare(line), excerpt: c.cited_text });
     }
     if (msg.stop_reason !== "pause_turn") return out;
     messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
@@ -100,24 +109,30 @@ async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk,
 
 async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk): Promise<Searched> {
   const started = Date.now();
-  const { data: stream, request_id } = await ctx.client.responses
-    .create(
-      {
-        model: ctx.model,
-        store: false,
-        stream: true,
-        instructions: ask.system,
-        input: ask.said,
-        tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" } }],
-        // Opening a page counts too. Only the searches themselves have a price of their own.
-        max_tool_calls: ask.searches * 2,
-        include: ["web_search_call.action.sources", "web_search_call.results"],
-        reasoning: { effort: "medium" },
-        max_output_tokens: ROOM * 2,
-      },
-      { signal: ctx.signal },
-    )
-    .withResponse();
+  const start = (include: ResponseIncludable[]) =>
+    ctx.client.responses
+      .create(
+        {
+          model: ctx.model,
+          store: false,
+          stream: true,
+          instructions: ask.system,
+          input: ask.said,
+          tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" } }],
+          // Opening a page counts too. Only the searches themselves have a price of their own.
+          max_tool_calls: ask.searches * 2,
+          include,
+          reasoning: { effort: "medium" },
+          max_output_tokens: ROOM * 2,
+        },
+        { signal: ctx.signal },
+      )
+      .withResponse();
+  // The pages' own words come only when they are asked for. Should an account not take that word, the rest still works: a refused request costs nothing.
+  const { data: stream, request_id } = await start(["web_search_call.action.sources", "web_search_call.results"]).catch((e: { status?: number; message?: string }) => {
+    if (e.status === 400 && /include|web_search_call/i.test(e.message ?? "")) return start(["web_search_call.action.sources"]);
+    throw e;
+  });
   let response: Response | null = null;
   for await (const e of stream) {
     if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") response = e.response;
@@ -176,6 +191,8 @@ function doing({ action }: ResponseFunctionWebSearch): string {
   return url ? `Reading ${hostOf(url)}` : "";
 }
 
+/** A line without its bullet, its number and its bold letters. */
+const bare = (s: string) => s.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim();
 const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
 
 /** Each citation with the sentence in front of it, and the page's own words where they can be shown to be that. */
@@ -192,7 +209,7 @@ function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<
       end = Math.max(end, a.end_index);
       // A second source right behind the first one belongs to the same sentence.
       if (/[\p{L}\d]{2}/u.test(between)) line = between.trimEnd().split("\n").at(-1)!;
-      const claim = plain(line.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").replace(/[\s([,;]+$/, ""), 900);
+      const claim = bare(line).replace(/[\s([,;]+$/, "");
       const url = webUrl(a.url);
       if (!url || !claim) return [];
       const words = own.get(pageKey(url)) ?? "";

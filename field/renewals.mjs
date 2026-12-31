@@ -3,7 +3,7 @@
    number of offers are only on the award itself, so just the contracts that end first are opened.
    An end date is a day to look into. It never proves that the work will be bid again. */
 import {IntelError} from './error.mjs';
-import {detroit} from './local-contracts.mjs';
+import {detroit,stateContract} from './local-contracts.mjs';
 
 const api='https://api.usaspending.gov/api/v2/';
 const page='https://www.usaspending.gov/award/';
@@ -87,7 +87,7 @@ function detailed(c,d){
 
 /** Another contract for the same place that starts when this one ends: the work may already be taken. */
 function successor(c,all){
- const next=all.filter(o=>o.id!==c.id&&o.named&&o.branch===c.branch&&(o.level==='federal'||o.office===c.office)&&(o.zip&&o.zip===c.zip||cityKey(o.city)===cityKey(c.city))&&o.start&&o.end>c.end&&Date.parse(o.start)>=Date.parse(c.end)-60*DAY).sort((a,b)=>a.start.localeCompare(b.start))[0];
+ const next=all.filter(o=>o.id!==c.id&&o.named&&o.branch===c.branch&&(o.level==='federal'||o.level===c.level&&o.office===c.office)&&(o.zip&&o.zip===c.zip||cityKey(o.city)===cityKey(c.city))&&o.start&&o.end>c.end&&Date.parse(o.start)>=Date.parse(c.end)-60*DAY).sort((a,b)=>a.start.localeCompare(b.start))[0];
  return next&&{number:next.number,incumbent:next.incumbent,start:next.start,end:next.end,url:next.source?.url??page+next.id+'/'};
 }
 
@@ -95,6 +95,7 @@ function told(c,all,today){
  const next=successor(c,all);
  const notes=[];
  if(c.extended)notes.push('The '+(c.level==='city'?'city':'agency')+' writes that this contract was extended. Ask its procurement office what follows.');
+ if(/\borkin\b/i.test(c.incumbent))notes.push('Orkin holds this contract today, so this is a renewal to defend.');
  if(c.end<today&&!next)notes.push('This contract has ended, and no newer one was found in the same list. Ask who does the work now.');
  if(next)notes.push('A newer contract at this place starts '+next.start+' and ends '+next.end+'. Check whether it replaces this one.');
  if(c.setAside&&c.setAside!=='None')notes.push('This contract was reserved: '+c.setAside+'. Check who may bid next time.');
@@ -112,11 +113,14 @@ async function every(items,atOnce,run){
  return out;
 }
 
-export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={}){
+/** `state` is the dated copy of the state's own contracts, when there is one. */
+export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),state}={}){
  const q=query(input),today=day(now),until=day(now+q.within*DAY);
  signal?.throwIfAborted();
  const local=q.state==='MI'&&(!q.city||q.city==='DETROIT'),past=day(now-PAST*DAY);
- const warnings=new Set([(local?'Federal contracts and those of the City of Detroit.':'Federal contracts only.')+' An end date is a day to look into. It doesn’t prove that the work will be bid again.']);
+ const own=q.state==='MI'&&!q.city&&state?.rows?state.rows.map(r=>stateContract(r,state)).filter(Boolean):[];
+ const warnings=new Set([(local?'Federal contracts and those of the City of Detroit'+(own.length?' and of Michigan’s military and veterans department':'')+'.':'Federal contracts only.')+' An end date is a day to look into. It doesn’t prove that the work will be bid again.']);
+ if(own.length)warnings.add('The department’s contracts are from a copy of '+state.date+'. The others were read just now.');
  async function read(url,body){
   const timer=AbortSignal.timeout(20000);
   const r=await fetchImpl(url,{method:body?'POST':'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([timer,signal]):timer,...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});
@@ -142,7 +146,7 @@ export async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date
  if(silent)warnings.add('USAspending.gov didn’t answer, so no federal contract is shown. Search again to complete the list.');
  else if(failed.length)warnings.add('The search '+failed.join(' and ')+' didn’t answer, so federal contracts may be missing. Search again to complete the list.');
  if(city.status==='rejected')warnings.add('Detroit’s contract list didn’t answer, so the city’s own contracts are missing. Search again to complete the list.');
- const all=new Map((city.value??[]).map(c=>[c.id,c]));
+ const all=new Map([...(city.value??[]),...own].map(c=>[c.id,c]));
  for(const a of answers)if(a.status==='fulfilled')for(const r of a.value){const c=listed(r,q.state);if(c&&!all.has(c.id))all.set(c.id,c)}
  const soonest=(a,b)=>a.end.localeCompare(b.end)||a.number.localeCompare(b.number),here=[...all.values()].filter(c=>!q.city||cityKey(c.city)===q.city);
  const due=here.filter(c=>c.end>=today&&c.end<=until).sort(soonest);
