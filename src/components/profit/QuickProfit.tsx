@@ -35,7 +35,7 @@ export function QuickProfit({ q, onChange, settings, version, catalog }: { q: Qu
           <MarginFirst sums={f} period={profit.period} left={profit.missing.length} narrow />
         </div>
       )}
-      <p className="text-[14px] leading-snug text-ink2">What would this job make? Uses the devices {computer ? "of the labor calculator" : "above"}.</p>
+      <p className="text-[14px] leading-snug text-ink2">{`What would this job make? Uses the devices ${computer ? "of the labor calculator" : "above"}.`}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <MoneyField label="Price" cents={q.cents} onChange={(cents) => onChange({ ...q, cents })} />
         <Select label="How often" value={q.every as (typeof EVERY)[number]["value"]} onChange={(every) => onChange({ ...q, every })} options={EVERY} />

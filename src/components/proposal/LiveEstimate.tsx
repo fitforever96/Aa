@@ -46,7 +46,7 @@ export function LiveEstimatePanel({ r, program }: { r: ProgramPricingResult; pro
           strong
           label={
             <span className="flex items-center gap-1">
-              {service.locked && <Lock size={12} className="text-ok" />} Your price, {service.monthly ? "each month" : eachService("each visit")}
+              {service.locked && <Lock size={12} className="text-ok" />} Your price, each {service.monthly ? "month" : onDesktop() ? "service" : "visit"}
             </span>
           }
           value={service.words ?? formatMoney(service.cents)}
