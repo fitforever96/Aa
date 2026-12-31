@@ -30,7 +30,8 @@ stage(async open=>{
 
   // Notes and checkmarks: there after another tool, after another site, and after the page was closed.
   await tap('#siteTabs [data-v=walk]');await tap('#facts .step input');await $('#observations').fill('Door 3 has a gap.');
-  assert.equal(await p.evaluate(()=>window.states.at(-1).unsaved),true);
+  // The word about it reaches the app a moment later.
+  await p.waitForFunction(()=>window.states.at(-1).unsaved===true,null,{timeout:4000});
   await tap('.nav [data-v=field]');await tap('.nav [data-v=site]');assert.equal(await $('#observations').inputValue(),'Door 3 has a gap.');
   await tap('#facts [data-a=handoff]');await f.getByText('Added to a proposal.').waitFor();assert.deepEqual((await s.asked('handoff'))[0][1],{address:'1200 Example Ave, Royal Oak, MI',site:'1200 Example Ave',notes:'Door 3 has a gap.'});
   assert.equal(await p.evaluate(()=>window.states.at(-1).unsaved),false);
@@ -49,18 +50,18 @@ stage(async open=>{
   await tap('#facts [data-a=research]');assert.match(await text('#modal'),/Example AI looks for.*about 30 cents.*Only the public address/);await tap('[data-a=goResearch]');await $('.working').waitFor();assert.match(await text('.working'),/Example AI is researching this site/);
   await f.evaluate(()=>{for(let i=0;i<3;i++){FieldWorkspace.site.act('research');document.querySelector('[data-a=goResearch]').click()}});await tap('.nav [data-v=radar]');assert.match(await text('#jobs'),/Researching 218 BIRCH/i);
   await tap('.nav [data-v=site]');assert.equal((await s.asked('site')).length,1,'One tap, one request');
-  await f.waitForFunction(()=>/313-722-0142/.test(document.querySelector('#facts').textContent));assert.match(await text('.siteOverview h2'),/Meridian Works/);
+  await f.waitForFunction(()=>/313-555-0142/.test(document.querySelector('#facts').textContent));assert.match(await text('.siteOverview h2'),/Meridian Works/);
   await tap('#siteTabs [data-v=facts]');assert.match(await text('.sizes'),/Space this business uses 9,000 sq ft Building floor area 12,000 sq ft/);
   await p.evaluate(()=>{window.plan.fail=true;window.plan.slow=100});await tap('#siteTabs [data-v=sources]');await tap('#facts [data-a=research]');await tap('[data-a=goResearch]');await f.waitForFunction(()=>/did not finish/.test(document.querySelector('#modal[open]')?.textContent));await tap('#modal [data-a=close]');
-  await tap('#siteTabs [data-v=contacts]');assert.match(await text('#facts'),/313-722-0142/);
+  await tap('#siteTabs [data-v=contacts]');assert.match(await text('#facts'),/313-555-0142/);
   await p.evaluate(()=>{window.plan.fail=false;window.plan.slow=5000});await tap('#facts [data-a=research]');await tap('[data-a=goResearch]');await tap('.working [data-a=stopJob]');await f.getByText('Research stopped. What was there before stays.').waitFor();assert.equal(await p.evaluate(()=>window.stopped.length),1);
   // The next time it is there without paying again.
-  const again=await s.start({view:'site',ai:'Example AI',address:'218 Birch St, Detroit, MI'});await again.$('#overview').waitFor();await again.tap('#siteTabs [data-v=contacts]');assert.match(await again.text('#facts'),/313-722-0142/);assert.equal((await again.asked('site')).length,0);
+  const again=await s.start({view:'site',ai:'Example AI',address:'218 Birch St, Detroit, MI'});await again.$('#overview').waitFor();await again.tap('#siteTabs [data-v=contacts]');assert.match(await again.text('#facts'),/313-555-0142/);assert.equal((await again.asked('site')).length,0);
   assert.deepEqual(s.errors,[]);await s.close();done('research: price first, one request, progress elsewhere, failure and cancel keep everything, kept for the next time');
  }
  {
   // Only with the setting of the app does research start by itself, once for a site.
-  const s=await open({plan:{view:'site',ai:'Example AI',research:'auto'}});await s.$('#address').fill('218 Birch St, Detroit, MI');await s.tap('#addressForm [type=submit]');await s.f.waitForFunction(()=>/313-722-0142/.test(document.querySelector('#facts')?.textContent));
+  const s=await open({plan:{view:'site',ai:'Example AI',research:'auto'}});await s.$('#address').fill('218 Birch St, Detroit, MI');await s.tap('#addressForm [type=submit]');await s.f.waitForFunction(()=>/313-555-0142/.test(document.querySelector('#facts')?.textContent));
   await s.tap('.nav [data-v=radar]');await s.tap('.nav [data-v=site]');assert.equal((await s.asked('site')).length,1);
   // Without an AI nothing paid is offered, and no name is guessed.
   const t=await s.start({view:'site'});await t.$('#address').fill('77 Alder, Detroit, MI');await t.tap('#addressForm [type=submit]');await t.$('#overview').waitFor();assert.equal(await t.$('[data-a=research]').count(),0);assert.doesNotMatch(await t.f.evaluate(()=>document.body.innerText),/Claude|OpenAI/);
