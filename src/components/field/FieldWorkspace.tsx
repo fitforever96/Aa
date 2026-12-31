@@ -176,11 +176,11 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       <Sheet
         open={stay.asking}
         onClose={stay.stay}
-        title={unsaved ? "Leave without your notes?" : "Leave and stop the search?"}
+        title={unsaved ? "Your notes aren’t in a proposal yet" : "Leave and stop the search?"}
         footer={
           <div className="flex justify-end gap-2.5">
             <button className="btn-ghost" onClick={stay.leave}>
-              {unsaved ? "Leave without them" : "Stop and leave"}
+              {unsaved ? "Leave" : "Stop and leave"}
             </button>
             <button className="btn-primary" onClick={stay.stay}>
               Stay
@@ -190,7 +190,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       >
         <p className="text-[14.5px] leading-relaxed text-ink2">
           {unsaved
-            ? `What you wrote${at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.`
+            ? `Stay to add what you wrote${at.current.address ? ` about ${at.current.address}` : ""} to a proposal, or to copy it.`
             : `${engine.ai.name} is still searching. If you leave, the search stops, and what it has done so far may be on your bill.`}
         </p>
       </Sheet>
