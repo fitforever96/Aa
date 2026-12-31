@@ -108,7 +108,7 @@ function decision(t,today){
 }
 
 function ticket(t,today){
- const about=CODES[t?.ordinance_law],date=asDay(t?.ticket_issued_date);
+ const about=Object.hasOwn(CODES,t?.ordinance_law)&&CODES[t.ordinance_law],date=asDay(t?.ticket_issued_date);
  if(!about||!date||date>today||!Number.isInteger(t.ticket_id))return;
  const [title,relevance]=about,{status,dismissed,paid,amount,fine}=decision(t,today),wording=/infest/i.test(t.ordinance_description)?'':text(t.ordinance_description,220);
  return {id:'det-ticket-'+t.ticket_id,type:'inspection',title:'City ticket · '+title,code:t.ordinance_law,date,relevance:dismissed?'context':relevance,topic:relevance==='direct'?'pest':'sanitation',status,...(dismissed?{dismissed}:{}),...(paid?{paid}:{}),...(fine?{fine}:{}),...(amount?{amount}:{}),
