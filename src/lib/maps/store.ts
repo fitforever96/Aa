@@ -70,7 +70,8 @@ export async function mapDrafts(d: StudioDB = db()): Promise<MapDraft[]> {
 // ───────────────────────── Saving ─────────────────────────
 
 const GONE = "This proposal is no longer on this device, so the map wasn’t saved. Choose another proposal for it.";
-const CHANGED = "This proposal changed after you opened the map, so nothing was saved to it. Open the map again to save it to the proposal as it is now.";
+/** Only what happened. The editor knows whether it could keep the drawing and says how to go on. */
+const CHANGED = "This proposal changed after you opened the map, so nothing was saved to it.";
 
 /** Always later than the last save, also when two come in the same moment or the clock was set back. */
 const later = (was: string) => new Date(Math.max(Date.now(), (Date.parse(was) || 0) + 1)).toISOString();
