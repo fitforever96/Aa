@@ -120,6 +120,9 @@ export function TextArea({ label, value, onChange, rows = 4, placeholder, hint, 
 }
 
 /** Numeric input that keeps the raw string while typing (no jumpy reformatting). */
+/** "2,5" is two and a half, as many people write it. "1,250" and "12,000" keep their thousands. */
+const decimalPoint = (s: string) => (/^\s*\$?\s*\d+,\d{1,2}\s*$/.test(s) ? s.replace(",", ".") : s);
+
 export function NumberField({ label, name, value, onChange, min = 0, max, step = 1, suffix, hint, allowNull, stepper, className, decimal }: { label?: ReactNode; /** Says what the number is when no label is shown. */ name?: string; value: number | null; onChange: (v: number | null) => void; min?: number; max?: number; step?: number; suffix?: string; hint?: ReactNode; allowNull?: boolean; stepper?: boolean; className?: string; decimal?: boolean }) {
   const [raw, setRaw] = useState(value == null ? "" : String(value));
   const focused = useRef(false);
@@ -132,7 +135,7 @@ export function NumberField({ label, name, value, onChange, min = 0, max, step =
   }, [value]);
   const commit = (s: string) => {
     setRaw(s);
-    const clean = s.replace(/,/g, "").trim();
+    const clean = decimalPoint(s).replace(/,/g, "").trim();
     if (clean === "") return onChange(allowNull ? null : min);
     const n = Number(clean);
     if (!Number.isFinite(n)) return;
@@ -209,7 +212,9 @@ export function MoneyField({ label, cents, onChange, hint, placeholder, classNam
         onChange={(e) => {
           setRaw(e.target.value);
           if (e.target.value.trim() === "") return onChange(null);
-          const c = dollarsToCents(e.target.value);
+          // A minus sign, a dollar sign or a dot on the way to an amount isn't an amount of zero.
+          if (!/\d/.test(e.target.value)) return;
+          const c = dollarsToCents(decimalPoint(e.target.value));
           if (c != null && c >= 0) onChange(c);
         }}
       />

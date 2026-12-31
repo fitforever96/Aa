@@ -14,7 +14,9 @@ import { ensurePlan, setStep, setTimes, takeCalculated } from "@/lib/quote/labor
 import { exportConflicts, runQC } from "@/lib/qc";
 import { matchReport } from "@/lib/quote/match";
 import { applyMoves } from "@/lib/negotiation/moves";
+import { compare } from "@/lib/negotiation/options";
 import { readHere } from "@/lib/negotiation/read";
+import { draftReply, fillPrice, replyIssues } from "@/lib/negotiation/reply";
 import { profitOf } from "@/lib/engine/profit";
 import { buildPdfModel } from "@/lib/pdf/model";
 import { applyTemplate, STARTER_TEMPLATES } from "@/lib/templates";
@@ -115,4 +117,50 @@ describe("8 older quotes", () => {
   it("the number of apartments can still be changed after something was entered on the Labor card", () => { const p = old(); ensurePlan(p, p.programs[0], 21000); setDoors(p.programs[0], [50]); expect(p.programs[0].apartmentsPerVisit).toBe(30); coverDoors(p.programs[0], [60]); expect([p.programs[0].apartmentsPerVisit, p.programs[0].labor!.doors]).toEqual([60, [60]]); });
   it("a rate typed in Pricing counts after the calculated price was taken", () => { const p = old(); ensurePlan(p, p.programs[0], 21000).mode = "hourly"; p.programs[0].labor!.minutes = 60; takeCalculated(p, p.programs[0]); p.laborRateOverrideCents = 30000; expect(each(p)).toBe(30000); });
   it("a service added to a proposal from before starts at the rep's rate, not at the old sample", () => { const p = newProposal(settings, { ...version, assumptions: { ...version.assumptions, laborRateCentsPerHour: 18000 } }); const pr = newProgram(["fly"], { kind: "monthly" }, 1); pr.labor!.minutes = 60; p.programs.push(pr); expect(priceProgram(p, pr).recurring!.finalCents).toBe(21000); });
+});
+
+describe("9 an initial service that is charged once doesn't make the job a one-time job", () => {
+  const read = (text: string) => {
+    const p = localNew(text, [], "auto" as never, deps).proposal;
+    return [p.programs[0].frequency.kind, ...chargesOf(p).map((c) => `${c.phase} ${c.cents / 100}`)];
+  };
+  it.each([
+    ["Monthly rodent service at $450 per service with a one-time initial service of $900.", "monthly", ["initial 900", "recurring 450"]],
+    ["Monthly rodent service at $450 per service. One time initial service $900.", "monthly", ["initial 900", "recurring 450"]],
+    ["Monthly rodent service at $450 per service. Initial one-time service fee of $900.", "monthly", ["initial 900", "recurring 450"]],
+    ["Weekly rodent service at $150. The one-time first service is $300.", "weekly", ["initial 300", "recurring 150"]],
+    ["Monthly rodent service at $450 per service, no initial fee, and a one-time installation of 12 stations for $600.", "monthly", ["recurring 450", "equipment 600"]],
+    ["One-time rodent service for $900.", "one_time", ["initial 900"]],
+    ["One-time installation of 12 bait stations for $600, no recurring service.", "one_time", ["equipment 600"]],
+  ])("%s", (text, kind, charges) => {
+    const [got, ...rest] = read(`Proposal for Birch Street Diner. ${text}`);
+    expect(got).toBe(kind);
+    for (const c of charges) expect(rest).toContain(c);
+    if (kind === "monthly" || kind === "weekly") expect(rest.some((c) => c.startsWith("initial") && !charges.includes(c))).toBe(false);
+  });
+  it("says a lower price and the initial service that follows it in one clean sentence, and lets it through", () => {
+    const p = hourly(120);
+    setTimes(p, p.programs[0], 2);
+    const ask = "We like it. Could you do $375 per service?";
+    const c = compare({ proposal: p, costs: {}, items: [], moves: readHere(p, ask).moves, samePrice: false });
+    const each = c.accept.prices.find((x) => x.unit === "visit")!.text;
+    for (const t of ["Yes, we can do that for [PRICE]. Everything else in the proposal stays the same.", "Yes, we can do that. Monthly service would be [PRICE], and we keep the same schedule."]) {
+      const text = fillPrice(t, c.accept);
+      expect(text).toContain(`${each}, with a one-time initial service of $750`);
+      expect(replyIssues(text, c.accept, c.keep, ask)).toEqual([]);
+    }
+    for (const id of ["keep", "accept"] as const) expect(replyIssues(draftReply(c, id), c[id], c.keep, ask), id).toEqual([]);
+  });
+});
+
+describe("10 a one-time job with equipment beside it", () => {
+  const labels = (p: Proposal) => buildPdfModel(p, []).programs[0].charges.map((c) => `${c.label} ${c.value}`);
+  it("calls the price of the work a service, because it isn't the total", () => {
+    const [p, pr] = job("one_time");
+    pr.chargeType = "one_time";
+    ensurePlan(p, pr).minutes = 120;
+    expect(labels(p)).toEqual(["Project total $420.00"]);
+    pr.pricing.additionalInitial.push({ id: "x1", label: "Equipment", amountCents: 30000, approved: true, kind: "equipment" } as never);
+    expect(labels(p)).toEqual(["Service $420.00", "Equipment $300.00"]);
+  });
 });

@@ -122,6 +122,30 @@ describe("Private data pack", () => {
 });
 
 describe("Backup & restore", () => {
+  it("adding a backup keeps the hourly rate saved on this device, and a device without one takes the backup's", async () => {
+    const rate = async (x: StudioDB) => (await activeAssumptionVersion(x)).assumptions.laborRateCentsPerHour;
+    const publish = async (x: StudioDB, cents: number) => {
+      setDB(x);
+      const { sampleRate: _s, ...next } = structuredClone((await activeAssumptionVersion(x)).assumptions);
+      void _s;
+      await publishAssumptions({ ...next, laborRateCentsPerHour: cents }, "Hourly sell rate", "2026-12-31");
+    };
+    const other = new StudioDB(`rate-other-${Math.random()}`), fresh = new StudioDB(`rate-fresh-${Math.random()}`);
+    for (const x of [other, fresh]) {
+      setDB(x);
+      await ensureSeeded(x);
+    }
+    await publish(other, 24000);
+    const backup = JSON.parse(JSON.stringify(await exportBackup(other)));
+    await publish(d, 30000);
+    await importBackup(structuredClone(backup), "merge", d);
+    expect(await rate(d)).toBe(30000);
+    await importBackup(structuredClone(backup), "merge", fresh);
+    expect(await rate(fresh)).toBe(24000);
+    await importBackup(structuredClone(backup), "replace", d);
+    expect(await rate(d)).toBe(24000);
+    setDB(d);
+  });
   it("round-trips data and strips the AI passcode", async () => {
     await makeProposal();
     const s = await getSettings(d);

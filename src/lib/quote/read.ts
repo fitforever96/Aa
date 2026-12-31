@@ -436,6 +436,19 @@ function readFees(r: Reader): Body[] {
   return out;
 }
 
+/**
+ * "A one-time initial service of $900" is a charge beside the regular service, and so is "a one-time installation
+ * for $600" next to a monthly service. Neither says how often service comes, so "one-time" is taken out there.
+ */
+const FIRST_ONCE = /\b(?:1|one)[\s-]*time[\s,]+(?=(?:\$?[\w.,-]+\s+){0,2}?(?:initial|first|introductory|start(?:ing)?[\s-]?up|set[\s-]?up)\b)|(?<=\b(?:initial|start[\s-]?up|set[\s-]?up)\s)(?:1|one)[\s-]*time\s+/g;
+const FITTED_ONCE = /\b(?:1|one)[\s-]*time[\s,]+(?=(?:\$?[\w.,-]+\s+){0,3}?(?:install(?:ation|ing)?|equipment|devices?|stations?|traps?|hardware|charges?|fees?|costs?|purchase|payment)\b)/g;
+const INSTEAD = /\b(?:only|instead|rather than|replac\w+|no (?:recurring|ongoing|monthly|weekly))\b|\b(?:to|into)\s+(?:a\s+|an\s+)?(?:1|one)[\s-]*time\b/;
+const chargedOnce = (t: string, regular: boolean) => {
+  const out = t.replace(FIRST_ONCE, "");
+  return regular && !INSTEAD.test(out) ? out.replace(FITTED_ONCE, "") : out;
+};
+const ONCE_WORD = /\b(?:1|one)[\s-]*time\b/i;
+
 /** The whole job happens once. "$900 one time" is a charge, not a one-time job. */
 const ONE_TIME = /\b(?:1|one)[\s-]*time\s+(?:only|(?:[\w-]+\s+){0,3}(?:job|project|service|installation|install|treatment|visit|work|cleanout|clean[- ]?out))\b|\b(?:1|one)[\s-]*time\b[^.$]{0,40}\bonly\b|\b(?:single|one-off)\s+(?:visit|job|service|treatment|installation)\b/;
 
@@ -664,8 +677,11 @@ export function readFacts(text: string, from: "directions" | "document" = "direc
   const own = onDesktop();
   /** Schedules that stand only in what is said about every device. */
   const implied: Fact[] = [];
-  splitSentences(text).forEach((raw, index) => {
-    const t = normalizeNumberWords(raw).toLowerCase();
+  const all = splitSentences(text);
+  /** Service comes again and again: a one-time installation beside it is a charge. */
+  const regular = ONCE_WORD.test(text) && all.some((x) => { const f = readCadence(chargedOnce(normalizeNumberWords(x).toLowerCase(), true)); return !!f && f.kind !== "one_time"; });
+  all.forEach((raw, index) => {
+    const t = chargedOnce(normalizeNumberWords(raw).toLowerCase(), regular);
     const push = (b: Body | null) => b && out.push({ ...b, quote: raw, index } as Fact);
     // "An hour and a half each service" is a time, and not half of the stations.
     const r = new Reader(withoutTimes(t));
