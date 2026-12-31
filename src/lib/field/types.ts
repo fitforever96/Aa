@@ -60,6 +60,8 @@ export interface FieldSetup {
   ai: string;
   /** Research runs only when asked, or also when a brief opens. */
   research: "ask" | "auto";
+  /** One line per paid search: what it does and what it usually costs on the rep's own account. */
+  cost?: { scan: string; brief: string; documents: string };
   public: boolean;
   us: boolean;
   sam: boolean;
