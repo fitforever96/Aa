@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RotateCcw, X } from "lucide-react";
-import { useDialog, useKeyboardInset } from "@/components/dialog";
+import { useDialog } from "@/components/dialog";
 import { useWakeLock } from "@/components/chat/keepGoing";
 import { Spinner } from "@/components/ui";
 import { withBase } from "@/lib/base";
@@ -41,7 +41,6 @@ export function MapEditor({ proposalId, mapId, before, onStored, onClose }: { pr
   const saved = useRef<SavedMap | null>(null);
   const now = useRef({ engine, settings, before, onStored, onClose });
   now.current = { engine, settings, before, onStored, onClose };
-  const keyboard = useKeyboardInset();
   useWakeLock(asking);
 
   const enter = () => {
@@ -112,7 +111,7 @@ export function MapEditor({ proposalId, mapId, before, onStored, onClose }: { pr
   // Tab leaves the frame at its first and last control. From here it goes straight back in, never to the page behind.
   const guard = <span tabIndex={state === "open" ? 0 : -1} aria-hidden="true" onFocus={enter} />;
   return createPortal(
-    <div ref={panel} role="dialog" aria-modal="true" aria-label="Placement map" aria-busy={state === "opening"} tabIndex={-1} className="fixed inset-0 z-[70] flex animate-fade flex-col bg-[#090c11] outline-none" style={keyboard ? { bottom: keyboard } : undefined}>
+    <div ref={panel} role="dialog" aria-modal="true" aria-label="Placement map" aria-busy={state === "opening"} tabIndex={-1} className="fixed inset-0 z-[70] flex animate-fade flex-col bg-[#090c11] outline-none">
       {guard}
       {moved && state === "open" && (
         <div role="status" className="pt-safe border-b hairline bg-surface2">
