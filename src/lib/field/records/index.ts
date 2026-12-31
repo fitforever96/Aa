@@ -1,0 +1,48 @@
+import { fromCopy } from "../../../../field/bids.mjs";
+import { fromCare } from "../../../../field/copy.mjs";
+import { food as readFood } from "../../../../field/food.mjs";
+import { health as readHealth } from "../../../../field/health.mjs";
+import { renewals as readRenewals } from "../../../../field/renewals.mjs";
+import { FieldProblem } from "../problem";
+import { copy } from "./copies";
+import { network, told } from "./request";
+import type { BidsAnswer, BidsInput, FoodAnswer, FoodInput, HealthAnswer, HealthInput, ReadOptions, RenewalsAnswer, RenewalsInput } from "./types";
+
+export { copies } from "./copies";
+export type * from "./types";
+
+/**
+ * Public records, read on the device. The questions, checks and answers are those of the readers in field/.
+ * This side only knows how a browser reaches each source: live where the source answers one, otherwise from a dated copy.
+ */
+
+const stamp = (now = Date.now()) => new Date(now).toISOString();
+
+/** Restaurants of the Detroit health department. Live. */
+export async function food(input: FoodInput, opts: ReadOptions = {}): Promise<FoodAnswer> {
+  const net = network(["services2.arcgis.com"], opts);
+  return told("Detroit's inspection service", net, opts.signal, async () => ({ checkedAt: stamp(opts.now), from: "live" as const, ...(await readFood(input, { ...opts, fetchImpl: net.fetch })) }));
+}
+
+/** Nursing homes and hospitals of CMS, from the dated copy. Only the beds of one hospital are asked live. */
+export async function health(input: HealthInput, opts: ReadOptions = {}): Promise<HealthAnswer> {
+  const care = await copy("care", opts);
+  if (typeof input?.state === "string" && input.state.trim().toUpperCase() !== care.state) throw new FieldProblem(`These records cover Michigan only. For another state, open the CMS directory under Agency links.`);
+  const net = network(["data.cms.gov"], opts);
+  return told("CMS", net, opts.signal, async () => {
+    const answer = await readHealth(input, { ...opts, fetchImpl: fromCare(care, net.fetch) });
+    return { checkedAt: care.retrieved, from: "copy" as const, asOf: input.kind === "hospital" ? care.hospitalDate || care.date : care.date, ...answer };
+  });
+}
+
+/** Federal notices, from the dated copy of SAM.gov's public daily file. */
+export async function bids(input: BidsInput, opts: ReadOptions = {}): Promise<BidsAnswer> {
+  const notices = await copy("notices", opts);
+  return told("SAM.gov", network([], opts), opts.signal, async () => fromCopy(input, notices, { now: opts.now }));
+}
+
+/** Federal pest control contracts that end soon, from USAspending.gov. Live. */
+export async function renewals(input: RenewalsInput, opts: ReadOptions = {}): Promise<RenewalsAnswer> {
+  const net = network(["api.usaspending.gov"], opts);
+  return told("USAspending.gov", net, opts.signal, async () => ({ from: "live" as const, ...(await readRenewals(input, { ...opts, fetchImpl: net.fetch })) }));
+}
