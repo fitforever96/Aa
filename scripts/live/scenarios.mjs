@@ -20,6 +20,9 @@ const BRANDED = new RegExp(`${STANDARDS.source}|\\b(?:gold[- ]medal|precision pr
 /** Facts of the past proposal in papers/past-proposal.txt. They may never reach another customer's document. */
 export const PAST = /Harrow|Tamsin|Casey|Morgan|Building C|door 9|\bracking\b|\$612|34 stations|24 hours/i;
 
+/** What of a proposal may never go along with a map: its customer, people, price, costs and private notes. */
+const MAP_PRIVATE = /Meridian|Robin|Toledo|4417|\$|\b(?:450|390|210)\b/i;
+
 export const SCENARIOS = {
   A: {
     title: "Rotating service: 120 stations, 60 per visit, $500 per visit",
@@ -456,6 +459,37 @@ Object.assign(SCENARIOS, {
         id: "W4", name: "What the branch reads", deal: "handoff", document: false, expect: "W",
         sheet: [/40 of (?:the )?120 apartments/i, /every 3 months/i, /lobby, laundry and trash rooms/i], asks: [/which apartments/i], never: [/per door|\b210\b|10 min/i],
       },
+    ],
+  },
+  // The editor's own words are the brief: a parts warehouse with exact sizes and counts. Every site and note is invented.
+  X: {
+    claudeOnly: true,
+    title: "Placement maps: drawn from words, changed in words, from a picture, and around a building",
+    device: "desktop",
+    turns: [
+      {
+        id: "X1", name: "A proposal by hand", document: false, map: "start", price: "450",
+        fields: { "Customer name": "Meridian Works", Contact: "Robin Example", City: "Toledo", State: "OH" }, note: "Gate code 4417. Their last vendor charged $390.",
+      },
+      {
+        id: "X2", name: "The site from a description", document: false, asksClaude: true, map: "draw", never: MAP_PRIVATE,
+        brief: "Parts warehouse, 90 feet by 60 feet. Put two receiving doors on the north wall, one staff entrance in the middle of the south wall, a small staff office in the southwest corner and three rows of racks in the middle. Place one monitor on each side of each receiving door.",
+      },
+      {
+        id: "X3", name: "A change in words", document: false, asksClaude: true, map: "change", never: MAP_PRIVATE,
+        notes: ["Ask for Robin Example before moving the pallet.", "", "Key 4417 opens the cage.", ""],
+        words: "Move monitor 3 to the right side of the staff entrance and remove monitor 2. Keep everything else as it is.",
+      },
+      { id: "X4", name: "More devices in words", document: false, asksClaude: true, map: "add", never: MAP_PRIVATE, words: "Add two bait stations inside the staff office, along its west wall." },
+      {
+        id: "X5", name: "A room from a picture", document: false, asksClaude: true, map: "picture", never: new RegExp(`${MAP_PRIVATE.source}|Mariner`, "i"), suite: "maps/examples/Receiving.json",
+        brief: "The room in the picture is 72 feet wide and 40 feet deep. The long wall at the back is north. Draw it with its walls, doors and larger fixtures. No devices yet.",
+      },
+      {
+        id: "X6", name: "Stations around a building", document: false, asksClaude: true, map: "around", never: MAP_PRIVATE,
+        brief: "Distribution building, 120 feet by 80 feet. Only the outside matters: place 12 bait stations around the building, evenly spaced.",
+      },
+      { id: "X7", name: "The PDF with all the maps", document: false, map: "pdf", hidden: ["4417", "$390", "Robin Example before", "No devices yet", "Only the outside matters"] },
     ],
   },
   M: {

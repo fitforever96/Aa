@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { PREVIEW } from "@/lib/preview";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
@@ -47,7 +49,7 @@ function active(path: string, href: string) {
 }
 
 /** Commercial pages without a desktop frame of their own. Residential isn't one of them. */
-const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick)(?:\/|$)/;
+const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick|maps)(?:\/|$)/;
 
 /** One entry of the side navigation. */
 const sideLink = (n: (typeof NAV)[number], path: string) => (
@@ -55,6 +57,9 @@ const sideLink = (n: (typeof NAV)[number], path: string) => (
     <n.icon size={18} className={active(path, n.href) ? "text-red" : ""} /> {n.label}
   </Link>
 );
+
+const PreviewNote = PREVIEW ? dynamic(() => import("./PreviewNote"), { ssr: false }) : null;
+const NotInPreview = PREVIEW ? dynamic(() => import("./PreviewNote").then((m) => m.NotInPreview), { ssr: false }) : null;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const AI = useAI().name;
@@ -137,7 +142,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production" && !PREVIEW) {
       navigator.serviceWorker
         .register(withBase("/sw.js"), { scope: withBase("/") })
         .then(() => navigator.serviceWorker.ready)
@@ -153,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
       <Intro ready={ready} error={error} onExit={onIntroExit} />
-      <UpdateBanner />
+      {PreviewNote ? <PreviewNote /> : <UpdateBanner />}
       {/* Faint HUD grid behind every screen. */}
       <div className="hud-backdrop pointer-events-none fixed inset-0 -z-10" aria-hidden />
       <div className={clsx(desk ? "psx-shell" : "lg:pl-[232px]", desk && folded && "psx-folded", entered && "app-enter")} {...(desk ? { "data-psx-desktop": desk } : {})}>
@@ -192,7 +197,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {ready ? (
           <div key={path} className={clsx(dir === "forward" ? "page-forward" : dir === "back" ? "page-back" : "page-enter", desk && "psx-body")}>
-            {children}
+            {NotInPreview && path.startsWith("/residential") ? <NotInPreview /> : children}
           </div>
         ) : null}
       </div>

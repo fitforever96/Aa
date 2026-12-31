@@ -17,12 +17,24 @@ export function ReviewChange({ v, x, keep, sure, onSure, linked = [], keepFirst 
     ["Est. profit", usd(a.profit), usd(b.profit), usdChange(x.change.profit)],
     ["Margin", pct(a.margin), pct(b.margin), ptsChange(x.change.margin)],
   ];
+  const moving = linked.filter((f) => !f.stays);
+  const staying = linked.filter((f) => f.stays);
   return (
     <div className="space-y-5">
       <Comparison before={v.before} after={v.after} />
-      {linked.length > 0 && (
+      {staying.length > 0 && (
+        <Callout tone="warn" title="The initial service keeps its price">
+          {staying.map((f) => (
+            <p key={f.programId} data-testid="linked-stays">
+              {f.name && `${f.name}: `}
+              The initial service stays {formatMoney(f.from)}. A monthly price has no price per service to multiply.
+            </p>
+          ))}
+        </Callout>
+      )}
+      {moving.length > 0 && (
         <Callout tone="warn" title="The initial service is tied to this price">
-          {linked.map((f) => (
+          {moving.map((f) => (
             <p key={f.programId} data-testid="linked-first">
               {f.name && `${f.name}: `}
               {f.times} the regular price goes from {formatMoney(f.from)} to {formatMoney(f.to)}. Equipment stays as it is.
@@ -33,8 +45,8 @@ export function ReviewChange({ v, x, keep, sure, onSure, linked = [], keepFirst 
             value={keepFirst ? "keep" : "follow"}
             onChange={(v2) => onKeepFirst?.(v2 === "keep")}
             options={[
-              { value: "follow", label: linked.length === 1 ? `Change to ${formatMoney(linked[0].to)}` : "Change them too" },
-              { value: "keep", label: linked.length === 1 ? `Keep ${formatMoney(linked[0].from)}` : "Keep them" },
+              { value: "follow", label: moving.length === 1 ? `Change to ${formatMoney(moving[0].to)}` : "Change them too" },
+              { value: "keep", label: moving.length === 1 ? `Keep ${formatMoney(moving[0].from)}` : "Keep them" },
             ]}
           />
         </Callout>

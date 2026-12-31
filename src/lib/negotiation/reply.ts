@@ -46,8 +46,17 @@ export function customerTerms(p: Proposal, opts: { handles?: boolean; hidden?: S
 /** The terms of one option for Claude: a price that differs from today's is left as [PRICE]. */
 export const optionTerms = (x: Path) => customerTerms(x.proposal, { hidden: new Set(x.prices.filter((c) => c.changed).map((c) => c.id)) });
 
-/** "$750 per visit", or "$308.75 per visit for Rodent Service and $294.50 per month for Fly Light Service". */
-const say = (list: PathPrice[]) => (list.length === 1 ? list[0].text : and(list.map((c) => `${c.text} for ${c.say}`)));
+/**
+ * "$750 per visit", or "$308.75 per visit for Rodent Service and $294.50 per month for Fly Light Service".
+ * An initial service comes after the price it belongs to: "$450 per service, with a one-time initial service of $900".
+ */
+const say = (list: PathPrice[]): string => {
+  const first = list.filter((c) => c.unit === "once" && c.id.endsWith(":initial"));
+  const rest = list.filter((c) => !first.includes(c));
+  if (!first.length || !rest.length) return list.length === 1 ? list[0].text : and(list.map((c) => `${c.text} for ${c.say}`));
+  const each = first.map((c) => `a one-time initial service of ${dollars(c.cents)}${first.length > 1 ? ` for ${c.say}` : ""}`);
+  return `${say(rest)}, with ${and(each)}`;
+};
 /** The prices an option is about: the ones it changes, or every price when none change. */
 export const pricesOfPath = (x: Path): PathPrice[] => (x.prices.some((c) => c.changed) ? x.prices.filter((c) => c.changed) : x.prices);
 export const priceOf = (x: Path): string => say(pricesOfPath(x));

@@ -48,7 +48,7 @@ function PlannedPanel({ r, program: pr }: { r: ProgramPricingResult; program: Se
       ) : (
         plan?.minutes != null && <Row label={once ? "Time for the job" : "Time per service"} value={formatMinutes(plan.minutes)} />
       )}
-      {(byDoor ? areas.length > 0 && !plan?.areas.free : r.plan?.mode === "hourly") && <Row label="Hourly sell rate" value={formatMoney(r.rateCentsPerHour)} />}
+      {(byDoor ? areas.length > 0 && !plan?.areas.free : r.plan?.mode === "hourly" && (plan?.minutes != null || !price.own)) && <Row label="Hourly sell rate" value={formatMoney(r.rateCentsPerHour)} />}
       <Row
         strong
         label={

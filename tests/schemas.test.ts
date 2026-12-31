@@ -53,7 +53,7 @@ describe("AI response formats fit the API's limits", () => {
     });
   }
   it("proposal, negotiation and command formats use one flat shape per list and stay small", () => {
-    for (const name of ["proposal facts", "proposal wording", "page design", "picture check", "negotiate", "command"]) {
+    for (const name of ["proposal facts", "proposal wording", "page design", "picture check", "negotiate", "command", "map drawing", "map change", "map devices"]) {
       const raw = z.toJSONSchema(OUTPUTS[name], { target: "draft-7" }) as Record<string, unknown>;
       const wire = requestSchema(raw);
       expect(shapeUnions(wire), name).toBe(0);

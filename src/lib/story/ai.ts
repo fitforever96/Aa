@@ -75,7 +75,7 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
     }),
     optionalServices: p.specialtyItems.filter((s) => s.approved).map((s) => s.name),
     notIncluded: saleExclusions(p),
-    rotationMath: rot ? { apartments: rot.units, apartmentsPerVisit: rot.aptsPerVisit, visitsPerMonth: rot.visitsPerMonth, apartmentServicesPerMonth: rot.monthlyCapacity, monthsToReachEveryApartment: rot.cycleMonths } : null,
+    rotationMath: rot ? { apartments: rot.units, apartmentsPerVisit: rot.aptsPerVisit, visitsPerMonth: rot.visitsPerMonth, apartmentServicesPerMonth: rot.monthlyCapacity, ...(/month/.test(rot.time) ? { monthsToReachEveryApartment: rot.cycleMonths } : { timeToReachEveryApartment: rot.time }) } : null,
     research: p.research.filter((r) => r.status === "accepted").map((r) => ({ topic: r.topic, summary: r.summary })),
     approvedMethodWording: method ? prose(method.body)[0] : null,
   };
@@ -496,6 +496,15 @@ export function upgradeStory(story: Story, p: Proposal, sections: ProposalSectio
  */
 /** The pictures a text already holds. */
 export const photosOf = (story: Story): Set<ID> => new Set(story.blocks.flatMap((b) => (b.kind === "photo" ? [b.assetId] : [])));
+
+/**
+ * What the text so far says that the quote no longer says, block by block. The writer is shown these
+ * sentences, so it writes them again. One it leaves would be taken out, and the opening with it.
+ */
+export function outdatedIn(story: Story, p: Proposal): { id: ID; text: string }[] {
+  const q = quoteFacts(p);
+  return story.blocks.flatMap((b) => (b.id && !b.locked && !isAppBlock(b) && b.kind !== "scope" ? blockTexts(b).flatMap(sentences).filter((s) => sentenceConflict(q, s)).map((text) => ({ id: b.id!, text })) : []));
+}
 
 export function reconcileStory(story: Story, p: Proposal, sections: ProposalSection[], mentioned?: Set<number>): Finalized {
   const check = new Checker(quoteFacts(p, mentioned), { mode: "revise", request: "", prev: story, photos: photosOf(story) }, appLines(p, sections));

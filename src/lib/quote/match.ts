@@ -8,7 +8,7 @@ import { chargesOf, includedOf, openOf, UNIT_LABEL, type Charge } from "./charge
 import { displayLabel } from "./display";
 import { commercialKey, hashOf } from "./key";
 import { normalizeNumberWords } from "../commands/parse";
-import { planOf } from "../engine/labor";
+import { doorRound, doorsOf, planOf } from "../engine/labor";
 import { doorCoverage, doorNoun } from "./labor";
 import { isWritten } from "../engine/pricing";
 import { onDesktop, perService } from "../desktop/scope";
@@ -190,9 +190,17 @@ export const LEAK = /\b(?:profit(?:ability)?|margins?|commissions?|labou?r (?:co
  * figures. Quotes from before they were entered keep the check they had.
  */
 const T = "(?:\\d+(?:\\.\\d+)?|half an?|an?|one|two|three|four|five|six|seven|eight|ten|fifteen|twenty|thirty|forty-five|sixty|ninety)[\\s-]*(?:(?:and a half)[\\s-]*)?(?:minutes?|mins?|hours?|hrs?)(?:[\\s-]+and[\\s-]+a[\\s-]+half)?";
-const WORK_LEAK = new RegExp([`\\b${T}[\\s-]+(?:(?:pest|rodent|service|site|regular|scheduled)\\s+)?(?:services?|visits?|appointments?)\\b(?!\\s+(?:window|notice))`, `\\b${T}\\s+(?:of\\s+(?:service|labor|work|time)\\s+)?(?:on[- ]?site\\s+)?(?:(?:at|for|during|on)\\s+)?(?:each|every|per)\\s+(?:scheduled\\s+)?(?:service|visit)\\b`, `\\b(?:services?|visits?)\\s+(?:takes?|lasts?|runs?|will take|is (?:scheduled|planned) for)\\s+(?:about\\s+|approximately\\s+|around\\s+)?${T}\\b`, "\\$\\s?\\d[\\d,.]*\\s*(?:\\/|per|an?|each|for each)\\s*(?:apartment|unit|door|home)\\b", "\\b(?:\\d(?:\\.\\d+)?\\s?(?:x|×)|twice|double|triple|(?:two|three|four) times)\\s+(?:the\\s+)?(?:regular|standard|normal|recurring|usual|per[- ]service|per[- ]visit)\\s+(?:service\\s+)?(?:price|rate|charge|cost)\\b"].join("|"), "i");
+const WORK_LEAK = new RegExp([`\\b${T}[\\s-]+(?:(?:pest|rodent|service|site|regular|scheduled)\\s+)?(?:services?|visits?|appointments?)\\b(?!\\s+(?:window|notice))`, `\\b${T}\\s+(?:of\\s+(?:service|labor|work|time)\\s+)?(?:on[- ]?site\\s+)?(?:(?:at|for|during|on)\\s+)?(?:each|every|per)\\s+(?:scheduled\\s+)?(?:service|visit)\\b`, `\\b(?:services?|visits?)\\s+(?:takes?|lasts?|runs?|will take|is (?:scheduled|planned) for)\\s+(?:about\\s+|approximately\\s+|around\\s+)?${T}\\b`, "\\b(?:\\d(?:\\.\\d+)?\\s?(?:x|×)|twice|double|triple|(?:two|three|four) times)\\s+(?:the\\s+)?(?:regular|standard|normal|recurring|usual|per[- ]service|per[- ]visit)\\s+(?:service\\s+)?(?:price|rate|charge|cost)\\b"].join("|"), "i");
 /** The words that give something internal away, or null. */
-export const leakIn = (p: Proposal, s: string): string | null => LEAK.exec(s)?.[0] ?? (p.programs.some((pr) => planOf(pr)) ? (WORK_LEAK.exec(s)?.[0] ?? null) : null);
+const PER_HOME = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/|per|an?|each|for each)\s*(?:apartment|unit|door|home)\b/gi;
+export const leakIn = (p: Proposal, s: string): string | null => {
+  const always = LEAK.exec(s)?.[0];
+  const plans = p.programs.flatMap((pr) => planOf(pr) ?? []);
+  if (always || !plans.length) return always ?? null;
+  // "24-hour service" is no time on site. "$350 per unit" for other work on the quote isn't the rep's price per door.
+  const work = WORK_LEAK.exec(s.replace(/\b24[\s-]*(?:hours?|hrs?)\b/gi, "daily"))?.[0];
+  return work ?? [...s.matchAll(PER_HOME)].find((m) => plans.some((x) => x.doorCents === Math.round(Number(m[1].replace(/,/g, "")) * 100)))?.[0] ?? null;
+};
 const INTERIOR = /\b(?:interior|indoor)\s+(?:rodent\s+|pest\s+)?(?:service|devices?|traps?|trapping|monitor\w*|inspections?|treatments?|stations?)\b|\btin\s?cats?\b/i;
 const REPEATS = /\b(?:monthly|weekly|biweekly|quarterly|annual(?:ly)?|recurring|ongoing|(?:each|every|per|scheduled|follow[- ]?up|next|between)\s+(?:service\s+)?visits?|routine (?:service|visits?)|every (?:month|week|quarter)|each month)\b/i;
 const INSTALLS = /\b(?:install(?:s|ing|ation)?|will be installed|place new|new stations|add new)\b/i;
@@ -477,8 +485,9 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
 
   const homes = HOMES.test(s) && !deviceIn(normalizeNumberWords(s).toLowerCase()) ? apartmentsAsRoute(q) : null;
   if (!homes) return dealConflict(q, s, scope);
-  const as = s.replace(ALL_HOMES, (w) => (/s$/i.test(w) ? "stations" : "station")).replace(/\beach (?=station\b)/gi, "every ").replace(/\b(?:treated|entered)\b/gi, "serviced");
-  const c = dealConflict(homes, as, scope, true);
+  const { wrong: turn, text: told } = scope === "all" ? roundOf(q, s) : { wrong: null, text: s };
+  const as = told.replace(ALL_HOMES, (w) => (/s$/i.test(w) ? "stations" : "station")).replace(/\beach (?=station\b)/gi, "every ").replace(/\b(?:treated|entered)\b/gi, "serviced");
+  const c = turn ?? dealConflict(homes, as, scope, true);
   const noun = doorNoun(q.p);
   // "Expand the scope" adds devices, so it is no answer here.
   return c && { ...c, title: c.title.replace(/^Device/, noun.replace(/s$/, "").replace(/^./, (x) => x.toUpperCase())), consequence: c.consequence.replace(/\bstations\b/g, noun).replace(/\bevery device\b/g, `every ${noun.replace(/s$/, "")}`), fixes: c.fixes.filter((f) => f !== "expand"), scope: undefined };
@@ -498,6 +507,64 @@ function apartmentsAsRoute(q: QuoteFacts): QuoteFacts | null {
     return { ...x, routes: c ? [{ key: "station", noun, short: noun, location: "interior" as const, total: c.coverage.total, existing: c.coverage.total, added: 0, replaced: 0, coverage: c.coverage, lines: [] }] : [] };
   });
   return programs.some((x) => x.routes.length) ? { ...q, programs } : null;
+}
+
+const HOME_COUNT = new RegExp(`\\b(\\d[\\d,]*)\\s+(?:(?:more|other|remaining|scheduled|different|new|of\\s+(?:the|them|those|these)(?:\\s+\\d[\\d,]*)?)\\s+)?${HOMES.source.replace(/^\\b/, "")}`, "gi");
+const IN_TURN = /\b(?:rotat\w*|groups?|rounds?|turns?|cycle|serviced?|servicing|(?:at|on|during)\s+(?:each|every|that|this|one)|per\s+(?:visit|service|month)|(?:each|every)\s+(?:visit|month|service)|month['’]s|(?:monthly|weekly|scheduled|regular)\s+visits?)\b/i;
+/** Some of the building: "the 14 apartments on the third floor". That number is no part of the rotation. */
+const PART_OF = /\b(?:floors?|wings?|buildings?|phases?|stairwells?|stacks?|bed\s?rooms?|report\w*|found|seen|activity|complain\w*|vacant|occupied|empty)\b/i;
+/** How often each apartment gets its turn: "every 3 months", "4 times a year", "each quarter". */
+const TURN_EVERY = "(?:(?:once|1\\s+(?:service|visit|treatment|turn))\\s+)?(?:(?:every|each|in|within|over)\\s+(\\d+)\\s+months?|(\\d+)\\s+times\\s+(?:a|per|each)\\s+year|(?:every|each|per|a)\\s+quarter|quarterly)";
+const EACH_HOME = "(?:every|each)\\s+(?:(?:1\\s+)?of\\s+(?:them|those|these|(?:the|our|your)\\s+(?:\\d[\\d,]*\\s+)?(?:apartments?|units?|homes?))|(?:single\\s+|individual\\s+)?(?:apartment|unit|home|one|1)(?:\\s+of\\s+(?:them|those|these))?)";
+const HOME_MONTHLY = /\b(?:every|each|all)\s+(?:(?:1\s+)?(?:of\s+)?(?:the\s+|our\s+|your\s+)?(\d[\d,]*)\s+)?(?:single\s+|individual\s+)?(?:apartments?|units?|homes?)\s+(?:(?:is|are|gets?|will\s+be)\s+)?(?:serviced|treated|inspected|visited|covered|reached|(?:a\s+)?(?:service|visit|treatment))\s+(?:once\s+)?(?:every|each|a|per)\s+month\b/;
+const HOME_TURN = new RegExp(`\\b${EACH_HOME}\\b[^.;]{0,60}?\\b${TURN_EVERY}\\b`);
+/**
+ * The writer says a rotation in many ways: "the first group of 30 apartments", "four visits cover the
+ * whole property", "each apartment is reached every four months". The rest of the reader looks for the
+ * count at a visit. This looks at what follows from it, and hands on the sentence with its turn in the
+ * words the rest knows, so "every apartment, every three months" is not taken for a quarterly service.
+ */
+function roundOf(q: QuoteFacts, s: string): { wrong: Conflict | null; text: string } {
+  const turning = q.programs.filter((x) => doorCoverage(q.p, x.pr)?.coverage.rotates);
+  const total = q.p.property.apartmentCount;
+  const pr = turning.length === 1 ? turning[0].pr : null;
+  const round = pr && total ? doorRound(pr, total) : null;
+  if (!pr || !total || !round) return { wrong: null, text: s };
+  const doors = doorsOf(pr)!;
+  const t = normalizeNumberWords(s).toLowerCase();
+  const wrong = (kind: Conflict["kind"], title: string) => ({
+    text: s,
+    wrong: { kind, title, source: q.source("coverage"), consequence: `The quote covers ${doors.map(num).join(", then ")} of ${num(total)} apartments at each service, so all of them are reached ${round.text}.`, fixes: ["wording", "manual"] } as Conflict,
+  });
+  if (IN_TURN.test(t) && !PART_OF.test(t)) {
+    const fine = new Set([total]);
+    for (let i = 0, sum = 0; sum < total; i++) {
+      const now = Math.min(doors[i % doors.length], total - sum);
+      if (now <= 0) break;
+      for (const n of [doors[i % doors.length], now, (sum += now), total - sum]) fine.add(n);
+    }
+    for (const m of t.matchAll(HOME_COUNT)) {
+      const n = Number(m[1].replace(/,/g, ""));
+      // "160 apartment services per month" counts the services of a month, not apartments.
+      if (/^\s+(?:services?|visits?|treatments?)\b/.test(t.slice(m.index + m[0].length))) continue;
+      if (n > 4 && !fine.has(n)) return wrong("coverage", "Coverage doesn't match the quote");
+    }
+  }
+  // How long one round takes, in services and in months.
+  const visits = visitsPerCalendarMonth(pr.frequency);
+  const months = visits ? round.services / visits : null;
+  const off = (n: number, right: number | null) => right != null && Math.abs(n - right) > 0.01;
+  const covers = t.match(/\b(\d+)\s+(?:(?:monthly|weekly|scheduled|regular|consecutive)\s+)?(?:visits?|services?|trips?)\s+(?:to\s+)?(?:covers?|reach(?:es)?|completes?|finish(?:es)?)\b[^.;]*\b(?:all|whole|entire|every|full|property|building|round)\b/);
+  const long = t.match(/\b(\d+)[\s-]+months?[\s-]+(?:rotation|round|cycle)\b/);
+  const since = t.match(new RegExp(`\\b${EACH_HOME}\\b[^.;]*\\b(\\d+)\\s+months?\\s+(?:earlier|before|ago|later)\\b`));
+  if ((covers && off(Number(covers[1]), round.services)) || (long && off(Number(long[1]), months)) || (since && off(Number(since[1]), months))) return wrong("turns", "The rotation takes another time");
+  // "Every apartment is serviced every month", when it takes its turn.
+  const all = t.match(HOME_MONTHLY);
+  if (all && (!all[1] || Number(all[1].replace(/,/g, "")) === total) && off(1, months)) return wrong("coverage", "More coverage than the quote");
+  const turn = t.match(HOME_TURN);
+  if (!turn || months == null) return { wrong: null, text: s };
+  if (off(turn[1] ? Number(turn[1]) : turn[2] ? 12 / Number(turn[2]) : 3, months)) return wrong("turns", "The rotation takes another time");
+  return { wrong: null, text: `${t.slice(0, turn.index)}every one is reached every ${months} months${t.slice(turn.index! + turn[0].length)}` };
 }
 
 /** Devices, how many at each visit, how often every one is reached, and the schedule. For apartments the count alone is no promise: "roaches were reported in 6 units". */

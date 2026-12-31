@@ -13,7 +13,10 @@ import { deviceProgram, proposalWith, settings, version } from "./helpers";
 import { inUnits } from "@/lib/desktop/scope";
 
 const q: Quick = { tin: 40, stations: 30, cents: 45000, unit: "visit", every: "monthly", existing: true };
-const job = (over: Partial<Quick> = {}) => quickProposal({ ...q, ...over }, settings, version, SEED_EQUIPMENT);
+// The rep's own rate of $180, saved in Settings.
+const { sampleRate: _sample, ...mine } = version.assumptions;
+void _sample;
+const job = (over: Partial<Quick> = {}) => quickProposal({ ...q, ...over }, settings, { ...version, assumptions: mine }, SEED_EQUIPMENT);
 const SERVICE = `${QUICK}-service`;
 const costs: Costs = {
   wage: 3000,

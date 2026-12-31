@@ -1,9 +1,9 @@
 import type { PropertyInfo, ServiceProgram } from "../types";
-import { frequencyLabel } from "../engine/frequency";
+import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { cadencePhrase } from "./scope";
 import { plannedVisitsPerMonth } from "../engine/rotation";
 import { deviceTag } from "../quote/ledger";
-import { doorsOf } from "../engine/labor";
+import { doorRound, doorsOf, planOf } from "../engine/labor";
 
 /**
  * Site-specific frequency rationale and validated rotation arithmetic
@@ -17,6 +17,8 @@ export interface RotationCheck {
   visitsPerMonth: number;
   monthlyCapacity: number;
   cycleMonths: number; // months to reach every apartment once
+  /** The same in words: "about 4 months", and for a round of less than a month "about 3 weeks". */
+  time: string;
 }
 
 export function rotationCheck(property: PropertyInfo, program: ServiceProgram): RotationCheck | null {
@@ -26,11 +28,23 @@ export function rotationCheck(property: PropertyInfo, program: ServiceProgram): 
   if (!units || !apv || program.chargeType !== "recurring" || (doorsOf(program)?.length ?? 1) > 1) return null;
   const vpm = plannedVisitsPerMonth(program.frequency);
   const cap = apv * vpm;
-  return { units, aptsPerVisit: apv, visitsPerMonth: vpm, monthlyCapacity: cap, cycleMonths: Math.ceil(units / cap) };
+  const cycleMonths = Math.ceil(units / cap);
+  const time = shortRound(program, units) ?? `about ${cycleMonths} month${cycleMonths === 1 ? "" : "s"}`;
+  return { units, aptsPerVisit: apv, visitsPerMonth: vpm, monthlyCapacity: cap, cycleMonths, time };
+}
+
+/** A weekly route of 40 out of 120 is through in three weeks, and not in "about 1 month". Older quotes keep their words. */
+function shortRound(program: ServiceProgram, units: number): string | null {
+  const services = planOf(program) ? (doorRound(program, units)?.services ?? 0) : 0;
+  const n = (x: number, word: string) => `${x} ${word}${x === 1 ? "" : "s"}`;
+  if (!services) return null;
+  if (program.frequency.kind === "five_day_weekly" && services <= 5) return n(services, "service day");
+  const weeks = Math.ceil(((services * 52) / visitsPerYear(program.frequency)) - 1e-6);
+  return weeks < 4 ? `about ${n(weeks, "week")}` : null;
 }
 
 export function rotationSentence(r: RotationCheck): string {
-  return `With ${r.aptsPerVisit} apartments scheduled per visit, the program provides capacity for approximately ${r.monthlyCapacity.toLocaleString()} apartments per month, reaching each of the ${r.units.toLocaleString()} apartment homes in about ${r.cycleMonths} month${r.cycleMonths === 1 ? "" : "s"}. Completion depends on resident access and scheduling; apartments that cannot be entered are rescheduled within the rotation.`;
+  return `With ${r.aptsPerVisit} apartments scheduled per visit, the program provides capacity for approximately ${r.monthlyCapacity.toLocaleString()} apartments per month, reaching each of the ${r.units.toLocaleString()} apartment homes in ${r.time}. Completion depends on resident access and scheduling; apartments that cannot be entered are rescheduled within the rotation.`;
 }
 
 export function frequencyRationale(property: PropertyInfo, program: ServiceProgram): string {

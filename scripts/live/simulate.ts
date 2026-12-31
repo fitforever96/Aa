@@ -4,8 +4,11 @@
  *
  *   npx tsx scripts/live/run.mjs --engine=simulated
  */
+import { readFileSync } from "node:fs";
+import type { z } from "zod";
 import type { FactsT } from "../../src/lib/ai/tasks/compose";
 import type { LookWireT } from "../../src/lib/ai/tasks/look";
+import type { DraftWire, PlaceWire, ReviseWire } from "../../src/lib/ai/tasks/map";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
@@ -234,7 +237,7 @@ const wordsF = (text: string) => {
 function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blocks: BlockWireT[] } {
   const now = after(text, "REQUEST NOW:\n");
   const wire = (s: StoryOutput) => ({ reply: s.reply, hero: s.hero, blocks: s.blocks.map(blockToWire) });
-  const given = /CURRENT TEXT:\n([\s\S]*?)\n\n(?:CONVERSATION SO FAR|LENGTH):/.exec(text)?.[1];
+  const given = /CURRENT TEXT:\n([\s\S]*?)\n\n(?:NO LONGER TRUE|CONVERSATION SO FAR|LENGTH)\b/.exec(text)?.[1];
   const job = customer(text) ? null : industry(text);
   if (job) {
     if (!given) return wire(job.words);
@@ -321,8 +324,37 @@ function designFor(text: string) {
   return pagesFor(pieces, {}, { most: Number(/PAGE LIMIT: at most (\d+)/.exec(text)?.[1]) || null, priceLater: /no price on the first page/.test(text) });
 }
 
+/** A drawing, a changed one or more devices, for the parts warehouse and the suite in the picture. */
+function mapFor(text: string, more: boolean): z.infer<typeof DraftWire> | z.infer<typeof ReviseWire> | z.infer<typeof PlaceWire> {
+  type Drawing = z.infer<typeof ReviseWire>["map"];
+  const x = JSON.parse(text.slice(text.indexOf("{"))) as { description: string; existingPlan?: Drawing };
+  const wall = (x: number, y: number, w: number, angle = 0): Drawing["objects"][number] => ({ kind: "wall", label: "", x, y, w, d: 0.4, angle });
+  const door = (label: string, x: number, y: number, w: number, angle = 0) => ({ ...wall(x, y, w, angle), kind: "door" as const, label });
+  if (more) return { pins: [47.5, 54].map((y, i) => ({ type: "Bait station", where: `Staff office, west wall, ${i ? "south" : "north"} end`, x: 1.6, y, group: "" as const })) };
+  if (x.existingPlan) {
+    const { pins, ...plan } = x.existingPlan;
+    return { map: { ...plan, assumptions: [], pins: pins.filter((p) => p.originalIndex !== 2).map((p) => ({ ...p, group: "", ...(p.originalIndex === 3 ? { x: 48.5, y: 58, where: "Staff entrance, right side" } : { where: "" }) })) } };
+  }
+  if (/picture/.test(x.description)) {
+    const suite = JSON.parse(readFileSync("maps/examples/Receiving.json", "utf8")) as Drawing;
+    return { map: { title: "Receiving suite", area: "Main floor", width: 72, depth: 40, objects: suite.objects.map(({ kind, label, x, y, w, d, angle }) => ({ kind, label, x, y, w, d, angle })), pins: [], assumptions: ["The front wall is hidden in part."] } };
+  }
+  if (/around the building/.test(x.description)) {
+    const at = (where: string, x: number, y: number) => ({ type: "Bait station", where, x, y, group: "" as const });
+    const along = [["left", 32], ["middle", 72], ["right", 112]] as const, down = [["back", 22], ["middle", 52], ["front", 82]] as const;
+    const stations = [...along.flatMap(([w, x]) => [at(`North side, ${w}`, x, 8), at(`South side, ${w}`, x, 96)]), ...down.flatMap(([w, y]) => [at(`West side, ${w}`, 8, y), at(`East side, ${w}`, 136, y)])];
+    return { map: { title: "Distribution building", area: "Exterior", width: 144, depth: 104, objects: [{ kind: "building", label: "Distribution building", x: 72, y: 52, w: 120, d: 80, angle: 0 }], pins: stations, assumptions: ["Check where doors and docks are."] } };
+  }
+  const pins = [18.5, 31.5, 58.5, 71.5].map((x, i) => ({ type: "Monitor", where: `Receiving door ${i < 2 ? 1 : 2}, ${i % 2 ? "right" : "left"} side`, x, y: 1.8, group: "" as const }));
+  const racks = [20, 30, 40].map((y, i) => ({ ...wall(48, y, 50), kind: "rack" as const, label: `Rack row ${i + 1}`, d: 4 }));
+  const shell = [wall(10, 0.3, 20), door("Receiving door 1", 25, 0.3, 10), wall(45, 0.3, 30), door("Receiving door 2", 65, 0.3, 10), wall(79.9, 0.3, 19.8), wall(0.3, 30, 59.4, 90), wall(89.7, 30, 59.4, 90), wall(21.6, 59.7, 42.8), door("Staff entrance", 45, 59.7, 4), wall(68.4, 59.7, 42.8)];
+  const office = [{ ...wall(9, 52, 17), kind: "room" as const, label: "Staff office", d: 15 }, wall(17.6, 50, 11, 90), door("Office door", 17.6, 57.4, 3.6, 90), wall(9, 44.4, 17.4)];
+  return { map: { title: "Parts warehouse", area: "Main floor", width: 90, depth: 60, objects: [...shell, ...office, ...racks], pins, assumptions: ["Check how wide the receiving doors are."] } };
+}
+
 export const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
+  if (has("map") || has("pins")) return mapFor(text, has("pins"));
   if (has("pictures")) return lookFor(text);
   if (has("sentences")) return PAST_STYLE;
   if (has("serviceScope")) return PAST_READ;

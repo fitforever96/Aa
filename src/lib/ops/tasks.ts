@@ -134,9 +134,10 @@ function routeTasks(pr: ServiceProgram, r: Route, names: string[] | null): Task[
   return groups.map((n, i) => ({ id: `${pr.id}:${r.key}:${i}`, title: names?.[i] ?? `${ORDINAL[i]} group`, when: label(i), action: `Inspect ${i && !twice ? (groups.length === 2 ? "the other " : "the next ") : ""}${num(n)} ${r.noun}.`, known: [] }));
 }
 
-/** The apartments that were sold for each service, and the common areas that belong to it. */
+/** The apartments that were sold for each service or for the job, and the common areas that belong to it. */
 function unitTasks(p: Proposal, pr: ServiceProgram): Task[] {
   const plan = planOf(pr);
+  const once = pr.chargeType === "one_time";
   const doors = plan && pr.apartmentsPerVisit ? doorsOf(pr) : null;
   const total = p.property.apartmentCount;
   const noun = (n: number) => doorNoun(p, n);
@@ -144,11 +145,11 @@ function unitTasks(p: Proposal, pr: ServiceProgram): Task[] {
   const out: Task[] = (doors ?? []).map((n, i, all) => ({
     id: `${pr.id}:doors:${i}`,
     title: capital(noun(2)),
-    when: all.length < 2 ? "Every service" : perMonth === all.length && i < ORDINAL.length ? `${ORDINAL[i]} service each month` : `Service ${i + 1} of ${all.length}`,
-    action: total && n >= total ? `Service all ${num(total)} ${noun(total)}.` : `Service ${num(n)}${total ? ` of the ${num(total)}` : ""} ${noun(2)}, the next ones in the rotation.`,
+    when: once ? "On the job" : all.length < 2 ? "Every service" : perMonth === all.length && i < ORDINAL.length ? `${ORDINAL[i]} service each month` : `Service ${i + 1} of ${all.length}`,
+    action: total && n >= total ? `Service all ${num(total)} ${noun(total)}.` : `Service ${num(n)}${total ? ` of the ${num(total)}` : ""} ${noun(total ? 2 : n)}${once ? "" : ", the next ones in the rotation"}.`,
     known: [],
   }));
-  if (plan?.areas.list.length) out.push({ id: `${pr.id}:areas`, title: "Common areas", when: "Every service", action: `Service the ${areasText(plan.areas.list)}.`, known: [] });
+  if (plan?.areas.list.length) out.push({ id: `${pr.id}:areas`, title: "Common areas", when: once ? "On the job" : "Every service", action: `Service the ${areasText(plan.areas.list)}.`, known: [] });
   return out;
 }
 
@@ -214,7 +215,9 @@ export function tasksOf(p: Proposal): TaskPlan {
         if (r.replaced) tasks.push({ id: `${pr.id}:${r.key}:replace`, title: "Replacement", when: "On the job", action: `Replace ${num(r.replaced)} ${r.noun} and record where each one stands.`, known: [] });
         if (r.existing && !r.added && !r.replaced) tasks.push({ id: `${pr.id}:${r.key}`, title: capital(r.noun), when: "On the job", action: `Service all ${num(r.existing)}.`, known: [] });
       }
-      if (!routes.length) tasks.push({ id: pr.id, title: pr.name, when: "On the job", action: work(p, pr), known: [] });
+      const units = unitTasks(p, pr);
+      tasks.push(...units);
+      if (!routes.length && !units.length) tasks.push({ id: pr.id, title: pr.name, when: "On the job", action: work(p, pr), known: [] });
       continue;
     }
     for (const r of routes) {

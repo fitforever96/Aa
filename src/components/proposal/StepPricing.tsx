@@ -13,7 +13,8 @@ import { db } from "@/lib/db";
 import { newCharge, openQuestion } from "@/lib/quote/understood";
 import { nowISO } from "@/lib/ids";
 import type { PricePoint } from "@/lib/engine/pricing";
-import { workedOut } from "@/lib/quote/labor";
+import { baseRate, setRate, workedOut } from "@/lib/quote/labor";
+import { planOf } from "@/lib/engine/labor";
 import type { PriceOverride } from "@/lib/types";
 import { ProgramTabs } from "./ProgramTabs";
 import { InitialService, OPEN_WORDS, PriceChoice } from "./LaborCard";
@@ -120,6 +121,13 @@ export function StepPricing(props: StepProps) {
   const pr = prog(p, programIdx);
   const idx = p.programs.indexOf(pr);
   const r = pricing[idx];
+  /** The rep's rate of today. A proposal from before they saved one started at another. */
+  const usual = useLiveQuery(async () => {
+    const s = await db().settings.get("settings");
+    return s ? (await db().assumptionVersions.get(s.activeAssumptionsVersionId))?.assumptions.laborRateCentsPerHour : undefined;
+  }, []);
+  const early = !!r.plan && r.rateSource === "default" && usual != null && baseRate(p, usual) !== r.rateCentsPerHour;
+  const alone = !!r.plan && (pr.labor?.rateCents != null || p.programs.some((x) => !planOf(x)));
   const set = (fn: (x: typeof pr) => void) => update((d) => fn(d.programs[idx]));
   const historical = useLiveQuery(() => db().historical.toArray(), []);
   const [whatIf, setWhatIf] = useState<number | null>(null);
@@ -236,10 +244,16 @@ export function StepPricing(props: StepProps) {
 
       <More label="Rate, markup and discount" note={[`${formatMoney(r.rateCentsPerHour)}/hr`, pr.pricing.markupPct ? `${pr.pricing.markupPct}% markup` : "", pr.pricing.discountPct ? `${pr.pricing.discountPct}% discount` : "", pr.pricing.applyMinimumCharge && p.assumptions.minimumCharge.enabled ? "minimum charge on" : ""].filter(Boolean).join(", ")}>
         <div className="space-y-1">
-          <MoneyField label={r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={p.laborRateOverrideCents} onChange={(c) => update((d) => void (d.laborRateOverrideCents = c))} placeholder={(p.assumptions.laborRateCentsPerHour / 100).toFixed(2)} />
+          {/* Beside a service with an older price, the rate counts for this service alone. */}
+          <MoneyField label={alone ? "Hourly sell rate for this service" : r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${early ? `Your usual rate is ${formatMoney(usual!)} now.` : RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={alone ? (pr.labor!.rateCents ?? null) : p.laborRateOverrideCents} onChange={(c) => update((d) => {
+            const x = d.programs.find((y) => y.id === pr.id)!;
+            if (early && c == null) return setRate(d, x, null, usual);
+            if (alone) x.labor!.rateCents = c ?? undefined;
+            else d.laborRateOverrideCents = c;
+          })} placeholder={((r.plan ? r.rateCentsPerHour : p.assumptions.laborRateCentsPerHour) / 100).toFixed(2)} />
           <div className="grid grid-cols-2 gap-3 pt-2">
             <NumberField label="Markup" suffix="%" value={pr.pricing.markupPct} allowNull decimal onChange={(v) => set((x) => void (x.pricing.markupPct = v))} />
-            <NumberField label="Discount" suffix="%" value={pr.pricing.discountPct} allowNull decimal onChange={(v) => set((x) => void (x.pricing.discountPct = v))} />
+            <NumberField label="Discount" suffix="%" value={pr.pricing.discountPct} allowNull decimal max={100} onChange={(v) => set((x) => void (x.pricing.discountPct = v))} />
           </div>
           <p className="pt-1 text-[12.5px] leading-snug text-ink3">These change the {r.plan ? "calculated" : "suggested"} price only. A price you typed stays as it is.</p>
           <div className="divide-hair pt-2">

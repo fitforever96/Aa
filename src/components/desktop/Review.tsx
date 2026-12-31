@@ -11,7 +11,7 @@ import { Head, nameOf } from "./Frame";
 import { STATUS_ID } from "./ReviewStatus";
 
 /** Proposal review: the customer's real document next to whether it can go out, and what to do when it can't. */
-export function DeskReview({ p, doc, mayExport, onHandoff, document, quality, tools, status, kept }: { p: Proposal; doc: CustomerPdf; mayExport: () => boolean; onHandoff: () => void; document: ReactNode; quality: ReactNode; tools: ReactNode; status: ReactNode; kept: ReactNode }) {
+export function DeskReview({ p, doc, mayExport, onHandoff, document, quality, tools, maps, status, kept }: { p: Proposal; doc: CustomerPdf; mayExport: () => boolean; onHandoff: () => void; document: ReactNode; quality: ReactNode; tools: ReactNode; maps: ReactNode; status: ReactNode; kept: ReactNode }) {
   const send = useSend(doc, mayExport);
   // The red button is the next step: the customer's PDF until there is a deal, the branch afterwards.
   const deal = !!p.sold || ["approved", "sent", "active"].includes(p.status);
@@ -51,6 +51,7 @@ export function DeskReview({ p, doc, mayExport, onHandoff, document, quality, to
             <div className="psx-kicker">Internal tools</div>
             <div className="psx-row psx-wrap mt-[18px]">{tools}</div>
           </section>
+          {maps}
           {status}
           {kept}
         </div>
