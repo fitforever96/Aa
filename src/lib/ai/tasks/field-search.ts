@@ -149,21 +149,22 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
     throw new AIHttpError(502, response.error?.message ?? "OpenAI could not answer.", code === "rate_limit_exceeded" ? "rate" : /policy|invalid_prompt/.test(code) ? "refused" : code === "server_error" ? "overloaded" : "other", id);
   }
   if (response.status === "incomplete") throw new AIHttpError(502, "The answer stopped early.", response.incomplete_details?.reason === "content_filter" ? "refused" : "truncated", id);
-  const said = response.output.flatMap((o) => (o.type === "message" ? o.content : []));
+  const said = response.output.flatMap((o) => (o.type === "message" ? (o.content ?? []) : []));
   if (said.some((c) => c.type === "refusal")) throw new AIHttpError(422, "OpenAI declined this request.", "refused", id);
   const { input_tokens = 0, output_tokens, input_tokens_details } = response.usage ?? {};
   const cached = input_tokens_details?.cached_tokens ?? 0;
   record(ctx, { model: response.model, stop_reason: response.status ?? null, usage: { input_tokens: input_tokens - cached, cache_read_input_tokens: cached, output_tokens } }, id, started);
 
-  const calls = response.output.filter((o) => o.type === "web_search_call");
-  const searches = calls.filter((c) => c.action.type === "search");
+  // A step that was broken off can come without saying what it did.
+  const calls = response.output.filter((o) => o.type === "web_search_call").map((c) => ({ ...c, action: c.action as typeof c.action | undefined }));
+  const searches = calls.filter((c) => c.action?.type === "search");
   const pages: Findings["pages"] = [];
   const own = new Map<string, string>();
   const opened = new Set<string>();
   for (const c of calls) {
     if (c.status === "failed") continue;
-    if (c.action.type === "search") for (const s of c.action.sources ?? []) pages.push({ url: s.url });
-    else if (c.action.url && webUrl(c.action.url)) {
+    if (c.action?.type === "search") for (const s of c.action.sources ?? []) pages.push({ url: s.url });
+    else if (c.action?.url && webUrl(c.action.url)) {
       pages.push({ url: c.action.url });
       opened.add(pageKey(webUrl(c.action.url)!));
     }
@@ -182,7 +183,9 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
 }
 
 /** What happens right now, from the search itself. */
-function doing({ action }: ResponseFunctionWebSearch): string {
+function doing(item: ResponseFunctionWebSearch): string {
+  const action = item.action as typeof item.action | undefined;
+  if (!action) return "";
   if (action.type === "search") {
     // It asks several things at once, in the language of search engines. The rep reads the first one in plain words.
     const all = [...new Set((action.queries?.length ? action.queries : [action.query ?? ""]).map((q) => plain(q.replace(/\b(?:site|filetype|inurl|intitle):\S+/gi, " ").replace(/\bOR\b|["()]/g, " "), 120)))].filter(Boolean);
@@ -219,7 +222,7 @@ function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<
   const text = [...c.text];
   let end = 0;
   let line = "";
-  const marks = c.annotations.flatMap((a) => (a.type === "url_citation" ? [a] : [])).sort((a, b) => a.start_index - b.start_index);
+  const marks = (c.annotations ?? []).flatMap((a) => (a.type === "url_citation" ? [a] : [])).sort((a, b) => a.start_index - b.start_index);
   return marks.flatMap((a, i) => {
     const between = text.slice(end, a.start_index).join("");
     end = Math.max(end, a.end_index);

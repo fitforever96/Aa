@@ -340,6 +340,27 @@ describe("One tap, one request", () => {
     expect(sent).toEqual([]);
   });
 
+  it("OpenAI: a search step that was broken off doesn't cost the whole search", async () => {
+    answers("openai", { findings: PAGES, broken: true }, { sort: DRAFT });
+    const { site } = await siteBrief({ address: ADDRESS }, { settings: using("openai") });
+    expect(site.name).toBe("Birch Hall Foods");
+    answers("openai", { findings: PAGES, broken: true });
+    expect((await findDocuments({ topic: "surveys", where: "Toledo, OH", query: "sanitation" }, { settings: using("openai") })).documents.length).toBeGreaterThan(0);
+  });
+
+  it("an answer nobody expected is a sentence for the rep, not a line of code", async () => {
+    // Claude lists a page that is nothing, OpenAI ends without an output.
+    const odd = { claude: (await searched.claude({ findings: PAGES }).text()).replace('"content":[{"type":"web_search_result"', '"content":[null,{"type":"web_search_result"').replace('"content":[{"url"', '"content":[null,{"url"'), openai: `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { status: "completed", output: null } })}\n\n` };
+    expect(odd.claude).toContain("[null,");
+    for (const ai of NAMES) {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers(ai, () => new Response(odd[ai], { headers: { "content-type": "text/event-stream" } }));
+      const e = await findDocuments({ topic: "surveys", where: "Toledo, OH", query: "sanitation" }, { settings: using(ai) }).then(() => null, (x) => x as Error);
+      expect(e?.message, ai).toMatch(/^The answer from (Claude|OpenAI) couldn’t be read\. Retry\./);
+      expect(e?.message).not.toMatch(/undefined|null|properties|is not/);
+    }
+  });
+
   it("OpenAI is asked without the pages' own words when an account doesn't take that option", async () => {
     answers("openai", () => refused("openai", 400, "invalid_value", "Invalid value: 'web_search_call.results'. Supported values are listed under include."), { findings: PAGES }, { sort: DRAFT });
     expect((await RUNS.brief.go({ settings: using("openai") })).site.name).toBe("Birch Hall Foods");

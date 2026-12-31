@@ -2,7 +2,9 @@ import { z } from "zod";
 import { AREAS, CATEGORIES, CHANNELS, FITS, LIMITS, ROLES, SCALES, SCOPES, SITE_FIELDS, TOPICS, briefResult, day, documentsResult, hostOf, publicText, rowsFrom, scanResult, type Category, type Row, type Topic } from "../../field/evidence";
 import { callJSON, type AICtx } from "../engine";
 import type { AIName } from "../who";
-import { search } from "./field-search";
+import { classify } from "../classify";
+import { AIS } from "../who";
+import { refuse, search } from "./field-search";
 
 /**
  * Field Intelligence with the rep's own AI: a territory scan, a brief on one address, and a search for
@@ -157,6 +159,19 @@ const pause = (ms: number, signal?: AbortSignal) =>
   });
 
 export async function run(given: AICtx, body: z.infer<typeof Body>) {
+  try {
+    return await research(given, body);
+  } catch (e) {
+    // A fault of the app itself, on an answer nobody expected. The rep reads a sentence, not a line of code.
+    if ((e instanceof TypeError || e instanceof RangeError || e instanceof SyntaxError) && classify(e, given.ai).kind === "other") {
+      console.error("[field]", e);
+      refuse(given, "invalid", `The answer from ${AIS[given.ai ?? "claude"].name} couldn’t be read.`, "Retry. What was already searched may be on your account’s bill.");
+    }
+    throw e;
+  }
+}
+
+async function research(given: AICtx, body: z.infer<typeof Body>) {
   // The packages would repeat a request that got no answer, also one that may have cost something.
   const ctx = { ...given, client: given.client.withOptions({ maxRetries: 0 }) } as AICtx;
   const today = localDay();

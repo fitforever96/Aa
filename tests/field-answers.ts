@@ -31,6 +31,8 @@ export interface Search {
   /** How many of the searches fail. */
   failed?: number;
   end?: "full" | "cut" | "declined" | "paused";
+  /** Only OpenAI: a search step that was broken off, without a word on what it did. The first real run had one. */
+  broken?: boolean;
 }
 
 const sse = (events: [string, object][], headers: Record<string, string> = {}) =>
@@ -67,7 +69,7 @@ function fromClaude({ queries = ["birch hall foods toledo"], findings = [], othe
   );
 }
 
-function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], others = [], failed = 0, end = "full" }: Search): Response {
+function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], others = [], failed = 0, end = "full", broken }: Search): Response {
   const own = (url: string) => `${url}${url.includes("?") ? "&" : "?"}utm_source=openai`;
   const pages = [...new Map(findings.filter((f) => !f.invented).map((f) => [f.url, f])).values()];
   let text = "";
@@ -81,6 +83,7 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
   });
   const output = [
     { type: "reasoning", id: "rs_1", summary: [] },
+    ...(broken ? [{ type: "web_search_call", id: "ws_broken", status: "incomplete" }] : []),
     ...queries.map((q, i) => ({
       type: "web_search_call",
       id: `ws_${i}`,
