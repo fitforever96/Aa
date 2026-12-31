@@ -20,6 +20,8 @@ import { deviceProgram, proposalWith } from "./helpers";
 
 vi.mock("@/lib/field/records", () => ({ copies: async () => ({ health: { state: "MI", date: "2026-12-18" }, bids: { date: "2026-12-30" } }), food: vi.fn(), health: vi.fn(), bids: vi.fn(), renewals: vi.fn(), national: vi.fn(), property: vi.fn() }));
 vi.mock("@/lib/field/records/copies", () => ({ copy: async () => ({ made: "2026-12-31", files: { care: { date: "2026-12-18" }, notices: { date: "2026-12-30" } } }) }));
+const research = vi.hoisted(() => ({ siteBrief: vi.fn(), radarScan: vi.fn(), findDocuments: vi.fn() }));
+vi.mock("@/lib/field/research", () => ({ ...research, COST: { scan: "Usually 30 cents.", brief: "Usually 20 cents.", documents: "Usually 10 cents." } }));
 // Like the app's router: the address changes, and whoever reads it is told.
 const told = new Set<() => void>();
 const go = (how: "pushState" | "replaceState") => (to: string) => window.history[how](null, "", to);
@@ -185,7 +187,7 @@ describe("opening", () => {
 
   it("names the AI that is connected, and none while lookups are switched off", async () => {
     await updateSettings((s) => setAccess(s, "claude", { key: "sk-ant-test", consent: true }));
-    expect(await open()).toMatchObject({ configured: true, ai: "Claude" });
+    expect(await open()).toMatchObject({ configured: true, ai: "Claude", cost: { scan: "Usually 30 cents.", brief: "Usually 20 cents.", documents: "Usually 10 cents." } });
     await act(async () => root!.unmount());
     document.body.innerHTML = "";
     received = [];
@@ -325,6 +327,23 @@ describe("leaving with notes that are in no proposal", () => {
     await act(async () => a.click());
     expect(dialog(LEAVE)).toBeNull();
     expect(gone).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks while paid research runs, and stops it when the rep leaves", async () => {
+    await updateSettings((s) => setAccess(s, "claude", { key: "sk-ant-test", consent: true }));
+    let stopped = false;
+    research.siteBrief.mockImplementationOnce((_x: unknown, { signal }: { signal: AbortSignal }) => new Promise((_, no) => signal.addEventListener("abort", () => ((stopped = true), no(new Error("aborted"))))));
+    await open();
+    await says({ action: "site", id: "s1", input: { address: BIRCH } });
+    const { a, gone } = link();
+    await act(async () => a.click());
+    expect(text()).toContain("Claude is still searching. If you leave, the search stops, and what it has done so far may be on your bill.");
+    expect([gone.mock.calls.length, stopped]).toEqual([0, false]);
+    await press("Stop and leave", dialog("Leave and stop the search?")!);
+    expect(gone).toHaveBeenCalledTimes(1);
+    await act(async () => root!.unmount());
+    expect(stopped).toBe(true);
+    root = createRoot(document.createElement("div"));
   });
 
   it("the workspace's own way out asks too", async () => {
