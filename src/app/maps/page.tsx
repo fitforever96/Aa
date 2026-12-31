@@ -63,7 +63,7 @@ function Maps() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold">{nameOf(p)}</span>
                     <span className="mt-0.5 block truncate text-[12.5px] text-ink3">
-                      {p.title} · {relTime(latest(p))}
+                      {relTime(latest(p))} · {p.title}
                     </span>
                   </span>
                   <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>
