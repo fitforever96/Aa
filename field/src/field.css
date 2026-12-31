@@ -465,6 +465,8 @@
 .fdLaunch p{max-width:58ch}
 .fdLaunch button{margin-top:9px}
 
+.fdEmpty .fdSplit{grid-template-columns:1fr;flex:none}
+.fdEmpty .fdDetail,.fdEmpty .fdListHead,.fdEmpty .fdBar{display:none}
 /* an empty watchlist: what could go on it */
 .fdSoon{border:1px solid var(--l1);border-radius:14px;background:var(--s1);padding:14px 18px 6px}
 .fdSoon h3{font-size:15px;margin-bottom:4px}

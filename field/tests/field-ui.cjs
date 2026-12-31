@@ -71,7 +71,7 @@ async function alone(browser, size) {
   await c.setOffline(true);
   await p.goto(pathToFileURL(page).href + '#reports'); await p.locator('#fdList .fdItem').first().waitFor();
   await fits(p, 'dated records', size);
-  assert.match(await p.locator('.fdLeadLine').innerText(), /15\s+of 84 dated places/);
+  assert.match(await p.locator('.fdLeadLine').innerText(), /15\s+of 84 dated places were cited for the same sanitation topic/);
   await press('[data-fd=filter][data-n=repeatSanitation]');
   assert.match(await p.locator('#fdCue').innerText(), /13 of 15 places have no pest code/); assert.equal(await p.locator('#fdList .fdItem').count(), 15);
   const heights = await p.locator('#fdList .fdItem').evaluateAll(a => a.map(x => x.getBoundingClientRect().height)); assert(Math.max(...heights) < 160, 'rows keep their own height');
@@ -113,7 +113,7 @@ async function inside(browser, size, base) {
   // the free sources come by themselves, the paid one never
   await ui.locator('.fdUrgent:not(.calm)').waitFor(); await ui.locator('#fdFrom', { hasText: 'Detroit as of' }).waitFor();
   assert.deepEqual((await asked()).slice(0, 2), ['food repeat', 'renewals'], 'both at the same moment'); assert.deepEqual((await asked()).sort(), ['bids', 'food repeat', 'health', 'renewals']);
-  assert.match(await ui.locator('.fdUrgent').innerText(), /ENDS IN 1[89] DAYS[^]*City of Meridian: pest control contract[^]*It was extended/i); assert.match(await ui.locator('.fdLeadLine').innerText(), /132\s+places in Detroit had the same sanitation finding again/);
+  assert.match(await ui.locator('.fdUrgent').innerText(), /ENDS IN 1[89] DAYS[^]*City of Meridian: pest control contract[^]*It was extended/i); assert.match(await ui.locator('.fdLeadLine').innerText(), /132\s+places in Detroit were cited for the same sanitation topic on two or more dates/);
   assert.match(await ui.locator('#fdList').innerText(), /OPEN FOR A RESPONSE[^]*Lakes Depot[^]*PLACES TO REVIEW[^]*Birch Street Diner/i); await fits(frame(), 'review list', size);
   // contracts: what can't wait, later, ours, ended; review dates
   await press('[data-fd=contract]'); await ui.locator('.fdEnds').waitFor(); assert.match(await ui.locator('.fdEnds').innerText(), /An end date isn.t a solicitation/); await fits(frame(), 'contract', size);
