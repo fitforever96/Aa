@@ -201,8 +201,9 @@ test('New since the last look: a visit lasts some hours, the first one marks not
 
 test('The watchlist: passed marks are quiet, a new version is compared, and a shelf that can\u2019t be read is never overwritten', async () => {
   const shelf = new Map(), { K } = desk({ shelf }); await K.load({ embedded: true });
-  const c = { type: 'contract', key: 'contract:c1', r: { id: 'c1', number: 'C-1', agency: 'Meridian Works', incumbent: 'Northgate', end: '2027-04-10' } };
-  const x = K.add(c, NOW); same(x.done, [180, 120]); assert.equal(K.add(c, NOW), x, 'saved once'); assert.equal(K.due(x, NOW).now, false); assert.equal(K.due(x, NOW + 12 * DAY).now, true); assert.equal(K.due(x, NOW + 12 * DAY).next.days, 90);
+  const c = { type: 'contract', key: 'contract:c1', r: { id: 'c1', number: 'C-1', agency: 'Meridian Works', incumbent: 'Northgate', end: '2027-04-10', level: 'city', notes: ['It was extended.'], solicitation: 'Q-1' } };
+  const x = K.add(c, NOW); same([x.record.level, x.record.notes, x.record.solicitation], ['city', ['It was extended.'], 'Q-1'], 'a saved contract advises like the one in the list'); same(x.done, [180, 120]); assert.equal(K.add(c, NOW), x, 'saved once'); assert.equal(K.due(x, NOW).now, false); assert.equal(K.due(x, NOW + 12 * DAY).now, true); assert.equal(K.due(x, NOW + 12 * DAY).next.days, 90);
+  assert.equal(K.due(x, NOW + 80 * DAY).now, true); x.done.push(90, 30); assert.equal(K.due(x, NOW + 80 * DAY).now, true, 'the last 30 days ask for a look of their own'); x.done.push(0); assert.equal(K.due(x, NOW + 80 * DAY).now, false);
   assert.equal(K.stale(x, NOW + 29 * DAY), false); assert.equal(K.stale(x, NOW + 30 * DAY), true);
   const [hit] = K.refresh([{ type: 'contract', key: 'contract:c1b', r: { ...c.r, id: 'c1b', end: '2028-04-10' } }], '2027-01-05T00:00:00Z'); assert.equal(hit.diff[0].label, 'Period extended'); same(x.done, [], 'a new end asks again'); assert.equal(x.before.end, '2027-04-10'); assert.equal(x.checked, '2027-01-05T00:00:00Z');
   assert.equal(K.refresh([{ type: 'contract', key: 'contract:z', r: { id: 'z', number: 'C-1', agency: 'Harbor Office', end: '2030-01-01' } }], '2027-01-06T00:00:00Z').length, 0, 'another issuer with the same number');
