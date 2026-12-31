@@ -332,6 +332,12 @@ describe("One tap, one request", () => {
     expect(sent).toEqual([]);
   });
 
+  it("OpenAI is asked without the pages' own words when an account doesn't take that option", async () => {
+    answers("openai", () => refused("openai", 400, "invalid_value", "Invalid value: 'web_search_call.results'. Supported values are listed under include."), { findings: PAGES }, { sort: DRAFT });
+    expect((await RUNS.brief.go({ settings: using("openai") })).site.name).toBe("Birch Hall Foods");
+    expect(sent.map((r) => JSON.parse(r.body).include)).toEqual([["web_search_call.action.sources", "web_search_call.results"], ["web_search_call.action.sources"], undefined]);
+  });
+
   it("Claude's service may pause once: it goes on where it stopped, and never a second time", async () => {
     answers("claude", { findings: [], others: [SITE], end: "paused" }, { queries: [], findings: PAGES.map((p) => ({ ...p })) }, { sort: DRAFT });
     const { site } = await RUNS.brief.go({ settings: using("claude") });
