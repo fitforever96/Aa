@@ -26,24 +26,128 @@ function topic(r){
  return 'cleaning';
 }
 const roles={hospital:'Environmental services director',nursing:'Administrator or environmental services lead',lodging:'Director of engineering or executive housekeeper',food:'General manager or food safety lead'};
-function profile(f){
- const groups=new Map(),dates=new Set(),sanDates=new Set(),pestDates=new Set();
- const actions=[];
- for(const r of f.records||[]){
-  if(r.type==='fine'||r.type==='enforcement'){actions.push(r);continue}
-  const k=topic(r);if(!k||!/^\d{4}-\d\d-\d\d$/.test(r.date))continue;
-  if(!groups.has(k))groups.set(k,new Set());
-  groups.get(k).add(r.date);dates.add(r.date);
-  if(k==='pest')pestDates.add(r.date);
-  if(['cleaning','moisture','waste','storage'].includes(k))sanDates.add(r.date);
+const isDay=d=>/^\d{4}-\d\d-\d\d$/.test(d||'');
+const plain=s=>String(s||'').normalize('NFKD').toUpperCase().replace(/[^\p{L}\d]+/gu,' ').trim();
+const correctedOn=r=>[r.correctedDate,r.correctionDate].find(isDay)||'';
+const say=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+
+/** What the record itself says about the follow-up. A missing correction is never read as a problem that continues. */
+function disposition(r){
+ const s=String(r.status||''),said=String(r.disposition||'').toLowerCase(),on=correctedOn(r);
+ const is=(word,re)=>said===word||re.test(s);
+ if(is('withdrawn',/\b(?:withdrawn|rescinded|vacated|dismissed)\b/i))return {key:'withdrawn',label:'Withdrawn'};
+ if(is('superseded',/\b(?:superseded|replaced by|amended by)\b/i))return {key:'superseded',label:'Replaced by a later version'};
+ if(r.disputed===true||is('disputed',/\b(?:disput\w*|appeal(?:ed)?|IDR|IIDR)\b/i))return {key:'disputed',label:'Dispute pending'+(on?', correction date '+say(on):'')};
+ if(/conflicting correction/i.test(s))return {key:'unknown',label:'Correction dates conflict'};
+ if(on||is('corrected',/^(?:marked )?corrected\b|has date of correction|past non-?compliance/i))return {key:'corrected',label:on?'Corrected '+say(on):'Marked corrected, no date'};
+ if(/\bplan of correction\b/i.test(s)&&!/\bno plan\b/i.test(s))return {key:'planned',label:'Correction plan filed'};
+ if(is('open',/\bno correction\b|\bno plan of correction\b|\bnot corrected\b/i))return {key:'open',label:'No correction on this record'};
+ return {key:'unknown',label:'Follow-up unknown'};
+}
+/** Only what the agency filed for this licence, operator and suite. A neighbor or a sister site never lends a finding. */
+function belongs(f,r){
+ if(r.ccn&&f.ccn&&r.ccn!==f.ccn)return false;
+ if(r.establishmentId&&f.establishmentId&&String(r.establishmentId)!==String(f.establishmentId))return false;
+ if(r.operator&&plain(r.operator)!==plain(f.name))return false;
+ if(r.address&&plain(r.address)!==plain(f.address))return false;
+ return true;
+}
+const followUpRow=/^(?:correction|revisit|reinspection|follow-?up|appeal|dispute|amendment|duplicate)$/i;
+/**
+ * The findings that count, newest first. One report is one date per topic. A correction, an appeal, an amendment
+ * or a second copy of a row belongs to the report it follows, and a withdrawn or replaced finding counts for nothing.
+ */
+function findings(f){
+ const own=(f.records||[]).filter(r=>belongs(f,r)),replaced=new Set(own.flatMap(r=>[r.supersedes,r.amends].flat().filter(Boolean)));
+ const rows=[],known=new Set();
+ for(const r of own){
+  const key=topic(r);if(!key||!isDay(r.date))continue;
+  if(r.of||followUpRow.test(r.event||'')||r.id&&(replaced.has(r.id)||known.has(r.id)))continue;
+  const state=disposition(r);if(['withdrawn','superseded'].includes(state.key))continue;
+  if(r.id)known.add(r.id);
+  rows.push({record:r,key,date:r.date,state});
  }
- const ordered=[...groups].map(([key,ds])=>({key,count:ds.size,last:[...ds].sort().pop(),label:profiles[key][0],question:profiles[key][1],step:profiles[key][2]})).sort((a,b)=>b.count-a.count||b.last.localeCompare(a.last));
+ // The same code again on the day an earlier row was corrected, without a later correction of its own, is that correction.
+ const closed=new Set(rows.filter(x=>x.record.code&&correctedOn(x.record)>x.date).map(x=>x.record.code+' '+correctedOn(x.record)));
+ return rows.filter(x=>!(closed.has(x.record.code+' '+x.date)&&!(correctedOn(x.record)>x.date))).sort((a,b)=>b.date.localeCompare(a.date));
+}
+const cleanTopics=['cleaning','waste','storage','moisture'];
+function profile(f){
+ const groups=new Map(),dates=new Set(),sanDates=new Set(),pestDates=new Set(),found=findings(f);
+ const actions=(f.records||[]).filter(r=>(r.type==='fine'||r.type==='enforcement')&&belongs(f,r));
+ for(const {key:k,date,state} of found){
+  if(!groups.has(k))groups.set(k,new Map());
+  const days=groups.get(k);
+  // Two rows on one day are one date. It counts as corrected only when every row of that day is.
+  days.set(date,(days.get(date)??true)&&state.key==='corrected');
+  dates.add(date);
+  if(k==='pest')pestDates.add(date);
+  if(cleanTopics.includes(k))sanDates.add(date);
+ }
+ const ordered=[...groups].map(([key,ds])=>({key,count:ds.size,last:[...ds.keys()].sort().pop(),dates:[...ds].map(([date,corrected])=>({date,corrected})).sort((a,b)=>a.date.localeCompare(b.date)),label:profiles[key][0],question:profiles[key][1],step:profiles[key][2]})).sort((a,b)=>b.count-a.count||b.last.localeCompare(a.last));
  const kind=f.kind||'food',role=roles[kind]||'Facilities manager';
  const defaults={lodging:'How do housekeeping and engineering coordinate room inspections while minimizing disruption to guests?',hospital:'How do environmental services, facilities and food service coordinate preventive inspections across this campus?',nursing:'Who coordinates environmental services, dining and facilities reviews at this location?',food:'Who reviews receiving, food storage and closing checks with the team?'};
- return {kind,role,topics:ordered,dates:dates.size,sanitation:sanDates.size,prevention:ordered.some(t=>['storage','moisture','envelope'].includes(t.key)),pest:pestDates.size,actions,repeat:ordered.some(x=>x.count>1),repeatSanitation:ordered.some(t=>t.count>1&&['cleaning','waste','storage','moisture'].includes(t.key)),question:ordered[0]?.question||defaults[kind]||defaults.food};
+ const has=Object.fromEntries(Object.keys(profiles).filter(k=>k!=='pest').map(k=>[k,groups.has(k)]));
+ const corrected=found.filter(x=>x.state.key==='corrected').length;
+ return {kind,role,topics:ordered,dates:dates.size,sanitation:sanDates.size,prevention:ordered.some(t=>['storage','moisture','envelope'].includes(t.key)),pest:pestDates.size,actions,repeat:ordered.some(x=>x.count>1),repeatSanitation:ordered.some(t=>t.count>1&&cleanTopics.includes(t.key)),question:ordered[0]?.question||defaults[kind]||defaults.food,
+  ...has,findings:found,latest:found[0]?.date||'',corrected,allCorrected:found.length>0&&corrected===found.length,disputed:found.some(x=>x.state.key==='disputed')};
 }
+/** The latest report with a finding and everything the records say happened after it. */
+function latest(f){
+ const {findings:found}=profile(f),date=found[0]?.date||'';
+ const visits=(f.records||[]).filter(r=>r.type==='inspection'&&r.relevance==='context'&&isDay(r.date)&&belongs(f,r)).sort((a,b)=>b.date.localeCompare(a.date));
+ const items=found.filter(x=>x.date===date);
+ return {date:date||visits[0]?.date||'',items,visit:visits.find(r=>r.date===date)||(!date?visits[0]:undefined),later:date?visits.find(r=>r.date>date):undefined};
+}
+const listed=a=>a.length<2?a[0]||'':a.slice(0,-1).join(', ')+' and '+a.at(-1);
+const words={waste:'waste handling',cleaning:'cleaning',moisture:'plumbing or drainage',storage:'storage',envelope:'entry points',pest:'the pest program',environment:'environmental services'};
+const upper=s=>s.charAt(0).toUpperCase()+s.slice(1);
+/** The word a sentence uses for a topic, as narrow as the codes allow: a plumbing code names no leak, F812 names food. */
+function wordFor(key,rows){
+ const titles=rows.filter(x=>x.key===key).map(x=>String(x.record.title||''));
+ if(key==='moisture'&&titles.length&&titles.every(t=>/plumbing/i.test(t)))return 'plumbing';
+ if(key==='moisture'&&titles.length&&titles.every(t=>/drain/i.test(t)))return 'drainage';
+ if(key==='cleaning'&&titles.length&&titles.every(t=>/^F812\b|food handling/i.test(t)))return 'food sanitation';
+ return words[key];
+}
+/** One short sentence for the rep. It says what the record says, and never what the place is like today. */
+function why(f){
+ const p=profile(f),top=p.topics[0];
+ if(!top){
+  const m=measures(f)[0];
+  if(m)return upper(m[1].split(' · ')[0].toLowerCase())+': '+m[0].toLocaleString('en-US')+'. No report is loaded for this site yet.';
+  return (f.records||[]).length?'Inspected, with no cleaning, entry or pest code in these records.':'No report is loaded for this site yet.';
+ }
+ const last=p.findings.filter(x=>x.date===top.last&&(top.count<2||x.key===top.key)).map(x=>x.state.key),state=k=>last.every(x=>x===k);
+ const after=state('corrected')?', and since corrected.':last.includes('disputed')?', and the finding is disputed.':last.includes('planned')?', with a correction plan filed.':'.';
+ if(top.count>1)return upper(wordFor(top.key,p.findings))+' was cited on '+top.count+' separate report dates, last on '+say(top.last)+after;
+ const all=p.topics.filter(t=>t.last===top.last).map(t=>wordFor(t.key,p.findings));
+ return upper(listed(all))+(all.length>1||['envelope','environment'].includes(top.key)?' were':' was')+' cited on '+say(top.last)+after;
+}
+const stages=['proposed','imposed','appealed','reduced','final'];
+/**
+ * Fines and orders of the facility. Each amount keeps the stage the document gives it. Nothing here is joined to a
+ * citation: a shared date or a shared facility number says nothing about the cause.
+ */
+function fines(f){
+ return profile(f).actions.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{
+  const steps=Object.fromEntries((Array.isArray(r.amounts)?r.amounts:[]).filter(a=>stages.includes(a?.stage)&&Number.isFinite(a.amount)).map(a=>[a.stage,a]));
+  const said=stages.includes(r.stage)?r.stage:'';
+  if(said&&Number.isFinite(r.amount)&&!steps[said])steps[said]={stage:said,amount:r.amount,date:r.date,source:r.source};
+  const loose=!said&&Number.isFinite(r.amount)&&!Object.keys(steps).length?r.amount:undefined;
+  return {id:r.id,title:r.title,date:r.date,status:r.status,source:r.source,kind:r.type,steps,loose,withdrawn:disposition(r).key==='withdrawn'};
+ });
+}
+/** [number, short label, source, exact definition, date]. Beds, rooms, and residents never stand in for each other. */
 function measures(f){
- return [[f.certifiedBeds,'Certified beds',f.source],[f.occupancy,'Avg. residents / day',f.source],[f.hospitalBeds,'Reported beds · FY end '+(f.bedPeriodEnd||''),f.bedSource],[f.operatorBeds,'Operator-reported beds',f.operatorSource],[f.rooms,'Guest rooms',f.source]].filter(([n,,s])=>Number.isFinite(n)&&n>=0&&s?.url);
+ const at=s=>s?.date&&isDay(s.date)?s.date:'';
+ return [[f.certifiedBeds,'Certified beds',f.source,'Beds certified for Medicare or Medicaid. Not rooms, and not the number of residents.',at(f.source)],
+  [f.licensedBeds,'Licensed beds',f.licensedSource||f.source,'Beds the state licence allows. They can be more than the beds in use.',at(f.licensedSource||f.source)],
+  [f.hospitalBeds,'Reported beds · FY end '+(f.bedPeriodEnd||''),f.bedSource,'Hospital beds on the yearly cost report, counted at the end of that fiscal year.',f.bedPeriodEnd||at(f.bedSource)],
+  [f.operatorBeds,'Operator-reported beds',f.operatorSource,'Beds the operator states on its own page.',at(f.operatorSource)],
+  [f.rooms,'Guest rooms',f.source,'Rooms the hotel states for this property. Not beds.',at(f.source)],
+  [f.units,'Units',f.unitSource||f.source,'Apartments or homes at this address.',at(f.unitSource||f.source)],
+  [f.occupancy,'Avg. residents / day',f.source,'An average head count. It is not capacity.',at(f.source)]].filter(([n,,s])=>Number.isFinite(n)&&n>=0&&s?.url);
 }
 function facts(f){
  const p=profile(f);
@@ -73,5 +177,5 @@ function calendar(r,now=Date.now()){
  const fold=line=>{let out='',bytes=0;const enc=new TextEncoder();for(const c of line){const len=enc.encode(c).length;if(bytes+len>73){out+='\r\n ';bytes=1}out+=c;bytes+=len}return out};
  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Proposal Studio//Federal notice review//EN','BEGIN:VEVENT','UID:'+safe(r.id)+'@field.proposalstudio','DTSTAMP:'+dt(now),'DTSTART:'+dt(time),'SUMMARY:Posted response deadline · '+safe(r.number||r.title),'DESCRIPTION:Verify current amendments and closing time on SAM.gov. '+safe(r.url),'URL:'+safe(r.url),'END:VEVENT','END:VCALENDAR',''].map(fold).join('\r\n');
 }
-return {profile,measures,facts,strategy,site,topic,officialDeadline,calendar}
+return {profile,measures,facts,strategy,site,topic,officialDeadline,calendar,disposition,findings,latest,why,fines,stages,wordFor,isDay,say}
 })();
