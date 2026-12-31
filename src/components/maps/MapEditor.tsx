@@ -17,6 +17,15 @@ import type { ID, Proposal } from "@/lib/types";
 const PATIENCE_MS = 15_000;
 const SLOW = "The map editor didn’t open. Check your connection and try again. Your proposal is saved.";
 
+/** The editor keeps an unfinished drawing on this device under this name. Without that copy, opening the map again would cost the drawing. */
+function keptHere(proposalId?: ID, mapId?: ID) {
+  try {
+    return localStorage.getItem(`ops-map-draft:${proposalId || "new"}:${mapId || "new"}`) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** The proposal a map went to, as it is stored now, and which map it is. */
 export interface SavedMap {
   proposal: Proposal;
@@ -35,7 +44,7 @@ export function MapEditor({ proposalId, mapId, before, onStored, onClose }: { pr
   const panel = useRef<HTMLDivElement>(null);
   const slot = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"opening" | "open" | { failed: string }>("opening");
-  const [moved, setMoved] = useState(false);
+  const [moved, setMoved] = useState<"kept" | "open" | null>(null);
   const [asking, setAsking] = useState(false);
   const [round, setRound] = useState(0);
   const saved = useRef<SavedMap | null>(null);
@@ -60,7 +69,7 @@ export function MapEditor({ proposalId, mapId, before, onStored, onClose }: { pr
     let timer: ReturnType<typeof setTimeout> | undefined;
     const fail = (why: string) => here && setState({ failed: why });
     setState("opening");
-    setMoved(false);
+    setMoved(null);
     void (async () => {
       await now.current.before?.();
       if (!here || !slot.current) return;
@@ -94,7 +103,7 @@ export function MapEditor({ proposalId, mapId, before, onStored, onClose }: { pr
           setState("open");
           enter();
         },
-        moved: () => here && setMoved(true),
+        moved: () => here && setMoved(keptHere(proposalId, mapId) ? "kept" : "open"),
         close: () => here && now.current.onClose(saved.current),
       });
       if (!here) return done();
@@ -116,10 +125,12 @@ export function MapEditor({ proposalId, mapId, before, onStored, onClose }: { pr
       {moved && state === "open" && (
         <div role="status" className="pt-safe border-b hairline bg-surface2">
           <div className="px-safe flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5 text-[13.5px]">
-            <span className="min-w-0 flex-1 basis-[240px] text-ink2">This proposal was changed in another window. Open the map again to go on. Your drawing is kept.</span>
-            <button className="btn-secondary btn-sm" onClick={() => setRound((n) => n + 1)}>
-              <RotateCcw size={14} /> Open again
-            </button>
+            <span className="min-w-0 flex-1 basis-[240px] text-ink2">This proposal was changed in another window. {moved === "kept" ? "Open the map again to go on. Your drawing is kept." : "Choose another one for this drawing, or close the map and open it again."}</span>
+            {moved === "kept" && (
+              <button className="btn-secondary btn-sm" onClick={() => setRound((n) => n + 1)}>
+                <RotateCcw size={14} /> Open again
+              </button>
+            )}
           </div>
         </div>
       )}
