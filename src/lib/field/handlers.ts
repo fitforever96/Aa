@@ -5,11 +5,14 @@ import type { Opportunity } from "./evidence";
 import type { Ask, FieldHandlers, ScanAsk } from "./host";
 import { FieldProblem } from "./problem";
 import * as records from "./records";
-import type { BidsAnswer, BidsInput, HealthAnswer, Notice } from "./records";
+import type { BidsAnswer, BidsInput, HealthAnswer, HealthInput, Notice, ReadOptions } from "./records";
 import { findDocuments, radarScan, siteBrief, type ResearchCtx } from "./research";
 import { askCompanion, type CompanionStatus } from "./setup";
 import { shelf } from "./store";
 import type { FieldSearch } from "./types";
+
+/** Apartment communities and city tickets. The reader comes with the next state of the records. */
+const { property } = records as { property?: (x: Extract<FieldSearch, { action: "property" }>["input"], o: ReadOptions) => Promise<unknown> };
 
 /**
  * Who answers what the workspace asks: the readers of public records, the rep's own AI, or the companion server
@@ -42,11 +45,14 @@ export function fieldHandlers(app: {
       case "food":
         return records.food(x.input, { signal });
       case "health":
-        return app.server()?.field ? live<HealthAnswer>(x, signal) : records.health(x.input, { signal });
+        // The state's list of homes for the aged is only in the copy.
+        return app.server()?.field && x.input.kind !== "assisted" ? live<HealthAnswer>(x, signal) : records.health(x.input as HealthInput, { signal });
       case "bids":
         return bids(x.input, signal);
       case "renewals":
         return records.renewals(x.input, { signal });
+      case "property":
+        return property ? property(x.input, { signal }) : Promise.reject(new FieldProblem("This search isn’t connected yet."));
     }
   };
 
