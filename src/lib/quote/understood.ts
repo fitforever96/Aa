@@ -129,7 +129,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
       if (!once) add({ kind: "coverage", label: route.coverage.rotates ? `${route.coverage.groups.length && route.lines[0].groups ? route.coverage.groups.join(", then ") : Math.round(route.coverage.perVisit).toLocaleString()} ${perService()}` : eachService("All at every visit"), detail: route.coverage.rotates ? `${route.coverage.groups.length} rotating groups. Every ${route.short.replace(/s$/, "")} is reached ${route.coverage.cycle}.` : `Every ${route.short.replace(/s$/, "")} is inspected at each visit.`, edit: "perVisit", value: Math.round(route.coverage.perVisit), refId: route.lines[0].id }, cover, "estimated");
     }
     const plan = planOf(pr);
-    const said = (k: keyof NonNullable<NonNullable<ServiceProgram["labor"]>["said"]>) => ({ source: plan?.said?.[k] ?? "", origin: plan?.said?.[k] ? ("request" as const) : null });
+    const said = (k: keyof NonNullable<NonNullable<ServiceProgram["labor"]>["said"]>) => (plan?.said?.[k] ? { source: plan.said[k]!, origin: "request" as const } : { source: "Set by you.", origin: "editor" as const });
     const doors = plan ? doorsText(p, pr) : "";
     if (doors) {
       const round = doorRound(pr, p.property.apartmentCount);

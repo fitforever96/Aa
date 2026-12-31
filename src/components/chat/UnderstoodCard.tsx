@@ -80,7 +80,8 @@ export function UnderstoodCard({ proposal, busy, onAnswer, onSay }: { proposal: 
                 {question.options.length ? "Something else" : "Answer in chat"}
               </button>
             </div>
-            {!question.blocking && <p className="mt-1.5 text-[12px] text-ink3">The proposal is fine either way. This is for your worksheet and the branch.</p>}
+            {!question.blocking && question.id.startsWith("compare:") && <p className="mt-1.5 text-[12px] text-ink3">Your price stays until you choose another one.</p>}
+            {!question.blocking && !question.id.startsWith("compare:") && <p className="mt-1.5 text-[12px] text-ink3">The proposal is fine either way. This is for your worksheet and the branch.</p>}
           </div>
         )}
 

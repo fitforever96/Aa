@@ -16,6 +16,31 @@ const MONTH = "(?:January|February|March|April|May|June|July|August|September|Oc
 
 const add = (out, id, label, ok, detail = "") => out.push({ id, label, status: ok ? "pass" : "fail", detail: String(detail).slice(0, 400) });
 
+/**
+ * What one service costs when the rep entered a time or doors instead of a price, worked out here again.
+ * The app stores the entries and not the result, so its own sum is checked and not repeated.
+ */
+function entered(p, x) {
+  const l = x.labor;
+  if (!l || l.offered) return null;
+  const rate = l.rateCents ?? p.laborRateOverrideCents ?? p.customer?.laborRateOverrideCents ?? p.assumptions?.laborRateCentsPerHour;
+  const hourly = (minutes) => Math.round((rate * minutes) / 60);
+  const mode = l.mode ?? (l.minutes != null ? "hourly" : p.property?.model === "multifamily" && x.chargeType === "recurring" ? "doors" : "hourly");
+  if (mode !== "doors") return l.minutes == null || mode === "fixed" ? null : hourly(l.minutes);
+  if (x.apartmentsPerVisit == null) return null;
+  const a = l.areas ?? { list: [] };
+  const minutes = !a.list.length || a.free ? 0 : a.by === "each" ? a.list.reduce((n, k) => n + (a.each?.[k] ?? NaN), 0) : a.minutes;
+  return minutes == null || Number.isNaN(minutes) ? null : x.apartmentsPerVisit * l.doorCents + hourly(minutes);
+}
+const priceOf = (p, x) => x.pricing?.recurringOverride?.cents ?? (x.chargeType === "recurring" ? entered(p, x) : null);
+/** The initial service as a multiple of that, when no amount was agreed for it. */
+function firstOf(p, x) {
+  const { initialOverride, initialTimes, recurringOverride } = x.pricing ?? {};
+  const price = priceOf(p, x);
+  if (initialOverride || !initialTimes || x.chargeType !== "recurring" || price == null || recurringOverride?.basis === "month" || recurringOverride?.included) return null;
+  return Math.round(initialTimes.times * price);
+}
+
 /** Which facts a job holds, in one comparable shape. Used to prove an edit left the rest alone. */
 export function factsOf(p) {
   return {
@@ -27,8 +52,9 @@ export function factsOf(p) {
       every: x.frequency?.customPerMonth ?? x.frequency?.customVisitsPerYear ?? null,
       type: x.chargeType,
       billing: x.billing?.method,
-      price: x.pricing?.recurringOverride?.cents ?? null,
-      initial: x.pricing?.initialOverride?.cents ?? null,
+      price: priceOf(p, x),
+      initial: x.pricing?.initialOverride?.cents ?? (x.chargeType === "one_time" ? entered(p, x) : firstOf(p, x)),
+      ...(x.labor ? { time: x.labor.minutes, doors: x.apartmentsPerVisit ?? null, areas: x.labor.areas?.list ?? [], areaTime: x.labor.areas?.minutes ?? null, times: x.pricing?.initialOverride ? null : (x.pricing?.initialTimes?.times ?? null) } : {}),
       charges: [...(x.pricing?.additionalInitial ?? []), ...(x.pricing?.additionalRecurring ?? [])].filter((c) => c.approved).map((c) => [c.label, c.amountCents]),
       devices: (x.equipment ?? []).filter((e) => e.quantity > 0).map((e) => [e.location, e.quantity, Math.round(e.quantity * (e.servicedFraction ?? 1)), e.unitPriceCents ?? null]),
     })),
@@ -55,8 +81,8 @@ export function checkJob(p, x) {
     // "Three new lights at $620 each" can also stand on the devices themselves.
     const each = (p.terms ?? []).filter((t) => t.kind === "price" && t.phase === "equipment" && t.text === "each" && t.state === "confirmed");
     const byPiece = (q) => (each.some((t) => !t.programId || t.programId === q.id) ? (q.equipment ?? []).filter((e) => e.billable && e.unitPriceCents > 0).map((e) => e.quantity * e.unitPriceCents) : []);
-    const per = all.map((q) => [q.pricing?.recurringOverride?.cents ?? 0, q.billing?.method === "fixed_monthly" ? "month" : "visit"]).filter(([c]) => c > 0).map(([c, u]) => `${usd(c)} per ${u}`);
-    const once = all.flatMap((q) => [...(q.pricing?.initialOverride?.cents ? [q.pricing.initialOverride.cents] : []), ...(q.pricing?.additionalInitial ?? []).filter((l) => l.approved).map(line), ...byPiece(q)]).filter((c) => c > 0);
+    const per = all.map((q) => [priceOf(p, q) ?? 0, q.billing?.method === "fixed_monthly" ? "month" : "visit"]).filter(([c]) => c > 0).map(([c, u]) => `${usd(c)} per ${u}`);
+    const once = all.flatMap((q) => [...(q.pricing?.initialOverride?.cents ? [q.pricing.initialOverride.cents] : []), ...(firstOf(p, q) ? [firstOf(p, q)] : []), ...(q.pricing?.additionalInitial ?? []).filter((l) => l.approved).map(line), ...byPiece(q)]).filter((c) => c > 0);
     const options = (p.specialtyItems ?? []).map((o) => o.priceCents ?? 0);
     const same = (id, label, got, want) => add(out, id, `${label}: ${list(want)}`, list(got) === list(want), list(got));
     same("job_recurring", "Recurring prices", per, x.charges.recurring ?? []);
@@ -124,8 +150,8 @@ export function checkPdf(text, pages, x) {
     const act = promised(t, /\b(?:reported activity|activity level|active infestation|moderate|severe|heavy activity)\b/i);
     add(out, "pdf_invented", "No invented activity", !act.length, act[0] ?? "none");
   } else if (x.unit === "visit") {
-    // A computer calls it "per service", a phone "per visit". Each document sticks to its own word next to a price the app wrote.
-    const each = x.desk ? "service" : "visit";
+    // Every document says "per service" next to a price the app wrote, wherever it was made.
+    const each = "service";
     add(out, "pdf_unit", `Price is shown per ${each}`, new RegExp(`\\${usd(x.amounts[0]).replace(/,/g, ",")}(?:\\.00)?\\s*(?:\\/|per|each|a|for each)?\\s*(?:completed |service |scheduled )*${each}`, "i").test(t) || new RegExp(`per (?:completed |service |scheduled )*${each}`, "i").test(t), "");
     const month = promised(t, new RegExp(`\\$[\\d,.]+\\s*(?:\\/|per|a|each)\\s*month`, "i"));
     add(out, "pdf_not_monthly", "Per-visit price is not turned into a monthly price", !month.length, month[0] ?? "none");
@@ -178,6 +204,9 @@ export function checkPdf(text, pages, x) {
     });
     add(out, "pdf_order", "The order the customer asked for", at.every((n) => n >= 0), x.order.map((re, i) => `${re.source}: ${at[i] < 0 ? "no heading after the one before it" : `“${heads[at[i]]}”, number ${at[i] + 1}`}`).join("; "));
   }
+  if (x.first) add(out, "pdf_first", `Initial service ${usd(x.first)} is named`, /initial service/i.test(t) && found.includes(x.first), t.match(/.{0,40}initial service.{0,80}/i)?.[0] ?? "not there");
+  // How long it takes, what an hour or a door sells for and how the first price came about stay with the rep.
+  if (x.privateWork) add(out, "pdf_work", "Nothing about time, rates or multiples", !x.privateWork.test(t), t.match(x.privateWork)?.[0] ?? "none");
   // Things no customer document may contain.
   const secret = t.match(/\b(?:profit|margin|commission|labor rate|hourly cost|technician[- ](?:hours|minutes)|person[- ]hours|walk[- ]away|floor price|negotiat\w+|worksheet)\b/i);
   add(out, "pdf_private", "No internal costs, margins or strategy", !secret, secret?.[0] ?? "none");
@@ -302,8 +331,5 @@ export function checkStory(p, text) {
   return out;
 }
 
-/**
- * A computer says "per service" and "at each service" where a phone says "per visit" and "at each visit".
- * What a test expects is written once, the phone's way, and read here the way the device under test says it.
- */
-export const inUnits = (t, desk = true) => (desk && typeof t === "string" ? t.replace(/\bper (?:service )?visit\b/g, "per service").replace(/\b(each|every) visit\b/g, "$1 service") : t);
+/** The app says "per service" and "at each service". What a test expects may be written with "visit", and is read here the way the app says it. */
+export const inUnits = (t) => (typeof t === "string" ? t.replace(/\bper (?:service )?visit\b/g, "per service").replace(/\b(each|every) visit\b/g, "$1 service") : t);

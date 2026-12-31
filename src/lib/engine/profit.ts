@@ -313,7 +313,7 @@ export function profitOf(p: Proposal, costs: Costs = {}, items: Pick<EquipmentIt
   for (const j of jobs) {
     const pr = p.programs.find((x) => x.id === j.id);
     if (j.recurring) {
-      if (j.time.minutes == null) need("time", named(j, "how long is one visit?").replace(/^h/, "H"), j.planned ? `The price doesn’t say how long the work takes. For everyone together${j.planned.estimate ? `; the planning details estimate ${hoursText(j.planned.estimate)}` : ""}.` : "Average time at one site, for each person.", { jobId: j.id });
+      if (j.time.minutes == null) need("time", named(j, j.planned ? "how long does one service take?" : "how long is one visit?").replace(/^h/, "H"), j.planned ? `The price doesn’t say how long the work takes. For everyone together${j.planned.estimate ? `; the planning details estimate ${hoursText(j.planned.estimate)}` : ""}.` : "Average time at one site, for each person.", { jobId: j.id });
       const visits = j.visits == null ? null : j.visits * sitesOf(j);
       const devices = pr?.equipment.filter((e) => e.quantity > 0 && j.time.each[e.id] > 0) ?? [];
       const drive = (pr?.externalTravelMinutesOneWay ?? 0) * 2;

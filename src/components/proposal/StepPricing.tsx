@@ -19,10 +19,12 @@ import { ProgramTabs } from "./ProgramTabs";
 import { InitialService, OPEN_WORDS, PriceChoice } from "./LaborCard";
 import { prog, type StepProps } from "./types";
 
+/** "Equipment", "New equipment": counted with the equipment, once and never as part of a multiple. */
+const EQUIPMENT = /\bequipment\b/i;
 const RATE_FROM = { proposal_override: "Set for this proposal.", customer_override: "This customer has its own rate.", default: "Your usual rate." };
 
 /** One price: what the customer pays, a field to change it, and behind one tap how the app got there. */
-function PricePanel({ title, none, point, override, onOverride, rate, from, choice, onWork }: { title: string; none: string; point: PricePoint; override: PriceOverride | null; onOverride: (o: PriceOverride | null) => void; rate: number; /** Worked out from what the rep entered: "1 hr 30 min at $240.00 an hour". Absent on an older quote. */ from?: string; choice?: ReactNode; /** Opens the step where the time or the doors are entered. */ onWork?: () => void }) {
+function PricePanel({ title, none, point, override, onOverride, rate, from, choice, onWork }: { title: string; none: string; point: PricePoint; override: PriceOverride | null; onOverride: (o: PriceOverride | null) => void; rate: number; /** Worked out from what the rep entered: "1 hr 30 min at $240.00 an hour". Absent on an older quote. */ from?: string; choice?: ReactNode; /** Opens the step where the time or the doors are entered. */ onWork?: { label: string; go: () => void } }) {
   const [open, setOpen] = useState(false);
   const locked = !!override?.locked;
   const monthly = override?.basis === "month";
@@ -37,7 +39,7 @@ function PricePanel({ title, none, point, override, onOverride, rate, from, choi
           <div className="eyebrow">{title}</div>
           <div className={clsx("mt-1 font-display font-bold", words ? "text-[26px] leading-[34px]" : "num text-[34px] leading-none")}>{words ?? <Rolling value={cents!} format={(c) => formatMoney(c)} />}</div>
           <div className="mt-1 text-[12.5px] text-ink3">
-            {override?.included ? "Part of another price" : override ? "Your price" : planned ? (cents == null ? "It is entered in the Labor step, or type your price." : `From ${from}`) : "Suggested from the time on site"}
+            {override?.included ? "Part of another price" : override ? "Your price" : planned ? (cents == null ? "Type your price here, or enter it in the Labor step." : `From ${from}`) : "Suggested from the time on site"}
             {monthly && !words && `, about ${formatMoney(point.finalCents)} a service`}
           </div>
         </div>
@@ -66,8 +68,8 @@ function PricePanel({ title, none, point, override, onOverride, rate, from, choi
       </div>
       {choice}
       {planned && onWork && (
-        <button type="button" className="btn-ghost btn-sm -ml-2" onClick={onWork}>
-          {cents == null ? "Enter the time or the doors" : "Change the time or the doors"}
+        <button type="button" className="btn-ghost btn-sm -ml-2" onClick={onWork.go}>
+          {onWork.label}
         </button>
       )}
       <div className={clsx("-mb-1", (planned || point.calculatedCents == null) && "hidden")}>
@@ -124,7 +126,7 @@ export function StepPricing(props: StepProps) {
   const hist = historical ? relevantHistorical(historical, p, pr) : [];
   const explanation = explainPricing(p, pr, r);
   const change = (fn: (d: typeof p, x: typeof pr) => void) => update((d) => fn(d, d.programs[idx]));
-  const planned = r.plan ? { from: workedOut(p, pr), onWork: () => props.goStep(4), choice: <PriceChoice p={p} pr={pr} r={r} change={change} /> } : pr.labor ? { choice: <PriceChoice p={p} pr={pr} r={r} change={change} /> } : {};
+  const planned = r.plan ? { from: workedOut(p, pr), onWork: { label: `${(r.recurring ?? r.initial).calculatedCents == null ? "Enter" : "Change"} the ${r.plan.mode === "doors" ? "doors" : "time"}`, go: () => props.goStep(4) }, choice: <PriceChoice p={p} pr={pr} r={r} change={change} /> } : pr.labor ? { choice: <PriceChoice p={p} pr={pr} r={r} change={change} /> } : {};
   const extra = [...pr.pricing.additionalInitial.map((l, k) => ({ l, k, kind: "additionalInitial" as const })), ...pr.pricing.additionalRecurring.map((l, k) => ({ l, k, kind: "additionalRecurring" as const }))];
 
   return (
@@ -159,7 +161,7 @@ export function StepPricing(props: StepProps) {
           </Card>
         ) : r.recurring && <PricePanel title={`Price ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : perService()}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} {...planned} />}
         {r.recurring && (r.plan || r.initial.basis === "times") ? (
-          <InitialService key={pr.id} p={p} pr={pr} r={r} change={change} />
+          <InitialService key={pr.id} p={p} pr={pr} r={r} change={change} narrow />
         ) : (
           <PricePanel title={r.recurring ? "Initial service" : "Price for the job"} none={r.recurring ? "No initial charge" : "No charge"} point={r.initial} override={pr.pricing.initialOverride} onOverride={(o) => set((x) => void (x.pricing.initialOverride = o))} rate={r.rateCentsPerHour} {...(r.recurring ? {} : planned)} />
         )}
@@ -220,7 +222,7 @@ export function StepPricing(props: StepProps) {
           return (
             <Card key={l.id} className="mb-2 space-y-3">
               <div className="grid grid-cols-[1fr_120px_auto] items-end gap-2">
-                <TextField label={every} value={l.label} placeholder="Door sweeps, dock 4" onChange={(v) => set((x) => void (x.pricing[kind][k].label = v))} />
+                <TextField label={every} value={l.label} placeholder="Door sweeps, dock 4" onChange={(v) => set((x) => void Object.assign(x.pricing[kind][k], { label: v, ...(!l.kind || l.kind === "other" || l.kind === "equipment" ? { kind: EQUIPMENT.test(v) ? ("equipment" as const) : ("other" as const) } : {}) }))} />
                 <MoneyField label="Amount" cents={l.amountCents || null} onChange={(c) => set((x) => void (x.pricing[kind][k].amountCents = c ?? 0))} />
                 <button className="btn-ghost btn-sm mb-1" onClick={() => set((x) => void x.pricing[kind].splice(k, 1))} aria-label={`Remove ${l.label || "this charge"}`}>
                   <Trash2 size={15} />

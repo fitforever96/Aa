@@ -74,9 +74,12 @@ export function takeCalculated(p: Proposal, pr: ServiceProgram): void {
   if (pr.chargeType === "recurring" && pricing.recurringOverride?.basis === "month") pr.billing = { ...pr.billing, method: "per_visit", fixedMonthlyApproved: false };
   pricing[key] = null;
   const phase = key === "initialOverride" ? "initial" : "recurring";
+  const doors = pr.labor.offered ? doorsOf(pr) : null;
   dropTerms(p, (t) => t.kind === "price" && t.phase === phase && (t.programId === pr.id || (t.programId == null && p.programs.length === 1)));
   delete pr.labor.offered;
   delete pr.labor.kept;
+  // The doors that were only compared until now are the scope from here on.
+  if (doors && modeOf(p, pr) === "doors") setDoors(pr, doors);
   // "Fixed" was the way it was priced until now.
   if (modeOf(p, pr) === "fixed") pr.labor.mode = "hourly";
 }

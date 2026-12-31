@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { allocationFromCatalog, newProgram, newProposal } from "@/lib/factories";
 import { cloneAssumptions, DEFAULT_ASSUMPTIONS } from "@/lib/engine/assumptions";
 import { durationsIn, parseMinutes } from "@/lib/engine/duration";
-import { areaMinutes, doorFault, doorRound, modeOf, setDoors, timesFault } from "@/lib/engine/labor";
+import { areaMinutes, doorFault, doorRound, doorsFault, modeOf, setDoors, timesFault } from "@/lib/engine/labor";
+import { exportConflicts, runQC } from "@/lib/qc";
 import { customerPriceMap, firstService, priceProgram, resolveRate } from "@/lib/engine/pricing";
 import { normalizeNumberWords } from "@/lib/commands/parse";
 import { applyWorkText, compared, ensurePlan, entered, keepPrice, setRate, setTimes, takeCalculated } from "@/lib/quote/labor";
@@ -264,6 +265,31 @@ describe("apartments and care facilities", () => {
     expect(set({ free: "no_charge" })).toMatchObject({ finalCents: 60000 });
     expect(set({ free: undefined, minutes: 0 })).toMatchObject({ finalCents: 60000 });
     expect(set({ list: [], minutes: null })).toMatchObject({ finalCents: 60000 });
+  });
+  it("doors entered next to an older estimate change neither its price nor its scope until they are taken", () => {
+    const p = proposalWith(deviceProgram(0, 0, { kind: "monthly" }));
+    Object.assign(p.property, { model: "multifamily", apartmentCount: 120 });
+    const pr = p.programs[0];
+    pr.apartmentsPerVisit = 20;
+    const was = customerPriceMap(p);
+    ensurePlan(p, pr);
+    pr.labor!.mode = "doors";
+    setDoors(pr, [30]);
+    expect([customerPriceMap(p), pr.apartmentsPerVisit, entered(p, pr).cents]).toEqual([was, 20, 60000]);
+    takeCalculated(p, pr);
+    expect([price(p, pr), pr.apartmentsPerVisit]).toEqual([60000, 30]);
+  });
+  it("only whole doors that are on site count", () => {
+    expect([doorsFault(30, 120), doorsFault(0, 120), doorsFault(120, 120), doorsFault(null, 120)]).toEqual([null, null, null, null]);
+    expect(doorsFault(30.5, 120)).toBe("Only whole numbers count. 30.5 isn’t used.");
+    expect(doorsFault(-3, 120)).toMatch(/isn’t used/);
+    expect(doorsFault(130, 120)).toBe("There are 120 units on site, so 130 isn’t used.");
+    const [p, pr] = apartments();
+    expect(applyWorkText(p, "130 units at each service.")).toEqual([expect.stringMatching(/more than the 120 on site/)]);
+    expect(price(p, pr)).toBe(63500);
+    // Fewer units entered afterwards: the proposal can't go out like that.
+    p.property.apartmentCount = 25;
+    expect(exportConflicts(runQC(p)).map((c) => c.id)).toContain(`fin_doors_${pr.id}`);
   });
   it("an agreed flat or monthly price is never replaced by the doors", () => {
     const [p, pr] = apartments("twice_monthly");

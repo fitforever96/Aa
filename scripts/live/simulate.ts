@@ -25,7 +25,7 @@ const GOOD = [["sk", "ant", "api03", "simulated"].join("-"), ["sk", "proj", "sim
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
-const customer = (text: string) => ["Meridian Fold", "Northline", "Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow", "Brightwater"].find((c) => text.includes(c)) ?? "";
+const customer = (text: string) => ["Birch Street", "The Oaks", "Meridian Fold", "Northline", "Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow", "Brightwater"].find((c) => text.includes(c)) ?? "";
 
 const factsE = facts({
   details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
@@ -109,6 +109,36 @@ const wordsU = words([
   { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Open each station, record activity and replace bait where needed."] }] },
 ], { hero: { eyebrow: "SELF STORAGE", subtitle: "Exterior Rodent Monitoring", tagline: "Inspect | Record | Compare" } });
 
+/** The rep says how long it takes. The minutes are wrong here on purpose: the app reads them in the rep's own words. */
+const factsV = facts({
+  details: [detail("customer", "Birch Street Diner"), detail("city", "Ann Arbor"), detail("state", "Michigan"), detail("property_type", "Restaurant", "a restaurant")],
+  facility: "restaurant",
+  programs: [program({ name: "Exterior Rodent Service", services: ["rodent", "exterior_baiting"], frequency: "monthly", technicians: 2, quote: "Monthly exterior rodent service" })],
+  devices: [stations({ status: "existing", quantity: 12, perVisit: 12, quote: "12 exterior bait stations are already there", perVisitQuote: "all of them are checked at every service" })],
+  prices: [price("minutes_per_service", 60, "It takes an hour and a half each service"), price("hourly_rate", 240, "$240 an hour"), price("equipment_once", 300, "Equipment is $300, billed once and separately", { label: "Equipment" })],
+  title: "Exterior Rodent Service",
+});
+const wordsV = words([
+  paragraph("A restaurant has food, warmth and doors that open late, and rodents notice all three. Every month we open the 12 exterior bait stations already in place, record what each one shows and tell you when something changes."),
+  { kind: "callout", id: "", priority: 1, title: "Why monthly service fits", text: "The stations are read at the same points every time, so activity along one side of the building stands out.", emphasis: "Each finding is written down at the service it is made." },
+  { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Exterior rodent service", bullets: ["Record activity at each station and replace bait where needed.", "Note gaps, food waste and standing water near the building."] }] },
+  { kind: "steps", id: "", priority: 2, title: "What happens at each service", items: [{ title: "The back door", body: "We start where deliveries come in." }, { title: "The stations", body: "Each one is opened, read and serviced." }, { title: "The record", body: "Findings are written down before we leave." }] },
+], { hero: { eyebrow: "RESTAURANT", subtitle: "Exterior Rodent Service", tagline: "Inspect | Record | Compare" } });
+
+/** Apartments take turns, and three common areas share one time. */
+const factsW = facts({
+  details: [detail("customer", "The Oaks Apartments"), detail("city", "Lansing"), detail("state", "Michigan"), detail("property_type", "Apartment community", "a 120-unit apartment community"), detail("apartments", "120", "120-unit apartment community"), detail("audience", "Property manager", "for the property manager")],
+  facility: "multifamily",
+  programs: [program({ name: "Apartment Pest Service", services: ["general_pest"], frequency: "monthly", apartmentsPerVisit: 30, quote: "30 units at each service" })],
+  prices: [price("price_per_door", 20, "$20 per door"), price("common_areas", 0, "Include the lobby, laundry and trash rooms", { label: "lobby, laundry, trash rooms" }), price("common_area_minutes", 10, "10 minutes combined")],
+  title: "Apartment Pest Service",
+});
+const wordsW = words([
+  paragraph("Residents notice pests before anyone else does, and one untreated apartment can affect the ones around it. Thirty apartments are serviced every month in a set order, so every home in the community is reached every four months."),
+  { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Apartment pest service", bullets: ["Inspect kitchens and bathrooms, where most activity starts.", "Record what was found in each apartment for your office."] }] },
+  { kind: "steps", id: "", priority: 2, title: "What happens at each service", items: [{ title: "The shared rooms", body: "The lobby, the laundry and the trash rooms come first." }, { title: "The apartments", body: "The group whose turn it is gets inspected and treated where needed." }, { title: "The record", body: "Your office gets a note on every apartment that needs attention." }] },
+], { hero: { eyebrow: "APARTMENT COMMUNITY", subtitle: "Apartment Pest Service", tagline: "Inspect | Treat | Record" } });
+
 const factsF = facts({
   details: [detail("customer", "Birch Hollow Distribution"), detail("city", "Flint"), detail("state", "MI"), detail("property_type", "Bakery distribution center", "a bakery distribution center")],
   facility: "warehouse",
@@ -138,6 +168,8 @@ function factsFor(text: string): FactsT {
   const job = who ? null : industry(text);
   if (job) return /CURRENT PROPOSAL: none/.test(text) ? job.facts : (job.edits.find((e) => e.say.test(now))?.facts(text) ?? nothing("Rewrote the wording.", { wording: "some" }));
   if (/CURRENT PROPOSAL: none/.test(text)) {
+    if (who === "Birch Street") return factsV;
+    if (who === "The Oaks") return factsW;
     if (who === "Meridian Fold") return factsS;
     if (who === "Northline") return factsT;
     if (who === "Brightwater") return factsU;
@@ -159,6 +191,9 @@ function factsFor(text: string): FactsT {
   const amount = /change the price to \$([\d,.]+) per visit/i.exec(now);
   if (amount) return nothing("Changed the price.", { prices: [price("per_visit", Number(amount[1].replace(/,/g, "")), `$${amount[1]} per visit`, { id: idOf("per_visit") })] });
   if (/^service is once a month/i.test(now.trim())) return nothing("It is monthly service, as you say.");
+  if (/2 hours per service/i.test(now)) return nothing("It is two hours per service now.", { prices: [price("minutes_per_service", 120, "2 hours per service", { id: idOf("minutes_per_service") })] });
+  if (/40 units at each service/i.test(now)) return nothing("It is 40 units at each service now.", { programs: [program({ name: "Apartment Pest Service", services: ["general_pest"], frequency: "monthly", apartmentsPerVisit: 40, quote: "40 units at each service" })], wording: "some" });
+  if (/3 times the regular price/i.test(now)) return nothing("The initial service is three times the regular price now.", { prices: [price("initial_multiple", 3, "3 times the regular price", { id: idOf("initial_multiple") })] });
   if (/two pages/i.test(now)) return nothing("Made it two pages.", { length: "two_page", wording: "all" });
   if (/customer (?:just )?(?:wrote|replied|asked)/i.test(now)) return nothing("They want every station checked at every visit for the same price. Nothing was changed.");
   if (/^correction/i.test(now.trim())) return nothing("Nothing had to change: it was already one job at $12,000.");
@@ -209,6 +244,8 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
   }
   if (!given) {
     const who = customer(text);
+    if (who === "Birch Street") return wire(wordsV);
+    if (who === "The Oaks") return wire(wordsW);
     if (who === "Meridian Fold") return wire(wordsS(/\b20 of\b|\b20 (?:stations|exterior)/.test(text) ? 20 : 40));
     if (who === "Northline") return wire(wordsT);
     if (who === "Brightwater") return wire(wordsU);
@@ -221,6 +258,8 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     return wire(wordsA);
   }
   const current = JSON.parse(given) as { hero: StoryOutput["hero"]; blocks: (BlockWireT & { locked: boolean })[] };
+  // Another rotation has to change every sentence about it.
+  if (/40 units at each service/i.test(now)) return { reply: "The text follows the new rotation.", hero: current.hero, blocks: current.blocks.map((b) => (/thirty|four months/i.test(b.text) ? (({ locked: _, ...rest }) => ({ ...rest, text: b.text.replace(/thirty/gi, "Forty").replace(/four months/gi, "three months") }))(b) : { ...blockToWire({ kind: "keep", id: b.id }) })) };
   const section = /SECTION REWRITE: rewrite only the block with id "([^"]+)"/.exec(text)?.[1];
   const target = current.blocks.find((b) => (section ? b.id === section : /fly light/i.test(now) ? b.kind === "scope" : /closing/i.test(now) ? b.kind === "steps" || b.kind === "checks" : b.kind === "paragraph") && !b.locked);
   const again = (b: BlockWireT): BlockWireT => {
@@ -254,6 +293,8 @@ function readingFor(text: string): NegotiationReadT {
   if (/leave out the drain treatment/i.test(said)) changes.push({ ...blank, program: "p2", kind: "remove_work", words: "We'd like to leave out the drain treatment" }, { ...blank, program: "p1", kind: "price", words: "could you do the fly lights for $280 a month", amount: 280, amountPer: "month" });
   const whole = /could you do (?:the whole job|this) for \$([\d,]+)( a month)?/i.exec(said);
   if (whole) changes.push({ ...blank, kind: "price", words: whole[0], amount: Number(whole[1].replace(/,/g, "")), amountPer: whole[2] ? "month" : "total" });
+  const per = /could you do \$([\d,]+) per (?:service|visit)/i.exec(said);
+  if (per) changes.push({ ...blank, kind: "price", words: per[0], amount: Number(per[1].replace(/,/g, "")), amountPer: "visit" });
   return { ask: said.slice(0, 200), changes, samePrice: /same (?:price|\$)|no extra/i.test(said), question: changes.length ? "" : "How much of a discount is the customer asking for?" };
 }
 /** A reply for each option, using only the terms it was given. */
@@ -261,7 +302,7 @@ function repliesFor(text: string): RepliesT {
   const shorter = /THE REP WANTS THE WORDING CHANGED: .*short/i.test(text);
   const options = [...text.matchAll(/OPTION (keep|accept|counter):\n((?:- .*\n?)+)/g)].map((m) => ({ path: m[1] as RepliesT["replies"][number]["path"], terms: m[2].split("\n").map((t) => t.replace(/^- /, "")) }));
   const now = /CURRENT TERMS:\n((?:- .*\n?)+)/.exec(text)?.[1] ?? "";
-  const price = /\$[\d,.]+ (?:per (?:visit|month)|(?:in total )?for the (?:project|whole job|job))/.exec(now)?.[0] ?? /\$[\d,.]*\d/.exec(now)?.[0] ?? "the current price";
+  const price = /\$[\d,.]+ (?:per (?:visit|service|month)|(?:in total )?for the (?:project|whole job|job))/.exec(now)?.[0] ?? /\$[\d,.]*\d/.exec(now)?.[0] ?? "the current price";
   const work = (t: string[]) => (t.find((x) => /\b(?:inspect|install)/i.test(x) && /\.$/.test(x) && !/\$/.test(x)) ?? "The service stays as described.").replace(/^[^.:]*: /, "");
   return {
     replies: options.map((o) => {

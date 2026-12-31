@@ -9,8 +9,8 @@ import clsx from "clsx";
 import { db } from "@/lib/db";
 import { Badge, Card, NumberField, Page, PageHeader, Row, SectionTitle, Spinner } from "@/components/ui";
 import { doorsOf } from "@/lib/engine/labor";
-import { formatHours, formatMinutes, formatMoney } from "@/lib/engine/money";
-import { priceProposal } from "@/lib/engine/pricing";
+import { formatHours, formatMinutes } from "@/lib/engine/money";
+import { priceProposal, priceText } from "@/lib/engine/pricing";
 import { useSettings } from "@/lib/client";
 import { Head, mainPrice, Section, TopBar } from "@/components/desktop/Frame";
 import { keep, useHost } from "@/components/desktop/keep";
@@ -115,7 +115,7 @@ export default function Estimates() {
                   </div>
                 ) : (
                   <div className="shrink-0 text-right">
-                    <div className="num text-[15px] font-semibold">{!pt ? "—" : pt.finalCents == null ? "No price yet" : formatMoney(pt.finalCents)}</div>
+                    <div className="num text-[15px] font-semibold">{!pt ? "—" : (priceText(rec ?? rs[0]) ?? "No price yet")}</div>
                     {pt && pt.basis === "estimate" && <Badge>Calculated</Badge>}
                   </div>
                 )}

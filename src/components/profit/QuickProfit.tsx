@@ -82,7 +82,7 @@ export function QuickProfit({ q, onChange, settings, version, catalog }: { q: Qu
           ]}
         />
       )}
-      <Toggle label="The devices are already in place" description="Turn this off when you have to buy them." checked={q.existing} onChange={(existing) => onChange({ ...q, existing })} />
+      {q.tin + q.stations > 0 && <Toggle label="The devices are already in place" description="Turn this off when you have to buy them." checked={q.existing} onChange={(existing) => onChange({ ...q, existing })} />}
       {!computer && ready && f.profit != null && (
         <div className="flex items-center justify-between gap-3 rounded-xl border hairline px-3.5 py-3" data-testid="quick-profit">
           <span className="text-[13.5px] text-ink2">Estimated profit, {profit.period.toLowerCase()}</span>

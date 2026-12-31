@@ -170,6 +170,12 @@ export function leftOut(p: Proposal): LeftOut[] {
 }
 
 /** The one service a sentence names, or null when it names none or could mean two. */
+/** Which service "no setup fee" is about. On its own, or next to several services, it holds for every one of them. */
+export function feeFor(p: Proposal, quote: string): ID | null {
+  if (p.programs.length < 2) return p.programs[0]?.id ?? null;
+  const named = p.programs.filter((pr) => mentions(quote, pr) > 0);
+  return named.length === 1 ? named[0].id : null;
+}
 export const programNamed = (p: Proposal, quote: string): ServiceProgram | null => mentioned(p, { quote } as Fact);
 
 /**
@@ -416,7 +422,7 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
   const fees = factsOf(facts, "fee");
   for (const f of fees) {
     const programId = p.programs.length > 1 ? (mentioned(p, f)?.id ?? null) : p.programs[0].id;
-    if (f.fee === "initial") add(f, { kind: "initial_fee", state: f.state as TermState, cents: 0, programId });
+    if (f.fee === "initial") add(f, { kind: "initial_fee", state: f.state as TermState, cents: 0, programId: feeFor(p, f.quote) });
     else if (f.fee === "equipment") add(f, { kind: "equipment_fee", state: f.state as TermState, cents: 0, programId });
     else add(f, { kind: "extra_fees", state: "zero", cents: 0, programId: null });
   }
@@ -787,6 +793,14 @@ function groupsFor(each: number, total: number, monthly: number | null, spread: 
  * something the rep had excluded is not silently accepted; it shows up under Matches your instructions.
  */
 export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTerm[] }): void {
+  // The words a time or a number of doors was read from no longer belong to it once it is changed by hand.
+  for (const pr of after.programs) {
+    const [was, now] = [before.programs.find((x) => x.id === pr.id), pr.labor];
+    if (!now?.said || !was?.labor?.said) continue;
+    const same = (k: keyof typeof now.said, ...v: ((x: ServiceProgram) => unknown)[]) => now.said![k] !== was.labor!.said![k] || v.every((f) => JSON.stringify(f(was)) === JSON.stringify(f(pr)));
+    const kept = { time: same("time", (x) => x.labor!.minutes), door: same("door", (x) => x.labor!.doorCents), doors: same("doors", (x) => [x.apartmentsPerVisit, x.labor!.doors]), areas: same("areas", (x) => x.labor!.areas), rate: same("rate", (x) => x.labor!.rateCents) && before.laborRateOverrideCents === after.laborRateOverrideCents };
+    now.said = Object.fromEntries(Object.entries(now.said).filter(([k]) => kept[k as keyof typeof kept]));
+  }
   // A title or a service name typed by hand is the rep's own choice.
   const names = (x: Proposal) => brandsIn([x.title, ...x.programs.map((pr) => pr.name)].join("\n"), ownNames(x));
   const [had, has] = [names(before), names(after)];

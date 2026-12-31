@@ -43,7 +43,7 @@ export function modeOf(p: Pick<Proposal, "property" | "kind">, pr: ServiceProgra
 const plainMoney = (c: Cents) => formatMoney(c);
 /** Why a price per door can't be used, or null. An amount outside the range is refused and never changed to fit. */
 export const doorFault = (c: Cents | null): string | null => (c == null ? "Enter a price per door." : c < DOOR.min || c > DOOR.max ? `A price per door is between ${plainMoney(DOOR.min)} and ${plainMoney(DOOR.max)}. ${plainMoney(c)} isn’t used.` : null);
-export const doorsFault = (n: number | null): string | null => (n == null ? null : !Number.isInteger(n) || n < 0 ? "Doors are whole numbers." : null);
+export const doorsFault = (n: number | null, units?: number | null): string | null => (n == null ? null : !Number.isInteger(n) || n < 0 ? `Only whole numbers count. ${n} isn’t used.` : units != null && n > units ? `There are ${units.toLocaleString("en-US")} units on site, so ${n.toLocaleString("en-US")} isn’t used.` : null);
 export const minutesFault = (n: number | null): string | null => (n == null ? null : !Number.isFinite(n) || n < 0 ? "Time can’t be less than zero." : null);
 export const timesFault = (n: number | null): string | null => (n == null || !Number.isFinite(n) ? "Enter a number, for example 2.5." : n < TIMES.min - 1e-9 ? `The initial service is at least ${TIMES.min}× the regular price. ${timesText(n)} isn’t used.` : null);
 /** "2×", "2.5×", "1.99×" */
@@ -69,12 +69,18 @@ export const areasText = (list: string[]) => {
 /** Doors at each service, in the order of the rotation. One number when they are all the same. Null = not entered. */
 export function doorsOf(pr: Pick<ServiceProgram, "apartmentsPerVisit" | "labor">): number[] | null {
   const own = pr.labor?.doors;
-  if (own && own.length > 1 && own.some((n) => n !== own[0])) return own;
+  if (own?.length && (pr.labor!.offered || own.some((n) => n !== own[0]))) return own;
   return pr.apartmentsPerVisit == null ? null : [pr.apartmentsPerVisit];
 }
 /** Keep the doors of a rotation, or the one number when every service has the same. */
 export function setDoors(pr: ServiceProgram, doors: number[] | null): void {
   const list = (doors ?? []).filter((n) => Number.isInteger(n) && n >= 0);
+  // Beside an older price they only belong to the comparison. Its own scope and estimate stay until the new price is taken.
+  if (pr.labor?.offered) {
+    if (list.length) pr.labor.doors = list;
+    else delete pr.labor.doors;
+    return;
+  }
   pr.apartmentsPerVisit = list.length ? list[0] : null;
   if (!pr.labor) return;
   if (list.length > 1 && list.some((n) => n !== list[0])) pr.labor.doors = list;

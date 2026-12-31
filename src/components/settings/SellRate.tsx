@@ -31,10 +31,11 @@ export function SellRate({ assumptions: a }: { assumptions: EstimatingAssumption
   return (
     <Card className="space-y-2">
       <div className="flex flex-wrap items-end gap-3">
-        <MoneyField label={<span className="flex items-center gap-1.5">Hourly sell rate {a.sampleRate && <Badge tone="warn">Starting rate</Badge>}</span>} cents={cents} onChange={setCents} className="w-[190px]" />
+        <MoneyField label="Hourly sell rate" cents={cents} onChange={setCents} className="w-[190px]" />
         <button type="button" className="btn-primary" disabled={busy || !cents || same} onClick={() => void save()}>
           {busy && <Spinner size={15} />} Save as my default
         </button>
+        {a.sampleRate && <span className="pb-3"><Badge tone="warn">Starting rate, not saved by you yet</Badge></span>}
       </div>
       <p className="text-[12.5px] leading-snug text-ink3">Time per service at this rate is the price of a new service. You can use another rate for one proposal in its Labor step. Proposals you already made keep the rate they were made with.</p>
     </Card>

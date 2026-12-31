@@ -12,7 +12,7 @@ import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZo
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
 import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
-import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, withoutPrice, workOf, writeTerms } from "../quote/ledger";
+import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, feeFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, withoutPrice, workOf, writeTerms } from "../quote/ledger";
 import { autoProgramName, autoTitle } from "../quote/naming";
 import { addDisplay, displayAsked, totalTopics } from "../quote/display";
 import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
@@ -798,7 +798,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       const state: TermState = (reading?.state as TermState) ?? (/\bwaiv/i.test(at.text) ? "waived" : /\binclud/i.test(at.text) ? "included" : "zero");
       const say = { origin: from(at.origin), source: at.text, cents: 0 };
       const target = pr ?? p.programs[0];
-      if (fee === "initial") addTerm(p, { ...say, kind: "initial_fee", state, programId: target.id });
+      // The AI files it under one service. The rep's words decide whether it is only about that one.
+      if (fee === "initial") addTerm(p, { ...say, kind: "initial_fee", state, programId: feeFor(p, at.text) });
       else if (fee === "equipment") addTerm(p, { ...say, kind: "equipment_fee", state, programId: target.id });
       else if (fee === "extra") addTerm(p, { ...say, kind: "extra_fees", state: "zero", programId: null });
       else if ((phase === "recurring" || x.kind === "whole_job") && INCLUDED.test(at.text) && pr && p.programs.length > 1) addTerm(p, { ...say, kind: "price", state: "included", phase: isOneTimeJob(p, pr) ? "initial" : "recurring", unit, programId: pr.id });

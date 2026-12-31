@@ -22,10 +22,10 @@ import { analyzePdf, type PdfjsLike } from "@/lib/pdf/qa";
 import { exportConflicts, runQC } from "@/lib/qc";
 import { chargesOf } from "@/lib/quote/charges";
 import { applyWorkText, setTimes } from "@/lib/quote/labor";
-import { termsOf } from "@/lib/quote/ledger";
+import { adoptEdits, termsOf } from "@/lib/quote/ledger";
 import { SEED_EQUIPMENT } from "@/lib/seed";
 import { leakIn, matchReport, quoteFacts, sentenceConflict } from "@/lib/quote/match";
-import { openQuestion, understood, understoodStrip } from "@/lib/quote/understood";
+import { correct, openQuestion, understood, understoodStrip } from "@/lib/quote/understood";
 import type { Proposal } from "@/lib/types";
 import { detail, facts, nothing, pagesFor, paragraph, price, program, stations, words } from "./claude";
 
@@ -152,6 +152,22 @@ describe("time per service, from the message to the PDF", () => {
   it("a time nobody gave is not used", async () => {
     const p = await say(null, "Monthly rodent service for Birch Street Diner in Toledo, Ohio. They have 12 exterior bait stations already.", facts({ ...diner, programs: [{ ...diner.programs[0], technicians: 0 }], prices: [price("minutes_per_service", 45, "")] }), dinerText);
     expect(p.programs[0].labor!.minutes).toBeNull();
+  });
+
+  it.each([
+    ["No setup fee.", [14000, 23000], ["zero", "zero"]],
+    ["No setup fee on the exterior service.", [14000, 23000, 28000], [null, "zero"]],
+    ["Waive the setup fee.", [14000, 23000], ["waived", "waived"]],
+  ])("two services and “%s”", async (words_, amounts, states) => {
+    const two = facts({
+      details: [detail("customer", "Birch Street Diner"), detail("city", "Toledo"), detail("state", "Ohio")],
+      programs: [program({ name: "Interior Rodent Service", services: ["interior_trapping"], frequency: "weekly", quote: "Interior trap service weekly" }), program({ id: "p1", name: "Exterior Rodent Service", services: ["exterior_baiting"], frequency: "monthly", quote: "Exterior station service monthly" })],
+      // The AI files the fee under the first service. The words decide.
+      prices: [price("per_visit", 140, "at $140 per service"), price("per_visit", 230, "at $230 per service", { program: "p1" }), price("first_service", 0, words_.replace(/\.$/, ""))],
+    });
+    const p = await say(null, `Proposal for Birch Street Diner in Toledo, Ohio. Interior trap service weekly at $140 per service. Exterior station service monthly at $230 per service. ${words_}`, two, dinerText);
+    expect(chargesOf(p).map((c) => c.cents).sort((a, b) => a - b)).toEqual(amounts);
+    expect(p.programs.map((pr) => termsOf(p).find((t) => t.kind === "initial_fee" && (t.programId == null || t.programId === pr.id))?.state ?? null)).toEqual(states);
   });
 
   it("a price given with the time is the price, and later changes only show the difference", async () => {
@@ -325,6 +341,22 @@ describe("sentences about the apartments are held to the quote", () => {
     ["We will service 30 of the 150 apartments at each visit.", /coverage/i],
     ["Apartments are serviced every week.", /schedule|coverage/i],
   ])("wrong: %s", async (text, title) => expect(await judge(text)).toMatch(title));
+});
+
+describe("where a figure comes from", () => {
+  it("quotes the rep's words until the figure is changed by hand", async () => {
+    const p = await say(null, DINER, diner, dinerText);
+    const time = (x: Proposal) => understood(x).flatMap((g) => g.items).find((i) => i.kind === "time")!;
+    expect(time(p)).toMatchObject({ origin: "request", source: expect.stringContaining("An hour and a half each service") });
+    const q = structuredClone(p);
+    correct(q, time(p), { edit: "time", minutes: 120 });
+    adoptEdits(p, q);
+    expect(time(q)).toMatchObject({ label: "2 hr per service", origin: "editor", source: "Set by you." });
+    // The rest is still in the rep's words, and the calculated price has not become a fixed one.
+    expect(q.programs[0].labor!.said!.rate).toContain("$240 an hour");
+    expect([q.programs[0].pricing.recurringOverride, termsOf(q).filter((t) => t.kind === "price")]).toEqual([null, []]);
+    expect(money(q)).toEqual([[96000, "once"], [48000, "visit"]]);
+  });
 });
 
 describe("on this device alone", () => {

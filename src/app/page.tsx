@@ -14,8 +14,7 @@ import { GetReady } from "@/components/GetReady";
 import { STATUS_LABEL, STATUS_TONE, createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
 import { EXAMPLES } from "@/lib/examples";
-import { priceProposal } from "@/lib/engine/pricing";
-import { formatMoney } from "@/lib/engine/money";
+import { priceProposal, priceText } from "@/lib/engine/pricing";
 import { frequencyLabel } from "@/lib/engine/frequency";
 import { useToast } from "@/components/shell/Toast";
 import { openWithTransition } from "@/lib/motion";
@@ -276,7 +275,7 @@ export default function Dashboard() {
               <div className="stagger card divide-hair overflow-hidden">
                 {proposals.slice(0, 6).map((p) => {
                   const r = priceProposal(p)[0];
-                  const price = r?.recurring ? r.recurring.finalCents : r?.initial.finalCents;
+                  const price = priceText(r);
                   return (
                     <Link
                       key={p.id}
@@ -296,7 +295,7 @@ export default function Dashboard() {
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1">
-                        {price ? <span className="num text-[14px] font-semibold">{formatMoney(price)}</span> : null}
+                        {price ? <span className="num text-[14px] font-semibold">{price}</span> : null}
                         <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>
                       </div>
                     </Link>

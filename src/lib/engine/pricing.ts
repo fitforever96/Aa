@@ -315,6 +315,17 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
   };
 }
 
+/** "$535.00 to $835.00": the services of an unequal rotation have no single price. */
+export const stepsText = (steps: { cents: Cents }[]) => {
+  const all = steps.map((x) => x.cents);
+  return `${formatMoney(Math.min(...all))} to ${formatMoney(Math.max(...all))}`;
+};
+/** The price of a service for a list: one amount, a range, or null while there is none. */
+export function priceText(r: ProgramPricingResult | undefined): string | null {
+  const point = r?.recurring ?? r?.initial;
+  return !point || point.finalCents == null ? null : point.steps ? stepsText(point.steps) : formatMoney(point.finalCents);
+}
+
 /** How often the i-th service of a rotation comes up in a number of services. */
 export const stepCount = (i: number, of: number, services: number) => Math.floor(services / of) + (i < services % of ? 1 : 0);
 export const stepsTotal = (each: Cents[], services: number): Cents => each.reduce((n, c, i) => n + c * stepCount(i, each.length, services), 0);

@@ -33,6 +33,13 @@ export async function fillCosts(page, box, c) {
   for (let i = 0; i < 12 && (await q.count()); i++) {
     const text = await flat(q);
     asked.push(text.replace(/^.*?to go /i, "").slice(0, 60));
+    if (/how long/i.test(text)) {
+      await q.getByLabel(/, hours$/).fill(String(Math.floor(c.time / 60)));
+      await q.getByLabel(/, minutes$/).fill(String(c.time % 60));
+      await q.getByRole("button", { name: "Save", exact: true }).click();
+      await until(async () => ((await q.count()) ? flat(q) : "answered"), (t) => t !== text, 6000);
+      continue;
+    }
     const money = q.locator('input[inputmode="decimal"]').first();
     const value = /one hour of labor/i.test(text) ? c.wage : /supplies and materials/i.test(text) ? c.supplies : /sales commission/i.test(text) ? c.sales : /travel/i.test(text) ? c.travel : null;
     if (value) {

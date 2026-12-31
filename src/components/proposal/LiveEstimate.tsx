@@ -7,7 +7,7 @@ import { formatHours, formatMinutes, formatMoney, laborCents } from "@/lib/engin
 import { COMPONENT_LABELS, type Component } from "@/lib/engine/estimator";
 import { Row } from "@/components/ui";
 import { Collapse, Rolling } from "@/components/motion";
-import { firstService, type ProgramPricingResult } from "@/lib/engine/pricing";
+import { firstService, stepsText, type ProgramPricingResult } from "@/lib/engine/pricing";
 import type { ServiceProgram } from "@/lib/types";
 import { eachService } from "@/lib/desktop/scope";
 import { areasText, doorsOf, planOf, timesText } from "@/lib/engine/labor";
@@ -19,7 +19,7 @@ export function priceOf(r: ProgramPricingResult, program: ServiceProgram, phase:
   const point = phase === "service" ? r.recurring! : r.initial;
   const monthly = phase === "service" && own?.basis === "month";
   const cents = monthly ? own.cents : point.finalCents;
-  return { cents: cents ?? 0, monthly, own: !!own, locked: point.locked, words: own?.included ? "Included" : cents == null ? OPEN_WORDS[point.needs ?? "price"] : own && cents === 0 ? "No charge" : null };
+  return { cents: cents ?? 0, monthly, own: !!own, locked: point.locked, words: own?.included ? "Included" : point.steps ? stepsText(point.steps) : cents == null ? OPEN_WORDS[point.needs ?? "price"] : own && cents === 0 ? "No charge" : null };
 }
 
 /**
@@ -56,16 +56,17 @@ function PlannedPanel({ r, program: pr }: { r: ProgramPricingResult; program: Se
             {price.locked && <Lock size={12} className="text-ok" />} {once ? "Price for the job" : price.monthly ? "Price per month" : "Price per service"}
           </span>
         }
-        value={steps ? steps.map((x) => formatMoney(x.cents)).join(", ") : (price.words ?? <span className="font-display text-[20px] font-bold">{formatMoney(price.cents)}</span>)}
+        value={steps ? "" : (price.words ?? <span className="font-display text-[20px] font-bold">{formatMoney(price.cents)}</span>)}
         sub={price.own ? "Your price" : undefined}
       />
-      {f && (
+      {steps?.map((x, i) => <Row key={i} label={`Service ${i + 1}, ${x.doors.toLocaleString("en-US")} doors`} value={formatMoney(x.cents)} />)}
+      {f && (price.cents > 0 || !!price.words && price.own || !!steps || f.initial != null || f.equipment > 0 || f.other > 0) && (
         <div className="!mt-2 border-t hairline pt-2">
           <Row label="Initial service" value={f.initial == null ? OPEN_WORDS[r.initial.needs ?? "initial"] : f.regular ? "No charge" : formatMoney(f.initial)} sub={r.initial.basis === "times" ? `${timesText(pr.pricing.initialTimes!.times)} the regular price` : r.initial.basis === "estimate" && f.initial ? "From the earlier estimate" : undefined} />
           <Row label="One-time equipment" value={formatMoney(f.equipment)} sub={r.equipment.unpriced.length ? `${r.equipment.unpriced.length} without a price yet` : undefined} />
           {f.other > 0 && <Row label="Other one-time charges" value={formatMoney(f.other)} />}
           <Row strong label="First service total" value={f.total == null ? "Open" : formatMoney(f.total)} />
-          <Row label="Ongoing price per service" value={steps ? steps.map((x) => formatMoney(x.cents)).join(", ") : f.ongoing == null ? (price.monthly ? `${formatMoney(price.cents)} a month` : "Open") : formatMoney(f.ongoing)} />
+          <Row label="Ongoing price per service" value={steps ? "As above" : f.ongoing == null ? (price.monthly ? `${formatMoney(price.cents)} a month` : "Open") : formatMoney(f.ongoing)} />
         </div>
       )}
       {once && equipment > 0 && (

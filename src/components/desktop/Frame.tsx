@@ -28,7 +28,9 @@ export const mainPrice = (p: Proposal) => {
   if (openOf(p).length === p.programs.length && p.programs.length) return "No price yet";
   const all = chargesOf(p).filter((c) => c.cents > 0),
     c = all.find((x) => x.phase === "recurring") ?? all[0];
-  return c && `${usd(c.cents)} ${UNIT_LABEL[c.unit]}`;
+  // The services of an unequal rotation have different prices.
+  const turns = c?.step ? all.filter((x) => x.step && x.programId === c.programId).map((x) => x.cents) : [];
+  return c && `${turns.length ? `${usd(Math.min(...turns))} to ${usd(Math.max(...turns))}` : usd(c.cents)} ${UNIT_LABEL[c.unit]}`;
 };
 
 export function TopBar({ from, at, children }: { from: ReactNode; at: string; children?: ReactNode }) {

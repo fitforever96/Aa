@@ -11,6 +11,7 @@ import { blockTexts, matchReport, mentionedAmounts, type Finding } from "./quote
 import { storyOf } from "./story/resolve";
 import { onDesktop } from "./desktop/scope";
 import { frequencyLabel } from "./engine/frequency";
+import { doorsOf } from "./engine/labor";
 import { compared, workedOut } from "./quote/labor";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
@@ -110,6 +111,8 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
       if (r.recurring.calculatedCents != null) add({ id: `fin_math_${prog.id}`, group: "financial", label: `${prog.name}: arithmetic`, status: sum === r.recurring.calculatedCents ? "pass" : "fail", detail: sum === r.recurring.calculatedCents ? "Component lines sum exactly to the calculated price." : `Components sum ${formatMoney(sum)} ≠ calculated ${formatMoney(r.recurring.calculatedCents)}.` });
     }
     else if (r.initial.finalCents == null) add({ id: `fin_open_${prog.id}`, group: "financial", label: `${prog.name}: price`, status: "fail", detail: "There is no price yet. Enter the time for the job, or your own price." });
+    const most = Math.max(0, ...((r.plan?.mode === "doors" && doorsOf(prog)) || []));
+    if (p.property.apartmentCount && most > p.property.apartmentCount) add({ id: `fin_doors_${prog.id}`, group: "financial", label: `${prog.name}: doors`, status: "fail", detail: `One service covers ${most.toLocaleString("en-US")} doors, and there are ${p.property.apartmentCount.toLocaleString("en-US")} units on site.` });
     const other = compared(p, prog, r);
     if (other && !other.kept) add({ id: `fin_compare_${prog.id}`, group: "financial", label: `${prog.name}: your price and the calculated one`, status: "warn", detail: `You set ${formatMoney(other.own)}. ${workedOut(p, prog).replace(/^./, (c) => c.toUpperCase())} comes to ${formatMoney(other.calculated)}. Your price stays until you change it.` });
     const installs = prog.equipment.some((e) => e.quantity > 0 && (e.status ? e.status !== "existing" : e.installMinutesEach > 0)) && !termsOf(p).some((t) => t.kind === "initial_fee" || t.kind === "installation");
@@ -260,7 +263,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
 
 /** Only material price, scope and term conflicts and internal details block a customer copy. Everything else is advice. */
 export function exportConflicts(checks: QCCheck[]) {
-  return checks.filter((c) => c.status === "fail" && (c.id.startsWith("terms_") || ["doc_internal_leak", "fin_text_prices"].includes(c.id)));
+  return checks.filter((c) => c.status === "fail" && (c.id.startsWith("terms_") || c.id.startsWith("fin_doors_") || ["doc_internal_leak", "fin_text_prices"].includes(c.id)));
 }
 
 /** Approving, selling and handing over refuse exactly what sending the PDF refuses. */

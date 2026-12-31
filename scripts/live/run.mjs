@@ -405,6 +405,29 @@ async function reply(page, before) {
   return { fault: `No answer after ${Math.round(WAIT / 1000)} seconds.` };
 }
 
+/**
+ * Nobody said what the first service costs, so the app asks, with the amounts on the buttons. The amounts are
+ * checked against the regular price before the rep taps one. Without a wish of its own a conversation has none.
+ */
+async function answerFirst(s, turn) {
+  const { page } = s, out = [], q = page.getByRole("region", { name: "What I understood" }).getByRole("group", { name: "Question" });
+  const read = async () => ((await q.isVisible().catch(() => false)) ? (await q.innerText()).replace(/\s+/g, " ").trim() : "");
+  const asks = /^(?:Initial service|Is there an initial charge)/;
+  const shown = (n) => `$${(n / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+  await sleep(600);
+  for (let i = 0; i < 5; i++) {
+    const text = await read();
+    if (!asks.test(text)) break;
+    const per = factsOf(await jobOf(page)).programs.map((x) => x.price).filter(Boolean);
+    if (/^Initial service/.test(text)) out.push(pass(`first_asked${i || ""}`, "The app asks about the initial service, with the right amounts", per.some((c) => [2, 3, 4].every((n) => text.includes(shown(n * c)))), text));
+    await q.getByRole("button", { name: turn.first ?? /^No initial charge/ }).first().click();
+    for (const end = Date.now() + 20_000; Date.now() < end; await sleep(300)) if ((await read()) !== text) break;
+    await sleep(700);
+  }
+  if (turn.first) out.push(pass("first_tapped", "One tap decides it", out.length > 0 && !asks.test(await read()), await read()));
+  return out;
+}
+
 /** Turns the pages of a downloaded PDF into pictures, so a person can look at them. */
 function picture(file, name) {
   try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
@@ -502,6 +525,10 @@ async function doTurn(s, sc, turn, memo) {
         const seen = [last.text, ...(last.questions ?? []), ...(last.assumptions ?? []), await page.getByRole("region", { name: "What I understood" }).innerText().catch(() => "")].join(" ").replace(/\s+/g, " ");
         r.checks.push(pass("asks", `The rep is told about it: ${turn.asks.source}`, turn.asks.test(seen), seen));
       }
+      if (!turn.held && usesClaude) {
+        r.checks.push(...(await answerFirst(s, turn)));
+        memo.job = await jobOf(page);
+      }
       if (turn.customerAsk) {
         const offered = await page.getByRole("button", { name: "Compare the options" }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
         r.checks.push(pass("ask", "The customer's request is offered as a decision, not applied", !!last.ask && offered, last.ask ?? "no comparison offered"));
@@ -583,7 +610,7 @@ async function doTurn(s, sc, turn, memo) {
     }
     if (expect.strip) {
       const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
-      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(inUnits(expect.strip, s.desk)), strip));
+      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(inUnits(expect.strip)), strip));
     }
     r.checks.push(...(await settleLocked(s)));
     memo.job = await jobOf(page);
