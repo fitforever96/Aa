@@ -51,7 +51,7 @@ WHAT THE REP SAYS
 - No prices, people, phone numbers, license plates, findings, treatments, safety claims or promises. No HTML or markup.
 
 COORDINATES
-- Feet. The origin is the upper left corner of the plan; x grows to the right, y downward. The top edge is north and the back, the bottom edge is south and the front, unless the rep says otherwise.
+- Feet. The origin is the upper left corner of the plan; x grows to the right, y downward. The top edge is north and the back, the bottom edge is south and the front, unless the rep says otherwise. Left and right are those of the plan.
 - x and y are always the center. w and d are the full size before turning. angle turns a shape clockwise around its center, in degrees. Keep shapes square to each other where the site is.
 - The whole outline of every shape lies inside the plan.
 - wall, window, door: w is the length, d the thickness, about 0.4. angle is 0 when it runs left to right and 90 when it runs up and down. Along an outer edge the center lies just inside: y 0.3 at the top, x width minus 0.3 on the right.
