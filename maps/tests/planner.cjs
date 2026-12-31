@@ -1,8 +1,8 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-require('../src/planner.js');
-const {draft,place,example}=globalThis.Planner;
+require('../src/planner.js');require('../src/examples.js');
+const {draft,place}=globalThis.Planner,{drawing:example}=globalThis.Examples;
 
 function boundsCheck(m){
   const {width:W,depth:D}=m;

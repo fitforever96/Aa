@@ -174,13 +174,13 @@ export async function snapshotVersion(p: Proposal, reason: string, label = "", d
   return v;
 }
 
-export async function restoreVersion(versionId: string, d: StudioDB = db()) {
+export async function restoreVersion(versionId: string, d: StudioDB = db(), opts: { /** Undo of a change to the quote or the wording. A map drawn since then has nothing to do with it and stays. */ keepMaps?: boolean } = {}) {
   const v = await d.versions.get(versionId);
   if (!v) throw new Error("Version not found");
   const current = await d.proposals.get(v.proposalId);
   if (current) await snapshotVersion(current, `Auto-saved before restoring ${v.label}`, "", d);
   const restored = stampQuote({
-    ...structuredClone(v.snapshot),
+    ...withMapsOf(structuredClone(v.snapshot), opts.keepMaps ? current : undefined),
     // Going back is a new version of the deal, so one number never means two different quotes.
     ...(current ? { quote: current.quote, handoff: current.handoff } : {}),
     // A sale stays on record whatever happens to the draft afterwards.
@@ -189,6 +189,13 @@ export async function restoreVersion(versionId: string, d: StudioDB = db()) {
   });
   await d.proposals.put(restored);
   return restored;
+}
+
+/** The proposal with the maps another copy of it has. The same object when they are the same, or when there is no other copy. */
+export function withMapsOf(p: Proposal, other: Proposal | undefined): Proposal {
+  if (!other || JSON.stringify(p.placementMaps) === JSON.stringify(other.placementMaps)) return p;
+  const { placementMaps: _, ...rest } = p;
+  return other.placementMaps ? { ...rest, placementMaps: other.placementMaps } : rest;
 }
 
 // ───── Backup & restore ─────

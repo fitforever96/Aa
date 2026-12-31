@@ -12,7 +12,7 @@ import { readHere, readRequest, writeReplies, type Asker } from "@/lib/negotiati
 import { draftReply, fillPrice, optionTerms, replyProblems } from "@/lib/negotiation/reply";
 import { loadTalk, newTalk, saveTalk, type Talk } from "@/lib/negotiation/store";
 import { applyPct } from "@/lib/engine/money";
-import { restoreVersion } from "@/lib/db";
+import { db, restoreVersion } from "@/lib/db";
 import { nowISO, uid } from "@/lib/ids";
 import { commercialKey, hashOf } from "@/lib/quote/key";
 import { leakIn } from "@/lib/quote/match";
@@ -287,7 +287,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
   const undo = async () => {
     if (!talk?.applied) return;
     stopRefresh(p.id);
-    const back = await restoreVersion(talk.applied.beforeVersionId);
+    const back = await restoreVersion(talk.applied.beforeVersionId, db(), { keepMaps: true });
     update((t) => void (t.applied = null));
     onStored?.(back);
   };

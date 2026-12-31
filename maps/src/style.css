@@ -1,5 +1,6 @@
 *{box-sizing:border-box} :root{color-scheme:dark;--red:#f51641;--ink:#f5f7fc;--mut:#a6afb9;--bg:#0a0c10;--card:#14181f;--line:#2a303a;--accent:#ff4965;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
 [hidden]{display:none!important}body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.42 Inter,-apple-system,BlinkMacSystemFont,Arial,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#alone{margin:auto;padding:32px;max-width:420px;display:grid;gap:18px;justify-items:center;text-align:center}#alone .logo,.brand>span{font:700 31px/1 Barlow,Impact,sans-serif;color:#ff153f;letter-spacing:-.75px}#alone p{font-size:16px}#alone a{color:#fff;background:#e90836;border:1px solid #fb3155;border-radius:9px;padding:12px 20px;font-weight:600;font-size:15px;text-decoration:none}
 svg.ico{stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;width:18px;height:18px;display:block}
 h1,h2,h3,p{margin:0}p{color:var(--mut);font-size:14px;line-height:1.6} h2{font-size:24px;letter-spacing:-.9px} h3{font-size:17px;letter-spacing:-.4px}
 button,input,select,textarea{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
@@ -9,7 +10,7 @@ button.primary{background:#e90836;border-color:#fb3155;color:#fff}button.primary
 button.ghost:hover,nav button:hover{background:#1d222a}button.icon{padding:0;min-width:40px}button.danger{color:#ff7089}
 .stretch{flex:1}.row,header,nav,.brand,.segment,.tabs,#details,#paneltabs,#meta,#legend,#toolstrip,.tag,.action{display:flex;align-items:center;gap:10px} .row{flex-wrap:wrap}.row>*{min-width:0}.row.fill>*{flex:1}.row.between{justify-content:space-between}
 header{height:71px;flex:none;padding:0 24px;border-bottom:1px solid var(--line);background:#0e1014;gap:9px}
-.brand{gap:14px;letter-spacing:-.7px;white-space:nowrap;font-size:17px}.brand>span{font:700 31px/1 Barlow,Impact,sans-serif;color:#ff153f;letter-spacing:-.75px}
+.brand{gap:14px;letter-spacing:-.7px;white-space:nowrap;font-size:17px}
 nav{border-left:1px solid #33383e;margin-left:15px;padding-left:14px;gap:1px}nav button{color:#cbd2dd;padding:0 11px}small,.muted{font-size:13px;color:var(--mut)}#saveState{margin-right:12px}
 main{display:flex;flex:1;min-height:0}#work{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
 #details{min-height:88px;padding:12px 25px;background:#0e1116;position:relative;z-index:1;border-bottom:1px solid #202630}

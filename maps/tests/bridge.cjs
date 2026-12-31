@@ -1,19 +1,12 @@
 // Cross-window contract test using a fictional host and simulated vision callback.
-const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),{chromium}=require('playwright');
-(async()=>{
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||undefined});
-try{
-const page=await browser.newPage({viewport:{width:1300,height:830}});page.setDefaultTimeout(6300);
-const errors=[];page.on('pageerror',e=>{errors.push(e);console.error(e.message.slice(0,180))});
-const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8');
-await page.route('https://maps.test/**',r=>{
- const url=new URL(r.request().url());
- if(url.pathname==='/Aa/maps/index.html')return r.fulfill({contentType:'text/html',body:read('dist/index.html')});
- if(url.pathname==='/Aa/host.mjs')return r.fulfill({contentType:'text/javascript',body:read('src/host.mjs')});
- return r.fulfill({contentType:'text/html',body:`<!doctype html><body style="margin:0"><div style="height:100vh" id="container"></div><script type="module">
+// host.mjs is the adapter as it was supplied, so this also proves that the editor still keeps to HOST.md.
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),{suite,serve}=require('./support.cjs');
+suite('the supplied host adapter',async({page:open})=>{
+const page=await open({viewport:{width:1300,height:830}});
+const site=await serve({'/Aa/host.mjs':fs.readFileSync(path.join(__dirname,'host.mjs')),'/Aa/':`<!doctype html><body style="margin:0"><div style="height:100vh" id="container"></div><script type="module">
  import {openMapEditor} from "/Aa/host.mjs";
  window.items=[{id:"previous",title:"Old draft",updated:1,revision:3,maps:[]},{id:"current",title:"New draft",updated:2,revision:4,maps:[]},{id:"locked",title:"Sold",updated:3,revision:1,maps:[],sold:true}];
- window.draws=[];window.mount=(proposalId,mapId)=>openMapEditor({container,proposalId,mapId,src:'/Aa/maps/index.html',listProposals:async()=>items,
+ window.draws=[];window.mount=(proposalId,mapId)=>openMapEditor({container,proposalId,mapId,src:'/Aa/map-editor/index.html',listProposals:async()=>items,
  generate:async input=>{
    draws.push(input);
    if(input.mode==='revise')return {map:{...input.map,pins:[{...input.map.pins[0],originalIndex:1,x:21.75,where:'Beside the wall'}],assumptions:['Check placement.']}};
@@ -25,8 +18,7 @@ await page.route('https://maps.test/**',r=>{
  });
  await mount('current');
  </script>`});
-});
-await page.goto('https://maps.test/Aa/');const f=page.frameLocator('iframe');
+await page.goto(site.url);const f=page.frameLocator('iframe');
 const click=async name=>f.locator('[data-a="'+name+'"]:visible').first().click();
 const picture=await page.evaluate(()=>{let c=document.createElement('canvas');c.width=80;c.height=50;c.getContext('2d').fillRect(5,5,40,30);return c.toDataURL('image/jpeg').split(',')[1]});
 assert.equal(await f.locator('#siteName').inputValue(),'New draft');
@@ -40,6 +32,5 @@ assert.equal(cap.items[0].maps[0].pins[0].x,21.75);assert.equal(cap.items[0].map
 await page.evaluate(()=>mount('previous',items[0].maps[0].id));await click('pickPin');await f.locator('#xx').fill('8.3');await f.locator('#where').fill('West entrance');await click('done');await click('attach');await page.waitForSelector('iframe',{state:'detached'});
 const updates=await page.evaluate(()=>items[0]);assert.equal(updates.maps.length,1);assert.equal(updates.maps[0].pins[0].x,8.3);assert.equal(updates.maps[0].pins[0].where,'West entrance');
 await page.evaluate(()=>mount('previous',items[0].maps[0].id));await click('done');await page.evaluate(()=>items[0].revision++);await click('attach');await f.locator('#err').waitFor();assert.match(await f.locator('#err').innerText(),/changed/);
-assert.equal(errors.length,0);console.log('PASS browser host, photo and placement callbacks (simulated), previous proposal, edit in place, lock checks, revision conflict, no local copy');
-}finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1});
+return 'photo and placement callbacks (simulated), previous proposal, edit in place, lock checks, revision conflict, no local copy';
+});
