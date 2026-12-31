@@ -311,4 +311,15 @@ describe("making the copies", () => {
     forgetCopies();
     expect(await copies({ fetchImpl: site({}).fetchImpl })).toEqual({});
   });
+
+  it("has a copy of its own of the files that are hardest to get, complete and with a date", async () => {
+    for (const [file, enough] of [["care-mi.json", (d: any) => d.counts.nursing > 300 && d.counts.hospitals > 100], ["contracts-mi.json", (d: any) => d.counts.read > 20], ["notices.json", (d: any) => d.rows.length > 0]] as const) {
+      const d = JSON.parse(await fs.readFile(`field/snapshots/${file}`, "utf8"));
+      expect(d.form, file).toBe(1);
+      expect(d.date, file).toMatch(/^\d{4}-\d\d-\d\d$/);
+      expect(enough(d), file).toBe(true);
+    }
+    // Homes can be licensed to a person, so their file is only ever fetched.
+    expect((await fs.readdir("field/snapshots")).sort()).toEqual(["care-mi.json", "contracts-mi.json", "notices.json"]);
+  });
 });
