@@ -1,5 +1,4 @@
 import type { Proposal, QuoteTerm } from "../types";
-import { onDesktop } from "../desktop/scope";
 import { dropTerms } from "./ledger";
 import { quoteFacts, sentenceConflict, type Conflict, type QuoteFacts } from "./match";
 
@@ -7,8 +6,8 @@ import { quoteFacts, sentenceConflict, type Conflict, type QuoteFacts } from "./
 const OLD: ReadonlySet<Conflict["kind"]> = new Set(["coverage", "schedule", "count", "turns", "recurring", "unit", "price"]);
 const line = (t: QuoteTerm) => (t.kind === "instruction" || t.kind === "record") && t.state !== "excluded" && !!t.text?.trim();
 
-/** The deal as it is before a change. Nothing where the old behaviour stays. */
-export const dealNow = (p: Proposal): QuoteFacts | null => (onDesktop() && p.terms?.some(line) ? quoteFacts(structuredClone({ ...p, chat: [], story: undefined })) : null);
+/** The deal as it is before a change. Nothing when no line speaks of it. */
+export const dealNow = (p: Proposal): QuoteFacts | null => (p.terms?.some(line) ? quoteFacts(structuredClone({ ...p, chat: [], story: undefined })) : null);
 
 /**
  * "We will inspect 40 stations at each service" was right for the old scope. When a change makes such a

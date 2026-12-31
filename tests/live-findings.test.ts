@@ -239,11 +239,13 @@ describe("what each station gets, and how many groups take turns", () => {
     expect(r.removed).toEqual(["Made clear: “Exterior stations checked twice a month, 40 at each visit” Each device isn’t checked at every visit."]);
   });
   it("the writer is told before it writes", () => {
-    const facts = JSON.stringify(storyFacts(two(), []));
-    expect(facts).toContain('"groupsThatTakeTurns":2');
-    expect(facts).toContain("Each one is checked once per month, not at every service. Never write that the stations are checked or serviced twice monthly.");
-    pretendDesktop(false);
-    expect(JSON.stringify(storyFacts(two(), []))).not.toContain("groupsThatTakeTurns");
+    // On a phone as well. Without it real Claude promised all 120 stations twice a month there.
+    for (const desk of [true, false]) {
+      pretendDesktop(desk);
+      const facts = JSON.stringify(storyFacts(two(), []));
+      expect(facts).toContain('"groupsThatTakeTurns":2');
+      expect(facts).toContain("Each one is checked once per month, not at every service. Never write that the stations are checked or serviced twice monthly.");
+    }
   });
 });
 
@@ -307,7 +309,13 @@ describe("phones and tablets keep what they had", () => {
     expect(titles(p, ["We will check Dock 4 at every service."])).toEqual(["Coverage doesn't match the quote"]);
     expect(titles(p, ["Exterior stations checked twice a month", "Both routes are reviewed together."])).toEqual(["ok", "ok"]);
     expect(termsOf(p).find((t) => t.kind === "concern")?.basis).toBe("reported");
-    expect(lines(offers(p, 20).counter!.proposal)).toHaveLength(2);
+  });
+  it("but a line that a change made untrue goes, as on the desktop", () => {
+    // Real OpenAI had put the rotation into a line of its own. After the deal for all of them it held up the PDF on a phone.
+    pretendDesktop(false);
+    const p = job();
+    expect(lines(p)).toHaveLength(2);
+    expect(lines(offers(p, 20).counter!.proposal)).toEqual(["We will check Dock 4 at every service."]);
   });
 });
 

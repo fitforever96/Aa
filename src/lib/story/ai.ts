@@ -17,7 +17,6 @@ import { appLines, closingBlocks, isAppBlock, prose, refreshStory, scopeBlock, s
 import { idleLabels, withoutBlocks } from "./flow";
 import { brandsIn } from "../quote/brands";
 import { heroFor, heroStats } from "./hero";
-import { onDesktop } from "../desktop/scope";
 import { doorRound, doorsOf, planOf } from "../engine/labor";
 import { doorNoun } from "../quote/labor";
 
@@ -65,7 +64,7 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
           ...(r.lines.every((e) => e.status) ? { alreadyOnSite: r.existing, newToInstall: r.added, replacements: r.replaced } : { onSiteOrNew: "not stated" }),
           ...(s.once ? {} : { inspectedEachVisit: Math.round(r.coverage.perVisit), everyOneCovered: r.coverage.cycle }),
           // The visits come more often than each device is checked. Said here, or the text promises too much.
-          ...(onDesktop() && !s.once && r.coverage.rotates ? { groupsThatTakeTurns: r.coverage.groups.length, coverageRule: `Each one is checked ${r.coverage.cycle}, not at every service. Never write that the ${r.short} are checked or serviced ${s.timing.toLowerCase()}.` } : {}),
+          ...(!s.once && r.coverage.rotates ? { groupsThatTakeTurns: r.coverage.groups.length, coverageRule: `Each one is checked ${r.coverage.cycle}, not at every service. Never write that the ${r.short} are checked or serviced ${s.timing.toLowerCase()}.` } : {}),
         })),
         // Apartments take turns. How long that takes and what each one costs is nobody else's business.
         ...(doors ? { [`${doorNoun(p)}ServicedAtEachVisit`]: doors.length > 1 ? doors.join(", then ") : doors[0], ...(doorRound(pr, a.apartmentCount) ? { everyOneReached: doorRound(pr, a.apartmentCount)!.text } : {}) } : {}),
