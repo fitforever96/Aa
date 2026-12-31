@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowRight, ArrowUp, Calculator, ChevronRight, FileUp, ListChecks, Paperclip, Plus, Radar, ScanSearch, Settings as Cog, Sparkles } from "lucide-react";
+import { ArrowRight, ArrowUp, Calculator, ChevronRight, FileUp, ListChecks, MapPinned, Paperclip, Plus, Radar, ScanSearch, Settings as Cog, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { relTime, useEngine, useSettings } from "@/lib/client";
 import { Badge, Page, SectionTitle, Wordmark } from "@/components/ui";
@@ -28,6 +28,7 @@ import { useDesktopLook } from "@/components/desktop/useDesktopLook";
 import { inUnits } from "@/lib/desktop/scope";
 import { useFrame } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
+import { mapsOn } from "@/lib/maps/on";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -89,6 +90,16 @@ export default function Dashboard() {
       <span className="min-w-0 flex-1">
         <span className="block text-[14px] font-semibold leading-tight">Residential</span>
         <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Home proposals, BMS comments, work orders and forms</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-ink3" />
+    </Link>
+  );
+  const maps = mapsOn() && (
+    <Link href="/maps" className="card press col-span-3 flex items-center gap-3.5 p-3.5">
+      <MapPinned size={22} className="shrink-0 text-red" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-semibold leading-tight">Placement maps</span>
+        <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Draw a site and mark where each device stands</span>
       </span>
       <ChevronRight size={18} className="shrink-0 text-ink3" />
     </Link>
@@ -240,6 +251,7 @@ export default function Dashboard() {
               </Link>
               {intel}
               {residential}
+              {maps}
             </div>
 
             {!!proposals?.length && (

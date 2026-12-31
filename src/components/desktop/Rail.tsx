@@ -3,8 +3,9 @@
 import Link from "next/link";
 import clsx from "clsx";
 import type { ReactNode } from "react";
-import { BookOpen, Calculator, ChartNoAxesCombined, ClipboardCheck, FileText, FolderOpen, Handshake, LayoutDashboard, Plus, ScanSearch, Settings as Cog, type LucideIcon } from "lucide-react";
+import { BookOpen, Calculator, ChartNoAxesCombined, ClipboardCheck, FileText, FolderOpen, Handshake, LayoutDashboard, MapPinned, Plus, ScanSearch, Settings as Cog, type LucideIcon } from "lucide-react";
 import type { ActiveProposal, FrameState } from "@/lib/desktop/view";
+import { mapsOn } from "@/lib/maps/on";
 import type { DesktopSurface } from "./eligibility";
 
 const TOOLS: { at: DesktopSurface; label: string; icon: LucideIcon; to: string }[] = [
@@ -49,6 +50,7 @@ export function Rail({ at, path = "", frame, current, residential, name, title }
         <Item href="/intel" icon={ScanSearch} label="Pest Intelligence" on={at === "research"} />
         <div className="psx-original">{residential}</div>
         <Item href="/estimates" icon={Calculator} label="Estimates" on={at === "estimates"} />
+        {mapsOn() && <Item href="/maps" icon={MapPinned} label="Placement maps" on={path.startsWith("/maps")} />}
         <Item href="/library" icon={FolderOpen} label="Library" on={/^\/(?:library|import)/.test(path)} />
         <Item href="/knowledge" icon={BookOpen} label="Knowledge" on={path.startsWith("/knowledge")} />
       </nav>

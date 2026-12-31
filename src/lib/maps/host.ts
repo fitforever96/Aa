@@ -26,6 +26,8 @@ export interface EditorHost {
   generate?: (x: MapRequest, signal: AbortSignal) => Promise<MapAnswer>;
   /** The editor is there and has its data. */
   ready?: () => void;
+  /** The proposal changed since the editor was opened, so nothing can be saved to it before the editor is opened again. */
+  moved?: () => void;
   close?: () => void;
 }
 
@@ -182,7 +184,8 @@ function answer(v: unknown, x: MapRequest): MapAnswer {
 
 // ───────────────────────── The conversation ─────────────────────────
 
-const MOVED = "This proposal changed or was closed after you opened the map, so the map wasn’t saved.";
+const MOVED = "This proposal changed after you opened the map, so the map wasn’t saved. Your drawing is still here.";
+const CLOSED = "This proposal can’t be changed any more, so the map wasn’t saved. Your drawing is still here. Choose another proposal for it.";
 const NOT_SAVED = "The map couldn’t be saved. Your drawing is still here. Try again.";
 const STOPPED = "Stopped before it was finished. Nothing was changed.";
 const NOT_ASKED = "The request didn’t work. Your drawing is as it was. Try again.";
@@ -192,7 +195,7 @@ const inWords = (e: unknown, otherwise: string) => (e instanceof MapProblem || e
 const occupied = new WeakSet<HTMLElement>();
 
 /** Puts the editor into the container. Resolves with a function that takes it out again and may be called more than once. */
-export async function openMapEditor({ container, src, proposalId, mapId, aiName = "", listProposals, save, generate, ready: isReady, close }: EditorHost): Promise<() => void> {
+export async function openMapEditor({ container, src, proposalId, mapId, aiName = "", listProposals, save, generate, ready: isReady, moved, close }: EditorHost): Promise<() => void> {
   const { origin } = window.location;
   const target = new URL(src, window.location.href);
   target.searchParams.set("ps", "1");
@@ -239,7 +242,10 @@ export async function openMapEditor({ container, src, proposalId, mapId, aiName 
     check(p && p.revision === msg.expectedRevision, MOVED);
     const map = whole(msg.map);
     const now = (await listed(listProposals, p.id)).find((x) => x.id === p.id);
-    check(!gone && now && now.revision === p.revision, MOVED);
+    check(!gone, MOVED);
+    check(now, CLOSED);
+    if (now.revision !== p.revision) moved?.();
+    check(now.revision === p.revision, MOVED);
     if (proposalId === p.id && mapId != null) check(map.id === mapId && now.maps.some((m) => m.id === mapId), MOVED);
     // Into another proposal it goes as a copy with a number of its own, and the original stays where it is.
     else if ([now, ...proposals].some((x) => x.maps.some((m) => m.id === map.id))) map.id = uid();

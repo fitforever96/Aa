@@ -138,20 +138,25 @@ describe("saving", () => {
   });
 
   it("wrong positions, a closed proposal and an old revision never reach the store", async () => {
-    const h = harness();
+    const moved = vi.fn();
+    const h = harness({ moved });
     await h.open();
     await h.send(ready);
     await h.send({ ...attach, proposalId: "other1" });
     await h.send({ ...attach, requestId: "two", expectedRevision: "wrong" });
     await h.send({ ...attach, requestId: "three", map: { ...fixture, pins: [{ ...fixture.pins[0], x: NaN }] } });
+    expect(moved).not.toHaveBeenCalled();
     h.drafts[1].revision = "r2";
     await h.send({ ...attach, requestId: "four" });
+    expect(moved).toHaveBeenCalledTimes(1);
     Object.assign(h.drafts[1], { revision: "r1", readOnly: true });
     await h.send({ ...attach, requestId: "five" });
     expect(h.received).toHaveLength(6);
     expect(h.received.slice(1).every((r) => r.kind === "ps:saved" && !!r.error)).toBe(true);
     expect(h.received[3].error).toMatch(/Check the names, sizes and positions/);
-    expect(h.received[4].error).toMatch(/changed or was closed/);
+    expect(h.received[4].error).toMatch(/changed after you opened the map.*still here/);
+    expect(h.received[5].error).toMatch(/can’t be changed any more.*another proposal/);
+    expect(moved).toHaveBeenCalledTimes(1);
     expect(h.saves).toHaveLength(0);
   });
 
@@ -173,7 +178,7 @@ describe("saving", () => {
     await h.open();
     await h.send(ready);
     for (const requestId of ["one", "two", "three", "four"]) await h.send({ ...attach, requestId });
-    expect(h.received.slice(1).map((r) => r.error)).toEqual(["The map couldn’t be saved. Your drawing is still here. Try again.", expect.stringMatching(/changed or was closed/), "This proposal was sent.", undefined]);
+    expect(h.received.slice(1).map((r) => r.error)).toEqual(["The map couldn’t be saved. Your drawing is still here. Try again.", expect.stringMatching(/changed after you opened the map/), "This proposal was sent.", undefined]);
     expect(JSON.stringify(h.received)).not.toContain("REDACT");
   });
 });
