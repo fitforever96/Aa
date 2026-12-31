@@ -20,7 +20,7 @@ async function editor() {
 
 /** The document is made again after every change, and its maps have rarely changed with it. So their pictures are kept for a while. */
 const pictures = new Map<string, string>();
-const MOST = 60;
+const MOST = 40;
 const tidyUp = () => {
   for (const key of pictures.keys()) if (pictures.size > MOST) pictures.delete(key);
 };

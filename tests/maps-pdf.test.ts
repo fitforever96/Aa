@@ -4,7 +4,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_BASE_PATH = `${process.cwd()}/public`;
   (globalThis as { window?: unknown }).window = { location: { origin: "" } };
 });
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream, StandardFonts, type PDFPage } from "pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts, type PDFPage } from "pdf-lib";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { createElement } from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
@@ -53,6 +53,8 @@ function drawing(page: PDFPage): string {
   const all = c instanceof PDFArray ? c.asArray().map((r) => page.doc.context.lookup(r)) : [c];
   return all.map((s) => new TextDecoder("latin1").decode(decodePDFRawStream(s as PDFRawStream).decode())).join("\n");
 }
+/** Where the links of a page stand and where they lead. */
+const links = (page: PDFPage) => (page.node.Annots()?.asArray() ?? []).map((r) => page.doc.context.lookup(r, PDFDict)).map((a) => [a.get(PDFName.of("Rect"))?.toString(), String(a.get(PDFName.of("Dest")) ?? page.doc.context.lookup(a.get(PDFName.of("A"))))]);
 const secret = (over: Partial<PlacementMap> = {}): PlacementMap => receiving({ assumptions: ["SECRET assumption about the dock"], source: "SECRET source", pins: receiving().pins.map((x, i) => ({ ...x, note: `SECRET note ${i + 1}`, group: i % 2 ? "A" : "B" })), ...over });
 
 describe("the customer's file", () => {
@@ -94,7 +96,9 @@ describe("the customer's file", () => {
     for (let i = 0; i < n; i++) {
       expect(drawing(is.getPage(i)), `page ${i + 1}`).toBe(drawing(was.getPage(i)));
       expect(is.getPage(i).getSize()).toEqual(was.getPage(i).getSize());
+      expect(links(is.getPage(i))).toEqual(links(was.getPage(i)));
     }
+    expect(links(is.getPage(0)).join()).toContain("investment");
     expect(is.getTitle()).toBe(was.getTitle());
   });
 
@@ -293,12 +297,17 @@ describe("the checks of the maps", () => {
   it("a price or your own costs on a map stop it, already before the PDF is made", () => {
     const at = (over: Partial<PlacementMap>) => quote([receiving(over)]);
     const where = (text: string) => ({ pins: receiving().pins.map((x, i) => (i ? x : { ...x, where: text })) });
-    for (const [over, found] of [[where("Receiving door, $45 each"), "$45"], [{ scope: "Planned at the labor rate of the branch." }, "labor rate"], [{ objects: [shape({ label: "2 min per station" })] }, "2 min per station"], [{ area: "Dock, 300 dollars" }, "300 dollars"]] as [Partial<PlacementMap>, string][]) {
+    for (const [over, found] of [[where("Receiving door, $45 each"), "$45"], [{ scope: "Planned at the labor rate of the branch." }, "labor rate"], [where("Dock 2, target margin 45%"), "target margin"], [{ objects: [shape({ label: "2 min per station" })] }, "2 min per station"], [{ area: "Dock, 300 dollars" }, "300 dollars"]] as [Partial<PlacementMap>, string][]) {
       const c = of(at(over), "map_private")!;
       expect([c.status, c.detail], found).toEqual(["fail", expect.stringContaining(`says “${found}”`)]);
       expect(() => refuseConflicts(at(over)), found).toThrow(/Settle this first/);
     }
     expect(() => refuseConflicts(at({}))).not.toThrow();
+    // Places, and nothing about money or time.
+    for (const over of [where("Two per door, inside"), where("Along the south margin of the lot"), { scope: "One monitor per door. The commissioned freezer is left out. Station 5, 20 ft from the gate." }]) {
+      expect(of(at(over), "map_private")!.status).toBe("pass");
+      expect(() => refuseConflicts(at(over))).not.toThrow();
+    }
     // It isn't printed, so it holds nothing back.
     expect(() => refuseConflicts(at({ ...where("Receiving door, $45 each"), leftOut: true }))).not.toThrow();
   });
