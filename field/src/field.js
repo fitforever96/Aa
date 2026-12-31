@@ -259,7 +259,7 @@ window.FieldDesk = (() => {
   }
   function toolbar() {
     const a = fit();
-    return '<div class="fdBar"><label class="fdFind">' + ic('Search', 17) + '<input type="search" id="fdFilter" placeholder="' + (isSite(mode) ? 'Name, street, ZIP, chain or ID' : isDoc(mode) ? 'Filter these pages' : 'Buyer, place or number') + '" aria-label="Filter these results" value="' + e(a.term) + '"></label><div id="fdFilters" class="fdFilters" role="group" aria-label="Show"></div>' + (isSite(mode) ? '<button type="button" class="fdMoreBtn" data-fd="more" id="fdMoreBtn"></button>' : '') + '</div>';
+    return '<div class="fdBar"><label class="fdFind">' + ic('Search', 17) + '<input type="search" id="fdFilter" placeholder="' + (isSite(mode) ? 'Name, street or ZIP' : isDoc(mode) ? 'Filter these pages' : 'Buyer or place') + '" aria-label="Filter these results" title="' + (isSite(mode) ? 'Finds a name, street, ZIP, chain or ID' : isDoc(mode) ? '' : 'Finds a buyer, a place or a number') + '" value="' + e(a.term) + '"></label><div id="fdFilters" class="fdFilters" role="group" aria-label="Show"></div>' + (isSite(mode) ? '<button type="button" class="fdMoreBtn" data-fd="more" id="fdMoreBtn"></button>' : '') + '</div>';
   }
 
   /* ---------- screen: rows ---------- */

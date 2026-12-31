@@ -231,4 +231,4 @@ dialog.touring{inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;
  @page{size:letter portrait;margin:15mm}
 }
 /* A finger needs 44 px. What is lower on a computer gets it on a touch screen. */
-@media(pointer:coarse){.mapKey .keyBtn,.mapKey .layerBtn,.switch button,button.stretch,button.sm,button.miniLink{min-height:44px}button.icon.quiet{min-width:44px;min-height:44px}a.big1,a.contactAction{display:inline-flex;align-items:center;min-height:44px}a.cite{display:inline-block;padding-block:8px;margin-block:-8px}.grab,button[aria-label="Show more of the list"]{min-height:30px}}
+@media(pointer:coarse){button,.button,select,input:not([type=checkbox]):not([type=radio]):not([type=range]),.switch button,.mapKey button,.chip,button.sm,button.miniLink,.askHead select{min-height:44px}.icon,.scanBox .icon,.channelRow .icon,.tourCard .icon,.filterBtn,#tabs button{min-width:44px;min-height:44px}a.big1,a.contactAction{display:inline-flex;align-items:center;min-height:44px}a.cite{min-height:44px;margin-block:-12px}.grip button,.grab,button[aria-label="Show more of the list"]{min-height:30px}}
