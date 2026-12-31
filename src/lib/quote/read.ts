@@ -547,7 +547,7 @@ const unitFrom = (w: string): FactOf<"price">["unit"] => {
   return null;
 };
 
-/** "Two hours at $210": what an hour sells for, unless the words after it say what else the amount is. */
+/** "Two hours at $200": what an hour sells for, unless the words after it say what else the amount is. */
 function hourPrices(t: string): { cents: Cents; start: number; end: number }[] {
   if (/\b(?:costs?|pays?|paid|wages?)\b/.test(t)) return [];
   return durationsIn(t).flatMap((d) => {

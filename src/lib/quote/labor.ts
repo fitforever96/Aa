@@ -64,7 +64,7 @@ export function compared(p: Proposal, pr: ServiceProgram, r: ProgramPricingResul
   if (calculated == null || now == null || (!own && !pr.labor.offered) || now === calculated) return null;
   const kept = pr.labor.kept === calculated;
   if (own?.basis === "month") {
-    // Two services at $210 stand against $600 a month as $420.
+    // Two services at $200 stand against $600 a month as $400.
     const month = Math.round((calculated * r.visitsPerYear) / 12);
     return month === own.cents ? null : { own: own.cents, calculated: month, difference: month - own.cents, kept, per: "month" };
   }
