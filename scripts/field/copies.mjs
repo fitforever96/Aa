@@ -3,8 +3,8 @@
    node scripts/field/copies.mjs --force             fetches them in any case
    node scripts/field/copies.mjs --out FOLDER        into another folder
    node scripts/field/copies.mjs --only notices      one of them: care, notices, homes, contracts
-   When a source doesn't answer, the copy that is published now stays, with its own date. This never stops a build:
-   the worst that can happen is that one copy is missing, and the app then says so. */
+   When a source doesn't answer, it is asked again for a minute and a half. Then the copy that is published now stays, with
+   its own date, or the one in field/snapshots, which is always there. This never stops a build. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,33 +45,37 @@ const COPIES = {
 };
 
 const read = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
-/** What is published now. */
+const KEPT = fileURLToPath(new URL('../../field/snapshots/', import.meta.url));
+/** What is published now, or the copy that comes with the source, whichever is newer. */
 async function published(name) {
   const { file } = COPIES[name];
-  const r = await fetch(HOME + file, { signal: AbortSignal.timeout(30000) });
-  if (!r.ok) throw new Error('no published copy (' + r.status + ')');
-  const d = await r.json();
-  return d;
+  const online = await fetch(HOME + file, { signal: AbortSignal.timeout(30000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const own = await read(path.join(KEPT, file)).catch(() => null);
+  const newest = [online, own].filter((d) => d?.form === FORM && COPIES[name].enough(d)).sort((a, b) => String(b.retrieved).localeCompare(String(a.retrieved)))[0];
+  if (!newest) throw new Error('no published copy');
+  return newest;
 }
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function makeCopies({ out, force = false, only, now = Date.now(), log = console.log, copies = COPIES, keep = published } = {}) {
+export async function makeCopies({ out, force = false, only, now = Date.now(), log = console.log, copies = COPIES, keep = published, waits = [0] } = {}) {
   await fs.mkdir(out, { recursive: true });
   const found = {};
-  // All at once: one agency that hangs then costs its own time only, at most two hundred seconds.
+  // All at once: one agency that hangs then costs its own time only.
   await Promise.all(Object.entries(copies).map(async ([name, { file, make, enough }]) => {
     const target = path.join(out, file), started = Date.now();
     const whole = (d) => (d && d.form === FORM && /^\d{4}-\d\d-\d\d$/.test(d.date) && enough(d) ? d : null);
     const old = whole(await read(target).catch(() => null));
     let data = !force && old && now - Date.parse(old.retrieved) < 12 * HOUR ? old : null, how = 'kept, it is new enough';
     if (!data && (!only || only.includes(name))) {
-      for (let attempt = 1; attempt <= 2 && !data; attempt++) {
+      for (let attempt = 1; attempt <= waits.length + 1 && !data; attempt++) {
         try {
           data = whole({ form: FORM, ...(await make({ now })), retrieved: new Date(now).toISOString() });
           if (!data) throw new Error('the answer is incomplete');
           how = 'fetched';
         } catch (e) {
           data = null;
-          log(name + ': ' + e.message + (attempt === 1 ? '. Trying once more.' : '.'));
+          log(name + ': ' + e.message + (attempt <= waits.length ? '. Trying once more.' : '.'));
+          if (attempt <= waits.length) await pause(waits[attempt - 1]);
         }
       }
     }
@@ -96,5 +100,5 @@ export async function makeCopies({ out, force = false, only, now = Date.now(), l
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (name) => { const i = process.argv.indexOf('--' + name); return i < 0 ? undefined : process.argv[i + 1]; };
   const out = path.resolve(arg('out') ?? fileURLToPath(new URL('../../public/field-data', import.meta.url)));
-  await makeCopies({ out, force: process.argv.includes('--force'), only: arg('only')?.split(',') }).catch((e) => console.log('Copies: ' + e.message));
+  await makeCopies({ out, force: process.argv.includes('--force'), only: arg('only')?.split(','), waits: [4000, 12000, 25000, 45000] }).catch((e) => console.log('Copies: ' + e.message));
 }
