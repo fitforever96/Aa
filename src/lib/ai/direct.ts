@@ -31,6 +31,7 @@ const TASKS = {
   "/api/ai/talk": () => import("./tasks/talk"),
   "/api/ai/updates": () => import("./tasks/updates"),
   "/api/ai/map": () => import("./tasks/map"),
+  "/api/ai/field": () => import("./tasks/field"),
 } as const;
 
 export const MASTER_MEMORY_DOC_ID = "doc_master_memory";
