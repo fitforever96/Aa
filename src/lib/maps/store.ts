@@ -1,6 +1,7 @@
 import type { ID, Proposal, ProposalStatus } from "../types";
 import { db, snapshotVersion, stampQuote, type StudioDB } from "../db";
 import { nowISO, uid } from "../ids";
+import { KINDS } from "./kinds";
 import { mapsOn } from "./on";
 import { mapsOf } from "./read";
 import type { MapObject, MapPin, PlacementMap } from "./types";
@@ -134,8 +135,6 @@ export const ownMaps = (p: Proposal): Proposal => (p.placementMaps ? { ...p, pla
 
 // ───────────────────────── What a map may hold ─────────────────────────
 
-/** The shapes the renderer can draw (maps/src/scene.js). */
-export const MAP_KINDS = "wall door window room counter bar shelf rack table round chair desk sofa bed plant sink fridge crate column stairs parking tree machine conveyor car building".split(" ");
 export const MOST_SHAPES = 300;
 export const MOST_POINTS = 500;
 
@@ -170,7 +169,7 @@ export function soundMap(m: PlacementMap): PlacementMap {
   const turn = (v: unknown, or: number, say: string) => num(v ?? or, -360_000, 360_000, say);
   const objects = m.objects.map((o, i): MapObject => {
     const name = `Shape ${i + 1}`;
-    if (!MAP_KINDS.includes(o?.kind)) return no(`${name} is a kind this version doesn’t know. Remove it.`);
+    if (!(KINDS as readonly string[]).includes(o?.kind)) return no(`${name} is a kind this version doesn’t know. Remove it.`);
     const inside = `${name} is outside the site. Move it.`;
     const fits = `${name} has no usable size. Correct it.`;
     return { id: own(o.id), kind: o.kind, label: text(o.label, 120, `The label of ${name.toLowerCase()}`), x: num(o.x, 0, width, inside), y: num(o.y, 0, depth, inside), w: num(o.w, 0.01, 3000, fits), d: num(o.d, 0.01, 3000, fits), angle: turn(o.angle, 0, fits) };

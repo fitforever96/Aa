@@ -27,6 +27,9 @@ export async function withPdf<T>(data: Uint8Array, use: (doc: PDFDocumentProxy) 
   }
 }
 
+/** The words of a page, run by run. */
+export const textOf = async (page: PDFPageProxy): Promise<string> => (await page.getTextContent()).items.flatMap((x) => ("str" in x && x.str.trim() ? [x.str.trim()] : [])).join(" ");
+
 /** A page as a picture. The canvas gives its memory back at once: iPhones limit what all of them may hold. */
 export async function pageImage(page: PDFPageProxy, scale: number, type: "image/jpeg" | "image/png" = "image/jpeg"): Promise<string> {
   const viewport = page.getViewport({ scale });
