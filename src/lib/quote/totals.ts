@@ -77,7 +77,8 @@ export function totalsFor(p: Proposal, kinds: TotalKind[], months = yearOf(p)): 
     const later = repeating.some(after);
     // One service in all, and the initial one is it: nothing repeats.
     if (later && !cents) continue;
-    out.list.push(kind === "monthly" ? { kind, label: "Monthly total", caption: !seasons.has("") ? "Each month in season" : later ? "Every month after the first" : "Every month", cents } : { kind, label: months === 12 ? "Annual service total" : `${months}-month service total`, caption: `Recurring service${later ? " after the initial one" : ""}, ${months} months`, cents });
+    // Said in the name of the total, because not every layout prints the line under it.
+    out.list.push(kind === "monthly" ? { kind, label: `Monthly total${later ? " after the first month" : ""}`, caption: seasons.has("") ? "Every month" : "Each month in season", cents } : { kind, label: `${months === 12 ? "Annual" : `${months}-month`} service total${later ? " after the initial service" : ""}`, caption: `Recurring service, ${months} months`, cents });
   }
   return out;
 }

@@ -20,6 +20,13 @@ function Bullet({ size = 4 }: { size?: number }) {
 }
 
 const priceCards = (p: PdfProgram) => p.charges;
+/** The prices of one service side by side. A long rotation goes on in the next row, or its amounts wouldn't fit into their cards. */
+const cardRows = (p: PdfProgram) => {
+  const all = priceCards(p);
+  if (all.length < 6 || !all.some((c) => c.turn)) return [all];
+  const per = Math.ceil(all.length / Math.ceil(all.length / 4));
+  return Array.from({ length: Math.ceil(all.length / per) }, (_, r) => all.slice(r * per, r * per + per));
+};
 
 // ───────────────────────── Compact multi-page ─────────────────────────
 
@@ -111,15 +118,17 @@ function PriceRow({ m, size }: { m: PdfModel; size: number }) {
       {m.programs.map((p, i) => (
         <View key={i} wrap={false} style={{ marginTop: 4 }}>
           {m.programs.length > 1 && <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: size + 1.5, color: C.ink, textTransform: "uppercase" }}>{p.name}</Text>}
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 3 }}>
-            {priceCards(p).map((c, j) => (
-              <View key={j} style={{ flex: 1, backgroundColor: C.card, borderRadius: 3, padding: 8, borderLeftWidth: 3, borderLeftColor: j === 0 ? C.red : C.dark }}>
-                <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 6.5, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c.label}</Text>
-                <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 17, color: C.ink, marginTop: 2 }}>{c.value}</Text>
-                <Text style={{ fontSize: 7, color: C.ink3 }}>{c.sub}</Text>
-              </View>
-            ))}
-          </View>
+          {cardRows(p).map((row, r) => (
+            <View key={r} style={{ flexDirection: "row", gap: 8, marginTop: r ? 6 : 3 }}>
+              {row.map((c, j) => (
+                <View key={j} style={{ flex: 1, backgroundColor: C.card, borderRadius: 3, padding: 8, borderLeftWidth: 3, borderLeftColor: r + j === 0 ? C.red : C.dark }}>
+                  <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 6.5, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c.label}</Text>
+                  <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 17, color: C.ink, marginTop: 2 }}>{c.value}</Text>
+                  <Text style={{ fontSize: 7, color: C.ink3 }}>{c.sub}</Text>
+                </View>
+              ))}
+            </View>
+          ))}
           {(p.terms || p.contractTotal) && <Text style={{ fontSize: size - 1, color: C.ink3, marginTop: 3 }}>{[p.terms, p.contractTotal ? `Contract-period total (recurring): ${p.contractTotal}.` : ""].filter(Boolean).join(" ")}</Text>}
         </View>
       ))}

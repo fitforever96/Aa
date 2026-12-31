@@ -18,7 +18,7 @@ import { deviceIn, fits as mayMean } from "../quote/devices";
 import { correct, routesOf, type Route } from "../quote/understood";
 import { scopeOf, statedTerm, timingOf } from "../writer/scope";
 import { dealNow, dropOutdated } from "../quote/outdated";
-import { followsRegular, setStep } from "../quote/labor";
+import { keepPrice, followsRegular, setStep } from "../quote/labor";
 
 /**
  * A negotiation is a list of moves on the current quote. Every option is the same quote with a
@@ -68,8 +68,10 @@ const initialOf = (p: Proposal, programId: ID | null): Charge[] => chargesOf(p).
 const INITIAL = /\binitial\b|\bfirst (?:service|visit|treatment|one|1)\b|\b(?:set|start)[ -]?up\b/i;
 /** Is an amount about the initial service? The customer's words around it decide, or else the line of the quote it was tied to. */
 function aboutInitial(words: string, line: string, cents: Cents): boolean {
+  // "After the first service we could do $250 per service" says itself what it is for.
+  if ([...words.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/|per|an?|each|every)\s*(?:visit|service|month)\b/gi)].some((m) => Math.round(Number(m[1].replace(/,/g, "")) * 100) === cents)) return false;
   const said = factsOf(readFacts(words), "price").find((f) => f.cents === cents);
-  return !!said && (said.role === "initial" || INITIAL.test(said.label)) ? true : INITIAL.test(line) && said?.unit !== "visit" && said?.unit !== "month";
+  return said?.role === "initial" || INITIAL.test(`${said?.label ?? ""}. ${line}`);
 }
 const stepOf = (c: Charge) => (c.step ? `service ${c.step.index + 1} of ${c.step.of}` : "");
 export const routeOf = (p: Proposal, programId: ID | null, device: string): Route | null => {
@@ -206,7 +208,10 @@ export function movesFrom(p: Proposal, r: NegotiationReadT, message: string): Re
       }
     } else if (c.kind === "discount") {
       const programId = named && p.programs.length > 1 ? named.id : null;
-      if (!pricesOf(p, programId).length) ask("Which price should the discount apply to?");
+      // "20% off the first service" is an amount for that one.
+      const first = INITIAL.test(c.currentTerm) ? initialOf(p, named?.id ?? null) : [];
+      if (first.length === 1 && (c.percent || c.amount)) push({ ...base, programId: first[0].programId, kind: "price", chargeId: first[0].id, cents: Math.max(0, first[0].cents - (c.percent ? applyPct(first[0].cents, c.percent) : Math.round(c.amount * 100))) });
+      else if (!pricesOf(p, programId).length) ask("Which price should the discount apply to?");
       else if (c.percent) push({ ...base, programId, kind: "discount", pct: c.percent });
       else if (c.amount) push({ ...base, programId, kind: "discount", cents: Math.round(c.amount * 100) });
       else ask("How much of a discount is the customer asking for?");
@@ -380,6 +385,11 @@ export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[])
   for (const { id, cents } of tied) {
     const pr = p.programs.find((x) => x.id === id);
     if (cents && pr && followsRegular(pr) && priceProgram(p, pr).initial.finalCents == null) correct(p, { programId: id }, { edit: "setup", cents }, { origin: "negotiation", source: `The initial service stays ${formatMoney(cents)}.` });
+  }
+  // The amount was agreed with the time in view. Asking again whether the calculated price should replace it would undo the deal.
+  for (const m of moves) {
+    const pr = m.kind === "price" ? p.programs.find((x) => m.chargeId.startsWith(`${x.id}:`)) : undefined;
+    if (pr) keepPrice(p, pr);
   }
   dropOutdated(was, p);
 }
