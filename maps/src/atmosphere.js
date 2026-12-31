@@ -220,8 +220,8 @@ function orbit(view,t){
   pitch:view.pitch+2.85*ease*Math.sin(.57*t)};
 }
 
-/** Milliseconds between two pictures and the sharpness of the presented site, from a fast device to a slow one. */
-const paces=[[14,1],[30,.9],[46,.75],[62,.6]];
+/** How many frames pass between two pictures and how sharp the presented site is, from a fast device to a slow one. */
+const paces=[[0,1],[1,.9],[2,.75],[3,.6]];
 /** One lightweight overlay, shared by the two screens. No animation callbacks while paused or hidden.
  * slower() asks for the presented site again, with the sharpness this device can keep up with. */
 function MapAtmosphere(slower=()=>{}){
@@ -229,21 +229,26 @@ function MapAtmosphere(slower=()=>{}){
  let flight=null,age=0,interval=14;
  // What this device can do with a plan of this size. Learned once, never while a hand is on the map.
  const learned=new Map();
- let plan='',level=0,ticks=0,spent=0,late=0,prev=0;
+ let plan='',level=0,ticks=0,spent=0,late=0,prev=0,skipped=0;
+ // The beat of the screen itself: 60 frames a second, and 30 on a phone that saves its battery.
+ let beat=16.7,idle=0,rests=0;
  const cancel=()=>{cancelAnimationFrame(frame);frame=last=prev=0};
- /** Frames that keep coming late mean that the light takes too much. Then it gets fewer pictures, so that the map answers at once.
-  * When even that is too much, the presented site stands still where it is, sharp again, under the light. */
+ const take=to=>{level=to;learned.set(plan,to)};
+ /** Frames that keep coming later than the screen's own beat mean that the light takes too much. Then it gets fewer pictures, so
+  * that the map answers at once. When even that is too much, the presented site stands still where it is, sharp again, under the light. */
  function pace(now){
   const gap=now-prev;prev=now;
   if(gap>1000)return;
   ticks++;spent+=Math.min(gap,250);
-  if(ticks<12||spent<500)return;
-  const mean=spent/ticks;ticks=spent=0;
-  if(mean<25){late=0;return}
+  // After a frame without a picture the next one comes with the beat of the screen.
+  if(skipped){idle+=gap;rests++}
+  if(ticks<6||spent<500)return;
+  const mean=spent/ticks,rest=rests>2?idle/rests:0;ticks=spent=idle=rests=0;
+  if(rest>25&&rest<40&&mean<rest*1.15){beat=rest;late=0;if(level===1)take(0);return}
+  if(mean<beat*1.5){late=0;return}
   // A single slow half second is something else, such as a plan that has just been opened.
   if(!level&&!late++)return;
-  if(level<paces.length)learned.set(plan,level=Math.min(paces.length,level+(mean>60?2:1)));
-  interval=Math.max(interval,paces[Math.min(level,paces.length-1)][0]);
+  if(level<paces.length)take(Math.min(paces.length,level+(mean>(level?60:110)?2:1)));
   const shown=flight;if(level===paces.length)flight=null;
   if(shown)slower();
  }
@@ -258,7 +263,8 @@ function MapAtmosphere(slower=()=>{}){
   frame=0;
   if(!target||asleep||paused)return;
   pace(now);
-  if(!last||now-last>interval){
+  if(!last||now-last>interval&&skipped>=paces[Math.min(level,paces.length-1)][0]){
+   skipped=0;
    const dt=last?Math.min(.066,(now-last)/1000):0;
    elapsed+=dt;last=now;
    if(flight&&dt){
@@ -268,7 +274,7 @@ function MapAtmosphere(slower=()=>{}){
     focus=anchor(scene,hover||selected);if(focus)focus.box=box;
    }
    paint();
-  }
+  }else skipped++;
   frame=requestAnimationFrame(tick);
  }
  function start(){
@@ -284,14 +290,14 @@ function MapAtmosphere(slower=()=>{}){
   if(target!==canvas)reset();
   target=canvas;
   const size=(show?'show ':'edit ')+Math.round((m.objects.length+m.pins.length)/60);
-  if(plan!==size){plan=size;level=learned.get(size)||0;ticks=spent=late=0}
+  if(plan!==size){plan=size;level=learned.get(size)||0;ticks=spent=late=idle=rests=0}
   const ratio=Math.min(level>1?1.5:2,window.devicePixelRatio||1,Math.sqrt(2400000/(W*H)));
   const w=Math.max(1,Math.round(W*ratio)),h=Math.max(1,Math.round(H*ratio));
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
   q=canvas.getContext('2d');q.setTransform(w/W,0,0,h/H,0,0);q.lineCap=q.lineJoin='round';
   // Only Present can move the camera. A large site uses a steady 30 Hz budget.
   flight=show&&!show.view.plan&&level<paces.length?{...show,unit}:null;
-  interval=Math.max(flight&&m.objects.length+m.pins.length>185?30:14,paces[Math.min(level,paces.length-1)][0]);
+  interval=flight&&m.objects.length+m.pins.length>185?30:14;
   if(show)cam=show.render(orbit(show.view,age));
   scene=projection(cam,m,unit,W,H);
   if(!show){selected=pick;hover=null}

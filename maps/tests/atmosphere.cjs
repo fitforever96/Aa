@@ -101,24 +101,24 @@ test('the screen palette leaves print colours and mark positions unchanged',()=>
 
 test('a slow device gets fewer pictures of the light, and the presented site rests when even that is too much',()=>{
  const m=diner(),lights=canvas(),site=canvas();let again=null;
- /** Runs for so many seconds. Whoever paints a picture needs its time for it. Gives back how many pictures there were. */
- function run(fx,seconds,cost,from=0){
+ /** Runs for so many seconds. Whoever paints a picture needs its time for it, and the screen has a beat of its own. */
+ function run(fx,seconds,cost,from=0,beat=16.7){
   let t=from,painted=0,seen=lights.paths.length;
-  while(t<from+seconds*1000){step(t);const drew=lights.paths.length>seen;seen=lights.paths.length;painted+=drew;t+=drew?Math.max(16.7,cost):16.7;again?.()}
+  while(t<from+seconds*1000){step(t);const drew=lights.paths.length>seen;seen=lights.paths.length;painted+=drew;t+=drew?Math.max(beat,Math.ceil(cost/beat)*beat):beat;again?.()}
   return {painted,t};
  }
- const cam=MapScene.draw(canvas(),m,view);
- let fx=MapAtmosphere();fx.mount(lights,m,cam,unit,600,400,null);
- assert.ok(run(fx,3,5).painted>150,'a fast device keeps every picture');fx.reset();
- fx=MapAtmosphere();fx.mount(lights,m,cam,unit,600,400,null);
- const slow=run(fx,4,45),after=run(fx,3,45,slow.t);
- assert.ok(after.painted>=25&&after.painted<=40,'a slow one gets '+after.painted+' in three seconds');
- fx.reset();fx.mount(lights,m,cam,unit,600,400,null);assert.ok(run(fx,2,45,after.t).painted<=28,'and keeps what was learned after a gesture');fx.reset();
+ const cam=MapScene.draw(canvas(),m,view),fresh=()=>{const fx=MapAtmosphere();fx.mount(lights,m,cam,unit,600,400,null);return fx};
+ let fx=fresh();assert.ok(run(fx,3,5).painted>150,'a fast device keeps every picture');fx.reset();
+ // A phone that saves its battery shows 30 frames a second. That is no slow phone.
+ fx=fresh();const saving=run(fx,4,5,0,33.4),later=run(fx,3,5,saving.t,33.4).painted;assert.ok(later>=85,'all of the 30 a second: '+later);fx.reset();
+ fx=fresh();const slow=run(fx,4,45),after=run(fx,3,45,slow.t);
+ assert.ok(after.painted>=22&&after.painted<=48,'a slow one gets '+after.painted+' in three seconds');
+ fx.reset();fx.mount(lights,m,cam,unit,600,400,null);assert.ok(run(fx,2,45,after.t).painted<=32,'and keeps what was learned after a gesture');fx.reset();
  // In Present the app draws the site again whenever it is asked to, with the next frame.
  let renders=0,asked=false;const sharp=[],show={view,render:v=>{renders++;return MapScene.draw(site,m,v)}};
  fx=MapAtmosphere(()=>{asked=true});assert.equal(fx.sharpness(m),1);fx.mount(lights,m,null,unit,600,400,null,show);
  again=()=>{if(asked){asked=false;sharp.push(fx.sharpness(m));fx.mount(lights,m,null,unit,600,400,null,show)}};
- const heavy=run(fx,8,140);
+ const heavy=run(fx,9,140);
  assert.ok(sharp[0]<1,'the site is asked for again, less sharp');assert.equal(sharp.at(-1),1,'and once more in full, where it stops');
  const at=renders;run(fx,3,20,heavy.t);assert.equal(renders,at,'the site stands still under the light');
  fx.reset();assert.equal(frames.size,0);
