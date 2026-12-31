@@ -35,6 +35,7 @@ const ROOM = `
 header.pt-safe, .pt-safe.inset-x-0.justify-center { padding-top: calc(env(safe-area-inset-top) + 22px) }
 [data-psx-desktop] .psx-top.psx-top { padding-top: 26px }
 .top-\\[132px\\] { top: 154px }
+.field-room.field-room { padding-top: calc(env(safe-area-inset-top) + 22px) }
 .preview-strip { height: calc(env(safe-area-inset-top) + 22px) }
 body:has(.psx-top) .preview-strip { display: none }`;
 

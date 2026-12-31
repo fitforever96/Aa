@@ -20,15 +20,16 @@ export interface ResearchCtx {
 }
 
 /**
- * The line next to each paid action. Worked out from LIMITS with the prices of 2026-12-31 (Claude $4 in and
- * $20 out for a million tokens, OpenAI $8 and $40, a search one cent with both), some 5,000 to 10,000 tokens
- * for the pages of one search, which are read again at a twentieth of the price, and 3,000 to 4,000 tokens
- * for each answer. A run that needs half of its searches costs the lower amount, one that uses all of them
- * the higher one.
+ * The line next to each paid action, for both AIs. Worked out from LIMITS and the prices of 2026-12-31 for a
+ * million tokens: Claude 4 dollars in and 20 out, OpenAI 8 and 40, and one cent for a search with both. The pages of
+ * one search are taken as 10,000 tokens with Claude and 5,000 to 9,000 with OpenAI. What was read before is read again
+ * at every further step, at a twentieth of the price. A run that needs half of its searches costs the lower
+ * amount (with Claude: scan 41 cents, brief 32, documents 16), one that uses them all the higher one (with OpenAI: 112,
+ * 87, 52). The live test in scripts/live/field.mjs reports what a run really cost.
  */
 export const COST = {
-  scan: "Usually 30 to 90 cents on your own account.",
-  brief: "Usually 25 to 75 cents on your own account.",
+  scan: "Usually 40 cents to a dollar on your own account.",
+  brief: "Usually 30 to 90 cents on your own account.",
   documents: "Usually 15 to 50 cents on your own account.",
 } as const;
 
@@ -43,7 +44,8 @@ export const radarScan = (input: { territory: string; categories: string[]; days
 
 export const siteBrief = (input: { address: string; geocode?: boolean }, ctx: ResearchCtx) => {
   const address = publicText(input.address, 240);
-  need(address.length >= 5 && /\d/.test(address), "Enter a commercial street address with city and state, and nothing else.");
+  // The rules for a match start with the street number, so a name in front of it would weaken them.
+  need(address.length >= 5 && /^(?:\d+\S*|one|two|three|four|five|six|seven|eight|nine|ten)\s+\S/i.test(address), "Enter a commercial street address with city and state. Start with the street number, and add nothing else.");
   return ask<{ site: SiteBrief; warnings: string[] }>("brief", { address }, ctx, input.geocode ? (r) => [r.site] : undefined);
 };
 

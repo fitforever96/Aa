@@ -492,6 +492,21 @@ Object.assign(SCENARIOS, {
       { id: "X7", name: "The PDF with all the maps", document: false, map: "pdf", hidden: ["4417", "$390", "Robin Example before", "No devices yet", "Only the outside matters"] },
     ],
   },
+  // Real public places, because a search for made-up ones finds nothing. The address is a public convention center. No business is named here, and none is expected.
+  Y: {
+    claudeOnly: true,
+    title: "Field Intelligence: a territory, an address, surveys, a bid, an award, and cancel",
+    device: "desktop",
+    turns: [
+      { id: "Y1", name: "The workspace, next to a proposal with private notes", document: false, field: "start", fields: { "Customer name": "Meridian Works", Contact: "Robin Example", City: "Toledo", State: "OH" }, note: "Gate code 4417. Their last vendor charged $390." },
+      { id: "Y2", name: "A territory outside Detroit", document: false, asksClaude: true, field: "scan", territory: "Columbus, OH", days: 180, signals: ["opening", "expansion", "distribution", "inspection"] },
+      { id: "Y3", name: "One public address", document: false, asksClaude: true, field: "site", address: "400 North High Street, Columbus, OH 43215" },
+      { id: "Y4", name: "State surveys", document: false, asksClaude: true, field: "documents", topic: "surveys", where: "Columbus, OH", words: "nursing home inspection reports", telling: /columbus|ohio/i },
+      { id: "Y5", name: "A state or local bid", document: false, asksClaude: true, field: "documents", bids: true, topic: "tender", where: "Ohio", words: "pest control", telling: /ohio|pest/i },
+      { id: "Y6", name: "An award or a renewal", document: false, asksClaude: true, field: "documents", bids: true, topic: "awards", where: "Ohio", words: "pest control", telling: /ohio|pest/i },
+      { id: "Y7", name: "Cancel", document: false, field: "cancel", where: "Michigan", words: "integrated pest management" },
+    ],
+  },
   M: {
     claudeOnly: true,
     title: "A city bid with a required order and an alternate",

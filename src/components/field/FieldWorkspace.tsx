@@ -12,6 +12,7 @@ import { useEngine, useSettings } from "@/lib/client";
 import { fieldHandlers } from "@/lib/field/handlers";
 import { openField, type FieldFrame, type FieldNote, type FieldState, type FieldView } from "@/lib/field/host";
 import { copies as readCopies } from "@/lib/field/records";
+import { COST } from "@/lib/field/research";
 import { companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { NotesDialog } from "./NotesDialog";
 import { FIELD_TOOLS, fieldHref } from "./tools";
@@ -43,17 +44,18 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   const [unsaved, setUnsaved] = useState(false);
   /** Notes the rep wants in a proposal, and who waits for the answer. */
   const [review, setReview] = useState<{ note: FieldNote; done: (saved: boolean) => void } | null>(null);
-  const stay = useStay(unsaved);
+  // Paid research that is stopped halfway may still be on the bill, so leaving asks then too.
+  const stay = useStay(unsaved || asking > 0);
   useWakeLock(asking > 0);
 
   /** Where the workspace is. `asked` while the app sent it there and it hasn't said that it arrived. */
   const at = useRef({ view, address, asked: true });
-  const now = useRef({ engine, settings, view, address, stay });
-  now.current = { engine, settings, view, address, stay };
+  const now = useRef({ engine, settings, router, view, address, stay });
+  now.current = { engine, settings, router, view, address, stay };
 
   // It is told once which AI answers, so this waits until the app knows it. From then on nothing closes it but the rep.
   const seen = useRef(false);
-  seen.current ||= engine.known;
+  seen.current ||= engine.known && !!settings;
   const known = seen.current;
   useEffect(() => {
     if (!known || !slot.current) return;
@@ -69,7 +71,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       const [own, copies] = await Promise.all([mine, soon(readCopies(), {}), mine.then(async ({ companion: c }) => void (server = c && (await soon(companionStatus(c), null))))]);
       const { engine: ai, settings: s } = now.current;
       const connected = (!ai.blocked || ai.blocked === "offline") && s?.ai.researchEnabled !== false;
-      return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server });
+      return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server, cost: COST });
     })();
 
     try {
@@ -94,7 +96,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
         late: () => setState({ failed: navigator.onLine === false ? OFFLINE : FAILED }),
         state: follow,
         close: () => {
-          now.current.stay.ask(() => router.push("/"));
+          now.current.stay.ask(() => now.current.router.push("/"));
           return false;
         },
       });
@@ -105,7 +107,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       frame.current?.();
       frame.current = null;
     };
-  }, [known, round, router]);
+  }, [known, round]);
 
   /** The workspace moved. The page's address goes along: a new step for another tool or site, the same step for the rest. */
   function follow(s: FieldState) {
@@ -174,11 +176,11 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       <Sheet
         open={stay.asking}
         onClose={stay.stay}
-        title="Leave without your notes?"
+        title={unsaved ? "Leave without your notes?" : "Leave and stop the search?"}
         footer={
           <div className="flex justify-end gap-2.5">
             <button className="btn-ghost" onClick={stay.leave}>
-              Leave without them
+              {unsaved ? "Leave without them" : "Stop and leave"}
             </button>
             <button className="btn-primary" onClick={stay.stay}>
               Stay
@@ -186,7 +188,11 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           </div>
         }
       >
-        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay, and add it to one from the inspection plan, or copy it.</p>
+        <p className="text-[14.5px] leading-relaxed text-ink2">
+          {unsaved
+            ? `What you wrote${at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.`
+            : `${engine.ai.name} is still searching. If you leave, the search stops, and what it has done so far may be on your bill.`}
+        </p>
       </Sheet>
     </main>
   );

@@ -58,6 +58,8 @@ export interface Facility {
   lat?: number;
   lon?: number;
   citationDays?: Record<"pest" | "sanitation" | "prevention" | "exclusion", number>;
+  /** From the search for repeated sanitation: the topic found on the most days. */
+  repeated?: { topic: "cleaning" | "waste" | "storage" | "moisture"; days: number; last: string };
   /** Nursing homes and hospitals of CMS, assisted living with a state license, assisted apartments of HUD, buildings with a city ticket. */
   kind?: "nursing" | "hospital" | "assisted" | "housing" | "tickets";
   ccn?: string;
@@ -161,14 +163,15 @@ export interface Contract extends Renewal {
   notes: string[];
 }
 
-export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" };
+/** "repeat": the same sanitation topic on two or more days, across the city. */
+export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" | "repeat" };
 export type HealthInput = { kind: "nursing" | "hospital" | "assisted"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean };
 export type BidsInput = { state: string; city?: string; days: number };
 export type PropertyInput = { kind: "housing" | "tickets"; state: string; city?: string; name?: string; zip?: string; days?: number };
 export type RenewalsInput = { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 };
 
 export type FoodAnswer = Answer & { facilities: Facility[] };
-export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[] };
+export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[]; found?: number };
 /** `found`: how many there are. At most a hundred are shown. */
 export type PropertyAnswer = Answer & { facilities: Facility[]; found: number };
 export type BidsAnswer = Answer & { notices: Notice[]; unplaced?: Notice[]; elsewhere?: { state: string; open: number; watch: number }[] };

@@ -28,9 +28,11 @@ const key = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const day = (s) => (/^\d{4}-\d\d-\d\d/.test(s) ? s.slice(0, 10) : '');
 
 /** Who to write to stays in the notice itself. Sentences that name a person, a phone or a mailbox are left out. */
-const personal = /@|\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b|\b(?:Mr|Ms|Mrs|Dr|Sgt|Capt|Maj|Lt|Col|[TSM]Sgt)\b\.?\s+[A-Z]|\b(?:contact|attention|attn|poc|point of contact|contracting officer|contract specialist|cor|submit\w*|e-?mail\w*|address(?:ed)?|sent?|direct(?:ed)?|call|questions? to)\b[^.]{0,60}?\b[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+/;
+const personal = /@|\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b|\b(?:Mr|Ms|Mrs|Dr|Sgt|Capt|Maj|Lt|Col|[TSM]Sgt)\b\.?\s+[A-Z]|\b(?:contact|attention|attn|poc|point of contact|contracting officer|contract specialist|cor|submit\w*|e-?mail\w*|address(?:ed)?|send|sent|direct(?:ed)?|call|questions? to)\b[^.]{0,60}?\b[A-Z][a-z]+(?: [A-Z]\.?)? [A-Z][a-z]+/;
 const boiler = /combined synopsis|FAR (?:Part|Subpart|\d)|Federal Acquisition|incorporated provisions|written solicitation will not|size standard|System for Award Management|sam\.gov|NAICS|North American Industry|All (?:prospective )?(?:contractors|offerors|vendors) must be registered|published by|see attach|https?:|www\.|DUNS|CAGE/i;
-export const sentences = (text) => [...new Set(plain(text, 60000).split(/(?<=[.!?])\s+(?=[A-Z0-9"(*])|\s*(?:\*{2,}|_{3,}|~{3,}|={3,}|-{3,}|\/{2,})\s*|\s+[-•▪]\s+/).map((s) => s.trim()).filter((s) => s.length > 14))];
+// "Mr. Example" and "the U.S. Army" are no ends of a sentence. Cut there, a name would lose the title that gives it away.
+const short = /\b(Mr|Ms|Mrs|Dr|Sgt|Capt|Maj|Lt|Col|[TSM]Sgt|St|Ft|Mt|No|Inc|Ltd|Co|Corp|vs|approx|Attn|[A-Z])\.(?=\s)/g;
+export const sentences = (text) => [...new Set(plain(text, 60000).replace(short, '$1\u0001').split(/(?<=[.!?])\s+(?=[A-Z0-9"(*])|\s*(?:\*{2,}|_{3,}|~{3,}|={3,}|-{3,}|\/{2,})\s*|\s+[-•▪]\s+/).map((s) => s.replaceAll('\u0001', '.').trim()).filter((s) => s.length > 14))];
 const cut = (s, n) => (s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, '') + '…');
 
 /** The scope as the agency wrote it, shortened: first the sentences that name the service. */

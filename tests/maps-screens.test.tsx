@@ -133,6 +133,8 @@ afterEach(async () => {
 describe("the way in", () => {
   const rail = () => renderToStaticMarkup(<Rail at="pages" path="/maps" frame={null} residential={null} name="" title="" />);
   it("stands after Estimates in the desktop navigation, and marks the open page", () => {
+    // Field Intelligence has a group of its own, and tests of its own.
+    vi.stubEnv("NEXT_PUBLIC_FIELD_INTELLIGENCE", "off");
     expect([...rail().matchAll(/<\/svg> ([^<]+)<\/a>/g)].map((m) => m[1])).toEqual(["New proposal", "Dashboard", "Pest Intelligence", "Estimates", "Placement maps", "Library", "Knowledge", "Settings"]);
     expect(rail()).toMatch(/aria-current="page"[^>]*href="\/maps"|href="\/maps"[^>]*aria-current="page"/);
   });

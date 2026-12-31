@@ -12,7 +12,7 @@ export interface FieldSource {
  * score, and commercial buildings with a city ticket for waste or rodent harborage. Only `discover` uses the rep's AI.
  */
 export type FieldSearch =
-  | { action: "food"; input: { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" } }
+  | { action: "food"; input: { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" | "repeat" } }
   | { action: "health"; input: { kind: "nursing" | "hospital" | "assisted"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean } }
   | { action: "bids"; input: { state: string; city?: string; days: number } }
   | { action: "renewals"; input: { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 } }
@@ -60,6 +60,8 @@ export interface FieldSetup {
   ai: string;
   /** Research runs only when asked, or also when a brief opens. */
   research: "ask" | "auto";
+  /** One line per paid search: what it does and what it usually costs on the rep's own account. */
+  cost?: { scan: string; brief: string; documents: string };
   public: boolean;
   us: boolean;
   sam: boolean;
