@@ -10,7 +10,7 @@ import { Badge, Callout, Card, More, Page, PageHeader, SectionTitle, Spinner, To
 import { useToast } from "@/components/shell/Toast";
 import { aiFetch, shareOrDownload, safeFileName, useAIStatus, useEngine, useSettings, useAI } from "@/lib/client";
 import { asFault, type Fault } from "@/lib/ai/meta";
-import { ownMaps } from "@/lib/maps/store";
+import { ownMaps } from "@/lib/maps/read";
 import { refuseConflicts } from "@/lib/qc";
 import { IMPORT_ACCEPT, pdfPagesToPng, readImportFile, type ReadResult } from "@/lib/import/files";
 import { extractFromText, fromAI, type Extraction, type ExtractedItem } from "@/lib/import/extract";

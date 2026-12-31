@@ -278,7 +278,8 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<MapAn
 
   const { map: m } = await callJSON(ctx, { ...plan, schema: ReviseWire });
   const map = sound(() => changed(m, old, text, grouped), wrong);
-  const off = wronglyKeptOrLost(text, old.pins, new Set(map.pins.map((p) => p.originalIndex)));
+  const numbers = (list: typeof map.pins) => new Set(list.map((p) => p.originalIndex));
+  const off = wronglyKeptOrLost(text, old.pins, numbers(map.pins), numbers(map.pins.filter((p) => old.pins[p.originalIndex - 1]?.x === p.x && old.pins[p.originalIndex - 1].y === p.y)));
   if (off?.stayed) differs(`You asked to remove point ${off.stayed}, and ${ai} left it on the plan.`);
   if (off?.lost) differs(`${ai} left out point ${off.lost}, which you didn’t ask to remove.`);
   count(additions(text), map.pins.filter((p) => !p.originalIndex));

@@ -6,7 +6,7 @@ import { STARTER_TEMPLATES, applyIntake, applyTemplate } from "./templates";
 import { privateKeys } from "./private";
 import { refuseConflicts } from "./qc";
 import { commercialKey } from "./quote/key";
-import { ownMaps } from "./maps/store";
+import { ownMaps } from "./maps/read";
 import type { IntakeExtraction } from "./commands/parse";
 import type { Proposal, ProposalStatus, Settings } from "./types";
 import { customerPriceMap } from "./engine/pricing";
