@@ -78,7 +78,7 @@
 .fdHint i{font-style:normal;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:#ffffff12;color:var(--t2)}
 .fdHint .fdPaid{background:#ffb02022;color:var(--amb)}
 .fdHint b{color:var(--t1);font-weight:500}
-.fd .fdAgain{display:flex;width:100%;justify-content:flex-start;font-weight:400;min-height:46px;background:var(--s1);text-align:left}
+.fd .fdAgain{display:flex;width:100%;min-width:0;max-width:100%;overflow:hidden;justify-content:flex-start;font-weight:400;min-height:46px;background:var(--s1);text-align:left}
 .fdAgain span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t2)}
 .fdAgain b{font-weight:600}
 .fdHalf{font-size:17px;margin-top:10px}

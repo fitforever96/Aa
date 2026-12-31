@@ -22,13 +22,16 @@ export function cityContract(r){
   extended:/\bextension\b|\bextend(?:s|ed|ing)?\b/i.test(scope),paper,source:{title:'City of Detroit · Contract '+number,url}};
 }
 
-/** Contracts that end after `from`. `read` is the one request path of renewals.mjs. */
-export async function detroit(read,from){
+/** The city's rows for contracts that end after `from`, as the city writes them. `read` is the one request path of the caller. */
+export async function cityRows(read,from){
  const names=words.map(w=>"UPPER(description) LIKE '%"+w+"%' OR UPPER(supplier) LIKE '%"+w+"%'").join(' OR ');
  const d=await read(DETROIT+'?'+new URLSearchParams({where:"po_type='CONTRACT' AND end_date >= DATE '"+from+"' AND ("+names+')',outFields:fields,orderByFields:'end_date ASC',resultRecordCount:'200',returnGeometry:'false',f:'json'}));
  if(d?.error||!Array.isArray(d?.features))throw Error('Unexpected answer');
- return d.features.map(f=>cityContract(f?.attributes)).filter(Boolean);
+ return d.features.map(f=>f?.attributes).filter(Boolean);
 }
+export const detroit=async(read,from)=>(await cityRows(read,from)).map(cityContract).filter(Boolean);
+/** The same from the copy that comes with the app, for a day on which the city's list is slow. Each row says its day. */
+export const detroitCopy=(copy,from)=>copy.rows.map(cityContract).filter(c=>c&&c.end>=from).map(c=>({...c,asOf:copy.date,source:{...c.source,date:copy.date}}));
 
 /** One row of the state department's table. It names neither the amount nor the place. */
 export function stateContract(r,copy){

@@ -48,7 +48,7 @@ async function answer(ctx: OpenAICtx, params: ResponseCreateParamsNonStreaming):
   let response: Response | null = null;
   for await (const e of stream) {
     if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") response = e.response;
-    else if (e.type === "response.output_item.done" && e.item.type === "web_search_call" && e.item.action.type === "search") ctx.onStep?.(e.item.action.query ?? "");
+    else if (e.type === "response.output_item.done" && e.item.type === "web_search_call" && e.item.action?.type === "search") ctx.onStep?.(e.item.action.query ?? "");
     else if (e.type === "response.content_part.added") ctx.onStep?.(null);
   }
   if (ctx.signal?.aborted) throw new DOMException("Stopped", "AbortError");
@@ -118,10 +118,11 @@ export async function research(ctx: OpenAICtx, system: string, prompt: string | 
   for (const item of response.output) {
     if (item.type === "web_search_call") {
       last = "";
-      if (item.action.type === "search") {
+      // A search that failed can come without saying what it was.
+      if (item.action?.type === "search") {
         searches++;
         for (const s of item.action.sources ?? []) if (!sources.has(address(s.url))) sources.set(address(s.url), address(s.url));
-      } else if (item.action.type === "open_page" && item.action.url) sources.set(address(item.action.url), address(item.action.url));
+      } else if (item.action?.type === "open_page" && item.action.url) sources.set(address(item.action.url), address(item.action.url));
     }
     if (item.type === "message")
       for (const c of item.content)
