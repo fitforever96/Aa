@@ -299,6 +299,12 @@ describe("What OpenAI shows as a page's own words", () => {
     expect(strict(site)).toEqual([4, 1, 1]);
     expect(warnings.join(" ")).toMatch(/The AI copied these contacts and sizes from pages it opened\. Open the source/);
   });
+  it("counts for its own citation only, also when it stands behind it", async () => {
+    const { site } = await brief("openai", PAGES.map((p) => ({ ...p, said: p.said.split(".")[0], after: true })));
+    expect(strict(site)).toEqual([4, 1, 1]);
+    const { evidence } = JSON.parse(JSON.parse(sent[1].body).input[1].content[0].text);
+    expect(evidence.map((e: { host: string; snippet: string }) => e.snippet)).toEqual(PAGES.map((p) => p.words));
+  });
   it("ends where something was left out, so that two places of a page never become one", async () => {
     await brief("openai", [page(HOME, "The building at 410 Azure Loop, Ember, MI 48000 … 120,000 square feet of parcel land."), page(TEAM, "Ember Works team: Test Person ... Facilities Director of another company")]);
     const { evidence } = JSON.parse(JSON.parse(sent[1].body).input[1].content[0].text);
