@@ -1,6 +1,7 @@
 import type { Proposal } from "../types";
 import { kickoffOf, openQuestions, settledQuestions, settledText, type Kickoff } from "./kickoff";
 import type { HandoffState } from "./store";
+import type { PlacementMap } from "../maps/types";
 
 /** Everything on the printed kickoff sheet, as text. */
 export interface KickoffModel {
@@ -20,8 +21,8 @@ export interface KickoffModel {
 
 const day = (iso: string | Date) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
-export function kickoffModel(p: Proposal, state: HandoffState, base: { version: number; changes: string[] } | null, now = new Date()): KickoffModel {
-  const k = kickoffOf(p);
+export function kickoffModel(p: Proposal, state: HandoffState, base: { version: number; changes: string[] } | null, now = new Date(), maps?: PlacementMap[]): KickoffModel {
+  const k = kickoffOf(p, maps);
   const amendment = !!p.sold && k.version !== p.sold.version;
   const sold = p.sold ? `Version ${p.sold.version} was sold on ${day(p.sold.at)}.` : "";
   const say = {

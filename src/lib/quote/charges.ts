@@ -1,8 +1,9 @@
 import type { Cents, ID, PriceRef, Proposal, ServiceProgram } from "../types";
 import { frequencyLabel } from "../engine/frequency";
-import { priceProposal, type ProgramPricingResult } from "../engine/pricing";
+import { planOf, stepName, unitBased } from "../engine/labor";
+import { priceProposal, stepCount, type ProgramPricingResult } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
-import { onDesktop, perService } from "../desktop/scope";
+import { perService } from "../desktop/scope";
 import { deviceNoun, deviceTag } from "./devices";
 
 export type ChargeUnit = "visit" | "month" | "project" | "once";
@@ -26,6 +27,8 @@ export interface Charge {
   shared?: boolean;
   /** Priced by the piece: the amount for one. */
   each?: Cents;
+  /** One service of a rotation whose services differ: which one, how many there are, and the doors it covers, by the name they have here. */
+  step?: { index: number; of: number; doors: number; noun: "apartment" | "unit" };
   /** A person set or confirmed it. False = worked out from time on site and still open. */
   confirmed: boolean;
 }
@@ -40,15 +43,27 @@ export const UNIT_LABEL: Record<ChargeUnit, string> = {
 };
 export const UNIT_CAPTION: Record<ChargeUnit, string> = {
   get visit() {
-    return onDesktop() ? "Per service" : "Per service visit";
+    return "Per service";
   },
   month: "Per month",
   project: "One-time charge",
   once: "One-time charge",
 };
 
-/** How a charge is billed, as printed next to it: "Per service visit", "$310 each, one-time charge". */
-export const captionOf = (c: Pick<Charge, "unit" | "each">): string => (c.each != null ? `${formatMoney(c.each).replace(/\.00$/, "")} each, one-time charge` : UNIT_CAPTION[c.unit]);
+/** How a charge is billed, as printed next to it: "Per service", "$310 each, one-time charge". */
+export const captionOf = (c: Pick<Charge, "unit" | "each" | "step">): string => (c.each != null ? `${formatMoney(c.each).replace(/\.00$/, "")} each, one-time charge` : c.step ? `${UNIT_CAPTION[c.unit]}, ${c.step.doors.toLocaleString("en-US")} ${c.step.noun}${c.step.doors === 1 ? "" : "s"}` : UNIT_CAPTION[c.unit]);
+
+/** The price of a one-time job. With equipment or another charge beside it, it isn't the total. Older quotes keep the words they went out with. */
+export const jobLabel = (p: Proposal, c: Pick<Charge, "programId">, all: Pick<Charge, "programId" | "phase">[] = chargesOf(p)): string =>
+  all.filter((x) => x.programId === c.programId && x.phase !== "option").length > 1 && p.programs.some((x) => x.id === c.programId && !!planOf(x)) ? "Service" : "Project total";
+
+/**
+ * On a service priced by the rep's own time or doors, an initial service with a price is the whole price of the
+ * first service. It takes the place of one regular service in every sum. Older quotes keep the count they had.
+ */
+export const initialReplaces = (pr: ServiceProgram, charges: Pick<Charge, "programId" | "phase" | "cents">[]): boolean => pr.chargeType === "recurring" && !!planOf(pr) && charges.some((c) => c.programId === pr.id && c.phase === "initial" && c.cents > 0);
+/** How often a price per service is billed in a number of regular services. Those of a rotation that differ take turns, and go on after the initial one. */
+export const timesBilled = (c: Pick<Charge, "step">, services: number, afterInitial: boolean): number => (c.step ? stepCount((c.step.index + c.step.of - (afterInitial ? 1 : 0)) % c.step.of, c.step.of, services) : services);
 
 /** "Weekly service", "Service, 3 visits per month". */
 const serviceName = (label: string) => (/\bvisits?\b|\btimes\b|\bevery\b/i.test(label) ? `Service, ${label.replace(/^./, (c) => c.toLowerCase())}` : `${label} service`);
@@ -66,11 +81,14 @@ export function chargesOf(p: Proposal, prices: ProgramPricingResult[] = pricePro
     if (!r) return;
     const once = pr.chargeType === "one_time";
     const base = { programId: pr.id, confirmed: true };
-    if (r.initial.finalCents > 0)
-      out.push({ ...base, id: `${pr.id}:initial`, key: `p${i}_initial`, phase: "initial", label: once ? pr.name : "Initial service", cents: r.initial.finalCents, unit: once ? "project" : "once", ref: { program: i, programId: pr.id, part: "initial" }, confirmed: !!pr.pricing.initialOverride && !pr.pricing.initialOverride.assumed });
-    if (r.recurring && !pr.pricing.recurringOverride?.included) {
+    if (r.initial.finalCents)
+      out.push({ ...base, id: `${pr.id}:initial`, key: `p${i}_initial`, phase: "initial", label: once ? pr.name : "Initial service", cents: r.initial.finalCents, unit: once ? "project" : "once", ref: { program: i, programId: pr.id, part: "initial" }, confirmed: r.initial.confirmed });
+    if (r.recurring?.steps && !pr.pricing.recurringOverride?.included)
+      r.recurring.steps.forEach((x, step, all) => out.push({ ...base, id: `${pr.id}:recurring${step ? `:${step}` : ""}`, key: `p${i}_recurring${step ? `_${step}` : ""}`, phase: "recurring", label: stepName(pr, step, all.length), cents: x.cents, unit: "visit", step: { index: step, of: all.length, doors: x.doors, noun: unitBased(p) ? "apartment" : "unit" }, ref: { program: i, programId: pr.id, part: "recurring", ...(step ? { step } : {}) }, confirmed: r.recurring!.confirmed }));
+    // A service without a price yet has no charge. It is never listed at $0.
+    else if (r.recurring?.finalCents != null && !pr.pricing.recurringOverride?.included) {
       const monthly = r.billing?.fixedMonthlyCents;
-      out.push({ ...base, id: `${pr.id}:recurring`, key: `p${i}_recurring`, phase: "recurring", label: serviceName(frequencyLabel(pr.frequency)), cents: monthly ?? r.recurring.finalCents, unit: monthly != null ? "month" : "visit", ref: { program: i, programId: pr.id, part: "recurring" }, confirmed: !!pr.pricing.recurringOverride && !pr.pricing.recurringOverride.assumed });
+      out.push({ ...base, id: `${pr.id}:recurring`, key: `p${i}_recurring`, phase: "recurring", label: serviceName(frequencyLabel(pr.frequency)), cents: monthly ?? r.recurring.finalCents, unit: monthly != null ? "month" : "visit", ref: { program: i, programId: pr.id, part: "recurring" }, confirmed: r.recurring.confirmed });
     }
     // Devices the rep priced by the piece are listed one kind at a time. The rest is one equipment charge.
     if (!r.equipment.unpriced.length) {
@@ -94,6 +112,16 @@ export function chargesOf(p: Proposal, prices: ProgramPricingResult[] = pricePro
     .filter((s) => s.approved && s.priceCents != null)
     .forEach((s, j) => out.push({ id: `specialty:${s.id}`, key: `specialty_${j}`, programId: null, phase: "option", label: s.name, cents: s.priceCents!, unit: /month/.test(s.basis) ? "month" : /visit/.test(s.basis) ? "visit" : "once", basis: s.basis, ref: { specialty: s.name }, confirmed: true }));
   return out;
+}
+
+/** Services that are on the quote and still wait for their price. */
+export function openOf(p: Proposal, prices: ProgramPricingResult[] = priceProposal(p)): { program: number; programId: ID; label: string; unit: ChargeUnit; ref: PriceRef }[] {
+  return p.programs.flatMap((pr, program) => {
+    const r = prices.find((x) => x.programId === pr.id);
+    const once = pr.chargeType === "one_time";
+    const point = once ? r?.initial : r?.recurring;
+    return point && point.finalCents == null ? [{ program, programId: pr.id, label: once ? pr.name : serviceName(frequencyLabel(pr.frequency)), unit: once ? ("project" as const) : ("visit" as const), ref: { program, programId: pr.id, part: once ? ("initial" as const) : ("recurring" as const) } }] : [];
+  });
 }
 
 /** Services the customer gets without an amount of their own, because the rep said another price covers them. */

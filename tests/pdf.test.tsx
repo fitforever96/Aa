@@ -60,11 +60,13 @@ describe("PDF export", () => {
     expect(text).toMatch(/Contract-period total/);
   }, 60000);
 
-  it("internal estimate PDF contains the labor model", async () => {
+  it("the internal PDF says how the price comes about, without an estimate nobody asked for", async () => {
     const buf = new Uint8Array(await renderToBuffer(<InternalEstimateDocument m={buildInternalModel(warehouse(), [])} />));
     const text = await textOf(buf);
     expect(text).toMatch(/INTERNAL ESTIMATE/);
-    expect(text).toMatch(/\$180\.00\/hr/);
+    expect(text).toMatch(/Fixed price/);
+    expect(text).toMatch(/\$210\.00/);
+    expect(text).not.toMatch(/confidence|technician[- ]min/i);
   }, 60000);
 });
 

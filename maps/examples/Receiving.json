@@ -1,0 +1,505 @@
+{
+  "version": 1,
+  "id": "aa2bba9e-6e5c-4ce6-b67c-060f35426f1e",
+  "title": "Mariner Works",
+  "area": "Receiving suite",
+  "width": 72,
+  "depth": 40,
+  "angle": -15,
+  "pitch": 53,
+  "demo": true,
+  "verified": false,
+  "scope": "The plan covers both loading doors, the storage aisles and the staff entrance. A separate monitor covers the break room sink.",
+  "source": "Fictional example",
+  "assumptions": [
+    "Fictional example. Positions and dimensions are illustrative."
+  ],
+  "objects": [
+    {
+      "id": "15d961b2-926d-4091-bcd0-1cf6db840d5f",
+      "x": 24,
+      "y": 0.3,
+      "kind": "wall",
+      "w": 47.6,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "b10e4cca-8c02-470d-9df7-7f3a70bbfad5",
+      "x": 60,
+      "y": 0.3,
+      "kind": "window",
+      "w": 24,
+      "d": 0.42,
+      "angle": 0,
+      "label": "North windows"
+    },
+    {
+      "id": "aecf327f-201e-4f0c-9cdf-ac6877f1438f",
+      "x": 0.3,
+      "y": 20,
+      "kind": "wall",
+      "w": 39.6,
+      "d": 0.42,
+      "angle": 90,
+      "label": ""
+    },
+    {
+      "id": "4428915c-2893-4677-8db9-e642facb6b12",
+      "x": 71.7,
+      "y": 19.8,
+      "kind": "wall",
+      "w": 39.6,
+      "d": 0.42,
+      "angle": 90,
+      "label": ""
+    },
+    {
+      "id": "de907778-7618-4165-a951-4c454fd52304",
+      "x": 47,
+      "y": 9,
+      "kind": "wall",
+      "w": 17.4,
+      "d": 0.42,
+      "angle": 90,
+      "label": ""
+    },
+    {
+      "id": "670ca880-828e-4261-8ab4-daa2d9537450",
+      "x": 47,
+      "y": 32,
+      "kind": "wall",
+      "w": 15.5,
+      "d": 0.42,
+      "angle": 90,
+      "label": ""
+    },
+    {
+      "id": "cc9a7f8c-876e-459e-999e-3897ac2797c1",
+      "x": 59.3,
+      "y": 21,
+      "kind": "wall",
+      "w": 24.6,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "e5b446ee-0065-48b5-b0c6-3824469ee0c3",
+      "x": 54,
+      "y": 39.7,
+      "kind": "wall",
+      "w": 14,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "d7c922cb-61c1-4b4d-b6da-b107142451fc",
+      "x": 68.5,
+      "y": 39.7,
+      "kind": "wall",
+      "w": 6.5,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "f901d0b6-db72-45f1-8423-4011eb7c22c0",
+      "x": 63.2,
+      "y": 39.7,
+      "kind": "door",
+      "w": 4.4,
+      "d": 0.42,
+      "angle": 0,
+      "label": "Staff entrance"
+    },
+    {
+      "id": "cba3af45-0f32-456c-989c-94d5a44100a4",
+      "x": 3,
+      "y": 39.7,
+      "kind": "wall",
+      "w": 5.6,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "e362b0ec-4470-4828-a855-1f0cae5d6572",
+      "x": 11,
+      "y": 39.7,
+      "kind": "door",
+      "w": 10,
+      "d": 0.42,
+      "angle": 0,
+      "label": "Receiving door"
+    },
+    {
+      "id": "b5ae65d7-55c1-4280-8399-cdfa8bed626b",
+      "x": 23.5,
+      "y": 39.7,
+      "kind": "wall",
+      "w": 15,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "67df6408-3cce-4ce3-a527-62ef3a6cd245",
+      "x": 36,
+      "y": 39.7,
+      "kind": "door",
+      "w": 10,
+      "d": 0.42,
+      "angle": 0,
+      "label": "Dispatch door"
+    },
+    {
+      "id": "38439593-4153-4970-90f7-3542399b58f0",
+      "x": 44,
+      "y": 39.7,
+      "kind": "wall",
+      "w": 6,
+      "d": 0.42,
+      "angle": 0,
+      "label": ""
+    },
+    {
+      "id": "b9f96ba4-0a53-4fc5-a909-c36a6a1d8fdf",
+      "x": 23.6,
+      "y": 20,
+      "kind": "room",
+      "w": 46,
+      "d": 39,
+      "angle": 0,
+      "label": "Receiving"
+    },
+    {
+      "id": "94dc4693-6bc3-49f6-8d65-985a2d0345cc",
+      "x": 59.4,
+      "y": 10.6,
+      "kind": "room",
+      "w": 23.6,
+      "d": 20,
+      "angle": 0,
+      "label": "Break room"
+    },
+    {
+      "id": "01377fda-f404-49a3-8cea-dc5700e0b123",
+      "x": 59.4,
+      "y": 30.3,
+      "kind": "room",
+      "w": 23.6,
+      "d": 18,
+      "angle": 0,
+      "label": "Office"
+    },
+    {
+      "id": "ca6713e3-a41a-41ec-bdc7-031536912547",
+      "x": 11,
+      "y": 14.4,
+      "kind": "rack",
+      "w": 18,
+      "d": 4.3,
+      "angle": 90,
+      "label": "Pallet rack 1"
+    },
+    {
+      "id": "654e19dc-4fc5-4361-a50b-63b68e211c7b",
+      "x": 18,
+      "y": 29.7,
+      "kind": "crate",
+      "w": 3,
+      "d": 3,
+      "angle": 0,
+      "label": "Shipping crate"
+    },
+    {
+      "id": "1ecae101-6374-45b1-8b7d-98eadc687c3b",
+      "x": 23,
+      "y": 14.4,
+      "kind": "rack",
+      "w": 18,
+      "d": 4.3,
+      "angle": 90,
+      "label": "Pallet rack 2"
+    },
+    {
+      "id": "996ef956-5afd-4c1c-b86a-367cfdbebb6e",
+      "x": 27,
+      "y": 29.7,
+      "kind": "crate",
+      "w": 3,
+      "d": 3,
+      "angle": 0,
+      "label": "Shipping crate"
+    },
+    {
+      "id": "f07c5086-8c6f-4738-8630-495a332adc49",
+      "x": 30.2,
+      "y": 29.7,
+      "kind": "crate",
+      "w": 3,
+      "d": 3,
+      "angle": 0,
+      "label": "Shipping crate"
+    },
+    {
+      "id": "493222c1-4636-41a5-bae0-c4dcdf531bb2",
+      "x": 35,
+      "y": 14.4,
+      "kind": "rack",
+      "w": 18,
+      "d": 4.3,
+      "angle": 90,
+      "label": "Pallet rack 3"
+    },
+    {
+      "id": "fd5bf8fe-e94a-4aeb-9bae-daf34d9c9a01",
+      "x": 36,
+      "y": 29.7,
+      "kind": "crate",
+      "w": 3,
+      "d": 3,
+      "angle": 0,
+      "label": "Shipping crate"
+    },
+    {
+      "id": "8d185084-706d-4ca9-884b-e4d53ff6612e",
+      "x": 39.2,
+      "y": 29.7,
+      "kind": "crate",
+      "w": 3,
+      "d": 3,
+      "angle": 0,
+      "label": "Shipping crate"
+    },
+    {
+      "id": "4b0b3972-89ff-4347-b590-d38805b06fcd",
+      "x": 36,
+      "y": 33,
+      "kind": "crate",
+      "w": 3,
+      "d": 3,
+      "angle": 0,
+      "label": "Shipping crate"
+    },
+    {
+      "id": "11f45568-7eed-467b-a689-aaf7ff6e6404",
+      "x": 55,
+      "y": 3,
+      "kind": "counter",
+      "w": 12,
+      "d": 3.6,
+      "angle": 0,
+      "label": "Counter"
+    },
+    {
+      "id": "239c416f-cfd6-4cf6-8f80-ba58e1790625",
+      "x": 63.7,
+      "y": 3,
+      "kind": "sink",
+      "w": 4.8,
+      "d": 3.5,
+      "angle": 0,
+      "label": "Sink"
+    },
+    {
+      "id": "a04d3ca9-7c1e-4de9-a8b7-b51f4565a1a8",
+      "x": 68.2,
+      "y": 3,
+      "kind": "fridge",
+      "w": 3.5,
+      "d": 3.8,
+      "angle": 0,
+      "label": "Refrigerator"
+    },
+    {
+      "id": "222e4174-ce25-4d5e-9aa6-9f2ad8b43c4f",
+      "x": 59,
+      "y": 13,
+      "kind": "table",
+      "w": 9,
+      "d": 4.2,
+      "angle": 0,
+      "label": "Lunch table"
+    },
+    {
+      "id": "02b4b39a-e175-4fac-88b1-f8057b69dcf2",
+      "x": 56,
+      "y": 9.6,
+      "kind": "chair",
+      "w": 2.1,
+      "d": 2.1,
+      "angle": 0,
+      "label": "Chair"
+    },
+    {
+      "id": "9b3c0dfa-691f-487c-b1a8-0a702fa8cfa4",
+      "x": 56,
+      "y": 16.4,
+      "kind": "chair",
+      "w": 2.1,
+      "d": 2.1,
+      "angle": 180,
+      "label": "Chair"
+    },
+    {
+      "id": "eaee3149-a77b-4cbd-b9fa-06f4ad14f1f5",
+      "x": 59,
+      "y": 9.6,
+      "kind": "chair",
+      "w": 2.1,
+      "d": 2.1,
+      "angle": 0,
+      "label": "Chair"
+    },
+    {
+      "id": "800fd2fe-65bf-40f8-be7c-49463e3fed60",
+      "x": 59,
+      "y": 16.4,
+      "kind": "chair",
+      "w": 2.1,
+      "d": 2.1,
+      "angle": 180,
+      "label": "Chair"
+    },
+    {
+      "id": "cb5b3ea4-9b44-4703-8784-a604c6f4cfbb",
+      "x": 62,
+      "y": 9.6,
+      "kind": "chair",
+      "w": 2.1,
+      "d": 2.1,
+      "angle": 0,
+      "label": "Chair"
+    },
+    {
+      "id": "cbb570fe-6ae0-4467-b5c5-5cda501f9832",
+      "x": 62,
+      "y": 16.4,
+      "kind": "chair",
+      "w": 2.1,
+      "d": 2.1,
+      "angle": 180,
+      "label": "Chair"
+    },
+    {
+      "id": "a6556bed-6ea4-45ef-9a70-c1f899017d5d",
+      "x": 53.3,
+      "y": 28.1,
+      "kind": "desk",
+      "w": 7.4,
+      "d": 3.4,
+      "angle": 0,
+      "label": "Desk"
+    },
+    {
+      "id": "aca973c2-d294-41e1-9b54-9ff75378156d",
+      "x": 53.3,
+      "y": 31.2,
+      "kind": "chair",
+      "w": 2.8,
+      "d": 2.6,
+      "angle": 180,
+      "label": "Task chair"
+    },
+    {
+      "id": "c1e6d16e-bbcb-4173-bbab-261214d8220a",
+      "x": 63,
+      "y": 28.1,
+      "kind": "desk",
+      "w": 7.4,
+      "d": 3.4,
+      "angle": 0,
+      "label": "Desk"
+    },
+    {
+      "id": "2bc2c12d-3b81-4373-ab05-dd660f92e08a",
+      "x": 63,
+      "y": 31.2,
+      "kind": "chair",
+      "w": 2.8,
+      "d": 2.6,
+      "angle": 180,
+      "label": "Task chair"
+    },
+    {
+      "id": "3d15f068-8fab-43a5-85c2-f1fbf7ff05d4",
+      "x": 69.3,
+      "y": 24,
+      "kind": "plant",
+      "w": 2.5,
+      "d": 2.5,
+      "angle": 0,
+      "label": "Planter"
+    },
+    {
+      "id": "9f1b4ea6-2f87-4c59-b88b-a5f968fc00ba",
+      "x": 53,
+      "y": 38.4,
+      "kind": "shelf",
+      "w": 8,
+      "d": 1.7,
+      "angle": 0,
+      "label": "Files"
+    }
+  ],
+  "pins": [
+    {
+      "id": "45a1b01c-1ab7-458b-938b-6ff939d44ed8",
+      "x": 4.4,
+      "y": 38.1,
+      "type": "Multi-catch trap",
+      "where": "Receiving door, left side",
+      "note": "Keep the dock approach clear.",
+      "group": ""
+    },
+    {
+      "id": "ef6ffd7f-835e-4a6d-91b4-8fe3881643b2",
+      "x": 42.5,
+      "y": 38.1,
+      "type": "Multi-catch trap",
+      "where": "Dispatch door, right side",
+      "note": "Confirm the door clears the trap.",
+      "group": ""
+    },
+    {
+      "id": "d79db8f9-d098-4bb9-85ae-2e0f10d1ec9f",
+      "x": 1.3,
+      "y": 7,
+      "type": "Multi-catch trap",
+      "where": "West wall beside the first rack",
+      "note": "Check access with the dock lead.",
+      "group": ""
+    },
+    {
+      "id": "2c648b39-9ccf-4854-bbaf-58d13e979c3a",
+      "x": 45.7,
+      "y": 6,
+      "type": "Insect monitor",
+      "where": "East end of the storage aisle",
+      "note": "Check behind the end guard.",
+      "group": ""
+    },
+    {
+      "id": "79d2f528-64fd-41a6-a3dd-122a04f37ea0",
+      "x": 66.3,
+      "y": 5.5,
+      "type": "Insect monitor",
+      "where": "Between sink and refrigerator",
+      "note": "Confirm cabinet access.",
+      "group": ""
+    },
+    {
+      "id": "9df47a3f-35ea-4cdb-9751-b9aa42941f0b",
+      "x": 67.1,
+      "y": 38.3,
+      "type": "Inspection point",
+      "where": "Staff entrance, hinge side",
+      "note": "Inspect the door sweep with the site lead.",
+      "group": ""
+    }
+  ]
+}

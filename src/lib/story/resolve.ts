@@ -8,6 +8,7 @@ import { pricedByPiece } from "../quote/charges";
 import { shownTotals } from "../quote/totals";
 import { similarity } from "../writer/text";
 import { refreshStory } from "./blocks";
+import { OPEN_PRICE } from "./open";
 import { composeStory } from "./compose";
 import { withoutBlocks } from "./flow";
 
@@ -69,7 +70,7 @@ export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | n
       const l = (ref.lineId ? lines.find((x) => x.id === ref.lineId) : undefined) ?? lines.find((x) => x.label === ref.line && x.approved);
       return l?.approved ? storyMoney(l.amountCents) : null;
     }
-    if (ref.part === "initial") return r.initial.finalCents > 0 ? storyMoney(r.initial.finalCents) : null;
+    if (ref.part === "initial") return r.initial.finalCents ? storyMoney(r.initial.finalCents) : pr.chargeType === "one_time" && r.initial.finalCents == null ? OPEN_PRICE : null;
     if (ref.part === "equipment") {
       if (r.equipment.unpriced.length) return null;
       const own = pricedByPiece(p, pr);
@@ -78,7 +79,8 @@ export function priceResolver(p: Proposal): (ref: PriceRef | null) => string | n
     }
     if (!r.recurring) return null;
     const monthly = r.billing?.method === "fixed_monthly" ? r.billing.fixedMonthlyCents : null;
-    return storyMoney(monthly ?? r.recurring.finalCents);
+    const own = r.recurring.steps ? r.recurring.steps[ref.step ?? 0]?.cents : r.recurring.finalCents;
+    return own == null ? OPEN_PRICE : storyMoney(monthly ?? own);
   };
 }
 

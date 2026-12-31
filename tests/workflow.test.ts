@@ -118,11 +118,12 @@ describe("the dashboard leads with the deal and one next step", () => {
   });
 });
 
-describe("a price is charged per service on the desktop, and per visit everywhere else", () => {
-  it("the unit follows the device", () => {
-    expect([UNIT_LABEL.visit, UNIT_LABEL.month, UNIT_LABEL.project, UNIT_CAPTION.visit]).toEqual(["per service", "per month", "for the project", "Per service"]);
+describe("a price that is charged each time is per service, on every device", () => {
+  it("the unit doesn't depend on the device", () => {
+    const words = () => [UNIT_LABEL.visit, UNIT_LABEL.month, UNIT_LABEL.project, UNIT_CAPTION.visit];
+    expect(words()).toEqual(["per service", "per month", "for the project", "Per service"]);
     pretendDesktop(false);
-    expect([UNIT_LABEL.visit, UNIT_CAPTION.visit]).toEqual(["per visit", "Per service visit"]);
+    expect(words()).toEqual(["per service", "per month", "for the project", "Per service"]);
   });
   it("an approval doesn't lapse because of it", () => {
     const p = job(),

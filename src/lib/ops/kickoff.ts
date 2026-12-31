@@ -5,7 +5,12 @@ import { routesOf, type Route } from "../quote/understood";
 import { storyOf } from "../story/resolve";
 import { onDesktop } from "../desktop/scope";
 import { asSentence, capital, distinct } from "../writer/text";
-import { saleExclusions, scopeOf } from "../writer/scope";
+import { doorsLine, saleExclusions, scopeOf } from "../writer/scope";
+import { areasText, doorRound, doorsOf, planOf } from "../engine/labor";
+import { doorNoun } from "../quote/labor";
+import { drawnOf, tally } from "../maps/check";
+import { mapsOf } from "../maps/read";
+import type { MapPin, PlacementMap } from "../maps/types";
 import { scopeState, taskLine, tasksOf, type TaskPlan } from "./tasks";
 
 /**
@@ -14,7 +19,7 @@ import { scopeState, taskLine, tasksOf, type TaskPlan } from "./tasks";
  * open question; a station number, a location, a contact or a date is never filled in by the app.
  */
 export interface KickoffList {
-  key: "sold" | "existing" | "purchase" | "install" | "recurring" | "rotation" | "first" | "start" | "access" | "reporting" | "customer" | "exclusions";
+  key: "sold" | "existing" | "purchase" | "install" | "recurring" | "rotation" | "first" | "start" | "maps" | "access" | "reporting" | "customer" | "exclusions";
   title: string;
   items: string[];
   /** A checklist, in order. */
@@ -78,9 +83,23 @@ function service(p: Proposal, pr: ServiceProgram): KickoffService {
     add("purchase", "New purchases", fresh.length ? fresh.flatMap((r) => [...(r.added ? [`${num(r.added)} ${r.noun}`] : []), ...(r.replaced ? [`${num(r.replaced)} replacement ${r.noun}`] : [])]) : unclear.length ? [`Not settled. The quote doesn’t say whether the ${unclear.map((r) => r.short).join(" and ")} are already on site.`] : ["None."]);
     add("install", "Installation", fresh.length ? fresh.flatMap((r) => [...(r.added ? [`Install ${num(r.added)} ${r.noun} at the ${at(r)}.`] : []), ...(r.replaced ? [`Replace ${num(r.replaced)} ${r.noun} at the ${at(r)}.`] : [])]) : unclear.length ? [] : ["None."]);
   }
-  add("recurring", "Recurring tasks", s.once ? ["None. This is a one-time job with no recurring route."] : [`${s.timing}.`, ...routes.map((r) => (r.coverage.rotates ? `Inspect and service the stations in that visit’s group.`.replace("stations", r.short) : `Inspect and service all ${nameList(r)}.`)), ...(pr.apartmentsPerVisit ? [`Up to ${num(pr.apartmentsPerVisit)} apartments at each visit.`] : [])]);
+  add("recurring", "Recurring tasks", s.once ? ["None. This is a one-time job with no recurring route."] : [`${s.timing}.`, ...routes.map((r) => (r.coverage.rotates ? `Inspect and service the stations in that visit’s group.`.replace("stations", r.short) : `Inspect and service all ${nameList(r)}.`)), ...(planOf(pr) && pr.apartmentsPerVisit ? [doorsLine(p, pr)] : pr.apartmentsPerVisit ? [`Up to ${num(pr.apartmentsPerVisit)} apartments at each visit.`] : []), ...commonAreas(pr)]);
   if (!s.once && routes.length) add("rotation", "Rotation", routes.flatMap((r) => (r.coverage.rotates ? [...groupsText(r), `All ${num(r.total)} ${r.short} are covered ${r.coverage.cycle}.`] : [routes.length > 1 ? `${capital(r.short)} have no groups. All ${num(r.total)} at every visit.` : `No groups. All ${nameList(r)} at every visit.`])));
+  if (!s.once && planOf(pr) && pr.apartmentsPerVisit && !lists.some((l) => l.key === "rotation")) add("rotation", "Rotation", doorTurns(p, pr));
   return { id: pr.id, name: card?.title || pr.name, timing: s.timing, lists };
+}
+
+/** "The lobby, laundry and trash rooms at every visit." */
+const commonAreas = (pr: ServiceProgram) => {
+  const list = planOf(pr)?.areas.list ?? [];
+  return list.length ? [`The ${areasText(list)}${pr.chargeType === "one_time" ? "" : " at every visit"}.`] : [];
+};
+/** The apartments of each visit in turn, and when every one was reached. */
+function doorTurns(p: Proposal, pr: ServiceProgram): string[] {
+  const doors = doorsOf(pr) ?? [];
+  const round = doorRound(pr, p.property.apartmentCount);
+  const each = doors.length > 1 ? doors.map((n, i) => `${i < ORDINAL.length ? `${ORDINAL[i]} visit` : `Visit ${i + 1}`}: ${num(n)} ${doorNoun(p, n)}${i ? ", a different group" : ""}.`) : [`${num(doors[0])} ${doorNoun(p, doors[0])} at each visit${round && round.services > 1 ? ", a different group each time" : ""}.`];
+  return [...each, ...(round && round.services > 1 ? [`All ${num(p.property.apartmentCount!)} are reached ${round.text}.`] : [])];
 }
 
 /** On a computer the sheet says how far the branch may rely on the scope. */
@@ -115,10 +134,22 @@ function firstVisit(p: Proposal, contact: string): KickoffList {
   return { key: "first", title: once ? "Job checklist" : "First visit checklist", items: distinct(items, 0.9), steps: true };
 }
 
-/** What the branch still has to ask, in the order it matters. */
-function questionsFor(p: Proposal): { id: string; text: string }[] {
-  const out: { id: string; text: string }[] = [];
-  const ask = (id: string, text: string) => out.push({ id, text });
+/** "Receiving suite, 6 points. Multi-catch trap: 3 (2 in group A, 1 in group B)." The names are the ones on the technician's map. */
+export function mapLine(m: PlacementMap): string {
+  const split = (pins: MapPin[]) => {
+    const by = [...tally(pins.map((x) => (x.group ? `group ${x.group}` : "no group")))].sort(([a], [b]) => Number(a === "no group") - Number(b === "no group") || a.localeCompare(b));
+    return !m.pins.some((x) => x.group) ? "" : by.length === 1 ? ` (${by[0][0]})` : ` (${by.map(([g, n]) => `${num(n)} in ${g}`).join(", ")})`;
+  };
+  const kinds = [...tally(m.pins.map((x) => x.type))].map(([type, n]) => `${type}: ${num(n)}${split(m.pins.filter((x) => x.type === type))}.`);
+  const head = m.pins.length ? `${m.area}, ${num(m.pins.length)} ${m.pins.length === 1 ? "point" : "points"}.` : `${m.area}, the layout only.`;
+  return [head, ...kinds, m.verified ? "" : "Sizes and positions still have to be checked on site.", m.leftOut ? "Not in the customer’s proposal." : ""].filter(Boolean).join(" ");
+}
+const mapList = (maps: PlacementMap[]): KickoffList[] => (maps.length ? [{ key: "maps", title: "Placement maps", items: [...maps.map(mapLine), "The technician’s map is a separate internal PDF with the position, group and note of every point."] }] : []);
+
+/** What the branch still has to ask, in the order it matters. `drawn`: the rep's map already says it. */
+function questionsFor(p: Proposal, maps: PlacementMap[]): { id: string; text: string; drawn?: boolean }[] {
+  const out: { id: string; text: string; drawn?: boolean }[] = [];
+  const ask = (id: string, text: string, drawn?: boolean) => out.push({ id, text, ...(drawn ? { drawn } : {}) });
   const several = p.programs.length > 1;
   const scopes = p.programs.map((pr) => scopeOf(p, pr));
   const once = scopes.every((s) => s.once);
@@ -133,9 +164,10 @@ function questionsFor(p: Proposal): { id: string; text: string }[] {
     const on = several ? ` for ${pr.name}` : "";
     for (const r of scopes[i].routes) {
       if (!known(r)) ask(`status:${pr.id}:${r.key}`, `Are the ${nameList(r)}${on} already on site, or do we bring them?`);
-      if (r.added || r.replaced) ask(`place:${pr.id}:${r.key}`, `Where do the ${num(r.added + r.replaced)} new ${r.short}${on} go? The quote says agreed ${r.location} locations only.`);
-      if (r.coverage.rotates && !scopes[i].once) ask(`groups:${pr.id}:${r.key}`, `Which ${r.short}${on} are in each group? The quote gives the count only.`);
+      if (r.added || r.replaced) ask(`place:${pr.id}:${r.key}`, `Where do the ${num(r.added + r.replaced)} new ${r.short}${on} go? The quote says agreed ${r.location} locations only.`, drawnOf(maps, r.key).points >= r.added + r.replaced);
+      if (r.coverage.rotates && !scopes[i].once) ask(`groups:${pr.id}:${r.key}`, `Which ${r.short}${on} are in each group? The quote gives the count only.`, drawnOf(maps, r.key).grouped >= r.total);
     }
+    if (planOf(pr) && !scopes[i].once && (doorRound(pr, p.property.apartmentCount)?.services ?? (pr.apartmentsPerVisit ? 2 : 1)) > 1) ask(`doors:${pr.id}`, `Which ${doorNoun(p)}${on} come first in the rotation? The quote gives the count only.`);
     if (uncounted(p, pr)) ask(`count:${pr.id}`, `How many devices are part of ${pr.name}? The quote gives no count.`);
     const billed = termsForProgram(p, pr).some((t) => t.kind === "price" && t.phase === "equipment" && t.state === "confirmed");
     if (billed && !scopes[i].routes.some((r) => r.added || r.replaced)) ask("equipment", "Which equipment did the customer buy? The quote has an equipment charge and no device list.");
@@ -143,7 +175,8 @@ function questionsFor(p: Proposal): { id: string; text: string }[] {
   return out.filter((q, i) => out.findIndex((x) => x.id === q.id) === i);
 }
 
-export function kickoffOf(p: Proposal): Kickoff {
+/** `maps` are the ones of what was sold. Without them, the ones in the proposal now. */
+export function kickoffOf(p: Proposal, maps: PlacementMap[] = mapsOf(p)): Kickoff {
   const answers = p.handoff?.answers ?? {};
   const said = (id: string) => (answers[id] ?? "").trim();
   const c = p.customer;
@@ -163,6 +196,7 @@ export function kickoffOf(p: Proposal): Kickoff {
           { key: "start" as const, title: "Once, before the route starts", items: plan.start.map((t) => t.action), steps: true },
         ]
       : [firstVisit(p, c.contactName)]),
+    ...mapList(maps),
     { key: "access", title: "Access", items: access.length ? access : ["Not in the quote. See the open questions."] },
     { key: "reporting", title: plan ? "Confirmed reports and promises" : "Reporting", items: plan ? (plan.commitments.length ? plan.commitments.map((x) => x.text) : ["Nobody promised a particular report."]) : records.length ? records : ["The quote promises no particular report."] },
     { key: "customer", title: "What the customer takes care of", items: lists?.kind === "twoLists" ? lists.left.items : [] },
@@ -184,7 +218,8 @@ export function kickoffOf(p: Proposal): Kickoff {
       { key: "sold" as const, title: soldTitle(p), items: [asSentence([s.title, frequencyLabel(s.frequency)].filter((x, i, a) => x && !a.slice(0, i).some((y) => y.toLowerCase().includes(x.toLowerCase()))).join(", ")), ...(r.units ? [`${num(r.units)} units.`] : []), ...(r.aptsPerVisit ? [`Up to ${num(r.aptsPerVisit)} apartments at each visit.`] : []), ...(r.notes.trim() ? [asSentence(r.notes)] : [])] },
     ],
   }));
-  const questions = questionsFor(p).map((q) => ({ ...q, answer: said(q.id) }));
+  // What the map shows is no question any more. An answer the rep typed before stays on the sheet.
+  const questions = questionsFor(p, maps).filter((q) => !q.drawn || said(q.id)).map(({ id, text }) => ({ id, text, answer: said(id) }));
   const extra = (p.handoff?.extra ?? []).map((q) => ({ ...q, answer: said(q.id), own: true }));
   const people = [
     ...p.document.preparedBy.filter((x) => x.name).map((x) => ({ role: "Account manager", who: [x.name, x.title, x.phone, x.email].filter(Boolean).join(", ") })),

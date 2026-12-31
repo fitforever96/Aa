@@ -29,7 +29,7 @@ export function AssumptionsTab() {
   const confirmedChanged = a.laborRateCentsPerHour !== active.assumptions.laborRateCentsPerHour || a.tinCatServiceMinutes !== active.assumptions.tinCatServiceMinutes || a.baitStationServiceMinutes !== active.assumptions.baitStationServiceMinutes;
 
   const publish = async () => {
-    if (confirmedChanged && !confirm("You are changing your labor rate or a time per device. New proposals will use it. Proposals you already made keep their numbers. Save it?")) return;
+    if (confirmedChanged && !confirm("You are changing your hourly sell rate or a time per device. New proposals will use it. Proposals you already made keep their numbers. Save it?")) return;
     await publishAssumptions(a, note || "Updated assumptions", effective);
     setNote("");
     toast("Saved. New proposals use these numbers.");
@@ -41,9 +41,9 @@ export function AssumptionsTab() {
     <div className="space-y-4">
       <p className="text-[13.5px] leading-snug text-ink2">New proposals are calculated with these. Proposals you already made keep the numbers they were made with.</p>
       <SectionTitle>Your numbers</SectionTitle>
-      {a.sampleRate && <Callout tone="warn">This device is using a sample hourly rate. Enter your own and save it before you rely on a calculated price.</Callout>}
+      {a.sampleRate && <Callout tone="warn">This is the starting rate. Enter your own hourly sell rate and save it, and every new proposal uses it.</Callout>}
       <Card className="grid gap-3 sm:grid-cols-3">
-        <MoneyField label={<span className="flex items-center gap-1.5">Labor rate per hour {a.sampleRate ? <Badge tone="warn">Sample</Badge> : <ProvenanceBadge p="confirmed" />}</span>} cents={a.laborRateCentsPerHour} onChange={(c) => set((x) => ownRate(x, c ?? 0))} hint={`${formatMoney(Math.round(a.laborRateCentsPerHour / 60))} per technician-minute · estimating rate, not wage`} />
+        <MoneyField label={<span className="flex items-center gap-1.5">Hourly sell rate {a.sampleRate ? <Badge tone="warn">Starting rate</Badge> : <ProvenanceBadge p="confirmed" />}</span>} cents={a.laborRateCentsPerHour} onChange={(c) => set((x) => ownRate(x, c ?? 0))} hint="What you sell an hour for. It isn’t what an hour costs you." />
         <NumberField label={<span className="flex items-center gap-1.5">Minutes per Tin Cat <ProvenanceBadge p="confirmed" /></span>} value={a.tinCatServiceMinutes} decimal onChange={(v) => set((x) => void (x.tinCatServiceMinutes = v ?? 0))} />
         <NumberField label={<span className="flex items-center gap-1.5">Minutes per exterior station <ProvenanceBadge p="confirmed" /></span>} value={a.baitStationServiceMinutes} decimal onChange={(v) => set((x) => void (x.baitStationServiceMinutes = v ?? 0))} />
       </Card>

@@ -6,6 +6,8 @@ import { db, saveProposal, snapshotVersion } from "../db";
 import { nowISO } from "../ids";
 import { commercialKey } from "../quote/key";
 import { refuseConflicts } from "../qc";
+import { mapsOf } from "../maps/read";
+import type { PlacementMap } from "../maps/types";
 import type { HandoffRecord, ID, Proposal } from "../types";
 
 /**
@@ -28,6 +30,12 @@ export async function baseOf(p: Proposal): Promise<{ version: number; released: 
   const at = p.handoff?.released ?? p.sold;
   const v = at && (await db().versions.get(at.versionId));
   return v ? { version: at.version, released: !!p.handoff?.released, proposal: v.snapshot } : null;
+}
+
+/** The maps for the branch: the ones of what was sold, whatever happened to the proposal afterwards. Before a sale, the ones it has now. */
+export async function mapsForBranch(p: Proposal): Promise<PlacementMap[]> {
+  const sold = p.sold && (await db().versions.get(p.sold.versionId));
+  return mapsOf(sold ? sold.snapshot : p);
 }
 
 /** What changed for the branch: the work, never the money. */

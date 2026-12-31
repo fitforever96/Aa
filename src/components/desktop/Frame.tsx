@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Building2, ChevronRight, Factory, Hospital, PanelLeft, Warehouse, type LucideIcon } from "lucide-react";
 import { toggleFolded, useFolded } from "@/lib/desktop/view";
 import { usd } from "@/lib/profit/format";
-import { chargesOf, UNIT_LABEL } from "@/lib/quote/charges";
+import { chargesOf, openOf, UNIT_LABEL } from "@/lib/quote/charges";
 import type { Proposal, PropertyModel } from "@/lib/types";
 import warehouse from "./assets/warehouse.webp";
 import healthcare from "./assets/healthcare.webp";
@@ -25,9 +25,12 @@ export const siteOf = (p: Proposal) => (p.property.name && p.property.name !== n
 export const workOf = (p: Proposal) => (p.programs.length > 1 ? `${p.programs[0].name} and ${p.programs.length - 1} more` : p.programs[0]?.name);
 /** The price that leads the quote: "$600 per service". */
 export const mainPrice = (p: Proposal) => {
+  if (openOf(p).length === p.programs.length && p.programs.length) return "No price yet";
   const all = chargesOf(p).filter((c) => c.cents > 0),
     c = all.find((x) => x.phase === "recurring") ?? all[0];
-  return c && `${usd(c.cents)} ${UNIT_LABEL[c.unit]}`;
+  // The services of an unequal rotation have different prices.
+  const turns = c?.step ? all.filter((x) => x.step && x.programId === c.programId).map((x) => x.cents) : [];
+  return c && `${turns.length ? `${usd(Math.min(...turns))} to ${usd(Math.max(...turns))}` : usd(c.cents)} ${UNIT_LABEL[c.unit]}`;
 };
 
 export function TopBar({ from, at, children }: { from: ReactNode; at: string; children?: ReactNode }) {

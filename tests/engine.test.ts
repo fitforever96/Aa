@@ -8,11 +8,14 @@ import { DEFAULT_ASSUMPTIONS } from "@/lib/engine/assumptions";
 import { deviceProgram, proposalWith, version } from "./helpers";
 
 const A = DEFAULT_ASSUMPTIONS;
-const RATE = A.laborRateCentsPerHour;
+/** The rate these examples were worked out with, and the one an older proposal in these tests has. */
+const RATE = 18_000;
 
 describe("Confirmed equipment labor (equipment only)", () => {
-  it("starts new installs with a labeled sample rate", () => {
+  it("starts new installs at $210 an hour, marked until the rep saves a rate", () => {
     expect(A.sampleRate).toBe(true);
+    expect(A.laborRateCentsPerHour).toBe(21_000);
+    expect(laborCents(60, A.laborRateCentsPerHour)).toBe(21_000);
     expect(laborCents(1, RATE)).toBe(300);
   });
   it("Test A: 10 Tin Cats = 10 min = $30", () => {
@@ -134,7 +137,7 @@ describe("Pricing engine", () => {
     const r2 = priceProgram(p, p.programs[0]);
     expect(r2.recurring!.finalCents).toBe(50000);
   });
-  it("override persists and calculation keeps running; yield + advisory shown", () => {
+  it("a price the rep set stays, and the older estimate next to it never argues with it", () => {
     const p = proposalWith(deviceProgram(104, 72));
     p.property.squareFeet = 400000;
     p.property.model = "large_industrial";
@@ -142,14 +145,14 @@ describe("Pricing engine", () => {
     const r = priceProgram(p, p.programs[0]);
     expect(r.recurring!.finalCents).toBe(75000);
     expect(r.recurring!.calculatedCents).toBeGreaterThan(0);
-    expect(r.recurring!.differenceCents).toBe(75000 - r.recurring!.calculatedCents);
+    expect(r.recurring!.differenceCents).toBe(75000 - r.recurring!.calculatedCents!);
     expect(r.recurring!.effectiveHourlyYieldCents).toBe(Math.round((75000 * 60) / r.recurring!.technicianMinutes));
     // change scope: calculated changes, locked final does not
     p.programs[0].equipment[0].quantity = 200;
     const r2 = priceProgram(p, p.programs[0]);
     expect(r2.recurring!.finalCents).toBe(75000);
-    expect(r2.recurring!.calculatedCents).toBeGreaterThan(r.recurring!.calculatedCents);
-    expect(r2.advisories.some((a) => /an hour\. Your rate is \$180/.test(a))).toBe(true);
+    expect(r2.recurring!.calculatedCents).toBeGreaterThan(r.recurring!.calculatedCents!);
+    expect(r2.advisories.filter((a) => /hr|hour/.test(a))).toEqual([]);
   });
   it("rate snapshot: changing defaults does not reprice an existing proposal", () => {
     const p = proposalWith(deviceProgram(40, 30));

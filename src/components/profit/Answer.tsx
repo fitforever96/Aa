@@ -3,8 +3,9 @@
 import { useState, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Field, MoneyField, NumberField, Segmented, TextField, Toggle } from "@/components/ui";
+import { DurationField } from "@/components/DurationField";
 import { visitHours, type Commission, type CostLine, type Costs, type Job, type Missing, type OtherCost, type Per, type Profit } from "@/lib/engine/profit";
-import { fmtNum } from "@/lib/engine/money";
+import { fmtNum, formatMinutes } from "@/lib/engine/money";
 import { uid } from "@/lib/ids";
 import { deviceNoun } from "@/lib/quote/ledger";
 
@@ -21,6 +22,8 @@ export function askOf(m: Missing): Ask | null {
     case "equipment":
     case "work":
       return { field: m.field, jobId: m.jobId!, refId: m.refId! };
+    case "first":
+      return { field: "once", jobId: m.jobId! };
     case "supplies":
     case "visits":
     case "months":
@@ -85,6 +88,7 @@ export function Answer({ ask, costs, profit, onSave, onCancel }: Props) {
   if (ask.field === "supplies") return <Supplies {...{ job, costs, profit, onSave, onCancel }} />;
   if (ask.field === "equipment") return <Equipment refId={ask.refId} {...{ job, costs, onSave, onCancel }} />;
   if (ask.field === "work") return <WorkForm refId={ask.refId} {...{ job, costs, onSave, onCancel }} />;
+  if (job.planned && (ask.field === "time" ? job.time.minutes == null : ask.field === "once" && !job.once)) return <TotalTimeForm first={ask.field === "once"} {...{ job, onSave, onCancel }} />;
   if (ask.field === "time") return <VisitTimeForm {...{ job, costs, onSave, onCancel }} />;
   if (ask.field === "once") return <CrewForm {...{ job, costs, onSave, onCancel }} />;
   return <CountForm field={ask.field as "visits" | "months"} {...{ job, costs, onSave, onCancel }} />;
@@ -216,6 +220,39 @@ function Others({ costs, profit, onSave, onCancel }: Form & { profit: Profit }) 
   );
 }
 
+/** One time for everyone together. The planning estimate is offered, and never filled in. */
+function TotalTimeForm({ job, first, onSave, onCancel }: Pick<Form, "onSave" | "onCancel"> & { job: Job; first: boolean }) {
+  const [minutes, setMinutes] = useState<number | null>(null);
+  const regular = first && job.recurring ? job.time.minutes : null;
+  const guess = first && job.recurring ? 0 : (job.planned?.estimate ?? 0);
+  const save = (value: number) =>
+    onSave((c) => {
+      if (first) c.once = { ...c.once, [job.id]: { people: 1, hours: value / 60, days: 1 } };
+      else c.visit = { ...c.visit, [job.id]: visitHours(job, value / 60) };
+    });
+  return (
+    <>
+      <DurationField label={first ? (job.recurring ? "Time for the first service" : "Time for the job") : "Time for one service"} name={first ? "Time for the first service" : "Time for one service"} minutes={minutes} onChange={setMinutes} className="max-w-[260px]" />
+      <Buttons
+        ready={minutes != null}
+        onSave={() => save(minutes!)}
+        onCancel={onCancel}
+        extra={
+          regular != null ? (
+            <button className="btn-secondary" onClick={() => save(regular)}>
+              Same as a regular service, {formatMinutes(regular)}
+            </button>
+          ) : guess > 0 ? (
+            <button className="btn-secondary" onClick={() => save(guess)}>
+              Use the planning estimate, {formatMinutes(guess)}
+            </button>
+          ) : undefined
+        }
+      />
+    </>
+  );
+}
+
 function VisitTimeForm({ job, costs, onSave, onCancel }: Form & { job: Job }) {
   const own = costs.visit?.[job.id];
   const devices = job.devices.filter((d) => d.total > 0);
@@ -258,7 +295,7 @@ function VisitTimeForm({ job, costs, onSave, onCancel }: Form & { job: Job }) {
                 })
               }
             >
-              Use the app’s estimate
+              {job.planned ? "Use the time from the Labor step" : "Use the app’s estimate"}
             </button>
           )
         }
@@ -299,7 +336,7 @@ function CrewForm({ job, costs, onSave, onCancel }: Form & { job: Job }) {
                 })
               }
             >
-              Use the app’s estimate
+              {job.planned ? "Use the time from the Labor step" : "Use the app’s estimate"}
             </button>
           )
         }

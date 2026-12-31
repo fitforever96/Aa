@@ -20,6 +20,7 @@ import { ACCOUNTS } from "./accounts.mjs";
 import { DESK } from "./desk.mjs";
 import { DEAL } from "./deal.mjs";
 import { INTEL } from "./intel.mjs";
+import { MAPS } from "./maps.mjs";
 import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
 import { testKey } from "./key.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -156,7 +157,7 @@ async function recordCall(s, r) {
     // All of it, rules and settings included, to prove what is not in it.
     Object.defineProperty(call, "raw", { value: r.request().postData() ?? "", enumerable: false });
     const has = Object.keys((sent.output_config ?? sent.text)?.format?.schema?.properties ?? {});
-    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document" }).find(([k]) => has.includes(k))?.[1] ?? "other";
+    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document", map: "draws a map", pins: "adds devices to a map" }).find(([k]) => has.includes(k))?.[1] ?? "other";
     call.memory = JSON.stringify(sent.system ?? [sent.instructions, (sent.input ?? []).filter?.((m) => m.role === "developer")]).includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
   } catch { /* not JSON */ }
   try {
@@ -405,6 +406,29 @@ async function reply(page, before) {
   return { fault: `No answer after ${Math.round(WAIT / 1000)} seconds.` };
 }
 
+/**
+ * Nobody said what the first service costs, so the app asks, with the amounts on the buttons. The amounts are
+ * checked against the regular price before the rep taps one. Without a wish of its own a conversation has none.
+ */
+async function answerFirst(s, turn) {
+  const { page } = s, out = [], q = page.getByRole("region", { name: "What I understood" }).getByRole("group", { name: "Question" });
+  const read = async () => ((await q.isVisible().catch(() => false)) ? (await q.innerText()).replace(/\s+/g, " ").trim() : "");
+  const asks = /^(?:Initial service|Is there an initial charge)/;
+  const shown = (n) => `$${(n / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+  await sleep(600);
+  for (let i = 0; i < 5; i++) {
+    const text = await read();
+    if (!asks.test(text)) break;
+    const per = factsOf(await jobOf(page)).programs.map((x) => x.price).filter(Boolean);
+    if (/^Initial service/.test(text)) out.push(pass(`first_asked${i || ""}`, "The app asks about the initial service, with the right amounts", per.some((c) => [2, 3, 4].every((n) => text.includes(shown(n * c)))), text));
+    await q.getByRole("button", { name: turn.first ?? /^No initial charge/ }).first().click();
+    for (const end = Date.now() + 20_000; Date.now() < end; await sleep(300)) if ((await read()) !== text) break;
+    await sleep(700);
+  }
+  if (turn.first) out.push(pass("first_tapped", "One tap decides it", out.length > 0 && !asks.test(await read()), await read()));
+  return out;
+}
+
 /** Turns the pages of a downloaded PDF into pictures, so a person can look at them. */
 function picture(file, name) {
   try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
@@ -460,7 +484,7 @@ async function getPdf(s, name) {
 }
 
 const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
-/** What the steps in deal.mjs need from here. */
+/** What the steps in the other files need from here. */
 const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude, ai: AI.name, model: AI.model };
 
 async function doTurn(s, sc, turn, memo) {
@@ -501,6 +525,10 @@ async function doTurn(s, sc, turn, memo) {
         // The reply, its questions and the card with what was understood: wherever the rep would see it.
         const seen = [last.text, ...(last.questions ?? []), ...(last.assumptions ?? []), await page.getByRole("region", { name: "What I understood" }).innerText().catch(() => "")].join(" ").replace(/\s+/g, " ");
         r.checks.push(pass("asks", `The rep is told about it: ${turn.asks.source}`, turn.asks.test(seen), seen));
+      }
+      if (!turn.held && usesClaude) {
+        r.checks.push(...(await answerFirst(s, turn)));
+        memo.job = await jobOf(page);
       }
       if (turn.customerAsk) {
         const offered = await page.getByRole("button", { name: "Compare the options" }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -559,6 +587,10 @@ async function doTurn(s, sc, turn, memo) {
       if (!memo.job) return r;
       // Not every one of these screens has the proposal in its address.
       memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
+    } else if (turn.map) {
+      r.checks.push(...(await MAPS[turn.map](s, name, memo, turn, kit)));
+      if (!memo.job) return r;
+      memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
     } else if (turn.deal) {
       r.checks.push(...(await DEAL[turn.deal](s, name, memo, turn, kit)));
       memo.job = await jobOf(page);
@@ -583,7 +615,7 @@ async function doTurn(s, sc, turn, memo) {
     }
     if (expect.strip) {
       const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
-      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(inUnits(expect.strip, s.desk)), strip));
+      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(inUnits(expect.strip)), strip));
     }
     r.checks.push(...(await settleLocked(s)));
     memo.job = await jobOf(page);
@@ -635,7 +667,7 @@ async function doTurn(s, sc, turn, memo) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : `${AI.name} answered: HTTP 200 with a request ID`, good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
-    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message|learns a style|reads a document/.test(c.task ?? "") && c.task !== "other");
+    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message|learns a style|reads a document|a map/.test(c.task ?? "") && c.task !== "other");
     if (wrote.length) r.checks.push(pass("memory_sent", sc.memory ? "Every request that reads notes, designs or writes carried the master memory" : "Without a master memory the general writing rules were used", wrote.every((c) => c.memory === !!sc.memory), wrote.map((c) => `${c.task}: ${c.memory ? "with" : "without"}`).join(", ")));
     if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0 && !s.pings.length, `${r.calls.length} calls`));
   }

@@ -14,7 +14,7 @@ import { fault, type Fault } from "@/lib/ai/meta";
 import { parseCommand } from "@/lib/commands/parse";
 import { suggestions } from "@/lib/composer/suggest";
 import { composeTurn, TurnError, type ComposeStep, type Resume } from "@/lib/composer/run";
-import { restoreVersion } from "@/lib/db";
+import { db, restoreVersion } from "@/lib/db";
 import { formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
 import type { ProgramPricingResult } from "@/lib/engine/pricing";
 import { uid } from "@/lib/ids";
@@ -28,8 +28,29 @@ export function ownFigures(text: string, p: Proposal, pricing: ProgramPricingRes
   const out: string[] = [];
   for (const op of ops) {
     if (op.op !== "show_price_at_rate" && op.op !== "explain_estimate") return [];
+    out.push(...figuresFor(op, p, pricing));
+  }
+  return out;
+}
+export function figuresFor(op: { op: "show_price_at_rate"; cents: number } | { op: "explain_estimate" }, p: Proposal, pricing: ProgramPricingResult[]): string[] {
+  const out: string[] = [];
+  {
     for (const r of pricing) {
       const name = p.programs.find((x) => x.id === r.programId)!.name;
+      if (r.plan) {
+        const minutes = r.plan.minutes;
+        const once = !r.recurring;
+        out.push(
+          op.op === "show_price_at_rate"
+            ? minutes == null
+              ? `${name}: there is no time per service yet. Enter it in the Labor step to compare rates.`
+              : `${name}: ${formatMinutes(minutes)} at ${formatMoney(op.cents)} an hour is ${formatMoney(laborCents(minutes, op.cents))}${once ? "" : " for one service"}. Your prices are unchanged.`
+            : minutes == null
+              ? `${name}: the time isn’t entered. You decide how long it takes in the Labor step.`
+              : `${name}: ${formatMinutes(minutes)} ${once ? "for the job" : r.plan.mode === "doors" ? "in the common areas at each service" : "for one service"}, as you entered it.`,
+        );
+        continue;
+      }
       const { recurring, initial, deviceServicing, technicians, confidence } = r.estimate;
       if (op.op === "show_price_at_rate")
         out.push(`${name}: at ${formatMoney(op.cents)} an hour, the work is worth ${r.recurring ? `${formatMoney(laborCents(recurring.technicianMinutes, op.cents))} for each visit and ` : ""}${formatMoney(laborCents(initial.technicianMinutes, op.cents))} for the first visit. Your prices are unchanged.`);
@@ -111,7 +132,7 @@ export function AskClaude({ proposal: p, pricing, commit, negotiate, chips = tru
 
   const undo = async (turn: ChatTurn) => {
     try {
-      await commit(() => restoreVersion(turn.beforeVersionId!));
+      await commit(() => restoreVersion(turn.beforeVersionId!, db(), { keepMaps: true }));
       setAnswer((a) => (a ? { ...a, undone: true } : a));
       toast("Undone. The proposal is back to how it was before.", "ok");
     } catch (e) {

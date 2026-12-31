@@ -6,9 +6,12 @@ import { ChevronDown, PencilLine, X } from "lucide-react";
 import { Badge, Card, MoneyField, NumberField, Segmented, Spinner, TextField } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
+import { DurationField } from "@/components/DurationField";
 import { FrequencyEditor } from "@/components/proposal/FrequencyEditor";
 import { editQuote } from "@/lib/composer/edit";
+import { TIMES } from "@/lib/engine/labor";
 import { formatMoney } from "@/lib/engine/money";
+import { timesOption } from "@/lib/quote/labor";
 import { correct, DEVICE_STATUS, openQuestion, STATE_LABEL, stripFrame, understood, understoodStrip, type Correction, type Understood } from "@/lib/quote/understood";
 import type { DeviceStatus, Proposal, TermOrigin } from "@/lib/types";
 
@@ -77,7 +80,8 @@ export function UnderstoodCard({ proposal, busy, onAnswer, onSay }: { proposal: 
                 {question.options.length ? "Something else" : "Answer in chat"}
               </button>
             </div>
-            {!question.blocking && <p className="mt-1.5 text-[12px] text-ink3">The proposal is fine either way. This is for your worksheet and the branch.</p>}
+            {!question.blocking && question.id.startsWith("compare:") && <p className="mt-1.5 text-[12px] text-ink3">Your price stays until you choose another one.</p>}
+            {!question.blocking && !question.id.startsWith("compare:") && <p className="mt-1.5 text-[12px] text-ink3">The proposal is fine either way. This is for your worksheet and the branch.</p>}
           </div>
         )}
 
@@ -179,6 +183,8 @@ function Corrector({ item, saving, onSave, onCancel }: { item: Understood; savin
   else if (item.edit === "money" && n != null) changes.push({ edit: "money", cents: n, ...(item.unit ? { unit } : {}) });
   else if ((item.edit === "site" || item.edit === "audience") && text.trim() && text.trim() !== item.text) changes.push({ edit: item.edit, text });
   else if (item.edit === "setup" && n != null) changes.push({ edit: "setup", cents: n, ...(n === 0 ? { state: zero } : {}) });
+  else if (item.edit === "time" && n != null && n !== item.value) changes.push({ edit: "time", minutes: n });
+  else if (item.edit === "doors" && n != null && n !== item.value) changes.push({ edit: "doors", value: n });
   return (
     <div className="mt-2.5 space-y-3 rounded-xl border hairline bg-surface2/60 p-3">
       {item.edit === "count" && (
@@ -190,18 +196,32 @@ function Corrector({ item, saving, onSave, onCancel }: { item: Understood; savin
           </div>
         </>
       )}
-      {item.edit === "perVisit" && <NumberField label="How many at each visit" value={n} allowNull onChange={setN} hint="Enter the full count when every device is inspected each time." />}
+      {item.edit === "perVisit" && <NumberField label="How many at each service" value={n} allowNull onChange={setN} hint="Enter the full count when every device is inspected each time." />}
       {item.edit === "months" && <NumberField label="Length of the agreement" value={n} allowNull suffix="months" onChange={setN} />}
       {item.edit === "site" && <TextField label="What kind of site is it?" value={text} onChange={setText} placeholder="Distribution warehouse" hint="Decides what the text puts first. Services and prices stay." />}
       {item.edit === "audience" && <TextField label="Who reads it and decides?" value={text} onChange={setText} placeholder="ownership, the plant manager" hint="Guides the wording and isn’t printed." />}
       {item.edit === "cadence" && <FrequencyEditor value={frequency} onChange={setFrequency} />}
+      {item.edit === "time" && <DurationField label="Billable time, everyone together" minutes={n} onChange={setN} />}
+      {item.edit === "doors" && <NumberField label="Doors serviced at each service" value={n} allowNull onChange={setN} />}
+      {item.edit === "setup" && item.base != null && (
+        <div>
+          <span className="field-label">Times the regular price</span>
+          <div className="flex flex-wrap gap-2">
+            {TIMES.quick.map((x) => (
+              <button key={x} type="button" className="chip" disabled={saving} onClick={() => onSave([{ edit: "times", times: x }])}>
+                {timesOption(x, item.base!)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {(item.edit === "money" || item.edit === "setup") && <MoneyField label={item.edit === "setup" ? "Initial charge" : "Price"} cents={n} onChange={setN} hint={item.edit === "setup" ? "0 means there is none." : undefined} />}
       {item.edit === "money" && item.unit && (
         <Segmented
           value={unit}
           onChange={setUnit}
           options={[
-            { value: "visit", label: "Per visit" },
+            { value: "visit", label: "Per service" },
             { value: "month", label: "Per month" },
           ]}
         />

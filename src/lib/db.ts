@@ -1,3 +1,4 @@
+import { STORE } from "./preview";
 import Dexie, { type Table } from "dexie";
 import { commercialKey } from "./quote/key";
 import type {
@@ -16,6 +17,7 @@ import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
 import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
 import { PRIVATE_PREFIXES, RESEARCH_PREFIXES } from "./private";
+import { STARTING_RATE } from "./engine/labor";
 
 /**
  * Local persistence (IndexedDB via Dexie). Data stays on this device. It is not
@@ -34,7 +36,7 @@ export class StudioDB extends Dexie {
   settings!: Table<Settings, string>;
   meta!: Table<{ key: string; value: unknown }, string>;
 
-  constructor(name = "orkin-proposal-studio") {
+  constructor(name = STORE) {
     super(name);
     this.version(1).stores({
       proposals: "id, status, updatedAt, customerId, kind",
@@ -66,7 +68,7 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
   const seeded = await d.meta.get("seeded_v1");
   if (seeded) return migrate(d);
   await d.transaction("rw", [d.equipment, d.historical, d.capabilities, d.assumptionVersions, d.settings, d.meta], async () => {
-    const version: AssumptionVersion = { id: uid("asv"), effectiveDate: nowISO().slice(0, 10), createdAt: nowISO(), note: "Starting values. The hourly rate is a sample: set your own before you rely on a calculated price.", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
+    const version: AssumptionVersion = { id: uid("asv"), effectiveDate: nowISO().slice(0, 10), createdAt: nowISO(), note: "Starting values. Save your own hourly sell rate in Settings.", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
     await d.assumptionVersions.add(version);
     if (!(await d.settings.get("settings"))) await d.settings.put(defaultSettings(version.id));
     await d.equipment.bulkPut(SEED_EQUIPMENT);
@@ -75,6 +77,7 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
     await d.meta.put({ key: "seeded_v1", value: nowISO() });
     await d.meta.put({ key: "seeded_v2", value: nowISO() });
     await d.meta.put({ key: "seeded_v3", value: nowISO() });
+    await d.meta.put({ key: "seeded_v4", value: nowISO() });
   });
 }
 
@@ -96,6 +99,19 @@ async function migrate(d: StudioDB) {
       }
       await d.meta.put({ key: "seeded_v3", value: nowISO() });
     });
+  if (!(await d.meta.get("seeded_v4"))) await startingRate(d);
+}
+/**
+ * v4: the hourly sell rate starts at another amount. Only a device whose rep never saved one gets it, and only
+ * for new proposals: each proposal keeps the rate it was made with.
+ */
+async function startingRate(d: StudioDB) {
+  await d.transaction("rw", [d.settings, d.assumptionVersions, d.meta], async () => {
+    const s = await d.settings.get("settings");
+    const v = s && (await d.assumptionVersions.get(s.activeAssumptionsVersionId));
+    if (v?.assumptions.sampleRate) await d.assumptionVersions.put({ ...v, assumptions: { ...v.assumptions, laborRateCentsPerHour: STARTING_RATE } });
+    await d.meta.put({ key: "seeded_v4", value: nowISO() });
+  });
 }
 async function alignSeeds(d: StudioDB) {
   await d.transaction("rw", [d.historical, d.capabilities, d.meta], async () => {
@@ -158,13 +174,13 @@ export async function snapshotVersion(p: Proposal, reason: string, label = "", d
   return v;
 }
 
-export async function restoreVersion(versionId: string, d: StudioDB = db()) {
+export async function restoreVersion(versionId: string, d: StudioDB = db(), opts: { /** Undo of a change to the quote or the wording. A map drawn since then has nothing to do with it and stays. */ keepMaps?: boolean } = {}) {
   const v = await d.versions.get(versionId);
   if (!v) throw new Error("Version not found");
   const current = await d.proposals.get(v.proposalId);
   if (current) await snapshotVersion(current, `Auto-saved before restoring ${v.label}`, "", d);
   const restored = stampQuote({
-    ...structuredClone(v.snapshot),
+    ...withMapsOf(structuredClone(v.snapshot), opts.keepMaps ? current : undefined),
     // Going back is a new version of the deal, so one number never means two different quotes.
     ...(current ? { quote: current.quote, handoff: current.handoff } : {}),
     // A sale stays on record whatever happens to the draft afterwards.
@@ -173,6 +189,13 @@ export async function restoreVersion(versionId: string, d: StudioDB = db()) {
   });
   await d.proposals.put(restored);
   return restored;
+}
+
+/** The proposal with the maps another copy of it has. The same object when they are the same, or when there is no other copy. */
+export function withMapsOf(p: Proposal, other: Proposal | undefined): Proposal {
+  if (!other || JSON.stringify(p.placementMaps) === JSON.stringify(other.placementMaps)) return p;
+  const { placementMaps: _, ...rest } = p;
+  return other.placementMaps ? { ...rest, placementMaps: other.placementMaps } : rest;
 }
 
 // ───── Backup & restore ─────
@@ -218,6 +241,9 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
   }
   const research = (Array.isArray(data.research) ? (data.research as { id?: unknown; value?: unknown }[]) : null)?.flatMap((r) => (typeof r?.id === "string" && RESEARCH_PREFIXES.some((p) => (r.id as string).startsWith(p)) ? [{ key: r.id, value: r.value }] : []));
   const currentSettings = await d.settings.get("settings");
+  // "Everything on this device stays" also means the hourly rate and the other numbers the rep saved here.
+  const mine = mode === "merge" && currentSettings ? await d.assumptionVersions.get(currentSettings.activeAssumptionsVersionId) : undefined;
+  const keepNumbers = !!mine && !mine.assumptions.sampleRate;
   await d.transaction("rw", [...tables.map((t) => d[t]), d.meta], async () => {
     if (research) {
       // A backup from before there was research leaves what is here.
@@ -232,6 +258,7 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
       if (t === "settings" && currentSettings) {
         // Keep this device's passcode, keys and choice of AI.
         for (const r of rows as unknown as Settings[]) r.ai = { ...r.ai, accessToken: currentSettings.ai.accessToken, apiKey: currentSettings.ai.apiKey ?? "", use: currentSettings.ai.use, openai: currentSettings.ai.openai };
+        if (keepNumbers) for (const r of rows as unknown as Settings[]) r.activeAssumptionsVersionId = mine.id;
       }
       await (d[t] as Table<unknown, string>).bulkPut(rows);
       counts[t] = rows.length;
@@ -240,5 +267,6 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
   await d.meta.put({ key: "seeded_v1", value: nowISO() });
   // A backup from an earlier version brings its earlier standard wording along.
   await d.meta.delete("seeded_v3");
+  await d.meta.delete("seeded_v4");
   return { counts };
 }

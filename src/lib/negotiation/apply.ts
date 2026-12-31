@@ -13,7 +13,7 @@ import { applyMoves, costsWith, describe, type Move } from "./moves";
 export function sayApplied(p: Proposal, moves: Move[]): string {
   const parts = moves.map((m) => {
     const t = describe(p, m);
-    return `${t.label}: ${t.from ? `${t.from} to ` : ""}${t.to.replace(/\.$/, "")}`;
+    return `${t.label}: ${t.from === t.to ? "stays " : t.from ? `${t.from} to ` : ""}${t.to.replace(/\.$/, "")}`;
   });
   return `${p.sold ? "Applied the amendment" : "Applied the agreed change"}. ${parts.join(". ")}.`;
 }

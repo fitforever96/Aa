@@ -3,9 +3,12 @@ import type { ProgramPricingResult } from "./pricing";
 import { COMPONENT_LABELS, type Component } from "./estimator";
 import { formatMinutes, formatMoney } from "./money";
 import { frequencyLabel } from "./frequency";
+import { timesText } from "./labor";
+import { workedOut } from "../quote/labor";
 
 /** Plain-English internal explanation of a pricing recommendation. Deterministic. */
 export function explainPricing(p: Proposal, pr: ServiceProgram, r: ProgramPricingResult): string[] {
+  if (r.plan) return explainPlan(p, pr, r);
   const out: string[] = [];
   const e = r.estimate;
   const rec = e.recurring;
@@ -19,9 +22,25 @@ export function explainPricing(p: Proposal, pr: ServiceProgram, r: ProgramPricin
     out.push(`Total recurring technician time is ${formatMinutes(rec.technicianMinutes)} (${(rec.technicianMinutes / 60).toFixed(2)} technician-hours). At ${formatMoney(r.rateCentsPerHour)}/hr this supports a suggested ${frequencyLabel(pr.frequency).toLowerCase()} charge of ${formatMoney(r.recurring!.calculatedCents)} per visit.`);
     if (r.recurring!.overrideCents != null) out.push(`Your manual price of ${formatMoney(r.recurring!.overrideCents)} is ${r.recurring!.differenceCents! >= 0 ? "above" : "below"} the calculation by ${formatMoney(Math.abs(r.recurring!.differenceCents!))}, an effective ${formatMoney(r.recurring!.effectiveHourlyYieldCents)}/hr on modeled time.`);
   }
-  out.push(`Initial service models ${formatMinutes(e.initial.technicianMinutes)} of technician time (installation, a deeper initial assessment and setup documentation), suggesting ${formatMoney(r.initial.calculatedCents)}.`);
+  out.push(`Initial service models ${formatMinutes(e.initial.technicianMinutes)} of technician time (installation, a deeper initial assessment and setup documentation), suggesting ${formatMoney(r.initial.calculatedCents ?? r.initial.finalCents)}.`);
   if (r.equipment.lines.length) out.push(r.equipment.unpriced.length ? `Equipment is billed separately; ${r.equipment.unpriced.join(", ")} still need an approved price.` : `Equipment is billed separately at ${formatMoney(r.equipment.totalCents)}.`);
   out.push(`Confidence is ${e.confidence.level}: ${Math.round(e.confidence.confirmedShare * 100)}% of modeled time comes from confirmed or measured values.`);
+  return out;
+}
+
+/** A price from the rep's own entries needs no estimate to explain it. */
+function explainPlan(p: Proposal, pr: ServiceProgram, r: ProgramPricingResult): string[] {
+  const out: string[] = [];
+  const point = r.recurring ?? r.initial;
+  const what = r.recurring ? "One service" : "The job";
+  const from = workedOut(p, pr);
+  if (point.overrideCents != null) out.push(`${what} costs ${formatMoney(point.finalCents)} because you set it.${from && point.calculatedCents != null && point.differenceCents ? ` ${from.replace(/^./, (c) => c.toUpperCase())} would come to ${formatMoney(point.calculatedCents)}.` : ""}`);
+  else if (point.steps) out.push(`Each service costs what its doors come to: ${point.steps.map((x) => `${x.doors} doors, ${formatMoney(x.cents)}`).join("; ")}.`);
+  else if (point.finalCents != null) out.push(`${what} costs ${formatMoney(point.finalCents)}: ${from}.`);
+  else out.push("There is no price yet. Enter the time or the doors in the Labor step, or type your own price.");
+  if (r.recurring && r.initial.basis === "times") out.push(`The initial service is ${timesText(pr.pricing.initialTimes!.times)} the regular price, ${formatMoney(r.initial.finalCents)}. That is its whole price.`);
+  if (r.equipment.lines.length) out.push(r.equipment.unpriced.length ? `Equipment is billed separately; ${r.equipment.unpriced.join(", ")} still need a price.` : `Equipment is billed once, ${formatMoney(r.equipment.totalCents)}. It is never part of a multiple.`);
+  out.push("Devices, square footage, walking and travel are not in the price.");
   return out;
 }
 

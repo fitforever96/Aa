@@ -11,6 +11,10 @@ import { blockTexts, matchReport, mentionedAmounts, type Finding } from "./quote
 import { storyOf } from "./story/resolve";
 import { onDesktop } from "./desktop/scope";
 import { frequencyLabel } from "./engine/frequency";
+import { doorsOf } from "./engine/labor";
+import { compared, workedOut } from "./quote/labor";
+import { mapChecks, OWN_COSTS } from "./maps/check";
+import { printedMaps } from "./maps/read";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
 export type QCGroup = "financial" | "operational" | "legal" | "document" | "visual";
@@ -33,6 +37,8 @@ export interface PdfQAResult {
   pages: { index: number; chars: number; images: number; minX: number; maxX: number; minY: number; maxY: number; issues: string[]; text?: string; wide?: boolean }[];
   /** Photos in the file. Floor plans and drawings are not counted. */
   pictures?: number;
+  /** The text of each page with a placement map. They stand behind the pages above. */
+  maps?: string[];
 }
 
 /** What the comparison with the instructions reads in a finished file. */
@@ -62,9 +68,11 @@ const SECTION_TEXT = (p: Proposal) => {
   const sections = p.document.sections
     .filter((s) => s.enabled && (classic || FEEDS_STORY.includes(s.type) || s.source !== "template"))
     .map((s) => ({ s, text: [s.eyebrow, s.headline, s.headlineAccent, s.body, s.callout, ...s.items.flatMap((i) => [i.title, i.body])].join("\n") }));
-  if (classic) return sections;
+  // What a map says about the work is read like the rest. Its locations are names of places and make no claims.
+  const maps = printedMaps(p).filter((m) => m.scope).map((m) => ({ s: { id: m.id, type: "custom", eyebrow: "", headline: `Placement map, ${m.area}`, headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: "manual", sourceRefs: [], updatedAt: m.savedAt ?? p.updatedAt } as ProposalSection, text: m.scope }));
+  if (classic) return [...sections, ...maps];
   const story = storyOf(p);
-  return [...sections, { s: { id: "story", type: "custom", eyebrow: "Story", headline: "Proposal text", headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: story.source === "ai" ? "ai" : "template", sourceRefs: [], updatedAt: story.updatedAt } as ProposalSection, text: storyText(story) }];
+  return [...sections, ...maps, { s: { id: "story", type: "custom", eyebrow: "Story", headline: "Proposal text", headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: story.source === "ai" ? "ai" : "template", sourceRefs: [], updatedAt: story.updatedAt } as ProposalSection, text: storyText(story) }];
 };
 
 /**
@@ -103,12 +111,20 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
     if (r.recurring) {
       const own = prog.pricing.recurringOverride;
       const shown = r.billing?.fixedMonthlyCents ?? r.recurring.finalCents;
-      add({ id: `fin_rec_${prog.id}`, group: "financial", label: `${prog.name}: recurring rate`, status: shown > 0 || own?.included ? "pass" : "fail", detail: own?.included ? "Included with another price, as you said." : shown > 0 ? `${formatMoney(shown)} ${r.billing?.customerLabel ?? ""}${r.recurring.locked ? " (locked)" : ""}` : "Recurring program has no recurring price." });
+      if (shown == null) add({ id: `fin_open_${prog.id}`, group: "financial", label: `${prog.name}: price`, status: "fail", detail: "There is no price yet. Enter the time per service, or your own price." });
+      else add({ id: `fin_rec_${prog.id}`, group: "financial", label: `${prog.name}: recurring rate`, status: shown > 0 || own?.included ? "pass" : "fail", detail: own?.included ? "Included with another price, as you said." : shown > 0 ? `${r.recurring.steps ? r.recurring.steps.map((x) => formatMoney(x.cents)).join(", then ") : formatMoney(shown)} ${r.billing?.customerLabel ?? (r.recurring.steps ? "per completed service visit" : "")}${r.recurring.locked ? " (locked)" : r.recurring.basis === "hourly" || r.recurring.basis === "doors" ? `, from ${workedOut(p, prog)}` : ""}` : "Recurring program has no recurring price." });
       const sum = r.recurring.components.reduce((s, c) => s + c.cents, 0);
-      add({ id: `fin_math_${prog.id}`, group: "financial", label: `${prog.name}: arithmetic`, status: sum === r.recurring.calculatedCents ? "pass" : "fail", detail: sum === r.recurring.calculatedCents ? "Component lines sum exactly to the calculated price." : `Components sum ${formatMoney(sum)} ≠ calculated ${formatMoney(r.recurring.calculatedCents)}.` });
+      if (r.recurring.calculatedCents != null) add({ id: `fin_math_${prog.id}`, group: "financial", label: `${prog.name}: arithmetic`, status: sum === r.recurring.calculatedCents ? "pass" : "fail", detail: sum === r.recurring.calculatedCents ? "Component lines sum exactly to the calculated price." : `Components sum ${formatMoney(sum)} ≠ calculated ${formatMoney(r.recurring.calculatedCents)}.` });
     }
+    else if (r.initial.finalCents == null) add({ id: `fin_open_${prog.id}`, group: "financial", label: `${prog.name}: price`, status: "fail", detail: "There is no price yet. Enter the time for the job, or your own price." });
+    const most = Math.max(0, ...((r.plan?.mode === "doors" && doorsOf(prog)) || []));
+    if (p.property.apartmentCount && most > p.property.apartmentCount) add({ id: `fin_doors_${prog.id}`, group: "financial", label: `${prog.name}: doors`, status: "fail", detail: `One service covers ${most.toLocaleString("en-US")} doors, and there are ${p.property.apartmentCount.toLocaleString("en-US")} units on site.` });
+    const other = compared(p, prog, r);
+    if (other && !other.kept) add({ id: `fin_compare_${prog.id}`, group: "financial", label: `${prog.name}: your price and the calculated one`, status: "warn", detail: `You set ${formatMoney(other.own)}. ${workedOut(p, prog).replace(/^./, (c) => c.toUpperCase())} comes to ${formatMoney(other.calculated)}. Your price stays until you change it.` });
     const installs = prog.equipment.some((e) => e.quantity > 0 && (e.status ? e.status !== "existing" : e.installMinutesEach > 0)) && !termsOf(p).some((t) => t.kind === "initial_fee" || t.kind === "installation");
-    add({ id: `fin_init_${prog.id}`, group: "financial", label: `${prog.name}: initial service charge`, status: r.initial.finalCents > 0 || !installs ? "pass" : "warn", detail: r.initial.finalCents > 0 ? `${formatMoney(r.initial.finalCents)} initial${r.initial.locked ? " (locked)" : ""}` : installs ? "Equipment installation is scoped but the initial charge is $0." : "No initial charge." });
+    const first = r.initial.finalCents ?? 0;
+    if (r.recurring && (r.initial.needs === "base" || r.initial.needs === "initial")) add({ id: `fin_open_first_${prog.id}`, group: "financial", label: `${prog.name}: initial service`, status: "warn", detail: r.initial.needs === "base" ? "A multiple needs the price of one regular service. Enter it, or enter the price of the initial service." : "Nobody decided yet whether there is an initial charge." });
+    else add({ id: `fin_init_${prog.id}`, group: "financial", label: `${prog.name}: initial service charge`, status: first > 0 || !installs ? "pass" : "warn", detail: first > 0 ? `${formatMoney(first)} initial${r.initial.locked ? " (locked)" : ""}` : installs ? "Equipment installation is scoped but the initial charge is $0." : "No initial charge." });
     const badEquip = r.equipment.lines.filter((l) => l.unitPriceCents != null && l.totalCents !== l.unitPriceCents * l.quantity);
     add({ id: `fin_equip_${prog.id}`, group: "financial", label: `${prog.name}: equipment calculations`, status: r.equipment.unpriced.length ? "fail" : badEquip.length ? "fail" : "pass", detail: r.equipment.unpriced.length ? `No approved price: ${r.equipment.unpriced.join(", ")}` : r.equipment.lines.length ? `Equipment total ${formatMoney(r.equipment.totalCents)} verified (${r.equipment.lines.length} line${r.equipment.lines.length > 1 ? "s" : ""}).` : "No billable equipment." });
     const labels = [...prog.pricing.additionalRecurring, ...prog.pricing.additionalInitial].map((l) => l.label.trim().toLowerCase()).filter(Boolean);
@@ -136,8 +152,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
 
   // ───── Internal-information leakage ─────
   const leaks: string[] = [];
-  const leakRe = /(\$\s?\d[\d,]*(?:\.\d\d)?\s*(?:\/|per|an)\s*(?:hour|hr)\b)|technician[-\s]minutes?|per[-\s]technician[-\s]minute|labor rate|hourly yield|per[-\s]door|\bmargin\b|\d+\s*min(ute)?s?\s*(per|\/)\s*(tin cat|station|device)/i;
-  for (const { s, text } of texts) if (leakRe.test(text)) leaks.push(s.headline || s.type);
+  for (const { s, text } of texts) if (OWN_COSTS.test(text)) leaks.push(s.headline || s.type);
   add({ id: "doc_internal_leak", group: "document", label: "Your own costs stay out of the customer’s copy", status: leaks.length ? "fail" : "pass", detail: leaks.length ? `Your own labor or rate details are in: ${leaks.join(", ")}` : "Labor rate, device minutes, per-door math and yield are excluded." });
 
   // ───── Operational ─────
@@ -175,7 +190,8 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   }
   const excl = p.document.sections.find((s) => s.type === "exclusions");
   add({ id: "op_exclusions", group: "operational", label: "Exclusions included", status: excl?.enabled && excl.body.trim() ? "pass" : "warn", detail: excl?.enabled ? "Exclusions section present." : "No enabled exclusions section — confirm customer-specific exclusions." });
-  const missing = [...new Set(results.flatMap((r) => r.estimate.confidence.missing))];
+  // Priced by the rep's own time or doors, a quote doesn't wait for an estimate. What is missing for the price is named above.
+  const missing = [...new Set(results.flatMap((r) => (r.plan ? [] : r.estimate.confidence.missing)))];
   // An input for the labor estimate is no gap in a quote whose prices the rep set.
   const setByRep = results.every((r) => (!r.recurring || r.recurring.locked) && (!r.initial.finalCents || r.initial.locked));
   add({ id: "op_scope", group: "operational", label: "Scope information complete", status: missing.length && !setByRep ? "warn" : "pass", detail: !missing.length ? "Estimate inputs complete." : setByRep ? `The prices are set by you. Not stated, and only used for the internal labor estimate: ${missing.join("; ")}` : `Missing: ${missing.join("; ")}` });
@@ -244,6 +260,9 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
     add({ id: "doc_source_preserve", group: "document", label: "Source-document pricing preserved", status: unlocked.length ? "warn" : "pass", detail: unlocked.length ? "Some imported prices are not locked." : `Imported prices from ${p.importedFrom.fileName} are locked.` });
   }
 
+  // ───── Placement maps ─────
+  mapChecks(p, pdf?.maps).forEach(add);
+
   // ───── Visual (PDF render inspection) ─────
   if (pdf) out.push(...pdf.checks);
   else add({ id: "vis_not_run", group: "visual", label: "Rendered PDF inspection", status: "not_run", detail: "Generate the PDF to run page-by-page layout inspection (text clipping, overlap, blank pages, margins, font size)." });
@@ -252,7 +271,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
 
 /** Only material price, scope and term conflicts and internal details block a customer copy. Everything else is advice. */
 export function exportConflicts(checks: QCCheck[]) {
-  return checks.filter((c) => c.status === "fail" && (c.id.startsWith("terms_") || ["doc_internal_leak", "fin_text_prices"].includes(c.id)));
+  return checks.filter((c) => c.status === "fail" && (c.id.startsWith("terms_") || c.id.startsWith("fin_doors_") || ["doc_internal_leak", "fin_text_prices", "map_private"].includes(c.id)));
 }
 
 /** Approving, selling and handing over refuse exactly what sending the PDF refuses. */
@@ -266,7 +285,8 @@ export function stepFor(c: QCCheck): number {
   if (/^(doc_customer)/.test(c.id)) return 0;
   if (/^op_(rotation|rfp|freq_given)/.test(c.id)) return 1;
   if (/^op_scope/.test(c.id)) return 2;
-  if (/^(op_qty|fin_equip|fin_dup)/.test(c.id)) return 3;
+  if (/^(op_qty|fin_equip|fin_dup|map_)/.test(c.id)) return 3;
+  if (/^fin_open_/.test(c.id)) return 4;
   if (/^fin_/.test(c.id) && c.id !== "fin_text_prices") return 5;
   return 6;
 }

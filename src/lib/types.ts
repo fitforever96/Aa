@@ -1,3 +1,4 @@
+import type { PlacementMap } from "./maps/types";
 // Orkin Proposal Studio — core data model.
 // Money is always integer cents. Minutes are numbers (may be fractional) and are
 // only converted to money by the deterministic pricing engine.
@@ -229,11 +230,24 @@ export interface PriceOverride {
   assumed?: boolean;
   /** No amount of its own: the rep said this service is part of another price. */
   included?: boolean;
+  /** An amount for each service of an unequal rotation, in order. `cents` is the first one. */
+  steps?: Cents[];
+}
+
+/** The initial service as a multiple of one regular service. The result is its whole price, without equipment. */
+export interface InitialTimes {
+  times: number;
+  /** "default" = preselected by the app, "you" = chosen by the rep. */
+  by: "default" | "you";
+  /** What one regular service costs. Only entered when the quote has no clear price for one, as with a monthly bundle. */
+  baseCents?: Cents | null;
 }
 
 export interface ProgramPricing {
   recurringOverride: PriceOverride | null;
   initialOverride: PriceOverride | null;
+  /** Used while no amount is set for the initial service. Absent on programs from before it existed. */
+  initialTimes?: InitialTimes | null;
   additionalRecurring: LineItem[];
   additionalInitial: LineItem[];
   /** Optional adjustments. Each must be explicitly enabled; none apply by default. */
@@ -323,6 +337,46 @@ export interface QuoteTerm {
   at: ISODate;
 }
 
+export type PriceMode = "hourly" | "doors" | "fixed";
+
+/** Lobby, laundry, corridors: what is serviced besides the apartments, and the time it takes. */
+export interface CommonAreas {
+  list: string[];
+  /** One time for all of them together, or one for each. Never both. */
+  by: "total" | "each";
+  /** Null = not entered yet. */
+  minutes: number | null;
+  each?: Record<string, number | null>;
+  /** The rep decided that their time isn't added to the price. */
+  free?: "included" | "no_charge";
+}
+
+/**
+ * What the rep decides about the work: the time, or the doors. The app only does the sums.
+ * Everything in here is internal and never reaches the customer or a request to the AI, apart
+ * from the doors and the areas, which are part of the scope.
+ */
+export interface LaborPlan {
+  /** Chosen by the rep. Absent = suggested from the account and what was entered. */
+  mode?: PriceMode;
+  /** Billable time of one service, or of a one-time job, everyone together. Null = not entered yet. */
+  minutes: number | null;
+  /** The first service takes this long. For the worksheet only: the initial price never follows it. */
+  firstMinutes?: number | null;
+  /** The hourly sell rate of this program alone. Absent = the proposal's. */
+  rateCents?: Cents;
+  doorCents: Cents;
+  /** Doors at each service of the rotation, only when they differ. */
+  doors?: number[];
+  areas: CommonAreas;
+  /** Entered on a quote that had its price before. It changes nothing until the rep takes it. */
+  offered?: boolean;
+  /** The calculated price the rep saw and declined in favor of their own. */
+  kept?: Cents;
+  /** The rep's own words for what is in here. */
+  said?: Partial<Record<"time" | "rate" | "door" | "doors" | "areas", string>>;
+}
+
 export interface ServiceProgram {
   id: ID;
   name: string;
@@ -342,6 +396,8 @@ export interface ServiceProgram {
   /** Internal planning date used to count visits by the calendar. Never shown to the customer. */
   planStart?: ISODate | null;
   pricing: ProgramPricing;
+  /** How long a service takes or how many doors it covers, as the rep entered it, and what that comes to. Absent on programs from before it existed. */
+  labor?: LaborPlan;
   scopeNotes: string;
   /** Actual observed labor for calibration. */
   actuals: ActualServiceRecord[];
@@ -445,7 +501,7 @@ export interface SectionItem {
 
 /** Price placeholder in a story block, resolved from the pricing engine at render time (text never carries amounts). */
 export type PriceRef =
-  | { program: number; programId?: ID; part: "initial" | "recurring" | "equipment"; /** One line of equipment with a price for each piece. */ allocationId?: ID }
+  | { program: number; programId?: ID; part: "initial" | "recurring" | "equipment"; /** One line of equipment with a price for each piece. */ allocationId?: ID; /** One service of an unequal rotation, counted from 0. */ step?: number }
   /** A service without an amount of its own, because another price covers it. */
   | { included: ID }
   | { specialty: string }
@@ -790,6 +846,8 @@ export interface Proposal {
   design?: ProposalDesign | null;
   /** An agreement the rep supplied for this job. It is printed only when they ask for it. */
   agreement?: Agreement | null;
+  /** Drawings of where devices stand. They are printed behind the proposal and never change the quote. */
+  placementMaps?: PlacementMap[];
   /** The proposal conversation (requests to and replies from the proposal engine). */
   chat?: ChatTurn[];
   templateUsed: string | null;

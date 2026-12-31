@@ -5,9 +5,11 @@ cd "$(dirname "$0")/.."
 mkdir -p .pages-tmp
 mv src/app/api .pages-tmp/api
 trap 'mv .pages-tmp/api src/app/api; rmdir .pages-tmp' EXIT
+node maps/build.mjs
 export NEXT_PUBLIC_BUILD_ID="$(git rev-parse --short HEAD 2>/dev/null || echo local)-$(date -u +%m%d%H%M)"
 PAGES=1 npx next build
 touch out/.nojekyll
 printf '{"build":"%s"}\n' "$NEXT_PUBLIC_BUILD_ID" > out/build.json
 node scripts/stamp-sw.cjs
+if [ "${NEXT_PUBLIC_PREVIEW:-}" = 1 ]; then node scripts/preview/finish.mjs; fi
 echo "Static site in ./out"

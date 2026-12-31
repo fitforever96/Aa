@@ -195,7 +195,7 @@ export function DeskNegotiation({
           <div className="psx-columns">
             <div className="psx-stack">
               {loss}
-              <ReviewChange v={n.preview} x={x} keep={c!.keep} sure={sure} onSure={onSure} />
+              <ReviewChange v={n.preview} x={x} keep={c!.keep} sure={sure} onSure={onSure} linked={n.linked} keepFirst={n.keepFirst} onKeepFirst={n.setKeepFirst} />
             </div>
             <section className="psx-box psx-pad sticky top-[86px]" aria-label="Apply">
               <div className="psx-kicker">Nothing is saved yet</div>

@@ -1,6 +1,5 @@
 "use client";
 
-import { Rolling } from "@/components/motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,10 +7,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowRight, Calculator, Percent } from "lucide-react";
 import clsx from "clsx";
 import { db } from "@/lib/db";
-import { Badge, Card, MoneyField, NumberField, Page, PageHeader, Row, SectionTitle, Spinner } from "@/components/ui";
-import { DEFAULT_ASSUMPTIONS } from "@/lib/engine/assumptions";
-import { formatHours, formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
-import { priceProposal } from "@/lib/engine/pricing";
+import { Badge, Card, NumberField, Page, PageHeader, Row, SectionTitle, Spinner } from "@/components/ui";
+import { doorsOf } from "@/lib/engine/labor";
+import { formatHours, formatMinutes } from "@/lib/engine/money";
+import { priceProposal, priceText } from "@/lib/engine/pricing";
 import { useSettings } from "@/lib/client";
 import { Head, mainPrice, Section, TopBar } from "@/components/desktop/Frame";
 import { keep, useHost } from "@/components/desktop/keep";
@@ -52,10 +51,8 @@ export default function Estimates() {
   const { tin, stations: st } = q;
   const [asked, setProfitOf] = useState<string | null>(null);
   const shown = proposals?.find((p) => p.id === asked);
-  const [rate, setRate] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const a = version?.assumptions;
-  const r = rate ?? a?.laborRateCentsPerHour ?? DEFAULT_ASSUMPTIONS.laborRateCentsPerHour;
   const tinMin = tin * (a?.tinCatServiceMinutes ?? 1);
   const stMin = st * (a?.baitStationServiceMinutes ?? 2);
 
@@ -66,7 +63,7 @@ export default function Estimates() {
     router.push(`/proposal?id=${p.id}&step=0`);
   };
 
-  // On a computer the page is part of the sales workspace, and what a job would leave stands next to the work it takes.
+  // On a computer the page is part of the sales workspace. The price stands next to the time the devices take, which never sets it.
   const desk = useDesktopLook("estimates");
   useFrame(desk ? "estimates" : null, null);
   const hosts = [useHost(), useHost()];
@@ -74,29 +71,18 @@ export default function Estimates() {
   const [calculator, keptCalculator] = keep(
     hosts[0],
     <Card hud className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3">
         <NumberField label="Tin Cats" value={tin} stepper onChange={(v) => change({ ...q, tin: v ?? 0 })} hint={`${a?.tinCatServiceMinutes ?? 1} min each · confirmed`} />
         <NumberField label="Exterior bait stations" value={st} stepper onChange={(v) => change({ ...q, stations: v ?? 0 })} hint={`${a?.baitStationServiceMinutes ?? 2} min each · confirmed`} />
-        <MoneyField label="Rate / hour" cents={rate} onChange={setRate} placeholder={((a?.laborRateCentsPerHour ?? DEFAULT_ASSUMPTIONS.laborRateCentsPerHour) / 100).toFixed(2)} className="col-span-2 sm:col-span-1" />
       </div>
       <div className="divide-hair rounded-xl border hairline px-3.5">
         <Row label={`${tin} Tin Cats × ${a?.tinCatServiceMinutes ?? 1} min`} value={formatMinutes(tinMin)} />
         <Row label={`${st} stations × ${a?.baitStationServiceMinutes ?? 2} min`} value={formatMinutes(stMin)} />
-        <Row strong label="Device-service labor" value={formatMinutes(tinMin + stMin)} />
-        <Row
-          strong
-          label={`At ${formatMoney(r)}/hr`}
-          value={
-            <span className="num font-display text-[22px] font-bold">
-              <Rolling value={laborCents(tinMin + stMin, r)} format={(c) => formatMoney(c)} />
-            </span>
-          }
-          sub={`${tinMin + stMin} min ÷ 60 × ${formatMoney(r)}`}
-        />
+        <Row strong label="Checking the devices" value={formatMinutes(tinMin + stMin)} />
       </div>
-      <p className="text-[12px] text-ink3">Equipment handling only. Walking, inspection, treatment, setup and documentation are estimated in the full estimator.</p>
+      <p className="text-[12.5px] leading-snug text-ink3">For planning only. You decide how long a service takes, and this never changes a price.</p>
       <button className="btn-secondary w-full sm:w-auto" disabled={busy} onClick={openFull}>
-        {busy ? <Spinner /> : <Calculator size={17} />} Full physical-service estimate <ArrowRight size={17} />
+        {busy ? <Spinner /> : <Calculator size={17} />} Start a proposal with these <ArrowRight size={17} />
       </button>
     </Card>,
   );
@@ -108,7 +94,9 @@ export default function Estimates() {
         const rs = priceProposal(p);
         const rec = rs.find((x) => x.recurring);
         const pt = rec?.recurring ?? rs[0]?.initial;
-        const mins = rec ? rec.estimate.recurring.technicianMinutes : (rs[0]?.estimate.initial.technicianMinutes ?? 0);
+        const main = rec ?? rs[0];
+        const pr = p.programs.find((x) => x.id === main?.programId);
+        const basis = !main || !pr ? "" : pt?.overrideCents != null ? "your price" : !main.plan ? `${formatHours(rec ? rec.estimate.recurring.technicianMinutes : main.estimate.initial.technicianMinutes)} estimated` : main.plan.mode === "doors" ? `${doorsOf(pr)?.map((n) => n.toLocaleString("en-US")).join(", ") ?? "no"} doors per service` : main.plan.minutes != null ? `${formatMinutes(main.plan.minutes)} ${rec ? "per service" : "for the job"}` : "time open";
         return (
           <div key={p.id} className="flex items-center transition hover:bg-surface2/50">
             <Link href={`/proposal?id=${p.id}&step=4`} className="block min-w-0 flex-1 py-3 pl-4">
@@ -116,7 +104,8 @@ export default function Estimates() {
                 <div className="min-w-0">
                   <div className="truncate text-[15px] font-semibold">{p.customer.name || p.property.name || p.title}</div>
                   <div className="text-[12px] text-ink3">
-                    {p.programs.length} program{p.programs.length > 1 ? "s" : ""} · {formatHours(mins)} technician time · {rs[0]?.estimate.confidence.level} confidence
+                    {p.programs.length} program{p.programs.length > 1 ? "s" : ""}
+                    {basis && ` · ${basis}`}
                   </div>
                 </div>
                 {margins?.has(p.id) ? (
@@ -126,9 +115,8 @@ export default function Estimates() {
                   </div>
                 ) : (
                   <div className="shrink-0 text-right">
-                    <div className="num text-[15px] font-semibold">{pt ? formatMoney(pt.finalCents) : "—"}</div>
-                    {pt?.overrideCents != null && <div className={clsx("num text-[11.5px]", pt.belowTarget ? "text-warn" : "text-ink3")}>{formatMoney(pt.effectiveHourlyYieldCents)}/hr yield</div>}
-                    {pt?.overrideCents == null && <Badge>Calculated</Badge>}
+                    <div className="num text-[15px] font-semibold">{!pt ? "—" : (priceText(rec ?? rs[0]) ?? "No price yet")}</div>
+                    {pt && pt.basis === "estimate" && <Badge>Calculated</Badge>}
                   </div>
                 )}
               </div>
@@ -154,8 +142,8 @@ export default function Estimates() {
                 <h2 className="psx-title mb-3">Price and profit</h2>
                 {quick}
               </section>
-              <section aria-label="Device labor">
-                <h2 className="psx-title mb-3">Device labor</h2>
+              <section aria-label="Device time">
+                <h2 className="psx-title mb-3">Device time</h2>
                 {calculator}
               </section>
             </div>
@@ -167,11 +155,11 @@ export default function Estimates() {
         <>
           <PageHeader title="Estimates" eyebrow="Labor & pricing" />
           <Page>
-            <SectionTitle>Device labor calculator</SectionTitle>
-            {calculator}
-
             <SectionTitle>Price &amp; Profit</SectionTitle>
             {quick}
+
+            <SectionTitle>Device time</SectionTitle>
+            {calculator}
 
             <SectionTitle>Estimates by proposal</SectionTitle>
             {list}

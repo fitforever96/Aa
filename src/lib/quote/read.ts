@@ -1,10 +1,12 @@
 import { ANY_DEVICE, DEVICE_WORDS, deviceIn, type DeviceKey } from "./devices";
 import type { BillUnit, Cents, DeviceStatus, FrequencySpec, ServiceCategory } from "../types";
 import { detectServices, excludesInterior, normalizeNumberWords, parseFrequency } from "../commands/parse";
+import { durationsIn, withoutTimes } from "../engine/duration";
 import { dollarsToCents } from "../engine/money";
 import { onDesktop } from "../desktop/scope";
 import { periodsIn, serviceOnly } from "./periods";
 import { withoutResearch } from "./research";
+import { doorPrices, readWork, type WorkBody } from "./work";
 
 /**
  * Reads plain sentences into facts about the sale. The same reader is used for what the rep typed
@@ -15,6 +17,7 @@ import { withoutResearch } from "./research";
 export type FeeState = "zero" | "waived" | "included";
 
 type Body =
+  | WorkBody
   | { kind: "devices"; device: DeviceKey; count: number; status?: DeviceStatus }
   /** Devices at each visit. `count` for equal groups, `groups` when the visits differ, `all` for every device. */
   | { kind: "coverage"; device?: DeviceKey; count?: number; of?: number; share?: number; groupCount?: number; groups?: number[]; all?: boolean; overlap?: true }
@@ -62,6 +65,7 @@ export type PriceRole =
   | "was" // a regular or earlier price that was replaced
   | "discount" // an amount taken off
   | "labor"
+  | "door" // for one door of a rotation, never for a device
   | "ask"; // a budget or something the customer asked for; never an accepted price
 
 export type Fact = Body & {
@@ -336,6 +340,8 @@ export function readCadence(sentence: string): FrequencySpec | null {
     .replace(/\b(?:monthly|weekly|annual|yearly)\s+(?:price|charge|fee|rate|billing|bill|invoice|payment|cost|amount|total|report\w*|summary|record\w*|log|cycle|rotation|round|coverage|comparison|trend|history|picture)\b/g, " ")
     .replace(/\bbilled\s+(?:monthly|quarterly|annually|once)\b/g, " ")
     .replace(/\bmonth[- ]to[- ]month\b/g, " ")
+    // "Reached over 4 weekly visits" says how long one round takes. It is no four visits a week.
+    .replace(/\b(over|across|after|within|through|takes?)\s+(?:the\s+(?:next|following|first)\s+)?\d+\s+(?:scheduled\s+|regular\s+)?((?:month|week)ly)\s+(?:service\s+)?visits\b/g, "$1 several $2 visits")
     // "Both monthly visits" are two a month, and "the second monthly visit" doesn't say how many there are.
     .replace(/\b(both|[2-5])\s+(?:of\s+(?:the|your|our)\s+)?(?:scheduled\s+|regular\s+)?(month|week)ly\s+(?:service\s+)?visits\b/g, (_m, n: string, unit: string) => `${n === "both" ? 2 : n} visits per ${unit}`)
     .replace(/\b(?:first|second|third|fourth|last|other)\s+(?:monthly|weekly)\s+(?:service\s+)?visits?\b/g, " visit ");
@@ -429,6 +435,19 @@ function readFees(r: Reader): Body[] {
   if (/\bno\s+(?:additional|other|extra|hidden|further)\s+(?:fees?|charges?|costs?)\b/.test(t)) out.push({ kind: "fee", fee: "extra", state: "zero" });
   return out;
 }
+
+/**
+ * "A one-time initial service of $900" is a charge beside the regular service, and so is "a one-time installation
+ * for $600" next to a monthly service. Neither says how often service comes, so "one-time" is taken out there.
+ */
+const FIRST_ONCE = /\b(?:1|one)[\s-]*time[\s,]+(?=(?:\$?[\w.,-]+\s+){0,2}?(?:initial|first|introductory|start(?:ing)?[\s-]?up|set[\s-]?up)\b)|(?<=\b(?:initial|start[\s-]?up|set[\s-]?up)\s)(?:1|one)[\s-]*time\s+/g;
+const FITTED_ONCE = /\b(?:1|one)[\s-]*time[\s,]+(?=(?:\$?[\w.,-]+\s+){0,3}?(?:install(?:ation|ing)?|equipment|devices?|stations?|traps?|hardware|charges?|fees?|costs?|purchase|payment)\b)/g;
+const INSTEAD = /\b(?:only|instead|rather than|replac\w+|no (?:recurring|ongoing|monthly|weekly))\b|\b(?:to|into)\s+(?:a\s+|an\s+)?(?:1|one)[\s-]*time\b/;
+const chargedOnce = (t: string, regular: boolean) => {
+  const out = t.replace(FIRST_ONCE, "");
+  return regular && !INSTEAD.test(out) ? out.replace(FITTED_ONCE, "") : out;
+};
+const ONCE_WORD = /\b(?:1|one)[\s-]*time\b/i;
 
 /** The whole job happens once. "$900 one time" is a charge, not a one-time job. */
 const ONE_TIME = /\b(?:1|one)[\s-]*time\s+(?:only|(?:[\w-]+\s+){0,3}(?:job|project|service|installation|install|treatment|visit|work|cleanout|clean[- ]?out))\b|\b(?:1|one)[\s-]*time\b[^.$]{0,40}\bonly\b|\b(?:single|one-off)\s+(?:visit|job|service|treatment|installation)\b/;
@@ -529,6 +548,8 @@ function countedBefore(near: string): { count: number; what: string; link: strin
 export const ADDS = /\b(?:add(?:s|ed|ing)?|plus|another|additional|extra|also|too|as well|on top|in addition|besides|separate(?:ly)?)\b|\b(?:\d+|one|two|three|four|five|a few|some)\s+more\b/i;
 /** "installation included" says nothing about the price of the devices. */
 const LABOR_INSIDE = /\b(?:install\w*|labou?r|freight|shipping|delivery|tax(?:es)?)(?:\s+(?:and|&)\s+(?:install\w*|labou?r|freight|shipping|delivery))?\s+(?:is\s+|are\s+|will be\s+)?includ\w*|\binclud(?:es?|ing)\s+(?:all\s+|the\s+)*(?:install\w*|labou?r)\b(?!\s+(?:and|&)\s+equipment)/g;
+/** "20 stations, $95 per visit" is the price of the service. Equipment that is paid for again and again is called that. */
+const CHARGED_AGAIN = /\b(?:equipment|hardware|rent(?:al|ed)?|lease[ds]?)\b|\b(?:devices?|stations?|traps?)\s+(?:cost|charge|price|fee|package|purchase)s?\b/i;
 const UNIT_AFTER = /^\s*(?:(?:flat|total|even|exactly)\s+)?(?:\/|per|a|an|each|every|for (?:each|every)|for the|for an?)\s*(?:completed\s+|service\s+|scheduled\s+|entire\s+|whole\s+|full\s+)*(visit|service|treatment|trip|stop|application|month|mo|week|year|yr|hour|hr|station|device|trap|unit|apartment|door|job|project|installation|proposal|time)\b/i;
 
 const unitFrom = (w: string): FactOf<"price">["unit"] => {
@@ -541,8 +562,18 @@ const unitFrom = (w: string): FactOf<"price">["unit"] => {
   return null;
 };
 
+/** "Two hours at $200": what an hour sells for, unless the words after it say what else the amount is. */
+function hourPrices(t: string): { cents: Cents; start: number; end: number }[] {
+  if (/\b(?:costs?|pays?|paid|wages?)\b/.test(t)) return [];
+  return durationsIn(t).flatMap((d) => {
+    const m = t.slice(d.end).match(/^\s*(?:at|@)\s*\$\s?(\d[\d,]*(?:\.\d{1,2})?)(?![\d,.]*\d)(?!\s*(?:k\b|\/|(?:per|an?|each|every|for|total|flat|once|even|altogether|in all|all in)\b))/);
+    const cents = m && dollarsToCents(m[1].replace(/,/g, ""));
+    return m && cents ? [{ cents, start: d.end + m[0].indexOf("$"), end: d.end + m[0].length }] : [];
+  });
+}
+
 /** Every amount in one sentence, with what the words around it say it is for. */
-function readPrices(raw: string, normalized: string, blocked: string): Body[] {
+function readPrices(raw: string, normalized: string, blocked: string, doors: { start: number; end: number }[] = [], hours: { start: number; end: number }[] = []): Body[] {
   const t = normalized;
   const out: FactOf<"price">[] = [];
   const adjust: Body[] = [];
@@ -574,9 +605,11 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
     const before = t.slice(from, s.start);
     const after = t.slice(s.end, to);
     const near = before.split(/[,;:]|\band\b|\bbut\b|\bplus\b/).filter((x) => x.trim()).at(-1) ?? before;
+    // "2 hours, $300 for equipment": a time is not what the amount after it is for.
+    const about = withoutTimes(near);
     const unitWord = after.match(UNIT_AFTER);
     let unit = unitWord ? unitFrom(unitWord[1]) : null;
-    const pieces = countedBefore(near);
+    const pieces = countedBefore(about);
     const schedule = before.match(SCHEDULE_LAST);
     const often = schedule ? (schedule[2] ? Number(schedule[2]) : /^twice/.test(schedule[1]) ? 2 : 1) : 0;
     let either = false;
@@ -602,7 +635,8 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
       adjust.push({ kind: "adjust", sign: 1, cents: s.cents, phase: phaseIn(`${near} ${after.slice(0, 30)}`) });
       return;
     }
-    if (unit === "hour") role = "labor";
+    if (unit === "hour" || hours.some((h) => s.start < h.end && s.end > h.start) || /\b(?:hourly(?:\s+(?:sell(?:ing)?|billing|service|labor))?\s+(?:rate|price)|(?:sell(?:ing)?|billing)\s+rate)\b[^.$]{0,25}$/.test(before) || /^\s*hourly\b/.test(after)) role = "labor";
+    else if (doors.some((d) => s.start < d.end && s.end > d.start)) role = "door";
     else if (/^\s*(?:off|discount|less|credit|savings?|reduction|cheaper|lower)\b/.test(after) || /\b(?:discount(?:ed)?(?:\s+\w+){0,3}\s+by|save|saving|credit of|discount of|reduce(?:d)?(?:\s+\w+){0,3}\s+by|less|minus|take off|knock(?:ed)? off|lower(?:ed)?(?:\s+\w+){0,3}\s+by)\s*$/.test(before)) role = "discount";
     else if (/\b(?:budget|wants? (?:it |to pay )?(?:for|at)?|asked (?:for|about)|asking (?:for)?|offered|hoping for|looking for|willing to pay|competitor(?:'s)?(?:\s+\w+){0,3}|can(?:'t| not|not)? (?:pay|afford)(?:\s+\w+){0,2})\s*(?:is|of|at|around|about)?\s*$/.test(before)) role = "ask";
     else if (/\b(?:instead of|rather than|not|down from|was|were|used to be|previously|normally|regular(?:ly)?|usual(?:ly)?|originally|standard|list price(?: of| is)?|reject(?:ed)?|declined)\s*(?:priced at|at|is)?\s*$/.test(before)) role = "was";
@@ -610,13 +644,13 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
     else if (/\bfrom\s*$/.test(before) && spots[i + 1] && /^\s*(?:\w+\s+){0,3}(?:to|down to)\s*$/.test(after)) role = "was";
     else if (lowered) role = unit === "visit" || unit === "month" ? "recurring" : "open";
     else if (/\b(?:initial|set[ -]?up|start[ -]?up|first (?:service|visit|month))\b/.test(near) || /^\s*(?:for (?:the )?)?(?:initial|set[ -]?up|start[ -]?up)\b/.test(after)) role = "initial";
-    else if (/\b(?:equipment|devices?|stations?|traps?|hardware)\s*(?:cost|charge|price|fee|total|package|purchase)?s?\s*(?:(?:is|are|of|at|:|=|now|just|only|will be|billed|charged|separately|once|priced|for|to|a|an|1[\s-]*time)\s*)*$/.test(near) || /^\s*(?:for|in|of)?\s*(?:the\s+)?(?:separately billed\s+)?(?:equipment|devices|hardware)\b/.test(after)) role = "equipment";
+    else if (/\b(?:equipment|devices?|stations?|traps?|hardware)\s*(?:cost|charge|price|fee|total|package|purchase)?s?\s*(?:(?:is|are|of|at|:|=|now|just|only|will be|billed|charged|separately|once|priced|for|to|a|an|1[\s-]*time)\s*)*$/.test(near) || /^\s*(?:for|in|of)?\s*(?:the\s+)?(?:separately billed\s+)?(?:equipment|devices|hardware)\b/.test(after)) role = (unit === "visit" || unit === "month") && !CHARGED_AGAIN.test(near) ? "recurring" : "equipment";
     else if (unit === "each" && (deviceIn(near) || pieces || /^\s*(?:per|a|each|every|\/)\s*(?:\w+\s+)?(?:station|device|trap)\b/.test(after))) role = "equipment";
     else if (unit === "project") role = "project";
     else if (unit === "visit" || unit === "month" || either) role = "recurring";
     // What the price belongs to is usually named before it, sometimes after it.
     const context = lowered ? out[i - 1].label : `${near} ${after.split(/[.;]|,\s/)[0] ?? ""}`;
-    out.push({ kind: "price", cents: s.cents, unit, role, label: lowered ? out[i - 1].label : near.trim(), subject: lowered ? out[i - 1].subject : subjectOf(near, after), services: detectServices(context), includes: /\binclud/.test(after.slice(0, 80).replace(LABOR_INSIDE, " ")), ...(pieces ? { pieces } : {}), ...(either ? { either: true } : {}), ...(ADDS.test(before) || /^\s*(?:on top|in addition|as well|separately|extra)\b/.test(after) ? { adds: true } : {}), quote: "", index: 0 } as FactOf<"price">);
+    out.push({ kind: "price", cents: s.cents, unit, role, label: lowered ? out[i - 1].label : near.trim(), subject: lowered ? out[i - 1].subject : subjectOf(about, after), services: detectServices(context), includes: /\binclud/.test(after.slice(0, 80).replace(LABOR_INSIDE, " ")), ...(pieces ? { pieces } : {}), ...(either ? { either: true } : {}), ...(ADDS.test(before) || /^\s*(?:on top|in addition|as well|separately|extra)\b/.test(after) ? { adds: true } : {}), quote: "", index: 0 } as FactOf<"price">);
   });
   // "$20 off" and "take 10% off" change the current price; the app does the sum.
   for (const f of out) if (f.role === "discount" && !out.some((o) => o !== f && (o.role === "was" || o.role === "initial"))) adjust.push({ kind: "adjust", sign: -1, cents: f.cents, phase: phaseIn(`${f.label} ${t.slice(-40)}`) });
@@ -643,16 +677,23 @@ export function readFacts(text: string, from: "directions" | "document" = "direc
   const own = onDesktop();
   /** Schedules that stand only in what is said about every device. */
   const implied: Fact[] = [];
-  splitSentences(text).forEach((raw, index) => {
-    const t = normalizeNumberWords(raw).toLowerCase();
+  const all = splitSentences(text);
+  /** Service comes again and again: a one-time installation beside it is a charge. */
+  const regular = ONCE_WORD.test(text) && all.some((x) => { const f = readCadence(chargedOnce(normalizeNumberWords(x).toLowerCase(), true)); return !!f && f.kind !== "one_time"; });
+  all.forEach((raw, index) => {
+    const t = chargedOnce(normalizeNumberWords(raw).toLowerCase(), regular);
     const push = (b: Body | null) => b && out.push({ ...b, quote: raw, index } as Fact);
-    const r = new Reader(t);
+    // "An hour and a half each service" is a time, and not half of the stations.
+    const r = new Reader(withoutTimes(t));
     // An option has its own devices and schedule. Here only its price counts.
     const option = OPTION_FIRST.test(t);
     if (!option) readCoverage(r).forEach(push);
     const rest = r.s;
-    readPrices(raw, t, rest).forEach(push);
+    const hours = from === "directions" ? hourPrices(t) : [];
+    readPrices(raw, t, rest, from === "directions" ? doorPrices(t) : [], hours).forEach(push);
+    if (!option) for (const h of hours) push({ kind: "rate", cents: h.cents });
     if (option) return;
+    if (from === "directions") readWork(t).forEach(push);
     readFees(new Reader(t)).forEach(push);
     readExclusions(t).forEach(push);
     if (/\binstall(?:ation)?\s+only\b|\bonly\s+(?:the\s+)?install(?:ation)?\b/.test(t)) push({ kind: "installation", state: "only" });

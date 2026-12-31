@@ -24,11 +24,11 @@ const countOf = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 
 const listOf = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** "2 pages, portrait, fitted" while it is ready, or that it is being made. */
+/** "2 pages + 4 map pages, portrait, fitted" while it is ready, or that it is being made. */
 export function DocumentStatus({ proposal, doc, plain }: { proposal: Proposal; doc: CustomerPdf; /** Only what the file is. Whether it is being checked is said in one other place. */ plain?: boolean }) {
   const length = lengthName(proposal.document.options);
   const count = countOf(doc.pdf?.qa.pageCount ?? 0);
-  const extra = (doc.pdf?.previews.length ?? 0) - (doc.pdf?.qa.pageCount ?? 0);
+  const { maps, agreement } = doc.pdf?.behind ?? { maps: 0, agreement: 0 };
   return (
     <span className="flex items-center gap-1.5 font-normal normal-case tracking-normal" aria-live="polite">
       {doc.rendering && !plain ? (
@@ -39,8 +39,9 @@ export function DocumentStatus({ proposal, doc, plain }: { proposal: Proposal; d
         doc.pdf && (
           <span className="hud-mono whitespace-nowrap text-[10px] uppercase">
             {count}
-            {extra > 0 && ` + ${extra} agreement`}
-            <span className="max-[359px]:hidden">
+            {maps > 0 && ` + ${maps} map pages`}
+            {agreement > 0 && ` + ${agreement} agreement`}
+            <span className={maps ? "max-sm:hidden" : "max-[359px]:hidden"}>
               {" "}
               · {doc.pdf.qa.pages[0]?.wide ? "landscape" : "portrait"} · {length === count ? "fitted" : length}
             </span>
@@ -95,6 +96,9 @@ export function DocumentCard({
   const over = fit && !fit.fits ? (layout === "designed" ? "auto" : NEXT_LENGTH[length]) : undefined;
   const left = fit?.fits ? (fit.leftOut ?? []) : [];
   const own = doc.pdf?.qa.pageCount ?? pages.length;
+  // A map page is wide and dark. It gets the width that makes it as high as the letter pages in front of it.
+  const isMap = (i: number) => i >= own && i < own + (doc.pdf?.behind.maps ?? 0);
+  const mapPage = doc.pdf?.qa.pages[0]?.wide ? "w-[57%] bg-[#090c11] sm:w-[39.5%]" : "w-[95%] bg-[#090c11] sm:w-[66%]";
   const said = (
     <>
       {doc.error && !elsewhere && (
@@ -169,7 +173,7 @@ export function DocumentCard({
       <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto p-3 [scrollbar-width:none]">
         {pages.length === 0 && !doc.error && [0, 1].map((i) => <div key={i} className="doc-skeleton relative aspect-[8.5/11] w-[46%] shrink-0 overflow-hidden rounded-lg bg-surface2 sm:w-[32%]" />)}
         {pages.map((src, i) => (
-          <button key={`${doc.pdf?.key}:${i}`} onClick={() => setViewer(i)} className={clsx("doc-page relative w-[46%] shrink-0 snap-start overflow-hidden rounded-lg border border-white/10 bg-white sm:w-[32%]", fresh && "doc-scan")} style={{ animationDelay: `${i * 90}ms` }} aria-label={`Open page ${i + 1}`}>
+          <button key={`${doc.pdf?.key}:${i}`} onClick={() => setViewer(i)} className={clsx("doc-page relative shrink-0 snap-start overflow-hidden rounded-lg border border-white/10", isMap(i) ? mapPage : "w-[46%] bg-white sm:w-[32%]", fresh && "doc-scan")} style={{ animationDelay: `${i * 90}ms` }} aria-label={`Open page ${i + 1}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={src} alt={`Page ${i + 1}`} className={clsx("block w-full transition-opacity duration-300", !doc.current && "opacity-40")} />
             <span className="hud-mono absolute bottom-1.5 right-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white/85">{String(i + 1).padStart(2, "0")}</span>

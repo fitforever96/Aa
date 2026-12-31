@@ -10,8 +10,7 @@ import { db } from "@/lib/db";
 import { Badge, EmptyState, Page, PageHeader, Sheet } from "@/components/ui";
 import { STATUS_LABEL, STATUS_TONE, deleteProposal, duplicateProposal } from "@/lib/actions";
 import { downloadBlob, relTime, safeFileName } from "@/lib/client";
-import { priceProposal } from "@/lib/engine/pricing";
-import { formatMoney } from "@/lib/engine/money";
+import { priceProposal, priceText } from "@/lib/engine/pricing";
 import { useToast } from "@/components/shell/Toast";
 import { openWithTransition } from "@/lib/motion";
 import type { Proposal } from "@/lib/types";
@@ -72,7 +71,7 @@ function LibraryInner() {
         <div className="stagger card divide-hair overflow-hidden">
           {list.map((p) => {
             const r = priceProposal(p)[0];
-            const price = r?.recurring?.finalCents ?? r?.initial.finalCents;
+            const price = priceText(r);
             return (
               <div key={p.id} className="flex items-center gap-2 pr-2">
                 <Link
@@ -93,7 +92,7 @@ function LibraryInner() {
                     {p.importedFrom ? ` · imported` : ""}
                   </div>
                 </Link>
-                {onDesktop() ? <span className="num whitespace-nowrap text-[14px] font-semibold">{mainPrice(p)}</span> : price ? <span className="num hidden text-[14px] font-semibold sm:block">{formatMoney(price)}</span> : null}
+                {onDesktop() ? <span className="num whitespace-nowrap text-[14px] font-semibold">{mainPrice(p)}</span> : price ? <span className="num hidden text-[14px] font-semibold sm:block">{price}</span> : null}
                 <button className="btn-ghost btn-sm !px-2" onClick={() => setMenu(p)} aria-label="More actions">
                   <MoreHorizontal size={18} />
                 </button>

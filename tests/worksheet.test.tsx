@@ -81,6 +81,9 @@ describe("the private worksheet", () => {
     await updateProfitSettings((x) => void (x.usual = usualFrom(p, { wage: 5000, supplies: { [p.programs[0].id]: { cents: 5000, per: "visit" } }, sales: { kind: "rate", pct: 10, on: "service" }, production: { kind: "none" }, other: [], target: 50 })));
     const next = await quote(C);
     const costs = startCosts(next, (await profitSettings()).usual);
+    // How long a service takes belongs to this job, so it is never filled in from another one.
+    expect(profitOf(next, costs).missing.map((m) => m.field)).toEqual(["time", "time", "time"]);
+    for (const x of next.programs) x.labor!.minutes = 60;
     expect(profitOf(next, costs).missing).toEqual([]);
     expect(costs.usual).toEqual(expect.arrayContaining(["wage", "sales", "production", "other", "target", ...next.programs.map((x) => `supplies:${x.id}`)]));
     expect(costs.visit).toBeUndefined();

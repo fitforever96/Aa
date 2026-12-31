@@ -1,8 +1,10 @@
 import type { Address, BillUnit, DeviceStatus, DisplayTopic, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, SpecialtyItem, TermOrigin, TermState } from "../types";
-import type { CurrentFacts, FactsT } from "../ai/tasks/compose";
+import { WORK_KINDS, type CurrentFacts, type FactsT } from "../ai/tasks/compose";
 import type { BuildDeps } from "../quick/brief";
 import { detectServices, normalizeNumberWords } from "../commands/parse";
 import { SERVICE_LABELS } from "../engine/assumptions";
+import { durationsIn } from "../engine/duration";
+import { coverDoors, hasUnits, planOf } from "../engine/labor";
 import { devicesPerVisit, setCoverage, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
@@ -10,18 +12,25 @@ import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZo
 import { nowISO, uid } from "../ids";
 import { chargesOf } from "../quote/charges";
 import { brandsAllowed, brandsAsked, ownNames, unaskedName } from "../quote/brands";
-import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, withoutPrice, workOf, writeTerms } from "../quote/ledger";
+import { addOption, assumeNoSetup, addTerm, applyDirections, coverageOfFact, deviceNoun, deviceTag, dropTerms, equipmentLineFor, feeFor, INCLUDED, isGeneralEquipment, isOneTimeJob, itemKey, priceEach, sameItem, noteNames, removeProgram, termsOf, withoutPrice, workOf, writeTerms } from "../quote/ledger";
 import { autoProgramName, autoTitle } from "../quote/naming";
 import { addDisplay, displayAsked, totalTopics } from "../quote/display";
 import { deviceIn, deviceKeyOf, deviceLine, fits, isKnown, plainName, type DeviceKey } from "../quote/devices";
 import { names, placesMoved, withPlaces } from "../quote/moved";
 import { researchIn } from "../quote/research";
+import { applyChoice, applyWork, entered, ownPrice } from "../quote/labor";
+import { areasIn, type WorkBody } from "../quote/work";
 import { onDesktop, perService } from "../desktop/scope";
 import { factsOf, readFacts, splitEvidence, splitSentences, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 import { setLength } from "./length";
 import { wasSeen } from "../quote/seen";
 import { dealNow, dropOutdated } from "../quote/outdated";
+
+/** Time, doors, common areas and the multiple share the list of prices, with kinds of their own. */
+type WorkFact = FactsT["prices"][number] & { kind: (typeof WORK_KINDS)[number] };
+type PriceFact = FactsT["prices"][number] & { kind: Exclude<FactsT["prices"][number]["kind"], WorkFact["kind"]> };
+const isWork = (x: FactsT["prices"][number]): x is WorkFact => (WORK_KINDS as readonly string[]).includes(x.kind);
 
 /**
  * Claude lists the facts of a sale; this module decides which of them count.
@@ -174,6 +183,20 @@ export function toFacts(p: Proposal): CurrentFacts {
   const prices: FactsT["prices"] = slotsOf(p).map((s) => ({ id: s.id, program: `p${p.programs.indexOf(s.program)}`, kind: s.kind, amount: s.cents / 100, label: s.label, quote: "" }));
   if (termsOf(p).some((t) => t.kind === "equipment_fee" && t.state !== "included")) prices.push({ id: "p0_equipment", program: "p0", kind: "equipment_once", amount: 0, label: "", quote: "" });
   if (termsOf(p).some((t) => t.kind === "extra_fees")) prices.push({ id: "p0_extras", program: "p0", kind: "extra_once", amount: 0, label: "", quote: "" });
+
+  // What the rep decided about the work. The hourly rate and the price per door are private and stay on this device.
+  p.programs.forEach((pr, i) => {
+    const plan = planOf(pr);
+    if (!plan) return;
+    const line = (kind: WorkFact["kind"], amount = 0, label = ""): WorkFact => ({ id: `p${i}_${kind}`, program: `p${i}`, kind, amount, label, quote: "" });
+    const { list, free, by, minutes } = plan.areas;
+    if (plan.minutes != null) prices.push(line("minutes_per_service", plan.minutes));
+    if (plan.doors) prices.push(line("apartments_by_turn", 0, plan.doors.join(", ")));
+    if (list.length) prices.push(line("common_areas", 0, list.join(", ")));
+    if (list.length && free) prices.push(line(free === "included" ? "common_areas_in_price" : "common_areas_free"));
+    else if (list.length && by === "total" && minutes != null) prices.push(line("common_area_minutes", minutes));
+    if (pr.pricing.initialTimes && !pr.pricing.initialOverride && pr.chargeType === "recurring") prices.push(line("initial_multiple", pr.pricing.initialTimes.times));
+  });
 
   return {
     details,
@@ -348,7 +371,7 @@ export function customerAsk(request: string): string | null {
 
 // ───────────────────────── Facts → proposal ─────────────────────────
 
-const PRICE: Record<FactsT["prices"][number]["kind"], { phase: NonNullable<QuoteTerm["phase"]>; unit: BillUnit }> = {
+const PRICE: Record<PriceFact["kind"], { phase: NonNullable<QuoteTerm["phase"]>; unit: BillUnit }> = {
   per_visit: { phase: "recurring", unit: "visit" },
   per_month: { phase: "recurring", unit: "month" },
   first_service: { phase: "initial", unit: "once" },
@@ -360,7 +383,7 @@ const PRICE: Record<FactsT["prices"][number]["kind"], { phase: NonNullable<Quote
   extra_per_month: { phase: "charge", unit: "month" },
   option: { phase: "charge", unit: "once" },
 };
-const WHY_NOT: Partial<Record<FactOf<"price">["role"], string>> = { was: "is an earlier price that was replaced", ask: "is what the customer asked for or offered", discount: "is an amount taken off, not a price", labor: "is an hourly rate" };
+const WHY_NOT: Partial<Record<FactOf<"price">["role"], string>> = { was: "is an earlier price that was replaced", ask: "is what the customer asked for or offered", discount: "is an amount taken off, not a price", labor: "is an hourly rate", door: "is the price of one door" };
 const TIME_WORD = /\b(?:day|daily|week|month|quarter|year|annual|season|once|twice|times?|visits?|service)\w*\b/i;
 /** Words that make an amount an extra charge even when something else is included. */
 const SEPARATELY = /\b(?:separate(?:ly)?|additional(?:ly)?|extra|on top|plus|in addition|besides)\b/i;
@@ -530,8 +553,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     const flipped = !!was && (was.frequency === "one_time") !== (pr.frequency.kind === "one_time");
     if (!isNew && givenName(p, x.name, said) && (flipped || (otherWork && at) || src.now.some((l) => /\b(?:re-?name|name (?:it|the|this)|call (?:it|the|this)|title)\b/i.test(l.text)))) pr.name = givenName(p, x.name, said);
     if (x.apartmentsPerVisit && x.apartmentsPerVisit !== (pr.apartmentsPerVisit ?? 0)) {
-      const o = src.hasNumber(x.apartmentsPerVisit, /\b(?:apartments?|units?|apts?|doors?|homes?)\b/i);
-      if (o && allows(o, !!pr.apartmentsPerVisit)) pr.apartmentsPerVisit = x.apartmentsPerVisit;
+      const o = src.hasNumber(x.apartmentsPerVisit, /\b(?:apartments?|units?|apts?|doors?|homes?|suites?)\b/i);
+      if (o && allows(o, !!pr.apartmentsPerVisit)) coverDoors(pr, [x.apartmentsPerVisit]);
     }
     if (x.technicians && x.technicians !== pr.technicians) {
       const o = src.hasNumber(x.technicians, /\b(?:tech\w*|people|person|crew|pros?)\b/i);
@@ -723,7 +746,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   const listed: { program: ServiceProgram; phase: string; label: string }[] = [];
   /** Amounts for one piece: the sum is on the quote, not the amount itself. */
   const byPiece = new Set<number>();
-  for (const x of f.prices) {
+  for (const x of f.prices.filter((y): y is PriceFact => !isWork(y))) {
     const cents = Math.round(x.amount * 100);
     const slot = slots.find((s) => s.id === x.id);
     let pr = programOf(x.program) ?? slot?.program;
@@ -775,7 +798,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       const state: TermState = (reading?.state as TermState) ?? (/\bwaiv/i.test(at.text) ? "waived" : /\binclud/i.test(at.text) ? "included" : "zero");
       const say = { origin: from(at.origin), source: at.text, cents: 0 };
       const target = pr ?? p.programs[0];
-      if (fee === "initial") addTerm(p, { ...say, kind: "initial_fee", state, programId: target.id });
+      // The AI files it under one service. The rep's words decide whether it is only about that one.
+      if (fee === "initial") addTerm(p, { ...say, kind: "initial_fee", state, programId: feeFor(p, at.text) });
       else if (fee === "equipment") addTerm(p, { ...say, kind: "equipment_fee", state, programId: target.id });
       else if (fee === "extra") addTerm(p, { ...say, kind: "extra_fees", state: "zero", programId: null });
       else if ((phase === "recurring" || x.kind === "whole_job") && INCLUDED.test(at.text) && pr && p.programs.length > 1) addTerm(p, { ...say, kind: "price", state: "included", phase: isOneTimeJob(p, pr) ? "initial" : "recurring", unit, programId: pr.id });
@@ -796,6 +820,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     const pick = (free.length ? free : []).filter((c) => !WHY_NOT[c.fact.role]).sort((a, b) => rank.indexOf(a.line.origin) - rank.indexOf(b.line.origin))[0];
     if (!pick) {
       if (spots.length && !free.length) continue; // the same words were already used for another price
+      // An hour or a door has its own place, and the price that follows from it is worked out there.
+      if (spots.some((c) => c.fact.role === "door" || (c.fact.role === "labor" && factsOf(read(c.line.text), "rate").length))) continue;
       const why = spots[0] && WHY_NOT[spots[0].fact.role];
       if (why) note(`${usd(cents)} ${why}, so it isn't on the quote.`, cents);
       else if (said.unreadable && !spots.length && pr) {
@@ -928,10 +954,17 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
         case "concern":
         case "adjust":
           return true;
+        // The time, the doors and the multiple are taken over below, together with what Claude listed.
+        default:
+          return false;
       }
     },
   });
   questions.push(...filled.questions);
+
+  // ── The work itself: time, doors, common areas, the multiple for the initial service ──
+  applyWorkFacts(p, f, shown, { src, allows, refused, note, programOf, usual: deps.version.assumptions.laborRateCentsPerHour });
+  applyChoice(p, said.request);
 
   // ── What was reported or found ──
   addFindings(p, f.findings, base, src);
@@ -956,7 +989,7 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
   if (base) for (const text of dropOutdated(dealNow(base), p)) dropped.push({ text: `Left out “${text}” It no longer matches the quote.` });
 
   // ── Charges nobody mentioned stay out of the document until someone confirms them ──
-  assumeNoSetup(p);
+  assumeNoSetup(p, base);
   p.programs.forEach((pr) => {
     if (!base || !base.programs.some((x) => x.id === pr.id)) pr.zones = termsOf(p).some((t) => t.kind === "interior") ? pr.zones : pr.zones.length ? pr.zones : suggestZones(p.property, pr.services);
   });
@@ -979,6 +1012,103 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
     assumptions: distinctText([...assumptions, ...f.assumptions.filter(money)]).slice(0, 8),
     questions: distinctText([...questions, ...f.questions]).slice(0, 3),
   };
+}
+
+const MONEY_IN = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\b/g;
+/** What Claude listed, once the rep's own words were found and read. Null = the words don't say it. */
+function workBody(x: WorkFact, text: string, own: Fact[], areas: string[]): WorkBody | null {
+  const t = normalizeNumberWords(text).toLowerCase();
+  const mine = <K extends WorkBody["kind"]>(kind: K, test: (f: Extract<WorkBody, { kind: K }>) => boolean = () => true) => (factsOf(own, kind) as unknown as Extract<WorkBody, { kind: K }>[]).filter(test);
+  const amount = () => [...t.matchAll(MONEY_IN)].some((m) => Math.round(Number((m[1] ?? m[2]).replace(/,/g, "")) * 100) === Math.round(x.amount * 100));
+  const time = (of: "service" | "first" | "areas"): WorkBody | null => {
+    // The app reads the time in the words itself. Claude only says what it is for.
+    const said = mine("time", (f) => f.of === of);
+    if (said.length === 1) return said[0];
+    return durationsIn(t).some((d) => d.minutes === x.amount && !d.range) ? { kind: "time", minutes: x.amount, of } : null;
+  };
+  switch (x.kind) {
+    case "minutes_per_service":
+      return time("service");
+    case "minutes_first_service":
+      return time("first");
+    case "common_area_minutes":
+      return time("areas");
+    case "hourly_rate":
+      return mine("rate").length === 1 ? mine("rate")[0] : amount() && !/\b(?:costs?|pays?|wages?|loaded|burden)\b/.test(t) ? { kind: "rate", cents: Math.round(x.amount * 100) } : null;
+    case "price_per_door":
+      return mine("door").length === 1 ? mine("door")[0] : amount() ? { kind: "door", cents: Math.round(x.amount * 100) } : null;
+    case "apartments_by_turn": {
+      const list = (x.label.match(/\d+/g) ?? []).map(Number);
+      const said = mine("doors", (f) => f.groups.length > 1);
+      return said.length === 1 ? said[0] : list.length > 1 && list.every((n) => numbersIn(t).includes(n)) ? { kind: "doors", groups: list } : null;
+    }
+    case "common_areas": {
+      // Words that take an area out or start over are read here. The list Claude gives says what is in now.
+      const mineAreas = mine("areas", (f) => f.state === "selected");
+      if (mineAreas.length === 1 && (mineAreas[0].how === "drop" || mineAreas[0].how === "only")) return mineAreas[0];
+      const words = x.label.split(/,|\band\b/).map((w) => w.trim()).filter(Boolean);
+      // The names people use have one spelling here. Anything else keeps the rep's own word.
+      const list = words.flatMap((w) => (areasIn(w).length ? areasIn(w) : flat(t).includes(flat(w).trimEnd()) && !/^(?:the )?common areas?$/i.test(w) ? [w.replace(/^the\s+/i, "").replace(/^./, (c) => c.toUpperCase())] : []));
+      const known = [...new Set(list)].filter((a) => areas.includes(a) || areasIn(t).includes(a) || flat(t).includes(flat(a).trimEnd()));
+      return known.length ? { kind: "areas", list: known, state: "selected", how: "add" } : /\bcommon\b|\bshared\b/.test(t) ? { kind: "areas", list: ["Common areas"], state: "selected" } : null;
+    }
+    case "common_areas_in_price":
+    case "common_areas_free":
+    case "no_common_areas":
+      return /\bcommon\b|\bshared\b|\bareas?\b/.test(t) || areasIn(t).length ? { kind: "areas", list: areasIn(t).length ? areasIn(t) : ["Common areas"], state: x.kind === "no_common_areas" ? "excluded" : x.kind === "common_areas_free" ? "no_charge" : "included" } : null;
+    case "initial_multiple":
+      return mine("times").length === 1 ? mine("times")[0] : numbersIn(t).includes(x.amount) || (x.amount === 2 && /\b(?:double|twice)\b/.test(t)) || (x.amount === 3 && /\btriple\b/.test(t)) || (x.amount === 4 && /\bquadruple\b/.test(t)) ? { kind: "times", times: x.amount } : null;
+  }
+}
+const WORK_NAME: Record<WorkBody["kind"], string> = { time: "a time per service", rate: "an hourly rate", door: "a price per door", doors: "the apartments at each service", areas: "the common areas", times: "the multiple for the initial service" };
+/** Two facts that settle the same thing. */
+const sameWork = (a: WorkBody, b: WorkBody) => a.kind === b.kind && (a.kind !== "time" || a.of === (b as Extract<WorkBody, { kind: "time" }>).of);
+const WORK_ORDER: WorkBody["kind"][] = ["door", "doors", "areas", "time", "rate", "times"];
+
+function applyWorkFacts(p: Proposal, f: FactsT, shown: CurrentFacts | null, by: { src: Sources; allows: (o: Origin, known: boolean) => boolean; refused: (o: Origin, what: string) => void; note: (text: string) => void; programOf: (id: string) => ServiceProgram | null; usual: number }) {
+  const { src } = by;
+  const found: { pr: ServiceProgram; body: WorkBody; source: string }[] = [];
+  const put = (pr: ServiceProgram | null | undefined, body: WorkBody, source: string) => {
+    // One rate for the whole proposal needs no service to be named with it.
+    const target = pr ?? (body.kind === "rate" ? p.programs[0] : null);
+    if (target && !found.some((x) => x.pr === target && sameWork(x.body, body))) found.push({ pr: target, body, source });
+  };
+  for (const x of f.prices.filter(isWork)) {
+    if (shown?.prices.some((o) => o.program === x.program && o.kind === x.kind && o.amount === x.amount && o.label === x.label)) continue;
+    const at = src.locate(x.quote);
+    if (!at || at.origin === "wording") continue;
+    const pr = by.programOf(x.program);
+    const body = workBody(x, at.text, readAll(at.lines), planOf(pr ?? p.programs[0])?.areas.list ?? []);
+    if (!body) by.note(`I couldn't find ${WORK_NAME[x.kind === "hourly_rate" ? "rate" : x.kind === "price_per_door" ? "door" : x.kind === "initial_multiple" ? "times" : x.kind === "apartments_by_turn" ? "doors" : /minutes/.test(x.kind) ? "time" : "areas"]} in “${clip(at.text)}”, so nothing was changed for it.`);
+    else if (by.allows(at.origin, !!planOf(pr ?? p.programs[0])?.said?.[body.kind === "times" ? "time" : body.kind])) put(pr, body, at.text);
+    else by.refused(at.origin, body.kind === "times" ? `an initial service at ${body.times}×` : WORK_NAME[body.kind]);
+  }
+  // What Claude left out, from the app's own reading of this message.
+  for (const l of src.now)
+    for (const x of read(l.text)) {
+      if (!(WORK_ORDER as string[]).includes(x.kind)) continue;
+      const { quote: _q, index: _i, ...body } = x as Fact & WorkBody;
+      void _q;
+      void _i;
+      const named = p.programs.filter((pr) => detectServices(l.text).some((s) => pr.services.includes(s)));
+      const pr = p.programs.length === 1 ? p.programs[0] : named.length === 1 ? named[0] : null;
+      // The apartments Claude read out of the message are the ones that count.
+      if (x.kind === "doors" && f.programs.some((y) => y.apartmentsPerVisit > 0 && (by.programOf(y.id) ?? p.programs[0]) === (pr ?? p.programs[0]) && pr?.apartmentsPerVisit === y.apartmentsPerVisit)) continue;
+      put(pr, body as WorkBody, l.text);
+    }
+  // Two numbers for one building: apartments at each service belong to the program that has them.
+  const before = new Map(p.programs.map((pr) => [pr, pr.labor ? entered(p, pr).cents : null]));
+  for (const x of found.sort((a, b) => WORK_ORDER.indexOf(a.body.kind) - WORK_ORDER.indexOf(b.body.kind))) {
+    if ((x.body.kind === "doors" || x.body.kind === "areas") && !hasUnits(p, x.pr)) continue;
+    const wrong = applyWork(p, x.pr, x.body, x.source, by.usual);
+    if (wrong) by.note(wrong);
+  }
+  // A price given together with the time is the rep's decision. The two are only compared when one of them changes later.
+  for (const pr of p.programs) {
+    const own = ownPrice(pr);
+    const now = pr.labor ? entered(p, pr).cents : null;
+    if (own && now != null && now !== before.get(pr) && src.now.some((l) => factsOf(read(l.text), "price").some((x) => x.cents === own.cents))) pr.labor!.kept = now;
+  }
 }
 
 /**

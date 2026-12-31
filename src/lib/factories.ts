@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import { uid, nowISO } from "./ids";
 import { ZONE_PRESETS, TREATMENT_PRESETS, cloneAssumptions, type ZonePreset, type TreatmentPreset } from "./engine/assumptions";
+import { newPlan, TIMES } from "./engine/labor";
 
 export function newCustomer(): Customer {
   const t = nowISO();
@@ -59,9 +60,13 @@ export function newProgram(services: ServiceCategory[] = ["general_pest"], frequ
     zones: [],
     treatments: [],
     externalTravelMinutesOneWay: null,
+    // The rep decides how long it takes or how many doors it covers. Nothing else makes up the price.
+    labor: newPlan(),
     pricing: {
       recurringOverride: null,
       initialOverride: null,
+      // Where one service has one clear price, the first one starts at twice that until the rep chooses.
+      initialTimes: { times: TIMES.usual, by: "default" },
       additionalRecurring: [],
       additionalInitial: [],
       applyMinimumCharge: false,

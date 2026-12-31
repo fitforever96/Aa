@@ -10,6 +10,7 @@ import { refreshStory } from "../story/blocks";
 import { refreshDocument } from "../writer/generate";
 import { quoteFacts, sentenceConflict } from "../quote/match";
 import { movesOf, withPlaces } from "../quote/moved";
+import { applyWorkText } from "../quote/labor";
 import { compareQuotes } from "./changes";
 import { customerAsk, Sources } from "./facts";
 import { lengthAsked, setLength, type LengthAsk } from "./length";
@@ -89,8 +90,9 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
   }
   const directions = said.now.map((l) => l.text).filter((l) => !used.includes(l)).join(" ");
   const read = directions.trim() ? applyDirections(p, directions, deps.catalog) : { applied: [], questions: [] };
+  const notes = applyWorkText(p, directions, deps.version.assumptions.laborRateCentsPerHour);
   if (used.length) writeTerms(p, deps.catalog);
-  assumeNoSetup(p);
+  assumeNoSetup(p, base);
   setLength(p, lengthAsked(text, true), true);
 
   for (const pr of p.programs) {
@@ -99,7 +101,7 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
   }
   if (base.title === autoTitle(base)) p.title = autoTitle(p);
   const removed = settleText(base, p, deps);
-  const changed = compareQuotes(base, p).length > 0 || ops.length > 0;
+  const changed = compareQuotes(base, p).length > 0 || ops.length > 0 || JSON.stringify(base.programs.map((x) => x.labor)) !== JSON.stringify(p.programs.map((x) => x.labor));
   const rewrite = said.all.some((l) => l.origin === "wording") || parsed.some((o) => o.op === "rewrite" || o.op === "condense");
   const ask = customerAsk(request);
   return {
@@ -107,7 +109,7 @@ export function localRevision(base: Proposal, request: string, deps: BuildDeps):
     reply: changed ? "Done with the offline engine." : read.questions.length ? "One answer is needed before the quote can change." : ask ? "That reads like a request from the customer, so the quote is unchanged. Open Negotiate to compare your options." : read.applied.length || readFacts(text).length ? "The quote already matches those instructions." : rewrite ? "Rewriting text needs Claude or OpenAI, so nothing was changed. The offline engine can change prices, schedule, devices, coverage, terms, length and cover. You can also edit a section by hand." : "The offline engine can change prices, schedule, devices, coverage, terms, length and cover. Connect Claude or OpenAI for anything else.",
     assumptions: [],
     questions: read.questions,
-    notes: [...removed, ...(changed && ask ? ["Part of that reads like a request from the customer. It was not applied. Open Negotiate to compare your options."] : []), ...(normalizeNumberWords(text).match(/\$\s?[\d,.]+\s*(?:an|per|\/)\s*(?:hour|hr)\b/i) && !parsed.some((o) => o.op === "set_labor_rate") ? ["An hourly rate is a cost, not a price, so it was not put on the quote."] : [])],
+    notes: [...notes, ...removed, ...(changed && ask ? ["Part of that reads like a request from the customer. It was not applied. Open Negotiate to compare your options."] : []), ...(normalizeNumberWords(text).match(/\$\s?[\d,.]+\s*(?:an|per|\/)\s*(?:hour|hr)\b/i) && !parsed.some((o) => o.op === "set_labor_rate") && !p.programs.some((x) => x.labor?.said?.rate) ? ["An hourly rate is a cost, not a price, so it was not put on the quote."] : [])],
   };
 }
 

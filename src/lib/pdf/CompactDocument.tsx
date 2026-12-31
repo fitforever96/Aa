@@ -20,6 +20,13 @@ function Bullet({ size = 4 }: { size?: number }) {
 }
 
 const priceCards = (p: PdfProgram) => p.charges;
+/** The prices of one service side by side. A long rotation goes on in the next row, or its amounts wouldn't fit into their cards. */
+const cardRows = (p: PdfProgram) => {
+  const all = priceCards(p);
+  if (all.length < 6 || !all.some((c) => c.turn)) return [all];
+  const per = Math.ceil(all.length / Math.ceil(all.length / 4));
+  return Array.from({ length: Math.ceil(all.length / per) }, (_, r) => all.slice(r * per, r * per + per));
+};
 
 // ───────────────────────── Compact multi-page ─────────────────────────
 
@@ -111,15 +118,17 @@ function PriceRow({ m, size }: { m: PdfModel; size: number }) {
       {m.programs.map((p, i) => (
         <View key={i} wrap={false} style={{ marginTop: 4 }}>
           {m.programs.length > 1 && <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: size + 1.5, color: C.ink, textTransform: "uppercase" }}>{p.name}</Text>}
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 3 }}>
-            {priceCards(p).map((c, j) => (
-              <View key={j} style={{ flex: 1, backgroundColor: C.card, borderRadius: 3, padding: 8, borderLeftWidth: 3, borderLeftColor: j === 0 ? C.red : C.dark }}>
-                <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 6.5, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c.label}</Text>
-                <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 17, color: C.ink, marginTop: 2 }}>{c.value}</Text>
-                <Text style={{ fontSize: 7, color: C.ink3 }}>{c.sub}</Text>
-              </View>
-            ))}
-          </View>
+          {cardRows(p).map((row, r) => (
+            <View key={r} style={{ flexDirection: "row", gap: 8, marginTop: r ? 6 : 3 }}>
+              {row.map((c, j) => (
+                <View key={j} style={{ flex: 1, backgroundColor: C.card, borderRadius: 3, padding: 8, borderLeftWidth: 3, borderLeftColor: r + j === 0 ? C.red : C.dark }}>
+                  <Text style={{ fontFamily: "Lato", fontWeight: 900, fontSize: 6.5, color: C.red, textTransform: "uppercase", letterSpacing: 0.25 }}>{c.label}</Text>
+                  <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 17, color: C.ink, marginTop: 2 }}>{c.value}</Text>
+                  <Text style={{ fontSize: 7, color: C.ink3 }}>{c.sub}</Text>
+                </View>
+              ))}
+            </View>
+          ))}
           {(p.terms || p.contractTotal) && <Text style={{ fontSize: size - 1, color: C.ink3, marginTop: 3 }}>{[p.terms, p.contractTotal ? `Contract-period total (recurring): ${p.contractTotal}.` : ""].filter(Boolean).join(" ")}</Text>}
         </View>
       ))}
@@ -191,7 +200,7 @@ function CompactBody({ s, m, size, band, narrow }: { s: ProposalSection; m: PdfM
                   {m.programs.length > 1 ? `${p.name}: ` : ""}
                   <Text style={{ color: C.red }}>{p.frequency}</Text>
                 </Text>
-                <Text style={{ fontSize: size - 1.2, color: C.ink3 }}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : "per completed service visit"}`}</Text>
+                <Text style={{ fontSize: size - 1.2, color: C.ink3 }}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : `per ${p.billedEach}`}`}</Text>
               </View>
             ))}
           </View>
@@ -568,7 +577,7 @@ export function OnePage({ m, level, W, H, variant = 0 }: { m: PdfModel; level: n
             {m.programs.map((p, i) => (
               <Text key={i} style={{ fontSize: size, color: C.ink2 }}>
                 <Text style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: size + 2, color: C.red, textTransform: "uppercase" }}>{p.frequency}</Text>
-                {m.programs.length > 1 ? `  ${p.name}` : ""} · {p.billingLabel === "one-time service" ? "one-time service" : `billed ${p.monthly ? "monthly" : "per completed visit"}`}
+                {m.programs.length > 1 ? `  ${p.name}` : ""} · {p.billingLabel === "one-time service" ? "one-time service" : `billed ${p.monthly ? "monthly" : `per ${p.billedEach.replace("service visit", "visit")}`}`}
               </Text>
             ))}
             <P t={s.body} size={size} />

@@ -254,7 +254,7 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
         )}
         {form}
         {view === "compare" && <Compare p={proposal} n={n} sheet={sheet} parts={parts} onEdit={() => setEditing(true)} onAgain={again} onWorksheet={onWorksheet} />}
-        {view === "review" && n.preview && x && <ReviewChange v={n.preview} x={x} keep={n.comparison!.keep} sure={sure} onSure={setSure} />}
+        {view === "review" && n.preview && x && <ReviewChange v={n.preview} x={x} keep={n.comparison!.keep} sure={sure} onSure={setSure} linked={n.linked} keepFirst={n.keepFirst} onKeepFirst={n.setKeepFirst} />}
         {view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
       </Sheet>
       {kept}

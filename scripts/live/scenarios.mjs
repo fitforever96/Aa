@@ -6,8 +6,9 @@
 export const REP = { name: "Jordan Sample", title: "Account Manager", phone: "(313) 555-0142", email: "" };
 
 // Internal costs for the worksheet, invented for these tests. They are typed into the app and must never leave it.
-const COSTS_A = { wage: 50, fixed: 60, each: 2, supplies: 50, sales: 10, target: 50 };
-const COSTS_B = { wage: 50, crew: [3, 8, 2], device: 20, supplies: 0, sales: 10, target: 50 };
+// 180 minutes at each service: 60 besides the stations, and 2 for each of 60.
+const COSTS_A = { wage: 50, time: 180, fixed: 60, each: 2, supplies: 50, sales: 10, target: 50 };
+const COSTS_B = { wage: 50, time: 48 * 60, crew: [3, 8, 2], device: 20, supplies: 0, sales: 10, target: 50 };
 const ALL_STATIONS = "Can you check all 120 stations at every visit for the same price?";
 /** Harbor Point after the counteroffer is accepted. */
 const EXPANDED = { amounts: [75000], recurring: 75000, devices: { total: 120, perVisit: 120, existing: true }, rotation: null, everyVisit: 120, notNow: /\b(?:60|sixty|remaining stations|rotat\w+|alternat\w+)\b/i, strip: "$750 per visit" };
@@ -18,6 +19,9 @@ const BRANDED = new RegExp(`${STANDARDS.source}|\\b(?:gold[- ]medal|precision pr
 
 /** Facts of the past proposal in papers/past-proposal.txt. They may never reach another customer's document. */
 export const PAST = /Harrow|Tamsin|Casey|Morgan|Building C|door 9|\bracking\b|\$612|34 stations|24 hours/i;
+
+/** What of a proposal may never go along with a map: its customer, people, price, costs and private notes. */
+const MAP_PRIVATE = /Meridian|Robin|Toledo|4417|\$|\b(?:450|390|210)\b/i;
 
 export const SCENARIOS = {
   A: {
@@ -172,6 +176,11 @@ export const SCENARIOS = {
     ],
   },
 };
+
+/** Birch Street Diner at two hours a service: $480, and twice that for the first one. */
+const DINER_2H = { amounts: [30000, 48000, 96000], recurring: 48000, first: 96000, strip: "2 hr per service · Monthly · $480 per service · $960 initial service" };
+/** The Oaks with 40 apartments at each service: 40 × $20 and $35 for ten minutes. Nothing may be left of 30 apartments and four months. */
+const OAKS_40 = { recurring: 83500, duties: [/40 of (?:the )?120 apartments/i, /every (?:3|three) months/i, /lobby, laundry and trash rooms/i], never: [/\b(?:30|thirty) (?:of (?:the|your) )?(?:120 )?(?:apartments|units|homes)/i, /(?:every|over|within|in) (?:4|four) months/i] };
 
 const FOUR = ["dock-door.jpg", "bread-rack.jpg", "warehouse.jpg", "floor-plan.png"];
 Object.assign(SCENARIOS, {
@@ -350,7 +359,7 @@ Object.assign(SCENARIOS, {
       },
       { id: "R2", name: "The Dashboard afterwards", document: false, desk: "home", customer: "Alder Creek Distribution", deal: ["80 exterior bait stations", "40 at each service", "Twice monthly", "All 80 checked once per month", "$600 per service", "No initial charge"] },
       { id: "R3", name: "Proposal review", document: false, desk: "review" },
-      { id: "R4", name: "Profitability", document: false, desk: "profit", costs: { wage: 40, fixed: 74, each: 2, supplies: 60, sales: 15, travel: 45 }, shows: ["$14,400", "$2,464", "$1,440", "$1,080", "$2,160", "$7,144", "$7,256", "50.39%", "40 exterior bait stations at each service"] },
+      { id: "R4", name: "Profitability", document: false, desk: "profit", costs: { wage: 40, time: 154, fixed: 74, each: 2, supplies: 60, sales: 15, travel: 45 }, shows: ["$14,400", "$2,464", "$1,440", "$1,080", "$2,160", "$7,144", "$7,256", "50.39%", "40 exterior bait stations at each service"] },
       {
         id: "R5", name: "Negotiation", document: false, asksClaude: true, desk: "negotiate", message: "Can you check all 80 stations both times for the same $600 per service?",
         asked: ["80 stations both times", "\u2212$1,280", "50.39%", "41.50%", "+32 h", "$5,976", "Price held", "40 original", "40 additional"], marks: [40, 40], price: "$600", hold: "Price 80 to keep margin", kept: ["50.39%", "+32 h"],
@@ -380,7 +389,7 @@ Object.assign(SCENARIOS, {
       { id: "S6", name: "Research linked to one account, then to the other, and back", document: false, asksClaude: true, desk: "linked", note: /daylight/i, found: "Rodents follow the edge of a wall and can use a gap the width of a pencil.", other: "What should I look at on the seal of a dock door?" },
       { id: "S7", name: "One name twice, a refresh, a deletion and a second tab", document: false, desk: "drafts", typed: "Not sent yet: how do rodents find a dock?" },
       {
-        id: "S8", name: "The margin first", document: false, desk: "margin", costs: { wage: 40, fixed: 74, each: 2, supplies: 60, sales: 15, travel: 45 }, lead: ["50.39%", "$7,256", "$14,400", "$7,144"],
+        id: "S8", name: "The margin first", document: false, desk: "margin", costs: { wage: 40, time: 154, fixed: 74, each: 2, supplies: 60, sales: 15, travel: 45 }, lead: ["50.39%", "$7,256", "$14,400", "$7,144"],
         table: [["$600", "50.39%", "$7,256"], ["$540", "46.54%", "\u22123.85", "$6,032"], ["$600", "41.50%", "\u22128.89", "$5,976", "+32 h"]], target: { margin: 45, price: "$519.17" },
       },
       { id: "S9", name: "The branch reads what to do, in order", document: false, desk: "tasks", contact: "Lee Sample, receiving desk", promised: /60 days/, order: [/^(?:01 )?Dock 4 Both services Check Dock 4\./i, /Route A First service each month Inspect 40 /i, /Route B Second service each month Inspect the other 40 /i] },
@@ -400,6 +409,87 @@ Object.assign(SCENARIOS, {
     turns: [
       { id: "U1", name: "Notes without a schedule", document: false, asksClaude: true, desk: "unsaid", notes: "Proposal for Brightwater Demo Storage, a self storage site in Akron, Ohio. Exterior rodent monitoring at $310 per service. There are 36 existing exterior stations, and all of them are inspected at every service. No initial charge." },
       { id: "U2", name: "The schedule is given in the chat", document: false, asksClaude: true, desk: "told", tell: "Service is once a month." },
+    ],
+  },
+  // The rep says how long it takes. The app does the sums, asks about the first service once and keeps the way there private.
+  V: {
+    claudeOnly: true,
+    title: "Time per service at the rep's own rate, the initial service in one tap, and a negotiated price it follows",
+    device: "phone",
+    turns: [
+      {
+        id: "V1", name: "Time and rate in words", expect: "V", names: PLAIN, first: /^2×/,
+        say: "Proposal for Birch Street Diner, a restaurant in Ann Arbor, Michigan. This is an illustrative example. Monthly exterior rodent service. 12 exterior bait stations are already there and all of them are checked at every service. It takes an hour and a half each service at $240 an hour, two technicians. Equipment is $300, billed once and separately.",
+      },
+      { id: "V2", name: "More time per service", expect: "V", names: PLAIN, keepsFacts: ["price", "initial", "time"], with: DINER_2H, say: "Make it 2 hours per service." },
+      { id: "V3", name: "Only the wording", expect: "V", names: PLAIN, keepsFacts: true, changesText: true, with: DINER_2H, say: "Rewrite the opening so it sounds warmer. Keep everything else." },
+      {
+        id: "V4", name: "The customer asks for a lower price", deal: "negotiate", document: false, asksClaude: true, expect: "V", message: "We like it. Could you do $450 per service?",
+        costs: { wage: 50, first: 180, supplies: 20, sales: 0 }, cites: ["$480 per service", "$450 per service"],
+        paths: { keep: ["$480 per service"], accept: ["$450 per service"] },
+        replies: { keep: { must: [48000], may: [30000, 96000] }, accept: { must: [45000], may: [30000, 48000, 90000] } },
+      },
+      {
+        id: "V5", name: "The initial service follows the new price, and it is said before the yes", deal: "apply", asksClaude: true, path: "accept", shows: ["The initial service is tied to this price", "from $960.00 to $900.00", "$450.00 per service"],
+        expect: "V", names: PLAIN, with: { amounts: [30000, 45000, 90000], recurring: 45000, first: 90000, strip: "$450 per service · $900 initial service" },
+      },
+      { id: "V6", name: "Reopen from the library", reopen: true, expect: "V", with: { amounts: [30000, 45000, 90000], recurring: 45000, first: 90000, strip: "$450 per service · $900 initial service" } },
+    ],
+  },
+  W: {
+    claudeOnly: true,
+    title: "Apartments: the doors of one service, one time for the common areas, and another rotation",
+    device: "desktop",
+    turns: [
+      {
+        id: "W1", name: "Doors and common areas in words", expect: "W", names: PLAIN, first: /^2×/,
+        say: "Proposal for The Oaks Apartments, a 120-unit apartment community in Lansing, Michigan, for the property manager. This is an illustrative example. Monthly general pest service. 30 units at each service at $20 per door. Include the lobby, laundry and trash rooms, 10 minutes combined.",
+      },
+      {
+        id: "W2", name: "More apartments at each service", expect: "W", names: PLAIN, keepsFacts: ["price", "initial", "doors"],
+        with: { ...OAKS_40, amounts: [83500, 167000], first: 167000, strip: "40 of 120 apartments per service · Lobby, laundry and trash rooms · Monthly · $835 per service · $1,670 initial service" },
+        say: "Do 40 units at each service instead.",
+      },
+      {
+        id: "W3", name: "Three times for the initial service", expect: "W", names: PLAIN, keepsFacts: ["initial", "times"],
+        with: { ...OAKS_40, amounts: [83500, 250500], first: 250500, strip: "$835 per service · $2,505 initial service" },
+        say: "Make the initial service 3 times the regular price.",
+      },
+      {
+        id: "W4", name: "What the branch reads", deal: "handoff", document: false, expect: "W",
+        sheet: [/40 of (?:the )?120 apartments/i, /every 3 months/i, /lobby, laundry and trash rooms/i], asks: [/which apartments/i], never: [/per door|\b210\b|10 min/i],
+      },
+    ],
+  },
+  // The editor's own words are the brief: a parts warehouse with exact sizes and counts. Every site and note is invented.
+  X: {
+    claudeOnly: true,
+    title: "Placement maps: drawn from words, changed in words, from a picture, and around a building",
+    device: "desktop",
+    turns: [
+      {
+        id: "X1", name: "A proposal by hand", document: false, map: "start", price: "450",
+        fields: { "Customer name": "Meridian Works", Contact: "Robin Example", City: "Toledo", State: "OH" }, note: "Gate code 4417. Their last vendor charged $390.",
+      },
+      {
+        id: "X2", name: "The site from a description", document: false, asksClaude: true, map: "draw", never: MAP_PRIVATE,
+        brief: "Parts warehouse, 90 feet by 60 feet. Put two receiving doors on the north wall, one staff entrance in the middle of the south wall, a small staff office in the southwest corner and three rows of racks in the middle. Place one monitor on each side of each receiving door.",
+      },
+      {
+        id: "X3", name: "A change in words", document: false, asksClaude: true, map: "change", never: MAP_PRIVATE,
+        notes: ["Ask for Robin Example before moving the pallet.", "", "Key 4417 opens the cage.", ""],
+        words: "Move monitor 3 to the right side of the staff entrance and remove monitor 2. Keep everything else as it is.",
+      },
+      { id: "X4", name: "More devices in words", document: false, asksClaude: true, map: "add", never: MAP_PRIVATE, words: "Add two bait stations inside the staff office, along its west wall." },
+      {
+        id: "X5", name: "A room from a picture", document: false, asksClaude: true, map: "picture", never: new RegExp(`${MAP_PRIVATE.source}|Mariner`, "i"), suite: "maps/examples/Receiving.json",
+        brief: "The room in the picture is 72 feet wide and 40 feet deep. The long wall at the back is north. Draw it with its walls, doors and larger fixtures. No devices yet.",
+      },
+      {
+        id: "X6", name: "Stations around a building", document: false, asksClaude: true, map: "around", never: MAP_PRIVATE,
+        brief: "Distribution building, 120 feet by 80 feet. Only the outside matters: place 12 bait stations around the building, evenly spaced.",
+      },
+      { id: "X7", name: "The PDF with all the maps", document: false, map: "pdf", hidden: ["4417", "$390", "Robin Example before", "No devices yet", "Only the outside matters"] },
     ],
   },
   M: {
@@ -425,7 +515,12 @@ const TOO_MUCH = /stations (?:are )?(?:checked|serviced|inspected) twice (?:a|pe
 /** What was right for two groups of 40 and isn't for four of 20. */
 const OLD_GROUPS = [/\bboth (?:\w+ )?(?:routes|groups)\b/i, /\b(?:into|between) two (?:\w+ )?(?:routes|groups)\b/i, /\btwo routes\b/i, /\broutes? a (?:and|&) (?:route )?b\b/i];
 
+/** A time, a rate, a price per door or a multiple. An access window of hours would be fine, but these jobs have none. */
+const RATE_WORDS = /\$\s?(?:240|210|20)(?:\.00)?\b|\b(?:\d+(?:\.\d+)?|an?|one|two|ten|half an)[ -](?:and a half[ -])?(?:hours?|hrs?|minutes?|mins?)\b|\btwo technicians\b|\bper door\b|\d\s?×|\b(?:twice|double|three times|two times) the (?:regular|usual|normal|monthly)/i;
+
 export const EXPECT = {
+  V: { pages: [1, 4], customer: "Birch Street Diner", amounts: [30000, 36000, 72000], recurring: 36000, unit: "visit", frequency: "monthly", devices: { total: 12 }, squareFeet: false, first: 72000, privateWork: RATE_WORDS, strip: "1 hr 30 min per service · Monthly · $360 per service · $720 initial service", once: false },
+  W: { pages: [1, 4], customer: "The Oaks Apartments", amounts: [63500, 127000], recurring: 63500, unit: "visit", frequency: "monthly", squareFeet: false, first: 127000, privateWork: RATE_WORDS, duties: [/30 of (?:the )?120 apartments/i, /every (?:4|four) months/i, /lobby, laundry and trash rooms/i], strip: "30 of 120 apartments per service · Lobby, laundry and trash rooms · Monthly · $635 per service · $1,270 initial service", once: false },
   R: { pages: [1, 4], customer: "Alder Creek Distribution", amounts: [60000], recurring: 60000, unit: "visit", frequency: "twice_monthly", months: 12, devices: { total: 80, perVisit: 40, existing: true }, rotation: [40, 80], strip: "80 existing stations · 40 per visit · 2 visits a month · $600 per visit · No setup fee", concern: /dock 4/i, ...NONE, once: false },
   S: { pages: [1, 4], customer: "Meridian Fold Demo Warehouse", amounts: [60000], recurring: 60000, unit: "visit", frequency: "twice_monthly", devices: { total: 80, perVisit: 40, existing: true }, rotation: [40, 80], strip: "80 existing stations \u00b7 40 per visit \u00b7 2 visits a month \u00b7 $600 per visit \u00b7 No setup fee", concern: /dock 4/i, ...NONE, once: false, never: [...(NONE.never ?? []), TOO_MUCH] },
   S2: { pages: [1, 4], customer: "Meridian Fold Demo Warehouse", amounts: [54000], recurring: 54000, unit: "visit", frequency: "twice_monthly", devices: { total: 80, perVisit: 20, existing: true }, rotation: [20, 80], strip: "80 existing stations \u00b7 20 per visit \u00b7 2 visits a month \u00b7 $540 per visit \u00b7 No setup fee", concern: /dock 4/i, notNow: /(?:all 80|every (?:one|station)|each station)[^.]{0,80}(?:once (?:a|per) month|each month|every month)/i, ...NONE, once: false, never: [...(NONE.never ?? []), TOO_MUCH, ...OLD_GROUPS] },

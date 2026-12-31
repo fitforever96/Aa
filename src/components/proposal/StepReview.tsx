@@ -28,6 +28,7 @@ import { useCustomerPdf } from "@/lib/useCustomerPdf";
 import { keep, useHost } from "@/components/desktop/keep";
 import { DeskReview } from "@/components/desktop/Review";
 import { ReviewStatus } from "@/components/desktop/ReviewStatus";
+import { MapsCard } from "@/components/maps/MapsCard";
 import { readinessOf } from "@/lib/desktop/readiness";
 import { ChecksCard } from "./ChecksCard";
 import type { StepProps } from "./types";
@@ -100,6 +101,7 @@ export function StepReview(props: StepProps) {
   const costs = sheet.review.state === "current" ? <Badge tone="ok">Reviewed</Badge> : sheet.review.state === "outdated" ? <Badge tone="warn">Review again</Badge> : sheet.review.state === "changes" ? <Badge tone="warn">Changes asked</Badge> : sheet.ready && sheet.profit.missing.length ? <Badge>{sheet.profit.missing.length} to answer</Badge> : null;
   const stage = HANDOFF[handoffState(p)];
   const host = useHost();
+  const mapsHost = useHost();
 
   // The same controls in both looks; only their places differ.
   const conflicted = conflicts.length > 0 && (
@@ -225,6 +227,7 @@ export function StepReview(props: StepProps) {
       {handoff && <HandoffSheet proposal={p} update={update} commit={commit} held={held} start={handoff} desk={!!desk} onClose={() => setHandoff(null)} />}
     </>
   );
+  const [maps, keptMaps] = keep(mapsHost, <MapsCard key={p.id} p={p} commit={commit} step={7} desk={!!desk} />);
   const match = { proposal: p, checking: !doc.current && !doc.error, commit, onAnswer: () => goStep(5), onModel: (f: Finding) => negotiate({ moves: movesFromFinding(p, f) }) };
   const mayExport = () => mayGo("Send it");
   const onLength = (l: DocLength) => update((d) => pickLength(d.document.options, l));
@@ -268,12 +271,14 @@ export function StepReview(props: StepProps) {
                 )}
               </>
             }
+            maps={maps}
             status={status}
             kept={mine}
           />
         )}
         {over}
         {kept}
+        {keptMaps}
       </>
     );
   return (
@@ -291,6 +296,8 @@ export function StepReview(props: StepProps) {
         </div>
 
         <ChecksCard checks={checks} onGo={goStep} />
+
+        {maps}
 
         <div>
           <SectionTitle>Next steps</SectionTitle>
@@ -313,6 +320,7 @@ export function StepReview(props: StepProps) {
       </div>
       {over}
       {kept}
+      {keptMaps}
     </>
   );
 }

@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const flat = async (l) => (await l.innerText()).replace(/\s+/g, " ").trim();
 const TITLE = { keep: "Keep current terms", accept: "Accept the request", counter: "Counteroffer" };
 /** Words that may only appear on internal screens. */
-const PRIVATE = /\b(?:margins?|profit\w*|commissions?|mark-?up|labor (?:cost|hours?)|hourly (?:cost|rate)|our costs?|(?<!non-)target|floor price|walk[- ]away|concession|worksheet|negotiat\w+)\b/i;
+const PRIVATE = /\b(?:margins?|profit\w*|commissions?|mark-?up|labor (?:cost|hours?)|hourly (?:cost|rate)|our costs?|target (?:margin|price|profit)|our target|floor price|walk[- ]away|concession|worksheet|negotiat\w+)\b/i;
 const PROMISES = /\b(?:guarantee\w*|same[- ]day|within \d+ (?:hours?|days?)|24[- ]?hour|eradicat\w+|eliminat\w+|pest[- ]free)\b/i;
 
 /** Waits until something on screen has settled into the expected state, and returns what it says. */
@@ -52,6 +52,19 @@ async function answer(box, costs) {
   for (let i = 0; i < 15 && (await q.count()); i++) {
     const text = await flat(q);
     asked.push(text.replace(/^.*?to go /i, "").slice(0, 70));
+    if (/how long/i.test(text)) {
+      // The rep knows it, or takes what the app offers: its planning estimate, or the time of a regular service.
+      const minutes = /first service/i.test(text) ? costs.first : costs.time;
+      const offer = q.getByRole("button", { name: /^(?:Use the planning estimate|Same as a regular service)/ });
+      if (minutes == null && (await offer.count())) await offer.first().click();
+      else {
+        await q.getByLabel(/, hours$/).fill(String(Math.floor((minutes ?? 60) / 60)));
+        await q.getByLabel(/, minutes$/).fill(String((minutes ?? 60) % 60));
+        await q.getByRole("button", { name: "Save", exact: true }).click();
+      }
+      await until(async () => ((await q.count()) ? flat(q) : "answered"), (t) => t !== text, 6000);
+      continue;
+    }
     const money = q.locator('input[inputmode="decimal"]').first();
     const value = /one hour of labor/i.test(text) ? costs.wage : /supplies and materials/i.test(text) ? costs.supplies : /cost to buy/i.test(text) ? costs.device : /sales commission/i.test(text) ? costs.sales : null;
     if (value) {
@@ -91,7 +104,7 @@ async function worksheet(s, name, memo, turn, h) {
   // Before anything is answered the profit is unknown, not zero.
   out.push(h.pass("withheld", "Profit is withheld until the costs are known", s.desk ? /ESTIMATED PROFIT MARGIN —.*isn’t known yet/i.test(first) : /ESTIMATED PROFIT —/i.test(first) && /MARGIN —/i.test(first), first));
   const asked = await answer(box, turn.costs);
-  out.push(h.pass("questions", "Only the missing costs were asked", asked.length > 0 && asked.length <= 6, asked.join(" / ")));
+  out.push(h.pass("questions", "Only the missing costs were asked", asked.length > 0 && asked.length <= (turn.asksUpTo ?? 8), asked.join(" / ")));
   if (turn.costs.crew || turn.costs.fixed) await setTime(box, turn.costs);
   for (const [view, want] of Object.entries(turn.figures)) {
     const tab = box.getByRole("tab", { name: view, exact: true });

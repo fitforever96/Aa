@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowRight, ArrowUp, Calculator, ChevronRight, FileUp, ListChecks, Paperclip, Plus, Radar, ScanSearch, Settings as Cog, Sparkles } from "lucide-react";
+import { ArrowRight, ArrowUp, Calculator, ChevronRight, FileUp, ListChecks, MapPinned, Paperclip, Plus, Radar, ScanSearch, Settings as Cog, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { relTime, useEngine, useSettings } from "@/lib/client";
 import { Badge, Page, SectionTitle, Wordmark } from "@/components/ui";
@@ -14,8 +14,7 @@ import { GetReady } from "@/components/GetReady";
 import { STATUS_LABEL, STATUS_TONE, createProposal } from "@/lib/actions";
 import { STARTER_TEMPLATES } from "@/lib/templates";
 import { EXAMPLES } from "@/lib/examples";
-import { priceProposal } from "@/lib/engine/pricing";
-import { formatMoney } from "@/lib/engine/money";
+import { priceProposal, priceText } from "@/lib/engine/pricing";
 import { frequencyLabel } from "@/lib/engine/frequency";
 import { useToast } from "@/components/shell/Toast";
 import { openWithTransition } from "@/lib/motion";
@@ -29,6 +28,7 @@ import { useDesktopLook } from "@/components/desktop/useDesktopLook";
 import { inUnits } from "@/lib/desktop/scope";
 import { useFrame } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
+import { mapsOn } from "@/lib/maps/on";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -90,6 +90,16 @@ export default function Dashboard() {
       <span className="min-w-0 flex-1">
         <span className="block text-[14px] font-semibold leading-tight">Residential</span>
         <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Home proposals, BMS comments, work orders and forms</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-ink3" />
+    </Link>
+  );
+  const maps = mapsOn() && (
+    <Link href="/maps" className="card press col-span-3 flex items-center gap-3.5 p-3.5">
+      <MapPinned size={22} className="shrink-0 text-red" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-semibold leading-tight">Placement maps</span>
+        <span className="mt-0.5 block text-[12.5px] leading-snug text-ink3">Draw a site and mark where each device stands</span>
       </span>
       <ChevronRight size={18} className="shrink-0 text-ink3" />
     </Link>
@@ -241,6 +251,7 @@ export default function Dashboard() {
               </Link>
               {intel}
               {residential}
+              {maps}
             </div>
 
             {!!proposals?.length && (
@@ -276,7 +287,7 @@ export default function Dashboard() {
               <div className="stagger card divide-hair overflow-hidden">
                 {proposals.slice(0, 6).map((p) => {
                   const r = priceProposal(p)[0];
-                  const price = r?.recurring?.finalCents ?? r?.initial.finalCents;
+                  const price = priceText(r);
                   return (
                     <Link
                       key={p.id}
@@ -296,7 +307,7 @@ export default function Dashboard() {
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1">
-                        {price ? <span className="num text-[14px] font-semibold">{formatMoney(price)}</span> : null}
+                        {price ? <span className="num text-[14px] font-semibold">{price}</span> : null}
                         <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>
                       </div>
                     </Link>

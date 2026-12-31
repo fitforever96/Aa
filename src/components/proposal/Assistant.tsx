@@ -15,10 +15,9 @@ import { templateRegenerate } from "@/lib/aiActions";
 import { generateSection, type WriterContext } from "@/lib/writer/generate";
 import { applyIntake } from "@/lib/templates";
 import { db, snapshotVersion } from "@/lib/db";
-import { formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
 import { priceProposal } from "@/lib/engine/pricing";
 import { runQC } from "@/lib/qc";
-import { AskClaude } from "./AskClaude";
+import { AskClaude, figuresFor } from "./AskClaude";
 import type { StepProps } from "./types";
 
 const CAT_TONE = { writing: "info", design: "info", analysis: "neutral", financial: "red", scope: "warn", contractual: "warn" } as const;
@@ -100,19 +99,7 @@ function WithoutClaude({ open, onClose, ...props }: StepProps & { open: boolean;
       out.push(...r.messages);
       if (r.pending.length) out.push(`${r.pending.length} change(s) not applied — they need your approval.`);
       for (const op of r.applied) {
-        if (op.op === "show_price_at_rate") {
-          for (const pr of priceProposal(next)) {
-            const prog = next.programs.find((x) => x.id === pr.programId)!;
-            out.push(`${prog.name}: at ${formatMoney(op.cents)}/hr, recurring labor = ${formatMoney(laborCents(pr.estimate.recurring.technicianMinutes, op.cents))} (${formatMinutes(pr.estimate.recurring.technicianMinutes)}); initial = ${formatMoney(laborCents(pr.estimate.initial.technicianMinutes, op.cents))}. Nothing was changed.`);
-          }
-        }
-        if (op.op === "explain_estimate") {
-          for (const pr of priceProposal(next)) {
-            const prog = next.programs.find((x) => x.id === pr.programId)!;
-            const e = pr.estimate;
-            out.push(`${prog.name}: device servicing ${formatMinutes(e.deviceServicing.minutes)} (confirmed); full recurring visit ${formatMinutes(e.recurring.technicianMinutes)} technician time, about ${formatMinutes(e.recurring.elapsedMinutes)} elapsed with ${e.technicians} technician(s); initial ${formatMinutes(e.initial.technicianMinutes)}. Confidence: ${e.confidence.level}.`);
-          }
-        }
+        if (op.op === "show_price_at_rate" || op.op === "explain_estimate") out.push(...figuresFor(op, next, priceProposal(next)));
         if (op.op === "hide_internal_details") {
           const leak = runQC(next).find((c) => c.id === "doc_internal_leak")!;
           out.push(`Customer PDFs never include labor minutes, the hourly estimating rate, per-door math or yields — they’re excluded by design. Current check: ${leak.status === "pass" ? "no internal details found in the text" : leak.detail}.`);

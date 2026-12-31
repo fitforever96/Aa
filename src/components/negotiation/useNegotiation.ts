@@ -7,15 +7,15 @@ import { fault, providerLabel, type Fault, asFault } from "@/lib/ai/meta";
 import { stopRefresh } from "@/lib/composer/refresh";
 import { applyPath, previewPath, type Preview } from "@/lib/negotiation/apply";
 import { isMoney, priceText, pricesOf, type Move, type Reading } from "@/lib/negotiation/moves";
-import { compare, NO_PLAN, type Comparison, type Path, type PathId } from "@/lib/negotiation/options";
+import { compare, firstChanges, NO_PLAN, type Comparison, type Path, type PathId } from "@/lib/negotiation/options";
 import { readHere, readRequest, writeReplies, type Asker } from "@/lib/negotiation/read";
 import { draftReply, fillPrice, optionTerms, replyProblems } from "@/lib/negotiation/reply";
 import { loadTalk, newTalk, saveTalk, type Talk } from "@/lib/negotiation/store";
 import { applyPct } from "@/lib/engine/money";
-import { restoreVersion } from "@/lib/db";
+import { db, restoreVersion } from "@/lib/db";
 import { nowISO, uid } from "@/lib/ids";
 import { commercialKey, hashOf } from "@/lib/quote/key";
-import { LEAK } from "@/lib/quote/match";
+import { leakIn } from "@/lib/quote/match";
 import type { Proposal } from "@/lib/types";
 
 /** What the assistant opens with: the customer's words, or a change that is already known. */
@@ -252,6 +252,18 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
       setSaving(false);
     }
   };
+  // The initial service follows the regular price or keeps its amount. The preview shows whichever is chosen.
+  const latestReview = useRef(review);
+  latestReview.current = review;
+  const keepFirst = !!talk?.plan.keepFirst;
+  const shownFirst = useRef(keepFirst);
+  useEffect(() => {
+    if (shownFirst.current === keepFirst) return;
+    shownFirst.current = keepFirst;
+    if (preview) void latestReview.current();
+  }, [keepFirst, preview]);
+  const picked = comparison && pathOf(comparison, chosen);
+  const linked = useMemo(() => (picked?.moves.length ? firstChanges(p, picked.moves, sheet.items) : []), [p, picked, sheet.items]);
   const apply = async (): Promise<boolean> => {
     const x = comparison && pathOf(comparison, chosen);
     if (!x || !preview || saving) return false;
@@ -275,7 +287,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
   const undo = async () => {
     if (!talk?.applied) return;
     stopRefresh(p.id);
-    const back = await restoreVersion(talk.applied.beforeVersionId);
+    const back = await restoreVersion(talk.applied.beforeVersionId, db(), { keepMaps: true });
     update((t) => void (t.applied = null));
     onStored?.(back);
   };
@@ -297,7 +309,7 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
     problem,
     clearProblem: () => setProblem(null),
     /** Words that would go to Claude and must not: the rep's own costs or margins. */
-    leak: talk?.way === "change" ? (LEAK.exec(talk.message)?.[0] ?? null) : null,
+    leak: talk?.way === "change" ? leakIn(p, talk.message) : null,
     done,
     stale,
     question: live ? null : stale || done ? null : (r?.question ?? null),
@@ -311,6 +323,10 @@ export function useNegotiation(p: Proposal, sheet: SheetState, start: Start | un
     standard: () => update((t) => void (t.replies[chosen] = { text: "", by: "app", for: signs[chosen] ?? "" })),
     edit: (text: string) => update((t) => void (t.replies[chosen] = { text, by: "you", for: signs[chosen] ?? "" })),
     preview,
+    /** What the change does to an initial service that is a multiple of the regular price. */
+    linked,
+    keepFirst,
+    setKeepFirst: (on: boolean) => update((t) => void (t.plan = { ...t.plan, keepFirst: on })),
     review,
     leaveReview: () => setPreview(null),
     apply,

@@ -4,7 +4,9 @@ import { frequencyLabel } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { handoffState } from "../ops/store";
 import { exportConflicts, runQC } from "../qc";
-import { chargesOf, UNIT_LABEL } from "../quote/charges";
+import { doorsOf, planOf } from "../engine/labor";
+import { chargesOf, openOf, UNIT_LABEL } from "../quote/charges";
+import { doorNoun } from "../quote/labor";
 import { termsOf } from "../quote/ledger";
 import { openQuestion, routesOf } from "../quote/understood";
 import type { Proposal } from "../types";
@@ -56,21 +58,27 @@ export function dealFacts(p: Proposal): DealFact[] {
   const several = p.programs.length > 1,
     once = first.chargeType === "one_time";
   const r = routesOf(first)[0],
-    c = r?.coverage;
+    c = r?.coverage,
+    doors = planOf(first) ? doorsOf(first) : null;
   const scope: DealFact = several
     ? { label: "Scope", value: `${p.programs.length} services`, note: p.programs.map((x) => x.name).join(", ") }
     : r
       ? { label: "Scope", value: `${num(r.total)} ${r.noun}`, note: once ? "Done once" : c!.rotates ? `${num(Math.round(c!.perVisit))} at each service` : "All of them at every service" }
-      : { label: "Scope", value: first.name, note: first.apartmentsPerVisit ? `${num(first.apartmentsPerVisit)} apartments at each service` : "" };
+      : doors
+        ? { label: "Scope", value: p.property.apartmentCount ? `${num(p.property.apartmentCount)} ${doorNoun(p)}` : first.name, note: once ? "Done once" : `${doors.map(num).join(", then ")} at each service` }
+        : { label: "Scope", value: first.name, note: first.apartmentsPerVisit ? `${num(first.apartmentsPerVisit)} apartments at each service` : "" };
   const kinds = [...new Set(p.programs.map((x) => (x.chargeType === "one_time" ? "One-time work" : frequencyLabel(x.frequency))))];
   const schedule: DealFact = { label: "Schedule", value: kinds[0], note: kinds.length > 1 ? kinds.slice(1).join(", ") : !several && c?.rotates ? `All ${num(r!.total)} checked ${c.cycle}` : "" };
   const charges = chargesOf(p).filter((x) => x.cents > 0 && x.phase !== "option");
-  const main = charges.find((x) => x.phase === "recurring") ?? charges[0];
-  const rest = charges.filter((x) => x !== main);
+  const main = openOf(p).length ? undefined : (charges.find((x) => x.phase === "recurring") ?? charges[0]);
+  // The services of an unequal rotation are one price in several amounts.
+  const turns = main?.step ? charges.filter((x) => x.step && x.programId === main.programId) : [];
+  const amount = main && (turns.length ? `${money(Math.min(...turns.map((x) => x.cents)))} to ${money(Math.max(...turns.map((x) => x.cents)))}` : money(main.cents));
+  const rest = charges.filter((x) => x !== main && !turns.includes(x));
   const start = rest.find((x) => x.phase === "initial");
   const free = termsOf(p).some((t) => t.kind === "initial_fee" && t.state !== "confirmed");
   const price: DealFact = main
-    ? { label: "Price basis", value: `${money(main.cents)} ${UNIT_LABEL[main.unit]}`, note: !main.confirmed ? "Worked out by the app, not confirmed yet" : rest.length > 1 || (rest.length && !start) ? `${rest.length} more ${rest.length === 1 ? "price" : "prices"} on the quote` : start ? `${money(start.cents)} to start` : free ? "No initial charge" : "" }
+    ? { label: "Price basis", value: `${amount} ${UNIT_LABEL[main.unit]}`, note: !main.confirmed ? "Worked out by the app, not confirmed yet" : rest.length > 1 || (rest.length && !start) ? `${rest.length} more ${rest.length === 1 ? "price" : "prices"} on the quote` : start ? `${money(start.cents)} to start` : free ? "No initial charge" : "" }
     : { label: "Price basis", value: "No price yet", note: "" };
   return [scope, schedule, price];
 }

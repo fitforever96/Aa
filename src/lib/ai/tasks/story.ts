@@ -180,6 +180,8 @@ export const Body = z
     /** designed = an art director arranges the pages afterwards; story = the earlier portrait layout. */
     layout: z.enum(["designed", "story"]),
     current: z.object({ hero: Hero, blocks: z.array(BlockWire.extend({ locked: z.boolean(), page: z.number().int().optional() })).max(90) }).nullable(),
+    /** Sentences of the current text that the facts no longer agree with. */
+    outdated: z.array(z.object({ id: z.string().max(80), text: z.string().max(600) })).max(24).default([]),
     /** Id of the block to rewrite in section mode. */
     section: z.string().max(80).nullable(),
     photos: z.array(z.object({ key: z.string().max(80), name: z.string().max(200), caption: z.string().max(400) })).max(24),
@@ -200,6 +202,7 @@ const RULES = `RULES
 - A one-time job has no schedule, no monthly or follow-up wording and no ongoing program.
 - Something reported stays "reported". Only what the rep saw is "found".
 - Never write a price. The app prints every charge once, in the price summary, with its billing unit. Amounts in the rep's messages are covered as [price]; never write that mark. A "$" amount that is still readable is an earlier price, for a comparison the rep asked for.
+- The rep's own figures never reach the customer: how long a visit takes, how many people come, an hourly rate, a price per apartment or door, a multiple of the regular price, and how any price was worked out. Use them only to understand the job. How many apartments a visit covers and which common areas are serviced belong to the scope and may be written.
 - No promises of elimination, eradication, compliance or guaranteed results. Say reduce, control, intercept, document.
 - Never name a branded Orkin program (Gold Medal, Precision Protection) unless FACTS list it under "programName". Mention Orkin InSite only when FACTS give "approvedReportingWording", and say no more about it than that wording does; otherwise write "service record". The app prints the Triple Guarantee when it applies: never describe or promise it yourself.
 - Whatever the rep still has to attach, send, check or decide goes into "reply" and nowhere else. The document never tells the customer that something is missing from it.
@@ -323,6 +326,9 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<Story
           .join("\n")
       : "",
     body.current ? `CURRENT TEXT:\n${JSON.stringify(body.current, null, 1)}` : "",
+    body.outdated.length
+      ? `NO LONGER TRUE. The facts have changed since these sentences were written, whether or not the request mentions them. Write each of these blocks again in full, with its id, so that it makes the same point with the facts above. Don't return one of them as "keep":\n${body.outdated.map((x) => `- ${x.id}: “${x.text}”`).join("\n")}`
+      : "",
     body.transcript.length ? `CONVERSATION SO FAR:\n${body.transcript.map((t) => `${t.role === "user" ? "REP" : "YOU"}: ${t.text}`).join("\n")}` : "",
     `LENGTH: ${designed ? designedBudget(body.length, body.pages) : BUDGET[body.length === "auto" ? "full" : body.length]}`,
     target ? `SECTION REWRITE: rewrite only the block with id "${body.section}" (a ${target.kind} block).` : "",

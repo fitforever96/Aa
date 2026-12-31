@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Placement maps • Proposal Studio</title>
+<!--APP-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<!--/APP-->
+<meta name="theme-color" content="#0b0d10"><style>/*CSS*/</style></head>
+<body>
+<!--ICONS-->
+<header><button data-a="exit" id="exit" hidden data-i="X" class="ghost icon" aria-label="Close the map" title="Close the map"></button>
+<div class="brand"><span>ORKIN</span><b>Proposal Studio</b></div>
+<!--ALONE-->
+<nav id="files"><button data-a="library" data-i="FolderOpen">Maps</button><button data-a="proposals" data-i="FileStack">Proposals</button></nav>
+<!--/ALONE-->
+<div class="stretch"></div><small id="saveState"></small>
+<button data-a="textEdit" data-i="WandSparkles" class="write" title="Type changes (E)" aria-keyshortcuts="E">Type changes</button>
+<button data-a="new" aria-keyshortcuts="N" title="New map (N)" data-i="Plus" class="new">New map</button>
+<button data-a="present" title="Present (P)" aria-keyshortcuts="P" data-i="Play" class="ghost play">Present</button>
+<button data-a="done" title="Done (D)" aria-keyshortcuts="D" data-i="Check" class="primary">Done</button></header>
+<main>
+<section id="work" aria-label="Map">
+<div id="details"><div><button data-a="details" id="site" title="Change the names and the size"></button><div id="meta"></div></div><div class="stretch"></div>
+<div class="segment" data-rove="tabs"><button id="cam3" data-a="3d" data-i="Box" title="3D (3)" aria-keyshortcuts="3">3D</button><button id="cam2" data-a="plan" data-i="Grid2x2" title="Plan (2)" aria-keyshortcuts="2">Plan</button></div></div>
+<div id="stage">
+<canvas id="ground" aria-hidden="true"></canvas>
+<canvas id="view" role="application" aria-label="Map" aria-describedby="viewHelp" tabindex="0"></canvas>
+<p id="viewHelp" class="unseen">Press question mark for the keys, E to change the map in words.</p>
+<div id="legend"></div><div id="heads"></div>
+<div class="rail"><button data-a="undo" data-i="Undo2" title="Undo" aria-label="Undo"></button><button data-a="redo" data-i="Redo2" title="Redo" aria-label="Redo"></button><i></i><button data-a="in" data-i="Plus" aria-label="Zoom in" title="Zoom in (+)"></button><button data-a="out" data-i="Minus" aria-label="Zoom out" title="Zoom out (-)"></button><button data-a="fit" data-i="Scan" aria-label="Show the whole site" title="Show the whole site (F)"></button><i class="keysLine"></i><button data-a="help" class="keysButton" aria-label="Keys and gestures" aria-keyshortcuts="?" title="Keys and gestures (?)">?</button></div>
+<div id="shelf"></div><div id="status"></div>
+</div>
+<div id="toolstrip" role="toolbar" aria-label="Drawing tools" data-rove="tools"></div>
+</section>
+<aside aria-label="Devices, layout and output"><div id="paneltabs"></div><div id="panel"></div></aside>
+</main>
+<div id="presenter" role="dialog" aria-label="Presentation" hidden></div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="say" class="unseen" role="status" aria-live="polite"></div>
+<input type="file" id="upload" hidden>
+<datalist id="types"><option>Monitor</option><option>Bait station</option><option>Snap trap</option><option>Insect light</option><option>Multi-catch trap</option><option>Inspection point</option><option>Floor drain</option><option>Device</option><option>Glue board</option><option>Exclusion point</option></datalist>
+<template id="notices"><!--NOTICES--></template>
+<!--APP-->
+<section id="alone" hidden><b class="logo">ORKIN</b><p>This is the map editor of Proposal Studio. It opens from a proposal.</p><a href="../">Open Proposal Studio</a></section>
+<!--/APP-->
+<noscript>Open this interactive map in a full browser with JavaScript enabled.</noscript>
+<!--SCRIPTS--></body></html>

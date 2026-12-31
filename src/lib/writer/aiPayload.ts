@@ -1,6 +1,7 @@
 import type { Proposal } from "../types";
 import { SERVICE_LABELS, DEFAULT_MODEL_PROFILES } from "../engine/assumptions";
 import { frequencyLabel } from "../engine/frequency";
+import { planOf } from "../engine/labor";
 
 /**
  * Customer-facing facts sent to the AI writer. Internal rates, minutes, yields,
@@ -27,7 +28,7 @@ export function writerContext(p: Proposal) {
       name: pr.name,
       services: pr.services.map((s) => SERVICE_LABELS[s]),
       frequency: frequencyLabel(pr.frequency),
-      billing: pr.chargeType === "one_time" ? "one-time" : pr.billing.method === "fixed_monthly" && pr.billing.fixedMonthlyApproved ? "monthly" : "per completed visit",
+      billing: pr.chargeType === "one_time" ? "one-time" : pr.billing.method === "fixed_monthly" && pr.billing.fixedMonthlyApproved ? "monthly" : planOf(pr) ? "per completed service" : "per completed visit",
       apartmentsPerVisit: pr.apartmentsPerVisit,
       equipment: pr.equipment.filter((e) => e.quantity > 0).map((e) => ({ device: e.name, location: e.location, quantity: e.quantity, reserve: e.reserveQuantity })),
     })),

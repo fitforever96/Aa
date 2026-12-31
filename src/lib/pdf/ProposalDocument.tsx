@@ -266,6 +266,7 @@ function Investment({ m }: { m: PdfModel }) {
             <Text style={[S.th, { color: C.mint }]}>{p.frequency}</Text>
           </View>
           <ChargeCards charges={p.charges} />
+          {!!p.covers && <Text style={[S.small, { marginTop: 6 }]}>{p.covers}</Text>}
           {p.equipment.some((e) => e.unit) && (
             <Table
               cols={[
@@ -319,7 +320,7 @@ function FrequencyCards({ m }: { m: PdfModel }) {
         <View key={i} style={{ flex: 1, borderWidth: 0.75, borderColor: C.line, borderRadius: 4, borderTopWidth: 4, borderTopColor: i % 2 ? C.dark : C.red, padding: 14 }}>
           <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 12, color: C.ink, textTransform: "uppercase" }}>{p.name}</Text>
           <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 22, color: i % 2 ? C.ink : C.red, marginTop: 6, textTransform: "uppercase" }}>{p.frequency}</Text>
-          <Text style={[S.small, { marginTop: 4 }]}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : "per completed service visit"}`}</Text>
+          <Text style={[S.small, { marginTop: 4 }]}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : `per ${p.billedEach}`}`}</Text>
         </View>
       ))}
     </View>
@@ -799,7 +800,7 @@ export function estimateHeight(s: ProposalSection, m: PdfModel, contentW: number
       h += 90;
       break;
     case "investment":
-      h += m.programs.reduce((a, p) => a + 142 + Math.max(0, Math.ceil(p.charges.length / 3) - 1) * 92 + (p.equipment.some((e) => e.unit) ? 30 + p.equipment.length * 22 : 0) + (p.terms || p.contractTotal ? 18 : 0), 0);
+      h += m.programs.reduce((a, p) => a + 142 + Math.max(0, Math.ceil(p.charges.length / 3) - 1) * 92 + (p.equipment.some((e) => e.unit) ? 30 + p.equipment.length * 22 : 0) + (p.terms || p.contractTotal ? 18 : 0) + (p.covers ? 30 : 0), 0);
       h += (m.shared.length ? 50 + Math.ceil(m.shared.length / 3) * 92 : 0) + (m.deal ? 18 : 0);
       break;
     case "specialty_services":

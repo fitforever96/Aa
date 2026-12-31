@@ -2,6 +2,7 @@ import { perService } from "../desktop/scope";
 import type { BillUnit, Cents, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, SpecialtyItem, TermOrigin, TermState } from "../types";
 import { countWord, devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
+import { planOf } from "../engine/labor";
 import { formatMoney, roundCents } from "../engine/money";
 import { nowISO, uid } from "../ids";
 import { detectServices } from "../commands/parse";
@@ -169,6 +170,12 @@ export function leftOut(p: Proposal): LeftOut[] {
 }
 
 /** The one service a sentence names, or null when it names none or could mean two. */
+/** Which service "no setup fee" is about. On its own, or next to several services, it holds for every one of them. */
+export function feeFor(p: Proposal, quote: string): ID | null {
+  if (p.programs.length < 2) return p.programs[0]?.id ?? null;
+  const named = p.programs.filter((pr) => mentions(quote, pr) > 0);
+  return named.length === 1 ? named[0].id : null;
+}
 export const programNamed = (p: Proposal, quote: string): ServiceProgram | null => mentioned(p, { quote } as Fact);
 
 /**
@@ -415,12 +422,12 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
   const fees = factsOf(facts, "fee");
   for (const f of fees) {
     const programId = p.programs.length > 1 ? (mentioned(p, f)?.id ?? null) : p.programs[0].id;
-    if (f.fee === "initial") add(f, { kind: "initial_fee", state: f.state as TermState, cents: 0, programId });
+    if (f.fee === "initial") add(f, { kind: "initial_fee", state: f.state as TermState, cents: 0, programId: feeFor(p, f.quote) });
     else if (f.fee === "equipment") add(f, { kind: "equipment_fee", state: f.state as TermState, cents: 0, programId });
     else add(f, { kind: "extra_fees", state: "zero", cents: 0, programId: null });
   }
   const equipmentIncluded = fees.some((f) => f.fee === "equipment" && f.state !== "zero");
-  const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor", "option"].includes(f.role));
+  const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor", "door", "option"].includes(f.role));
   for (const f of factsOf(facts, "price")) if (f.role === "option" && !p.specialtyItems.some((s) => s.priceCents === f.cents)) addOption(p, { name: f.subject.replace(/^./, (c) => c.toUpperCase()) || "Optional work", cents: f.cents, unit: f.unit });
 
   const known = new Set(p.programs.flatMap((pr) => pr.equipment.map(deviceTag)));
@@ -611,6 +618,8 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
   // Devices somebody added since then stay new; Matches your instructions points out the difference.
   if (get("new_equipment")) for (const e of pr.equipment) if (!terms.some((t) => t.kind === "devices" && t.status === e.status && (t.refId ? t.refId === e.id : t.device === deviceTag(e)))) e.status = "existing";
   if (get("installation")?.state === "excluded") for (const e of pr.equipment) if (!e.status) e.status = "existing";
+  // What is already there isn't sold again. Only a price the rep gave for it is.
+  if (planOf(pr)) for (const e of pr.equipment) if (e.status === "existing" && e.priceSource === "catalog_approved") e.billable = false;
   const fee = get("equipment_fee");
   if (fee) {
     for (const e of pr.equipment) e.billable = false;
@@ -701,9 +710,21 @@ function visitsIn(f: FrequencySpec, every: NonNullable<QuoteTerm["every"]>): num
  * A price for the service without a word about setup: no setup charge is added on anyone's behalf.
  * It is kept as an assumption, so it reads as open until someone confirms it.
  */
-export function assumeNoSetup(p: Proposal): void {
+export function assumeNoSetup(p: Proposal, before: Proposal | null = null): void {
+  // The rep named what the initial service of this deal costs. No second one is added for another service.
+  const named = p.programs.filter((x) => x.chargeType === "recurring" && (x.pricing.initialOverride ? !x.pricing.initialOverride.assumed && x.pricing.initialOverride.cents > 0 : x.pricing.initialTimes?.by === "you"));
   p.programs.forEach((pr, i) => {
     const each = pr.pricing.recurringOverride;
+    // Where one service has one clear price, the initial service is a multiple of it unless the rep says otherwise.
+    const uneven = !!pr.labor?.doors && !each;
+    const was = before?.programs.find((x) => x.id === pr.id)?.pricing;
+    const covered = named.some((x) => x !== pr) && !(was?.initialTimes && !was.initialOverride);
+    if (pr.chargeType === "recurring" && pr.pricing.initialTimes && (pr.pricing.initialTimes.by === "you" || !(each?.basis === "month" || each?.included || uneven || covered))) {
+      if (pr.pricing.initialOverride?.assumed && !pr.pricing.initialOverride.cents) pr.pricing.initialOverride = null;
+      return;
+    }
+    // A quote from before that already had its price keeps the initial service it showed, whatever this message is about.
+    if (!planOf(pr) && was && (was.recurringOverride || i > 0)) return;
     if (pr.chargeType === "recurring" && !pr.pricing.initialOverride && ((each && !each.assumed) || i > 0)) pr.pricing.initialOverride = { cents: 0, locked: false, lockedAt: null, note: "No initial charge was mentioned.", assumed: true };
   });
 }
@@ -772,6 +793,14 @@ function groupsFor(each: number, total: number, monthly: number | null, spread: 
  * something the rep had excluded is not silently accepted; it shows up under Matches your instructions.
  */
 export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTerm[] }): void {
+  // The words a time or a number of doors was read from no longer belong to it once it is changed by hand.
+  for (const pr of after.programs) {
+    const [was, now] = [before.programs.find((x) => x.id === pr.id), pr.labor];
+    if (!now?.said || !was?.labor?.said) continue;
+    const same = (k: keyof typeof now.said, ...v: ((x: ServiceProgram) => unknown)[]) => now.said![k] !== was.labor!.said![k] || v.every((f) => JSON.stringify(f(was)) === JSON.stringify(f(pr)));
+    const kept = { time: same("time", (x) => x.labor!.minutes), door: same("door", (x) => x.labor!.doorCents), doors: same("doors", (x) => [x.apartmentsPerVisit, x.labor!.doors]), areas: same("areas", (x) => x.labor!.areas), rate: same("rate", (x) => x.labor!.rateCents) && before.laborRateOverrideCents === after.laborRateOverrideCents };
+    now.said = Object.fromEntries(Object.entries(now.said).filter(([k]) => kept[k as keyof typeof kept]));
+  }
   // A title or a service name typed by hand is the rep's own choice.
   const names = (x: Proposal) => brandsIn([x.title, ...x.programs.map((pr) => pr.name)].join("\n"), ownNames(x));
   const [had, has] = [names(before), names(after)];
@@ -804,6 +833,10 @@ export function adoptEdits(before: Proposal, after: Proposal & { terms?: QuoteTe
       const was = a ? formatMoney(a.cents) : fee ? "no initial charge" : "";
       if (b && t) edited(t, { cents: b.cents, unit: phase === "recurring" ? (b.basis === "month" ? "month" : "visit") : t.unit }, was);
       else if (b && fee && b.cents > 0) edited(fee, { kind: "price", phase: "initial", cents: b.cents, unit: "once", state: "confirmed" }, was);
+      // No charge, included or waived is a term of its own. It is never written down as a price of $0 beside it.
+      else if (b && phase === "initial" && b.cents === 0 && pr.chargeType === "recurring") {
+        if (!fee) after.terms.push({ id: uid("term"), kind: "initial_fee", state: "zero", cents: 0, origin: "editor", programId: pr.id, source: "Set by you in Pricing.", at });
+      }
       else if (b) after.terms.push({ id: uid("term"), kind: "price", phase, cents: b.cents, unit: phase === "initial" ? (pr.chargeType === "one_time" ? "project" : "once") : b.basis === "month" ? "month" : "visit", state: b.cents === 0 ? "zero" : "confirmed", origin: "editor", programId: pr.id, source: "Set by you in Pricing.", at });
       else if (t) after.terms = after.terms.filter((x) => x.id !== t.id);
     }

@@ -260,19 +260,23 @@ describe("prices belong to the rep", () => {
   it("keeps a stated price exactly and invents no contact details", async () => {
     const p = await first();
     expect(p.programs[0].pricing.recurringOverride).toMatchObject({ cents: 35000 });
-    expect(money(p)).toEqual([[35000, "visit"]]);
+    // Nobody mentioned an initial service, so it starts at twice the regular price and waits for the rep's yes.
+    expect(money(p)).toEqual([[70000, "once"], [35000, "visit"]]);
+    expect(openQuestion(p)).toMatchObject({ blocking: true, options: [{ label: "2× · $700.00" }, { label: "3× · $1,050.00" }, { label: "4× · $1,400.00" }, { label: "No initial charge" }] });
     expect([p.customer.email, p.customer.phone, p.customer.contactName]).toEqual(["", "", ""]);
     expect(p.programs[0].frequency.kind).toBe("weekly");
     expect(text(p)).toContain("Weekly service is needed");
     expect(text(p)).not.toMatch(/\$\d/);
   });
 
-  it("refuses a price nobody gave, and asks before a calculated one goes out", async () => {
+  it("refuses a price nobody gave, and asks how long the service takes instead of guessing it", async () => {
     const p = await first(river, RIVER.replace(" at $350 a visit", ""));
     expect(p.programs[0].pricing.recurringOverride).toBeNull();
     expect(p.chat?.at(-1)?.guards?.join(" ")).toMatch(/\$350(\.00)? was not in your messages/);
-    expect(openQuestion(p)?.blocking).toBe(true);
-    expect(matchReport(p).findings.some((f) => /isn't confirmed/.test(f.title))).toBe(true);
+    expect(openQuestion(p)).toMatchObject({ blocking: true, text: "How long does one service take? Or tell me your price." });
+    expect(matchReport(p).findings.map((f) => f.title)).toContain("A service has no price yet");
+    // Devices and square footage never turn into a time or a price.
+    expect([money(p), priceProposal(p)[0].recurring!.finalCents]).toEqual([[], null]);
   });
 
   it("keeps a monthly price monthly on weekly service", async () => {
@@ -284,7 +288,7 @@ describe("prices belong to the rep", () => {
   it("adds a stated extra charge once", async () => {
     const p = await first({ ...river, prices: [...river.prices, price("extra_once", 480, "door sweeps for $480", { label: "Door sweeps" })] }, `${RIVER} Add door sweeps for $480.`);
     expect(p.programs[0].pricing.additionalInitial.map((l) => [l.label, l.amountCents])).toEqual([["Door sweeps", 48000]]);
-    expect(money(p)).toEqual([[35000, "visit"], [48000, "once"]]);
+    expect(money(p)).toEqual([[70000, "once"], [35000, "visit"], [48000, "once"]]);
     expect(coreCheck(p).filter((c) => !c.ok).map((c) => c.item)).toEqual([]);
   });
 
@@ -294,13 +298,14 @@ describe("prices belong to the rep", () => {
     const waived = await first(river, `${RIVER} Waive the setup fee.`);
     const setup = (p: Proposal) => termsOf(p).find((t) => t.kind === "initial_fee")?.state ?? null;
     expect([setup(quiet), setup(zero), setup(waived)]).toEqual([null, "zero", "waived"]);
-    expect(quiet.programs[0].pricing.initialOverride).toMatchObject({ cents: 0, assumed: true });
+    expect(quiet.programs[0].pricing).toMatchObject({ initialOverride: null, initialTimes: { times: 2, by: "default" } });
     expect(zero.programs[0].pricing.initialOverride?.assumed).toBeFalsy();
     // A round trip through a revision that touches something else keeps all three.
     for (const [p, state] of [[quiet, null], [zero, "zero"], [waived, "waived"]] as const) {
       const { proposal } = await revise(p, "Make it $360 a visit", nothing("Updated the price.", { prices: [price("per_visit", 360, "$360 a visit", { id: "p0_recurring" })] }));
       expect(setup(proposal)).toBe(state);
-      expect(money(proposal)).toEqual([[36000, "visit"]]);
+      // Only the initial service nobody ruled out follows the new price.
+      expect(money(proposal)).toEqual([...(state ? [] : [[72000, "once"]]), [36000, "visit"]]);
     }
   });
 });
@@ -554,7 +559,7 @@ describe("devices keep the rep's words from the request to the quote", () => {
       prices: [price("per_visit", 215, "Twice a month at $215 a visit"), price("equipment_once", 840, "Equipment $840", { label: "Equipment" })],
     }), wordsA);
     expect(p.programs[0].equipment.map((e) => [e.quantity, e.name])).toEqual([[14, "Interior monitors"], [18, "Exterior rodent bait station"]]);
-    expect(money(p)).toEqual([[21500, "visit"], [84000, "once"]]);
+    expect(money(p)).toEqual([[43000, "once"], [21500, "visit"], [84000, "once"]]);
   });
 });
 

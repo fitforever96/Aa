@@ -18,6 +18,8 @@ interface Rendered {
   fit: Fitted | null;
   /** Pictures that were printed, with their page where it is known. */
   used: { id: ID; page: number | null }[];
+  /** Pages behind the proposal's own ones. */
+  behind: { maps: number; agreement: number };
 }
 
 export type ExportResult = "shared" | "downloaded" | "cancelled" | "blocked";
@@ -64,7 +66,8 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
         const all = [...(files ?? []), ...(c && !files?.some((x) => x.id === c.id) ? [c] : [])];
         const blob = await generateCustomerPdf(p!, all);
         const [previews, qa] = await Promise.all([renderPreviews(blob, width), inspectPdf(blob)]);
-        if (!cancelled) setPdf({ key, blob, previews, qa, fit: blob.fit ?? null, used: blob.used ?? [] });
+        const maps = blob.maps ?? 0;
+        if (!cancelled) setPdf({ key, blob, previews, qa, fit: blob.fit ?? null, used: blob.used ?? [], behind: { maps, agreement: previews.length - qa.pageCount - maps } });
         dropped.current = false;
       } catch (e) {
         if (cancelled) return;
@@ -100,7 +103,8 @@ export function useCustomerPdf(proposal: Proposal | null | undefined, opts: { pa
     async (mode: "share" | "download"): Promise<ExportResult> => {
       const p = now.current.proposal;
       if (!p || !pdf || !canExport) return "blocked";
-      await snapshotVersion(p, `Exported customer PDF (${pdf.qa.pageCount} ${pdf.qa.pageCount === 1 ? "page" : "pages"}${pdf.previews.length > pdf.qa.pageCount ? " and the agreement" : ""})`);
+      const { maps, agreement } = pdf.behind;
+      await snapshotVersion(p, `Exported customer PDF (${pdf.qa.pageCount} ${pdf.qa.pageCount === 1 ? "page" : "pages"}${maps ? `${agreement ? "," : " and"} ${maps} with placement maps` : ""}${agreement ? " and the agreement" : ""})`);
       const name = `${safeFileName(`${p.customer.name || p.property.name} ${p.title}`)}.pdf`;
       if (mode === "download") {
         downloadBlob(pdf.blob, name);
