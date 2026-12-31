@@ -172,7 +172,7 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
       const url = r.type === "text_result" ? webUrl(r.url) : undefined;
       if (r.type !== "text_result" || !url) continue;
       pages.push({ url, title: r.title });
-      if (r.snippet) own.set(pageKey(url), `${own.get(pageKey(url)) ?? ""} ${r.snippet}`.trim());
+      if (r.snippet) own.set(pageKey(url), `${own.get(pageKey(url)) ?? ""}\n${r.snippet.replace(/\s+/g, " ")}`.trim());
     }
   }
   return {
@@ -200,6 +200,22 @@ const bare = (s: string) => s.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|
 const QUOTE = /[“"]([^“”"]{8,400})[”"]/;
 const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
 
+/** A result can be long. What counts are the places in it that speak of the claim: its numbers first, then its names. */
+function passages(words: string, claim: string): string[] {
+  const parts = words.split("\n");
+  if (words.length <= 300) return parts;
+  const wanted = [/\+?\(?\d[\d().,/–-]*(?:\s?[\d().,/–-]*\d)*(?:\s(?:million|thousand))?/gu, /\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’.-]*)+/gu].flatMap((r) => claim.match(r) ?? []).map(letters).filter((w) => w.replace(/ /g, "").length > 2);
+  const out: { part: string; from: number; to: number }[] = [];
+  for (const w of wanted)
+    for (const part of parts) {
+      const m = new RegExp(`(?<![\\p{L}\\d])${w.split(" ").join("[^\\p{L}\\d]+")}(?![\\p{L}\\d])`, "iu").exec(part);
+      if (!m || out.length > 2 || out.some((o) => o.part === part && m.index >= o.from && m.index + m[0].length <= o.to)) continue;
+      out.push({ part, from: Math.max(0, m.index - 130), to: Math.min(part.length, m.index + m[0].length + 130) });
+    }
+  // Whole words only: half a house number would be another address.
+  return out.length ? out.map(({ part, from, to }) => part.slice(from && from + part.slice(from).search(/\s|$/), to < part.length ? part.slice(0, to).search(/\S*$/) : to).trim()) : [parts[0]];
+}
+
 /** Each citation with the sentence in front of it, and the page's own words where they can be shown to be that. */
 function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<string>): Findings["cited"] {
   // The service counts whole characters, also those that take two places in a string here.
@@ -224,7 +240,7 @@ function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<
     const shown = quotes.filter((q) => ` ${letters(words)} `.includes(` ${letters(q)} `)).map((excerpt) => ({ excerpt }));
     const copied = quotes.filter((q) => opened.has(pageKey(url)) && !shown.some((s) => s.excerpt === q)).map((excerpt) => ({ excerpt, copied: true }));
     const excerpts: { excerpt: string; copied?: boolean }[] = [...shown, ...copied];
-    if (!excerpts.length) excerpts.push({ excerpt: words });
+    if (!excerpts.length) excerpts.push(...passages(words, claim).map((excerpt) => ({ excerpt })));
     return excerpts.map((x) => ({ url, title: a.title, claim, ...x }));
   });
 }
