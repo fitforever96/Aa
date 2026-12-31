@@ -27,7 +27,7 @@ export function values(){
 
 /** The icons the code asks for. The set they come from is much larger. */
 export function icons(code){
- const all=read('vendor/icons.svg'),keep=new Set([...code.matchAll(/['"`#]i?([A-Z][A-Za-z0-9]{1,30})['"`]/g)].map(m=>m[1]));
+ const all=read('vendor/icons.svg'),keep=new Set([...code.matchAll(/['"`#]i?([A-Z][A-Za-z0-9]{0,30})['"`]/g)].map(m=>m[1]));
  return all.replace(/<symbol id="i([^"]+)"[^]*?<\/symbol>/g,(whole,name)=>keep.has(name)?whole:'');
 }
 
