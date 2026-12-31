@@ -1,0 +1,64 @@
+name: Refresh the agency copies
+
+# Field Intelligence shows some agency files as dated copies, because those agencies answer no web page. Every release
+# makes them fresh. This does the same between releases and changes nothing but the folder field-data of the live site.
+# By hand: Actions, this workflow, "Run workflow". Daily: only while the repository variable FIELD_REFRESH is "on"
+# (Settings, Secrets and variables, Actions, Variables), and only from the default branch.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 10 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.FIELD_REFRESH == 'on' }}
+    # The same line as the live app's own publishing, so the two never write at the same time. A release stops this one:
+    # it brings fresh copies itself.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch the agency files
+        env:
+          SITE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch gh-pages "$SITE" site
+          # What is on the site now goes first. When an agency doesn't answer, its copy stays, with its own date.
+          mkdir -p fresh
+          if [ -d site/field-data ]; then cp -r site/field-data/. fresh/; fi
+          node scripts/field/copies.mjs --force --out fresh
+      - name: Put them on the site
+        run: |
+          set -euo pipefail
+          # Only complete copies count: each file has to be readable and to carry its date.
+          node -e '
+            const fs = require("fs"), files = fs.readdirSync("fresh").filter((f) => f !== "index.json");
+            for (const f of files) if (!/^[a-z-]+\.json$/.test(f) || !/^\d{4}-\d\d-\d\d$/.test(JSON.parse(fs.readFileSync("fresh/" + f, "utf8")).date)) throw new Error(f + " is no dated copy");
+            const listed = Object.values(JSON.parse(fs.readFileSync("fresh/index.json", "utf8")).files).map((x) => x.file);
+            if (!files.length || String(files.sort()) !== String(listed.sort())) throw new Error("the list and the files differ");
+          '
+          # A site without the workspace is an older release, or one with Field Intelligence switched off. It needs no copies.
+          if [ ! -f site/intelligence/index.html ]; then echo "The live app has no Field Intelligence, so there is nothing to refresh."; exit 0; fi
+          rm -rf site/field-data
+          cp -r fresh site/field-data
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A field-data
+          if git diff --cached --quiet; then echo "Nothing has changed."; exit 0; fi
+          git commit -qm "Agency copies $(date -u +%F)"
+          # What would be published is compared with what is published now. Only this one folder may be different.
+          others=$(git diff --name-only HEAD~1 HEAD -- . ':(exclude)field-data')
+          if [ -n "$others" ]; then echo "Nothing was published, because the live app would change: $others"; exit 1; fi
+          # Not forced: when the live app was published in the meantime, this is refused.
+          git push -q origin HEAD:gh-pages
