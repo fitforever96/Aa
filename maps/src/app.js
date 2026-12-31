@@ -11,7 +11,8 @@ const numField=(k,t,n,min=0,max=2000)=>field(k,t,round(n),'type="number" inputmo
 const area=(k,t,v,rows=2,max=240)=>'<label>'+esc(t)+'<textarea id="'+k+'" rows="'+rows+'" maxlength="'+max+'">'+esc(v)+'</textarea></label>';
 const sel=(k,opts,value,attrs='')=>'<select id="'+k+'" '+attrs+'>'+opts.map(t=>{let [v,s]=Array.isArray(t)?t:[t,t];return '<option value="'+esc(v)+'" '+(v===value?' selected':'')+'>'+esc(s)+'</option>'}).join('')+'</select>';
 const val=k=>el(k)?.value.trim()||'',num=k=>{const n=Number(val(k));if(!val(k)||!el(k).checkValidity()||!Number.isFinite(n)){el(k)?.focus();throw Error('Check the highlighted number and its allowed range.')}return n};
-const media=matchMedia('(max-width:860px)'),reduce=matchMedia('(prefers-reduced-motion:reduce)');
+// A phone: the panel makes room for the map while something is being drawn.
+const media=matchMedia('(max-width:860px),(max-height:540px)'),reduce=matchMedia('(prefers-reduced-motion:reduce)');
 // What runs a sheet from the keyboard, in the words of this computer.
 const MAC=/^(?:Mac|iP)/.test(navigator.platform||''),GO=MAC?'⌘ Return':'Ctrl + Enter';
 const pretty=n=>(''+n).padStart(2,'0'),cap=t=>t.charAt(0).toUpperCase()+t.slice(1),fmt=n=>Math.round(n*100)/100,many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
@@ -101,10 +102,10 @@ function step(back){
 /** Whether there is something to lose. base is the mark of the map as the app has it. */
 const unsaved=()=>Keep.print(m)!==base;
 let keeping=0,kept=true;
-function keepSoon(){clearTimeout(keeping);keeping=setTimeout(keepNow,250);if(inside)state(unsaved()?'Not attached yet':editing?'As in the proposal':'')}
+const keepSoon=()=>{clearTimeout(keeping);keeping=setTimeout(keepNow,250)};
 function keepNow(){
  clearTimeout(keeping);keeping=0;if(!inside||!opening||found||base===null)return;
- if(!unsaved()){Keep.drop(active,editing);return}
+ if(!unsaved()){Keep.drop(active,editing);state(editing?'As in the proposal':'');return}
  kept=Keep.save(active,editing,m,base);
  state(kept?'Not attached yet · kept on this device':'Not attached yet');
  if(!kept&&!warned){warned=true;toast('This device has no room to keep the drawing. Attach it before you close the map.')}
@@ -139,7 +140,7 @@ const picked=()=>selection&&m[selection.list][selection.i]||null;
 const named=s=>(s.list==='pins'?'Point ':'Shape ')+pretty(s.i+1);
 let fromList=false;
 function setPick(list,i,byKeys=false){
- fromList=byKeys==='list'; selection=list?{list,i}:null;first=hover=cursor=null;if(list){tab='items';tool='select';if(media.matches)main.className=''}
+ fromList=byKeys==='list';selection=list?{list,i}:null;first=hover=cursor=null;if(list){tab='items';tool='select';if(media.matches)main.className=''}
  refresh();
  if(byKeys&&selection){view.focus({preventScroll:true});intoView(picked());const p=picked();say(named(selection)+', '+(p.type||p.label||p.kind)+', '+fmt(p.x)+' by '+fmt(p.y)+' feet. Arrow keys move it, Return edits it.')}
 }
@@ -248,12 +249,17 @@ const wake=()=>{if(!raf)raf=requestAnimationFrame(frame)},draw=()=>{stale=true;w
 const lens=()=>MapScene.lens(m,stageW,stageH,camera.view());
 /** Fewer pixels while things move, just as few as this device needs to keep up. What a picture costs is measured to the end of
     its painting. A device that paints beside the page only shows it by late frames, so those count too. */
-const pace={part:1,cost:0,n:0,late:0,seen:0,tried:0,
+const pace={part:1,cost:0,n:0,easy:0,late:0,seen:0,tried:0,
  ratio(best){return Math.min(best,Math.max(.8,Math.min(best,2)*this.part))},
- painted(ms){
-  if(!this.moving)return;
+ /** load: how much of the site was painted for this picture. 1 is all that is on the stage, 0 a picture that was only moved. */
+ painted(ms,load){
+  if(!this.moving||(!load&&ms<12))return;
+  if(load)ms/=Math.max(1,load);
   this.cost=this.n++?this.cost*.5+ms*.5:ms;if(this.n<2)return;
-  if(this.cost>12&&this.part>.3){this.part=Math.max(.3,this.part*Math.max(.45,Math.sqrt(8.5/this.cost)));this.n=this.late=this.seen=0}
+  if(this.cost>12&&this.part>.3){this.part=Math.max(.3,this.part*Math.max(.45,Math.sqrt(8.5/this.cost)));this.n=this.easy=this.late=this.seen=0}
+  // Whatever slowed the device down is over.
+  else if(this.cost>5.5)this.easy=0;
+  else if(++this.easy>45&&this.part<1&&this.tried>=0){this.part=Math.min(1,this.part*1.25);this.n=this.easy=0}
  },
  shown(ms){
   if(ms>250||this.tried<0||this.cost>9)return;
@@ -263,7 +269,7 @@ const pace={part:1,cost:0,n:0,late:0,seen:0,tried:0,
   if(this.tried&&now>this.tried*.92){this.part=Math.min(1,this.part/.7);this.tried=-1;return}
   if(now>24&&this.part>.4){this.tried=now;this.part*=.7}else this.tried=0;
  }};
-const paintDone=new MessageChannel();let from=0;paintDone.port1.onmessage=()=>pace.painted(performance.now()-from);
+const paintDone=new MessageChannel();let from=0;paintDone.port1.onmessage=e=>pace.painted(performance.now()-from,e.data);
 function frame(t){
  raf=0;from=performance.now();
  if(!el('presenter').hidden){paintShow(t);return}
@@ -287,7 +293,7 @@ function frame(t){
  if(reveal){if(reveal<0)reveal=t;opt.reveal=(t-reveal)/740;if(opt.reveal>=1){reveal=0;delete opt.reveal}}
  const cam=MapScene.draw(view,m,opt);marks=cam.marks;
  if(first||cursor)overlay(view.getContext('2d'),cam);
- paintDone.port2.postMessage(0);
+ paintDone.port2.postMessage(cam.load);
  if(reveal||!camera.resting||rough)wake();else if(shine<1)draw();
 }
 /** What is being drawn right now: from where, to where, how long, and the cross that the arrow keys move. */
@@ -352,7 +358,7 @@ const gestures=Gestures(view,camera,{
  wake,hit:p=>tool==='select'?find(p):null,hand:()=>tool==='pan',
  press(){if(dirty)try{editSave()}catch(err){alertMsg(err);return false}return true},
  hover(p){
-  if(!p){hover=null;view.classList.remove('over');return}
+  if(!p){if(hover){hover=null;draw()}view.classList.remove('over');return}
   if(tool==='select'){view.classList.toggle('over',!!find(p));return}
   if(cursor){cursor=null;hints()}
   if(first){hover=straight(pointAt(p,true));draw()}
@@ -769,7 +775,7 @@ function editByText(){
  (ai?'<div class="tabs" data-rove="tabs">'+btn('editMode',aiName,'',free?'on':'','data-v="ai" aria-pressed="'+free+'"')+btn('editMode','Typed commands','',free?'':'on','data-v="exact" aria-pressed="'+!free+'"')+'</div>':'')+
  '<label>'+(free?'Describe the change in your own words':'Commands, one on each line')+'<textarea id="directions" maxlength="6000" rows="4" spellcheck="'+free+'" data-first placeholder="'+esc(hints[0])+'">'+esc(revisionDraft)+'</textarea></label>'+
  '<div class="row between"><small class="deskHint">'+GO+'</small>'+btn('previewEdit',free?'Ask '+aiName:'Show the change','Scan','primary','data-go')+'</div>'+
- '<p>'+(free?esc(aiName)+' gets the drawing, the names on it and your words. Private notes stay here. You see the change before it is made.':'Feet from the top left corner, across and then down. Shapes are placed by their middle. '+(ai?'Commands run on this device.':home?'Commands run on this device.':'Commands run on this device. To describe a change in your own words, connect an AI in the app’s Settings.'))+'</p>'+
+ '<p>'+(free?esc(aiName)+' gets the drawing, the names on it and your words. Private notes stay here. You see the change before it is made.':'Feet from the top left corner, across and then down. Shapes are placed by their middle. Commands run on this device.'+(ai||home?'':' To describe a change in your own words, connect an AI in the app’s Settings.'))+'</p>'+
  '<canvas id="beforeEdit" class="preview" width="1200" height="600" aria-label="The plan now"></canvas>'+
  '<div class="smallcap">Examples</div><div class="hintlist">'+hints.map(t=>btn('useExample',t,'','','data-v="'+esc(t)+'"')).join('')+'</div>'+
  '<details><summary>Numbers of devices and shapes</summary><div class="ids">'+[...m.pins.map((p,i)=>'Device '+(i+1)+' · '+p.type+' · '+fmt(p.x)+', '+fmt(p.y)),...m.objects.map((o,i)=>'Shape '+(i+1)+' · '+(o.label||o.kind)+' · '+fmt(o.x)+', '+fmt(o.y))].map(t=>'<p>'+esc(t)+'</p>').join('')+'</div></details>');
@@ -857,7 +863,7 @@ async function action(a,v){
  case 'cancel':hide();break;
  case 'help':help();break;
  case 'notices':notices();break;
- case 'list':selection=null;if(tab==='output')tab='items';main.className=media.matches?'expanded':'';refresh();(el('panel').querySelector('[data-rove="list"] [tabindex="0"]')||el('panel').querySelector('button')).focus();break;
+ case 'list':if(tool!=='select')take('select');selection=null;if(tab==='output')tab='items';main.className=media.matches?'expanded':'';refresh();(el('panel').querySelector('[data-rove="list"] [tabindex="0"]')||el('panel').querySelector('button')).focus();break;
  case 'blank':{
   draftTitle=val('siteName');brief=val('brief');show('Blank site',field('newTitle','Site',draftTitle,'placeholder="Site name" maxlength="120"')+field('newArea','Area','Floor plan','maxlength="120"')+
    '<div class="grid">'+numField('newWidth','Width in feet',60,8)+numField('newDepth','Depth in feet',40,8)+'</div><p>Draw walls in any direction and leave gaps for openings. Rooms, fixtures and devices go anywhere on the site.</p>'+btn('makeBlank','Draw the walls','Pencil','primary','data-go'));el('newWidth').focus({preventScroll:true});break
@@ -945,6 +951,8 @@ function room(){
   if(v&&v.scale<1.02){below=Math.max(0,f.bottom-v.offsetTop-v.height);above=below>60?Math.max(0,v.offsetTop-f.top):0}
  }catch{}
  const s=document.documentElement.style;s.setProperty('--below',(below>60?below:0)+'px');s.setProperty('--above',above+'px');document.body.classList.toggle('keyboard',below>60);
+ // iOS also pushes a page up that cannot be scrolled.
+ if(scrollX||scrollY)scrollTo(0,0);
  if(below>60)requestAnimationFrame(()=>{const at=document.activeElement;if(at?.matches('input,textarea,select'))at.scrollIntoView({block:'nearest'})});
 }
 try{const v=(inside?parent:window).visualViewport;v?.addEventListener('resize',room);v?.addEventListener('scroll',room);window.addEventListener('pagehide',()=>{v?.removeEventListener('resize',room);v?.removeEventListener('scroll',room)})}catch{}

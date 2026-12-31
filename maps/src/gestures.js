@@ -99,12 +99,13 @@
   view.addEventListener('lostpointercapture',e=>end(e,true));
   view.addEventListener('contextmenu',e=>e.preventDefault());
 
-  /** A wheel turns in clicks of a fixed size. A trackpad sends many small steps, also sideways. */
-  let last=0,clicks=false;
+  /** A wheel turns in clicks of a fixed size: 120 on Windows, a multiple of 12 with an uneven rest on a Mac. A trackpad sends many
+      small steps, also sideways. The first step decides for the whole movement. */
+  let last=-1e4,clicks=false;
   function byWheel(e){
    if(e.timeStamp-last>250){
     const n=Math.abs(e.wheelDeltaY||0);
-    clicks=e.deltaMode!==0||(!e.deltaX&&(MAC?e.deltaY*4%1!==0:n>=120&&n%120===0));
+    clicks=e.deltaMode!==0||(!e.deltaX&&n>0&&(MAC?n%12===0&&e.deltaY*4%1!==0:n%120===0));
    }
    last=e.timeStamp;return clicks;
   }

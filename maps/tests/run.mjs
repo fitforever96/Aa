@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const here=fileURLToPath(new URL('.',import.meta.url));
-const logic=['commands','planner','trace','camera','scene'];
+const logic=['commands','planner','trace','camera','gestures','scene'];
 const browser=['layout','editor','keep','touch','trackpad','keys','frame','keyboard','bridge','picture','pdf','underlay'];
 const alone=['frames'];
 const safari=['layout','touch','trackpad','keys','keep'];

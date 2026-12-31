@@ -249,7 +249,8 @@ function ground(q,W,H,px,cx=W/2,cy=H/2){
 }
 const lineScale=(W,H)=>lim(Math.min(W,H)/540,.7,6);
 
-/** v.live: for the screen, on a clear canvas over the ground. v.unit: canvas pixels per CSS pixel. v.lod: pixels a detail needs to be drawn.
+/** Gives back the camera, where every point was drawn, and load: how much of the site was painted, 0 when its picture was only moved.
+    v.live: for the screen, on a clear canvas over the ground. v.unit: canvas pixels per CSS pixel. v.lod: pixels a detail needs to be drawn.
     v.keep: an object of the caller that remembers the picture of the site for the next frame. v.shine: how much of their light many
     points give, from 0 to 1. */
 function draw(canvas,m,v={}){
@@ -259,7 +260,7 @@ function draw(canvas,m,v={}){
  if(live)q.clearRect(0,0,W,H);else ground(q,W,H,px,cam.cx,cam.cy);
  const old=live&&v.keep?kept(v.keep,m,v,cam,stage):null;
  if(old)q.drawImage(old.canvas,old.x,old.y,old.canvas.width*old.k,old.canvas.height*old.k);else site(q,m,v,cam,stage);
- return {...cam,marks:v.geometryOnly?[]:pins(q,m,v,cam,stage)};
+ return {...cam,load:old?old.load:1,marks:v.geometryOnly?[]:pins(q,m,v,cam,stage)};
 }
 
 /** A camera that moves or zooms shows the same site again, only elsewhere or larger. Then the site is painted once, with some room
@@ -271,9 +272,9 @@ function kept(keep,m,v,cam,{W,H,px,unit}){
  if(turning||keep.key!==key||keep.objects!==m.objects||keep.reference!==v.reference)keep.at=null;
  Object.assign(keep,{view,key,objects:m.objects,reference:v.reference});
  if(turning)return null;
- const lies=()=>{const p=keep.at,k=sc/p.sc;return {canvas:keep.canvas,k,x:cx-p.cx*k,y:cy-p.cy*k}};
+ const lies=load=>{const p=keep.at,k=sc/p.sc;return {canvas:keep.canvas,k,x:cx-p.cx*k,y:cy-p.cy*k,load}};
  if(keep.at){
-  const l=lies(),p=keep.at,right=l.x+keep.canvas.width*l.k,bottom=l.y+keep.canvas.height*l.k;
+  const l=lies(0),p=keep.at,right=l.x+keep.canvas.width*l.k,bottom=l.y+keep.canvas.height*l.k;
   // Whatever of the site is on the stage has to be on the picture too.
   if(Math.abs(l.k-1)<=(v.stretch||0)+1e-9&&(l.x<=0||p.left>=0)&&(l.y<=0||p.top>=0)&&(right>=W||p.right<=keep.canvas.width)&&(bottom>=H||p.bottom<=keep.canvas.height))return l;
  }
@@ -284,7 +285,7 @@ function kept(keep,m,v,cam,{W,H,px,unit}){
  const q=keep.canvas.getContext('2d');q.clearRect(0,0,w,h);q.lineJoin='round';q.lineCap='round';
  const there=lens(m,W,H,{...v,panX:(v.panX||0)+mx,panY:(v.panY||0)+my});site(q,m,v,there,{W:w,H:h,px,unit,live:true});
  keep.at={sc,cx:there.cx,cy:there.cy,...box(mx,my)};
- return lies();
+ return lies(w*h/(W*H));
 }
 
 /** The floor and everything that stands on it. */
