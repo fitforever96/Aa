@@ -2,7 +2,7 @@
    going from one to another and back finds everything as it was. */
 (async function(){
  'use strict';
- const {esc,ic,btn,ico,fmt,sourceList,radar:dish}=V,{categories,titles,stamp,scored,today}=Domain;
+ const {esc,tidy,ic,btn,ico,fmt,sourceList,radar:dish}=V,{categories,titles,stamp,scored,today}=Domain;
  const $=q=>document.querySelector(q),bar=$('#bar'),app=$('#app'),modal=$('#modal');
  const names={radar:'Opportunity Radar',site:'Autonomous Site Intelligence',field:'Reports & bids'},short={radar:['Radar'],site:['Site','Intelligence'],field:['Reports','& bids']},icons={radar:'Radar',site:'Scan',field:'FileCheck2'};
  const w={app,cap:{copies:{}},view:'radar',saved:new Map(),jobs:new Map(),touring:false};
@@ -137,7 +137,7 @@
    (plan?'<h2>Site plan</h2><img class="outline" alt="Site outline" src="'+plan+'"><p class="under">'+[x.parcel?.length?'Orange: parcel':'',x.footprints?.length?'Blue: mapped building footprint':''].filter(Boolean).join('. ')+'. North is up. From the assessor’s map, not a survey.</p>':'')+
    '<h2 class="nextPage">Inspection plan</h2><p>'+esc(x.address)+'</p>'+x.strategy.map(t=>'<article><b>'+(visit.done.includes(t.title)?'[x]':'[   ]')+' '+esc(t.title)+'</b><p>'+esc(t.detail)+'</p></article>').join('')+
    (visit.notes?.trim()?'<h2>Field notes</h2><pre>'+esc(visit.notes)+'</pre>':'<h2>Field notes</h2><div class="lines"><i></i><i></i><i></i><i></i></div>')+
-   '<h2>Site records</h2>'+[...by('documented'),...by('inferred')].map(([k,f])=>'<article><b>'+esc(titles[k])+' · '+said[f.status]+'</b><p>'+esc(f.text)+' '+cite(f.sources)+'</p></article>').join('')+
+   '<h2>Site records</h2>'+[...by('documented'),...by('inferred')].map(([k,f])=>'<article><b>'+esc(titles[k])+' · '+said[f.status]+'</b><p>'+esc(tidy(f.text))+' '+cite(f.sources)+'</p></article>').join('')+
    '<h2>Still to check on site</h2><ul>'+by('unknown').map(([,f])=>'<li>'+esc(f.text)+'</li>').join('')+'</ul>'+
    '<h2>Sources</h2><p>Outlines are approximate. Confirm conditions, dimensions and who is there today.</p>'+notes.map(n=>'<p>'+esc(n)+'</p>').join('')+x.sources.map((s,i)=>'<article>'+sourceList([{...s,title:'['+(i+1)+'] '+s.title}])+'</article>').join('');
   window.print();
