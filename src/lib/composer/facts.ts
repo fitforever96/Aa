@@ -20,6 +20,8 @@ import { onDesktop, perService } from "../desktop/scope";
 import { factsOf, readFacts, splitEvidence, splitSentences, type Fact, type FactOf } from "../quote/read";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 import { setLength } from "./length";
+import { wasSeen } from "../quote/seen";
+import { dealNow, dropOutdated } from "../quote/outdated";
 
 /**
  * Claude lists the facts of a sale; this module decides which of them count.
@@ -949,6 +951,8 @@ export function applyFacts(f: FactsT, base: Proposal | null, deps: BuildDeps, sa
       questions.push(only ? `What is ${usd(x.cents)} for? I found it in “${clip(l.text)}”.` : `Which service is ${usd(x.cents)} for?`);
     }
   writeTerms(p, deps.catalog);
+  // A line about the work that this change made untrue goes, and the reply says so.
+  if (base) for (const text of dropOutdated(dealNow(base), p)) dropped.push({ text: `Left out “${text}” It no longer matches the quote.` });
 
   // ── Charges nobody mentioned stay out of the document until someone confirms them ──
   assumeNoSetup(p);
@@ -1117,7 +1121,8 @@ function addFindings(p: Proposal, findings: string[], base: Proposal | null, src
       .sort((a, b) => b.n - a.n)[0];
     if (!best || best.n < Math.min(2, w.length) || best.n / Math.max(1, w.length) < 0.4) continue;
     const reading = factsOf(read(best.l.text), "concern")[0];
-    const observed = reading?.basis === "observed";
+    // "I saw daylight under the door" names no pest, so only the rep's own words tell who saw it.
+    const observed = reading ? reading.basis === "observed" : onDesktop() && wasSeen({ source: best.l.text });
     const says = /\b(?:found|observed|inspection)\b/i.test(text);
     const extra = numbersIn(text).some((n) => !numbersIn(best.l.text).includes(n));
     // Reported stays reported: Claude's sentence is used only when it agrees with who saw it.

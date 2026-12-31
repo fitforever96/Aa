@@ -12,6 +12,7 @@ import { upgradeStory } from "../story/ai";
 import { storyOf } from "../story/resolve";
 import { coreCheck, diff } from "./changes";
 import { settleText } from "./local";
+import { dealNow, dropOutdated } from "../quote/outdated";
 
 /** The proposal changed on another screen, so an edit made from an older copy was not applied. */
 export class NewerQuote extends Error {
@@ -66,8 +67,10 @@ export async function previewQuote(id: ID, change: (p: Proposal, catalog: Equipm
   const settings = await getSettings();
   const [version, catalog, capabilities] = await Promise.all([activeAssumptionVersion(), db().equipment.toArray(), db().capabilities.toArray()]);
   const p = structuredClone(base);
+  const was = dealNow(p);
   change(p, catalog);
   writeTerms(p, catalog);
+  dropOutdated(was, p);
   for (const pr of p.programs) {
     const was = base.programs.find((x) => x.id === pr.id);
     if (was && was.name === autoProgramName(base, was)) pr.name = autoProgramName(p, pr);

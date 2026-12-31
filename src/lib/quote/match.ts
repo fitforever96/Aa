@@ -147,7 +147,7 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
   };
 }
 
-type Conflict = Omit<Finding, "id" | "kind" | "severity" | "where" | "found" | "sentence"> & { severity?: Finding["severity"]; kind: string };
+export type Conflict = Omit<Finding, "id" | "kind" | "severity" | "where" | "found" | "sentence"> & { severity?: Finding["severity"]; kind: string };
 /** What the quote says instead, for the kinds that don't work it out themselves. */
 function expectedFor(q: QuoteFacts, kind: string): string {
   const routes = q.programs.flatMap((x) => x.routes);

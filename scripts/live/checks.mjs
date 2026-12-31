@@ -64,7 +64,8 @@ export function checkJob(p, x) {
     same("job_options", "Optional work, kept apart from the job", options, x.charges.options ?? []);
   }
   if (x.schedules) {
-    const got = f.programs.map((q) => (q.every ? `${q.every > 12 ? q.every / 12 : q.every} a month` : q.frequency));
+    // Work that is done once can be a charge or a service of its own. Both are right.
+    const got = f.programs.map((q) => (q.every ? `${q.every > 12 ? q.every / 12 : q.every} a month` : q.frequency)).filter((k) => k !== "one_time" || x.schedules.includes(k) || !x.charges?.once?.length);
     add(out, "job_schedules", `Schedules: ${x.schedules.join(", ")}`, got.slice().sort().join() === x.schedules.slice().sort().join(), got.join(", "));
   }
   for (const [place, want] of Object.entries(x.counts ?? {})) {

@@ -187,6 +187,15 @@ function readCoverage(r: Reader): Body[] {
   return out;
 }
 
+/**
+ * "Dock 4 at every service" is a place, and not four of anything. On the desktop a number behind the
+ * word for a place is never read as a count.
+ */
+const NUMBERED = "(?:bay|door|dock|room|building|bldg|suite|unit|floor|line|aisle|zone|area|gate|warehouse|level|wing|cooler|freezer|row|section|block|lot|hall|kitchen|office|restroom|lab|silo|tank|pad|site|store|apartment|apt|tower|plant|column|rack|hangar|garage|entrance|exit|corridor|platform|pier|field|pod|stall|booth|shed|barn|route|group)s?";
+const counted = () => (onDesktop() ? `(?<!\\b${NUMBERED}\\s+(?:no\\.?\\s*|number\\s+|#\\s*)?(?:\\d{1,4}[a-z]?\\s*(?:,\\s*(?:and\\s+)?|and\\s+|&\\s*|or\\s+|to\\s+|through\\s+|-\\s*))*)` : "");
+/** "Check 12 doors at each visit": twelve of something that isn't a device. */
+const NOTHING_ELSE = "(?!\\s*(?!(?:of|and|or|at|on|per|each|every|in|so|then|with|while|to|a|the)\\b)[a-z]{2,})\\b";
+
 function readRoute(r: Reader): Body[] {
   const out: Body[] = [];
   const device = deviceOf(r.s);
@@ -216,7 +225,7 @@ function readRoute(r: Reader): Body[] {
   if (all) out.push({ kind: "coverage", all: true, count: all[1] ? int(all[1]) : undefined, device });
 
   // "60 stations on the first visit and the other 60 on the second", "40, 40 and 40"
-  const first = out.some((f) => f.kind === "coverage") ? null : r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s+)?)?(?:${ANY}\\s*)?(?:(?:on|at|during|in)\\s+)?(?:the\\s+|your\\s+)?(?:1st|first)\\s+${VISIT}(?:\\s+(?:each|every|per|of the|of each|of every)\\s+month)?\\b`));
+  const first = out.some((f) => f.kind === "coverage") ? null : r.take(new RegExp(`${counted()}(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s+)?)?(?:${ANY}\\s*)?(?:(?:on|at|during|in)\\s+)?(?:the\\s+|your\\s+)?(?:1st|first)\\s+${VISIT}(?:\\s+(?:each|every|per|of the|of each|of every)\\s+month)?\\b`));
   if (first) {
     const groups = [int(first[1])];
     let rest = false;
@@ -233,11 +242,11 @@ function readRoute(r: Reader): Body[] {
 
   // "60 per visit", "60 of the 120 stations at each visit"
   if (!first && !out.some((f) => f.kind === "coverage")) {
-    const per = r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
+    const per = r.take(new RegExp(`${counted()}(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
     if (per && !/^\s*[12]\s*$/.test(per[1])) out.push({ kind: "coverage", count: int(per[1]), of: per[2] ? int(per[2]) : undefined, device });
     else if (!per) {
       // "at each visit, inspect 60 stations"
-      const lead = r.take(new RegExp(`\\b(?:at|on|during)?\\s*(?:each|every)\\s+${VISIT},?\\s+(?:we\\s+(?:will\\s+)?)?(?:inspect|check|service|cover)s?\\s+${N}\\s*(?:of\\s+(?:the\\s+)?(?:${N}\\s*)?)?(?:${ANY})?\\b`));
+      const lead = r.take(new RegExp(`\\b(?:at|on|during)?\\s*(?:each|every)\\s+${VISIT},?\\s+(?:we\\s+(?:will\\s+)?)?(?:inspect|check|service|cover)s?\\s+${N}\\s*(?:of\\s+(?:the\\s+)?(?:${N}\\s*)?)?${onDesktop() ? `(?:${ANY}\\b|${NOTHING_ELSE})` : `(?:${ANY})?\\b`}`));
       if (lead) out.push({ kind: "coverage", count: int(lead[1]), of: lead[2] ? int(lead[2]) : undefined, device });
     }
   }

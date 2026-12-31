@@ -17,7 +17,7 @@ import { termsOf } from "@/lib/quote/ledger";
 import type { Proposal } from "@/lib/types";
 import { artOf, Drawing, Head, nameOf, Square } from "./Frame";
 import { toolHref } from "./Rail";
-import { wasSeen } from "@/lib/ops/tasks";
+import { wasSeen } from "@/lib/quote/seen";
 
 const KINDS = ["Field questions", "Photo ID", "Customer research"];
 

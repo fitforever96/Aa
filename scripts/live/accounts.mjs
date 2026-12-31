@@ -76,7 +76,7 @@ const steps = {
   async draft(s, name, memo, turn, h) {
     const { page } = s, out = [];
     await h.go(s, "intel?proposal=pro_not_on_this_device");
-    const said = await until(() => flat(bar(page)), (t) => /no longer on this device/.test(t), 10_000);
+    const said = await until(async () => `${await flat(bar(page))} at${search(page)}`, (t) => /no longer on this device.* at$/.test(t), 10_000);
     out.push(h.pass("missing_link", "A proposal that isn't there leaves the research unlinked, and nothing takes its place", /no longer on this device\. It isn’t linked to any other/.test(said) && search(page) === "" && !(await region(page, "Field notes").count()), `${said} ${search(page)}`));
     await bar(page).getByRole("button", { name: "Link proposal" }).click();
     const none = await until(() => flat(page.getByRole("dialog", { name: "Link a proposal" })), (t) => /There is no proposal/.test(t), 8000);
@@ -272,7 +272,7 @@ const steps = {
     out.push(h.pass("refresh", "After a refresh the first tab has the same account and the words that weren't sent", search(page) === `?proposal=${a.id}` && (await box(page).inputValue()) === turn.typed && (await flat(bar(page))).includes(a.customer.name), `${search(page)} ${await box(page).inputValue()}`));
     // Change to the twin: the words stay with the account they were typed for.
     await bar(page).getByRole("button", { name: "Change" }).click();
-    const list = page.getByRole("dialog").getByRole("button", { name: new RegExp(a.customer.name) }), lines = await list.allInnerTexts();
+    const list = page.getByRole("dialog").getByRole("button", { name: new RegExp(a.customer.name) }), lines = await until(() => list.allInnerTexts(), (x) => x.length > 1, 8000);
     out.push(h.pass("tell_apart", "The list tells the two apart", lines.length === 2 && lines.every((x) => /Started /.test(x)) && new Set(lines).size === 2, lines.join(" || ")));
     await page.getByRole("dialog").getByRole("button").filter({ hasText: a.customer.name }).filter({ hasText: new RegExp(new Date(Date.now() - 86_400_000).toLocaleString("en-US", { month: "short", day: "numeric" })) }).first().click();
     await until(async () => search(page), (x) => x.includes(twin));
@@ -281,7 +281,7 @@ const steps = {
     await tab.evaluate((id) => new Promise((ok) => { const r = indexedDB.open("orkin-proposal-studio"); r.onsuccess = () => { const t = r.result.transaction("proposals", "readwrite"); t.objectStore("proposals").delete(id); t.oncomplete = () => (r.result.close(), ok()); }; }), twin);
     await page.reload();
     await h.settled(page);
-    const gone = await until(() => flat(bar(page)), (t) => /no longer/.test(t), 10_000);
+    const gone = await until(async () => `${await flat(bar(page))} at${search(page)}`, (t) => /no longer.* at$/.test(t), 10_000);
     out.push(h.pass("deleted", "A deleted proposal leaves the question unlinked, and no other takes its place", /isn’t linked to any other/.test(gone) && search(page) === "" && !(await region(page, "Field notes").count()), `${gone} ${search(page)}`));
     await page.goBack().catch(() => {});
     await sleep(700);

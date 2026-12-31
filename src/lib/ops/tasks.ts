@@ -4,6 +4,7 @@ import { ANY_DEVICE } from "../quote/devices";
 import { termsOf } from "../quote/ledger";
 import { placesIn } from "../quote/moved";
 import { splitEvidence, splitSentences } from "../quote/read";
+import { wasSeen } from "../quote/seen";
 import { routesOf, type Route } from "../quote/understood";
 import { storyText } from "../qc";
 import { storyOf } from "../story/resolve";
@@ -88,7 +89,8 @@ function checksOf(said: string[]): Check[] {
   const out = new Map<string, Check>();
   for (const s of said) {
     const c = siteCheck(s);
-    if (c && !NOT.test(s)) out.set(plain(c.place), c);
+    // "Both services" and "every service" are the same here. The rep's own word for it is kept.
+    if (c && !NOT.test(s)) out.set(plain(c.place), { ...c, both: c.both || !!out.get(plain(c.place))?.both });
     // "Don't check Dock 4 any more": what was said last counts.
     else if (NOT.test(s)) for (const [key, x] of out) if (s.toLowerCase().includes(x.place.toLowerCase())) out.delete(key);
   }
@@ -96,9 +98,6 @@ function checksOf(said: string[]): Check[] {
 }
 
 // ───────────────────────── Where something was reported or seen ─────────────────────────
-
-/** The rep saw it, as opposed to: somebody told the rep. "I saw daylight under the door" says so by itself. */
-export const wasSeen = (t: Pick<QuoteTerm, "basis" | "source">) => t.basis === "observed" || /\b(?:I|we)\s+(?:\w+\s+)?(?:found|saw|observed|noted|noticed|counted|measured)\b/i.test(t.source);
 
 const NEAR = /\b(?:near|at|in|around|by|along|inside|outside|behind|under|beside|next to|close to)\s+(?:the\s+|their\s+|one of the\s+)?([a-z][\w'-]*(?:\s+[a-z][\w'-]*){0,2}?)(?=\s+(?:after|before|during|when|while|where|that|which|is|are|was|were|on|and|overnight|at|this|last|every|since|for|in|by|near)\b|[.,;]|$)/gi;
 const NO_WHERE = /^(?:night|morning|evening|afternoon|noon|once|least|times?|staff|tenants?|employees?|the|a|an|all|both|each|every|general|particular|site|once)\b/i;

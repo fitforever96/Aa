@@ -15,6 +15,7 @@ import { splitSentences } from "../quote/read";
 import { deviceIn, fits as mayMean } from "../quote/devices";
 import { correct, routesOf, type Route } from "../quote/understood";
 import { scopeOf, statedTerm, timingOf } from "../writer/scope";
+import { dealNow, dropOutdated } from "../quote/outdated";
 
 /**
  * A negotiation is a list of moves on the current quote. Every option is the same quote with a
@@ -304,6 +305,7 @@ const ORDER: Move["kind"][] = ["remove", "status", "count", "add", "frequency", 
 
 /** Apply moves through the ledger of accepted terms. Used on a copy for every option, and once for the one that is chosen. */
 export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[]): void {
+  const was = dealNow(p);
   for (const m of [...moves].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
     const text = describe(p, m);
     const by = { origin: "negotiation" as const, source: `Agreed change. ${text.label}: ${text.to.replace(/\.$/, "")}.` };
@@ -345,6 +347,7 @@ export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[])
     }
   }
   writeTerms(p, catalog);
+  dropOutdated(was, p);
 }
 
 function setPrice(p: Proposal, c: Charge, cents: Cents, by: { origin: "negotiation"; source: string }) {
