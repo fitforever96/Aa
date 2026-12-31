@@ -44,7 +44,8 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   const [unsaved, setUnsaved] = useState(false);
   /** Notes the rep wants in a proposal, and who waits for the answer. */
   const [review, setReview] = useState<{ note: FieldNote; done: (saved: boolean) => void } | null>(null);
-  const stay = useStay(unsaved);
+  // Paid research that is stopped halfway may still be on the bill, so leaving asks then too.
+  const stay = useStay(unsaved || asking > 0);
   useWakeLock(asking > 0);
 
   /** Where the workspace is. `asked` while the app sent it there and it hasn't said that it arrived. */
@@ -175,11 +176,11 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       <Sheet
         open={stay.asking}
         onClose={stay.stay}
-        title="Leave without your notes?"
+        title={unsaved ? "Leave without your notes?" : "Leave and stop the search?"}
         footer={
           <div className="flex justify-end gap-2.5">
             <button className="btn-ghost" onClick={stay.leave}>
-              Leave without them
+              {unsaved ? "Leave without them" : "Stop and leave"}
             </button>
             <button className="btn-primary" onClick={stay.stay}>
               Stay
@@ -187,7 +188,11 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           </div>
         }
       >
-        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.</p>
+        <p className="text-[14.5px] leading-relaxed text-ink2">
+          {unsaved
+            ? `What you wrote${at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.`
+            : `${engine.ai.name} is still searching. If you leave, the search stops, and what it has done so far may be on your bill.`}
+        </p>
       </Sheet>
     </main>
   );
