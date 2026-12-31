@@ -303,6 +303,12 @@ describe("the checks of the maps", () => {
     expect(() => refuseConflicts(at({ ...where("Receiving door, $45 each"), leftOut: true }))).not.toThrow();
   });
 
+  it("an example drawing in a proposal is pointed out", () => {
+    expect(of(quote([receiving()]), "map_example")).toBeUndefined();
+    expect(of(quote([receiving({ demo: true }), perimeter({ demo: true })]), "map_example")).toMatchObject({ status: "warn", detail: "“Receiving suite” and “Building perimeter” are made-up examples, and their pages say so. Draw the customer’s own site before this goes out." });
+    expect(exportConflicts(runQC(quote([receiving({ demo: true })])))).toEqual([]);
+  });
+
   it("read what a map says about the work like the rest of the document", () => {
     const p = quote([receiving({ scope: "We will eradicate all mice. We respond within 2 hours." })]);
     const c = runQC(p);

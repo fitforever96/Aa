@@ -53,7 +53,7 @@ WHAT THE REP SAYS
 COORDINATES
 - Feet. The origin is the upper left corner of the plan; x grows to the right, y downward. The top edge is north and the back, the bottom edge is south and the front, unless the rep says otherwise. Left and right are those of the plan.
 - x and y are always the center. w and d are the full size before turning. angle turns a shape clockwise around its center, in degrees. Keep shapes square to each other where the site is.
-- The whole outline of every shape lies inside the plan.
+- The whole outline of every shape and every device lies inside the plan.
 - wall, window, door: w is the length, d the thickness, about 0.4. angle is 0 when it runs left to right and 90 when it runs up and down. Along an outer edge the center lies just inside: y 0.3 at the top, x width minus 0.3 on the right.
 - A door or window fills a gap: the walls next to it end where it begins. A 40 foot north wall with a 10 foot door in its middle is wall x 7.5 w 15, door x 20 w 10 and wall x 32.5 w 15, all with y 0.3, d 0.4 and angle 0.
 - room is a labeled floor area and has no walls. Draw its walls too when it is closed off, with a door to get in.
@@ -73,6 +73,7 @@ const FOR = {
 - Use the closest kind for every fixture and a plain name as its label.
 - From a short description, draw a simple and believable layout for that kind of business. From photos, draw the larger fixtures, doors, windows and walls that can be seen, and make up nothing that can't.
 - title and area: neutral, such as "Parts warehouse" and "Main floor", unless the rep names them.
+- The plan is exactly as large as the building. Only when something stands outside, such as bait stations around the building, the plan is 12 feet larger on every side: the building stands in the middle at its real size, and the devices stand on the ground around it.
 - width and depth are between 8 and 2,000 feet. For a larger site, or when there is nothing to draw from, return no objects and no pins.
 - Most plans need 15 to 40 objects. Never more than 300 objects or 500 pins.
 - assumptions: what the rep has to check, in at most 8 short sentences: a size you guessed, a wall no photo shows, positions you proposed. Never say that a size was measured from a photo.`,
@@ -81,11 +82,13 @@ const FOR = {
 - A change can concern anything: fixtures, walls, rooms, the outline, the size of the plan, devices that move or go.
 - The number of a device is its originalIndex, whatever its type. It keeps that number when it moves. Leave out only the devices the rep wants gone. New devices come last and have originalIndex 0. No other number appears twice.
 - where: "" for a device that stays on its spot, unless the rep dictates new words for its place. A device that moves or is new gets a short place.
+- When the plan has no ground outside the building, a device outside stands on the edge of the plan: x 0 or width, y 0 or depth.
 - type stays as it is unless the rep changes it. So does group; when existingPlan shows no groups, return "".
 - When a request can be read in two ways, leave what is unclear as it is and say in assumptions what you need to know.
 - width and depth stay between 8 and 2,000 feet, with at most 300 objects and 500 pins, all inside the plan.`,
   place: `MORE DEVICES
 - existingPlan is fixed. Return only the new devices, never one that is already there.
+- When it has no ground outside the building, a device outside stands on the edge of the plan: x 0 or width, y 0 or depth.
 - When it isn't clear how many or where, or when the thing the rep names isn't on the plan, return no pins.
 - At most 500 pins with the existing ones.`,
 };
@@ -278,7 +281,8 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>): Promise<MapAn
 
   const { map: m } = await callJSON(ctx, { ...plan, schema: ReviseWire });
   const map = sound(() => changed(m, old, text, grouped), wrong);
-  const off = wronglyKeptOrLost(text, old.pins, new Set(map.pins.map((p) => p.originalIndex)));
+  const numbers = (list: typeof map.pins) => new Set(list.map((p) => p.originalIndex));
+  const off = wronglyKeptOrLost(text, old.pins, numbers(map.pins), numbers(map.pins.filter((p) => old.pins[p.originalIndex - 1]?.x === p.x && old.pins[p.originalIndex - 1].y === p.y)));
   if (off?.stayed) differs(`You asked to remove point ${off.stayed}, and ${ai} left it on the plan.`);
   if (off?.lost) differs(`${ai} left out point ${off.lost}, which you didn’t ask to remove.`);
   count(additions(text), map.pins.filter((p) => !p.originalIndex));

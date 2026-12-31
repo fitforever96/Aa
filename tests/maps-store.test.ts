@@ -8,8 +8,9 @@ import { composeTurn } from "@/lib/composer/run";
 import { toFacts } from "@/lib/composer/facts";
 import { ensureSeeded, exportBackup, importBackup, restoreVersion, saveProposal, setDB, snapshotVersion, StudioDB, withMapsOf } from "@/lib/db";
 import { priceProposal } from "@/lib/engine/pricing";
-import { leaveOut, MapConflict, mapDrafts, mapsOf, mayHold, ownMaps, putBack, removeMap, revisionOf, saveMap, soundMap, whyClosed } from "@/lib/maps/store";
+import { leaveOut, MapConflict, mapDrafts, mapsOf, mayHold, putBack, removeMap, revisionOf, saveMap, soundMap, whyClosed } from "@/lib/maps/store";
 import { KINDS } from "@/lib/maps/kinds";
+import { ownMaps } from "@/lib/maps/read";
 import type { PlacementMap } from "@/lib/maps/types";
 import { customerTerms } from "@/lib/negotiation/reply";
 import { commercialKey, documentKey } from "@/lib/quote/key";
@@ -146,7 +147,7 @@ describe("a map never lands where it doesn't belong", () => {
     await saveProposal({ ...(await stored(p.id)), internalNotes: "Changed in another window." });
     const now = await stored(p.id);
     await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(MapConflict);
-    await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(/changed after you opened the map.*Your drawing is still here/);
+    await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(/changed after you opened the map, so nothing was saved to it\. Open the map again/);
     expect(await stored(p.id)).toEqual(now);
   });
 

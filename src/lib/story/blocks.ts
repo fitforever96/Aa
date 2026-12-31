@@ -1,7 +1,7 @@
 import { inUnits } from "../desktop/scope";
 import type { ID, Proposal, ProposalSection, ScopeCard, Story, StoryBlock } from "../types";
 import { firstSentences } from "../pdf/condense";
-import { captionOf, chargesOf, includedOf, openOf, UNIT_CAPTION, type Charge } from "../quote/charges";
+import { captionOf, chargesOf, includedOf, jobLabel, openOf, UNIT_CAPTION, type Charge } from "../quote/charges";
 import { shownTotals } from "../quote/totals";
 import { accessLine, feesNote, nextStepFor, saleExclusions, scopeOf } from "../writer/scope";
 import { responsibilitiesFor } from "../writer/plan";
@@ -47,7 +47,7 @@ export function scopeCards(p: Proposal, text: Map<ID, CardText> = new Map()): Sc
 export function chargeLabel(p: Proposal, c: Charge): string {
   const pr = p.programs.find((x) => x.id === c.programId);
   const name = p.programs.length > 1 && pr && !c.shared ? `${pr.name} · ` : "";
-  if (c.phase === "initial") return `${name}${c.unit === "project" ? "Project total" : "Initial service"}`;
+  if (c.phase === "initial") return `${name}${c.unit === "project" ? jobLabel(p, c) : "Initial service"}`;
   if (c.phase === "recurring") return `${name}${serviceLabel(c.label, !!name)}`;
   if (c.phase === "equipment") return `${name}${c.label}`;
   return c.label;

@@ -70,7 +70,7 @@ export async function mapDrafts(d: StudioDB = db()): Promise<MapDraft[]> {
 // ───────────────────────── Saving ─────────────────────────
 
 const GONE = "This proposal is no longer on this device, so the map wasn’t saved. Choose another proposal for it.";
-const CHANGED = "This proposal changed after you opened the map, so nothing was saved to it. Your drawing is still here. Save an editable copy of it, open the proposal again and load the copy.";
+const CHANGED = "This proposal changed after you opened the map, so nothing was saved to it. Open the map again to save it to the proposal as it is now.";
 
 /** Always later than the last save, also when two come in the same moment or the clock was set back. */
 const later = (was: string) => new Date(Math.max(Date.now(), (Date.parse(was) || 0) + 1)).toISOString();
@@ -140,9 +140,6 @@ export async function leaveOut(x: { proposalId: ID; expectedRevision: string; ma
     return { maps: maps.map((m) => (m === old ? (x.out ? { ...rest, leftOut: true } : rest) : m)) };
   });
 }
-
-/** A copy of a proposal has drawings of its own. */
-export const ownMaps = (p: Proposal): Proposal => (p.placementMaps ? { ...p, placementMaps: p.placementMaps.map((m) => ({ ...m, id: uid("map") })) } : p);
 
 // ───────────────────────── What a map may hold ─────────────────────────
 

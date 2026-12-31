@@ -298,7 +298,12 @@ describe("the editor's window", () => {
     await saveProposal({ ...(await stored(p.id)), internalNotes: "Changed elsewhere" });
     expect((await done(p.id, receiving({ id: "map-1" }))).error).toMatch(/changed after you opened the map/);
     expect(mapsOf(await stored(p.id))).toHaveLength(0);
-    expect(text()).toContain("This proposal was changed in another window.");
+    // The device had no room for the editor's copy. Nothing is promised then, and no button throws the drawing away.
+    expect(text()).toContain("This proposal was changed in another window. Choose another one for this drawing, or close the map and open it again.");
+    expect(text()).not.toMatch(/kept|Open again/);
+    localStorage.setItem(`ops-map-draft:${p.id}:new`, "{}");
+    expect((await done(p.id, receiving({ id: "map-1" }))).error).toMatch(/changed after you opened the map/);
+    expect(text()).toContain("Open the map again to go on. Your drawing is kept.");
     received = [];
     await press("Open again");
     await init();
