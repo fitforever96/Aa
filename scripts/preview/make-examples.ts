@@ -30,7 +30,7 @@ type Contact = Pick<Customer, "contactName" | "contactTitle" | "phone" | "email"
 async function proposal(request: string, contact: Contact): Promise<Proposal> {
   const { proposal: p } = await composeTurn({ proposalId: null, request, attachments: [], useAI: false, length: "auto" });
   now += 60_000;
-  return saveProposal({ ...p, customer: { ...p.customer, ...contact } });
+  return saveProposal({ ...p, internalNotes: "", customer: { ...p.customer, ...contact } });
 }
 async function draw(p: Proposal, map: PlacementMap): Promise<Proposal> {
   now += 60_000;

@@ -27,6 +27,17 @@ function useApp(): { link: React.ReactNode; where: string } {
     : { where: "They are in your app, which you open from its icon.", link: null };
 }
 
+/**
+ * Every bar at the top of a page keeps a strip of 22 px free for the label, so it covers nothing at any size.
+ * What stays below such a bar while the page scrolls moves down with it. The home screen has no bar of its own.
+ */
+const ROOM = `
+header.pt-safe, .pt-safe.inset-x-0.justify-center { padding-top: calc(env(safe-area-inset-top) + 22px) }
+[data-psx-desktop] .psx-top.psx-top { padding-top: 26px }
+.top-\\[132px\\] { top: 154px }
+.preview-strip { height: calc(env(safe-area-inset-top) + 22px) }
+body:has(.psx-top) .preview-strip { display: none }`;
+
 /** Only in a preview build: says where the rep is, and that their own proposals are somewhere else. */
 export default function PreviewNote() {
   const [open, setOpen] = useState(false);
@@ -35,21 +46,23 @@ export default function PreviewNote() {
   const ai = useAI();
   useEffect(() => void start().catch(() => undefined), []);
   return (
-    <div className="pt-safe pointer-events-none fixed inset-x-0 top-0 z-[70] flex flex-col items-center">
-      {/* Every page keeps a strip free for the label, so it covers nothing. */}
-      <style>{"header.pt-safe{padding-top:calc(env(safe-area-inset-top) + 22px)}"}</style>
-      <button type="button" className="pointer-events-auto relative mt-0.5 rounded-full bg-warn/15 px-3 py-0.5 text-[11px] font-bold uppercase leading-[15px] tracking-[0.14em] text-warn ring-1 ring-warn/40 backdrop-blur-md after:absolute after:-inset-x-3 after:-bottom-2 after:-top-1" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Preview
-      </button>
-      {open && (
-        <div className="card pointer-events-auto mx-4 mt-2.5 max-w-sm space-y-2 p-4 text-[13.5px] leading-snug text-ink2 shadow-2xl">
-          <p>This is a trial of the new version, with made-up customers.</p>
-          <p>Nothing here can change your own proposals. {where} What you make here stays here, so keep real work out of it.</p>
-          {keyFor(settings, ai.id) && <p>{ai.name} works here with your own key, and a request costs what it costs in your app.</p>}
-          {link && <div className="pt-1">{link}</div>}
-        </div>
-      )}
-    </div>
+    <>
+      <style>{ROOM}</style>
+      <div className="preview-strip fixed inset-x-0 top-0 z-[29] bg-bg/85 backdrop-blur-xl lg:left-[232px]" aria-hidden />
+      <div className="pt-safe pointer-events-none fixed inset-x-0 top-0 z-[70] flex flex-col items-center">
+        <button type="button" className="pointer-events-auto relative mt-0.5 rounded-full bg-warn/15 px-3 py-0.5 text-[11px] font-bold uppercase leading-[15px] tracking-[0.14em] text-warn ring-1 ring-warn/40 after:absolute after:-inset-x-3 after:-bottom-2 after:-top-1" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Preview
+        </button>
+        {open && (
+          <div className="card pointer-events-auto mx-4 mt-2.5 max-w-sm space-y-2 p-4 text-[13.5px] leading-snug text-ink2 shadow-2xl">
+            <p>This is a trial of the new version, with made-up customers.</p>
+            <p>Nothing here can change your own proposals. {where} What you make here stays here, so keep real work out of it.</p>
+            {keyFor(settings, ai.id) && <p>{ai.name} works here with your own key, and a request costs what it costs in your app.</p>}
+            {link && <div className="pt-1">{link}</div>}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
