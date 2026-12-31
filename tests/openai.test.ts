@@ -93,6 +93,8 @@ describe("What OpenAI is asked", () => {
     const ctx = ask(() =>
       reply({
         output: [
+          // As the real one does now and then: a search that doesn't say what it was.
+          { type: "web_search_call", id: "ws_0", status: "completed" },
           { type: "web_search_call", id: "ws_1", status: "completed", action: { type: "search", query: "rodents", sources: [{ type: "url", url }, { type: "url", url: "https://www.orkin.com/a?x=1&utm_source=openai" }] } },
           message(`Mice follow walls ([epa.gov](${url})).`, [{ type: "url_citation", start_index: 0, end_index: 5, url, title: "IPM" }]),
         ],

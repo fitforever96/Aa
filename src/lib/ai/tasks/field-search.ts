@@ -155,16 +155,16 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
   const cached = input_tokens_details?.cached_tokens ?? 0;
   record(ctx, { model: response.model, stop_reason: response.status ?? null, usage: { input_tokens: input_tokens - cached, cache_read_input_tokens: cached, output_tokens } }, id, started);
 
-  // A step that was broken off can come without saying what it did.
-  const calls = response.output.filter((o) => o.type === "web_search_call").map((c) => ({ ...c, action: c.action as typeof c.action | undefined }));
+  const calls = response.output.filter((o) => o.type === "web_search_call");
   const searches = calls.filter((c) => c.action?.type === "search");
   const pages: Findings["pages"] = [];
   const own = new Map<string, string>();
   const opened = new Set<string>();
   for (const c of calls) {
-    if (c.status === "failed") continue;
-    if (c.action?.type === "search") for (const s of c.action.sources ?? []) pages.push({ url: s.url });
-    else if (c.action?.url && webUrl(c.action.url)) {
+    // One that failed, or that came without saying what it was, found nothing.
+    if (c.status === "failed" || !c.action) continue;
+    if (c.action.type === "search") for (const s of c.action.sources ?? []) pages.push({ url: s.url });
+    else if (c.action.url && webUrl(c.action.url)) {
       pages.push({ url: c.action.url });
       opened.add(pageKey(webUrl(c.action.url)!));
     }
@@ -183,8 +183,8 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
 }
 
 /** What happens right now, from the search itself. */
-function doing(item: ResponseFunctionWebSearch): string {
-  const action = item.action as typeof item.action | undefined;
+function doing({ action }: Partial<Pick<ResponseFunctionWebSearch, "action">>): string {
+  // OpenAI now and then reports a search without saying what it was.
   if (!action) return "";
   if (action.type === "search") {
     // It asks several things at once, in the language of search engines. The rep reads the first one in plain words.

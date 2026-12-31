@@ -31,8 +31,6 @@ export interface Search {
   /** How many of the searches fail. */
   failed?: number;
   end?: "full" | "cut" | "declined" | "paused";
-  /** Only OpenAI: a search step that was broken off, without a word on what it did. The first real run had one. */
-  broken?: boolean;
 }
 
 const sse = (events: [string, object][], headers: Record<string, string> = {}) =>
@@ -69,7 +67,7 @@ function fromClaude({ queries = ["birch hall foods toledo"], findings = [], othe
   );
 }
 
-function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], others = [], failed = 0, end = "full", broken }: Search): Response {
+function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], others = [], failed = 0, end = "full" }: Search): Response {
   const own = (url: string) => `${url}${url.includes("?") ? "&" : "?"}utm_source=openai`;
   const pages = [...new Map(findings.filter((f) => !f.invented).map((f) => [f.url, f])).values()];
   let text = "";
@@ -83,7 +81,6 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
   });
   const output = [
     { type: "reasoning", id: "rs_1", summary: [] },
-    ...(broken ? [{ type: "web_search_call", id: "ws_broken", status: "incomplete" }] : []),
     ...queries.map((q, i) => ({
       type: "web_search_call",
       id: `ws_${i}`,
@@ -91,6 +88,8 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
       action: { type: "search", queries: [q], sources: i < failed ? [] : [...pages.map((p) => p.url), ...others].map((url) => ({ type: "url", url })) },
       results: i < failed ? null : findings.filter((f) => !f.invented && f.words && (f.how === "result" || f.how === "unquoted")).map((f) => ({ type: "text_result", url: f.url, title: f.title ?? "A page", snippet: `Home. ${f.words} Read more.` })),
     })),
+    // As the real one does now and then: a search that doesn't say what it was.
+    { type: "web_search_call", id: "ws_bare", status: "completed" },
     ...pages.filter((p) => (p.how ?? "opened") === "opened").map((p, i) => ({ type: "web_search_call", id: `op_${i}`, status: "completed", action: { type: "open_page", url: p.url } })),
     { type: "message", id: "msg_1", role: "assistant", status: "completed", content: end === "declined" ? [{ type: "refusal", refusal: "No." }] : [{ type: "output_text", text, annotations }] },
   ];

@@ -27,6 +27,7 @@ const LEADS = { opportunities: [{ name: "Birch Hall Foods", category: "expansion
 
 const NAMES = { claude: "Claude", openai: "OpenAI" };
 const KINDS = { brief: ["search", { queries: ["Birch Cold Storage Detroit"], findings: PAGES }], draft: ["sort", DRAFT], orders: ["search", { findings: ORDERS }], obeyed: ["sort", OBEYED], nothing: ["search", { queries: ["300 Example Ave Detroit"], findings: [], others: ["https://other.example.org"] }], empty: ["sort", { ...DRAFT, name: "", identityRefs: [], fields: [], strategy: [], contacts: [], decisionMakers: [], areas: [], suggestedRoles: [] }], news: ["search", { findings: NEWS }], leads: ["sort", LEADS], docs: ["search", { findings: PAGES.slice(3) }] };
+export const engines = ["chromium", "webkit"];
 /** What must never be in a request: the proposals, the rep, the memory, the notes and the keys of the other service. */
 const PRIVATE = /PRIVATE-\w+|Meridian Works|Birch Street Diner|Riley Chen|Casey Morgan|Jordan Sample|jordan@example|555-0142|\$171|\$265|\$185|Dayton|45402|gate code|4417/;
 

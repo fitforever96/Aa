@@ -23,7 +23,7 @@ export default async function run(t, { engine, profile }) {
   };
 
   // ── The review list: an open notice comes first, and it is from a copy
-  await until(() => w.text(".fdCells"), (x) => /open notice/.test(x) && /\d contracts end/.test(x), 15_000);
+  await until(() => w.text(".fdCells"), (x) => /\d open notice/.test(x) && /\d contracts end/.test(x), 15_000);
   await until(() => w.text("#fdFrom"), (x) => /Detroit as of/.test(x));
   const first = await w.text("#fdList .fdItem");
   await t.ok("An open notice stands above every place in the review list", /Pest Control Services/.test(first) && /Due Jan 9, 2027, 5:00 PM/.test(first), first);
@@ -183,6 +183,17 @@ export default async function run(t, { engine, profile }) {
   await sleep(300);
   const portals = await w.f.$$eval(".fdPortals a.button", (a) => a.map((x) => x.href));
   await t.ok("The nine official pages open by themselves and are not said to be searched", portals.length === 9 && portals.every((p) => p.startsWith("https://")) && /The desk doesn.t search them/.test(await w.text(".fdPortals")), portals.join(" "));
+  // ── Half an answer: the city's list is missing, and nothing federal ends soon
+  const v3 = await visit(profile, { size, answers: { "city-contracts": FAILS, contracts: () => ({ results: [], page_metadata: { hasNext: false } }) } });
+  t.watch(v3.page);
+  w = await field(v3, "field");
+  await until(() => w.text(".fdCells"), (x) => /contracts? ends?|contract/.test(x), 20_000);
+  await sleep(600);
+  const half = `${await w.text(".fdUrgent")} ${await w.text(".fdCells")}`;
+  await t.ok("When the city's contract list doesn't answer, the desk gives no all-clear", !/no contract is about to run out/i.test(half) || /didn.t answer|missing/i.test(half), half);
+  await t.ok("and says which list is missing", /city|Detroit/i.test(half) && /didn.t answer|missing|couldn.t be read/i.test(half), half);
+  await v3.end();
+
   await t.ok("All of this was free: no AI was asked", !v.src.paid().length && !v2.src.paid().length);
   await t.ok("No errors on the page", ![...v.faults(), ...v2.faults()].length, [...v.faults(), ...v2.faults()].join(" | "));
   await v2.end();

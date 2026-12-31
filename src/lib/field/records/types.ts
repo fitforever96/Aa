@@ -156,6 +156,8 @@ export interface Contract extends Renewal {
   complete: boolean;
   /** How the city lists it, for example "Open". */
   status?: string;
+  /** The day of the copy it comes from. Without one it was read just now. */
+  asOf?: string;
   /** The contract itself, where it is published. */
   document?: FieldSource;
   /** Another contract for the same place that starts when this one ends. */
@@ -223,6 +225,8 @@ export interface HomesCopy extends Copy {
 export interface ContractsCopy extends Copy {
   state: string;
   rows: { number: string; scope: string; incumbent: string; start: string; end: string; document?: string }[];
+  /** The City of Detroit's rows as its own list has them, for a day on which that list is slow. */
+  city?: { date: string; source?: string; rows: Record<string, unknown>[] };
 }
 export interface CopyIndex {
   made: string;

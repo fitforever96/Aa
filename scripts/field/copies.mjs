@@ -69,7 +69,7 @@ export async function makeCopies({ out, force = false, only, now = Date.now(), l
     if (!data && (!only || only.includes(name))) {
       for (let attempt = 1; attempt <= waits.length + 1 && !data; attempt++) {
         try {
-          data = whole({ form: FORM, ...(await make({ now })), retrieved: new Date(now).toISOString() });
+          data = whole({ form: FORM, ...(await make({ now, last: old ?? (await read(path.join(KEPT, file)).catch(() => undefined)) })), retrieved: new Date(now).toISOString() });
           if (!data) throw new Error('the answer is incomplete');
           how = 'fetched';
         } catch (e) {

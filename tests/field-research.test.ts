@@ -340,14 +340,6 @@ describe("One tap, one request", () => {
     expect(sent).toEqual([]);
   });
 
-  it("OpenAI: a search step that was broken off doesn't cost the whole search", async () => {
-    answers("openai", { findings: PAGES, broken: true }, { sort: DRAFT });
-    const { site } = await siteBrief({ address: ADDRESS }, { settings: using("openai") });
-    expect(site.name).toBe("Birch Hall Foods");
-    answers("openai", { findings: PAGES, broken: true });
-    expect((await findDocuments({ topic: "surveys", where: "Toledo, OH", query: "sanitation" }, { settings: using("openai") })).documents.length).toBeGreaterThan(0);
-  });
-
   it("an answer nobody expected is a sentence for the rep, not a line of code", async () => {
     // Claude lists a page that is nothing, OpenAI ends without an output.
     const odd = { claude: (await searched.claude({ findings: PAGES }).text()).replace('"content":[{"type":"web_search_result"', '"content":[null,{"type":"web_search_result"').replace('"content":[{"url"', '"content":[null,{"url"'), openai: `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response: { status: "completed", output: null } })}\n\n` };

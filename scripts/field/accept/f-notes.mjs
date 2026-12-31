@@ -129,7 +129,7 @@ export default async function run(t, { engine, profile }) {
   await sleep(300);
   const menu = size === "desktop" ? v.page.getByRole("link", { name: "Library" }).first() : v.page.getByRole("link", { name: "Library" }).last();
   await menu.click();
-  await t.ok("Leaving with new notes asks first", await v.page.getByRole("dialog", { name: "Leave without your notes?" }).waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await t.ok("Leaving with new notes asks first", await v.page.getByRole("dialog", { name: /notes aren.t in a proposal yet/ }).waitFor({ timeout: 5000 }).then(() => true, () => false));
   await v.page.getByRole("button", { name: "Stay" }).click();
   await t.ok("Stay stays", /300 EXAMPLE AVE/i.test(await w.text("#overview")) && (await w.$("#observations").inputValue()).startsWith("Something new"));
   await v.page.reload();
