@@ -27,7 +27,10 @@ let ai=false,aiName='',reference=null,refOpacity=.52,photos=[],uploadJob=null,br
 
 /* ───── Small parts of the page ───── */
 let toTimer=0;
-function toast(msg){clearTimeout(toTimer);const t=el('toast');t.hidden=false;t.textContent=msg;toTimer=setTimeout(()=>t.hidden=true,3800+msg.length*22)}
+function toast(msg){
+ // A sheet lies above everything, so what has to be said then is said in it.
+ const t=modal.open&&el('note')||el('toast');clearTimeout(toTimer);el('toast').hidden=true;t.hidden=false;t.textContent=msg;toTimer=setTimeout(()=>t.hidden=true,3800+msg.length*22)
+}
 /** For screen readers only: what a key or a tap has just done on the map. */
 const say=t=>{el('say').textContent=t};
 const state=t=>{el('saveState').textContent=t};
@@ -63,7 +66,7 @@ let typed='',typedAt=0;
 let opener=null;
 function show(title,content,{lock=false}={}){
  if(!modal.open)opener=mark(document.activeElement);
- modal.innerHTML='<div class="mhead row between"><h2 id="modalTitle" tabindex="-1">'+esc(title)+'</h2>'+(lock?'':btn('cancel','','X','ghost icon','aria-label="Close"'))+'</div><div class="mbody stack">'+content+'<div hidden id="err" role="alert" class="error"></div></div>';
+ modal.innerHTML='<div class="mhead row between"><h2 id="modalTitle" tabindex="-1">'+esc(title)+'</h2>'+(lock?'':btn('cancel','','X','ghost icon','aria-label="Close"'))+'</div><div class="mbody stack">'+content+'<p hidden id="note" role="status" class="note"></p><div hidden id="err" role="alert" class="error"></div></div>';
  modal.dataset.lock=lock?'1':'';if(!modal.open)modal.showModal();modal.scrollTop=0;modal.querySelectorAll('[data-rove]').forEach(rove);
  // On glass a sheet opens without the keyboard. The first stop of the Tab key is its first control.
  (modal.querySelector('[data-first]')||el('modalTitle')).focus({preventScroll:true});
@@ -195,7 +198,7 @@ function outputPanel(){
  return '<h3>Pages for the customer</h3><p>A 3D overview, the plan, a view from the other side and a numbered list of locations.</p>'+
  btn('camera','Use the 3D angle I see now','Scan')+btn('present','Present map','Play')+btn('details','Edit names and text','Pencil')+
  '<div class="list sub">'+act('done','Attach to a proposal','The one you have open, the last one or an earlier one.','FilePlus2')+act('pdf','Map as a PDF','Only this map, without private notes.','FileDown')+(home?act('field','Operations PDF','Includes private notes and service groups.','ClipboardList'):'')+'</div>'+
- '<div class="stack tight sub"><h3>To check on site</h3><p>'+esc(m.source)+' · '+esc(m.area)+'</p>'+m.assumptions.map(a=>'<p>'+esc(a)+'</p>').join('')+'</div>'
+ '<div class="stack tight sub"><h3>To check on site</h3><p>'+esc(m.source)+' · '+esc(m.area)+'</p>'+m.assumptions.map(a=>'<p>'+esc(a)+'</p>').join('')+'</div>'+btn('help','Keys, gestures and licenses','','ghost')
 }
 let panelOf='';
 function panel(){
@@ -236,7 +239,7 @@ function refresh(){
 
 /* ───── The picture ─────
    One drawing per displayed frame at most, and none while nothing moves. */
-let raf=0,last=0,stageW=0,stageH=0,pr=1,marks=[],reveal=0,calmAt=0,stale=true,fine=false;
+let raf=0,last=0,stageW=0,stageH=0,pr=1,marks=[],reveal=0,calmAt=0,stale=true,fine=false,shine=1;
 /** What the renderer remembers of the site from one frame to the next. */
 const picture={};
 const camera=Camera({lens:v=>MapScene.lens(m,stageW||1,stageH||1,v),stage:()=>[stageW||1,stageH||1],still:()=>reduce.matches});
@@ -272,18 +275,20 @@ function frame(t){
  // Nothing new to show, except once more in full detail when everything has come to rest.
  if(!moving&&!stale&&!reveal){if(rough){wake();return}if(fine)return}
  stale=false;fine=!rough;
+ // Hundreds of lights are the most work of all. A device that can hardly keep up does without them while things move.
+ shine=rough&&pace.part<.8?0:Math.min(1,shine+ms/200);
  const best=Math.min(devicePixelRatio||1,3,Math.sqrt(6e6/(stageW*stageH))),want=rough?pace.ratio(best):best;
  const w=Math.max(1,Math.round(stageW*want)),h=Math.max(1,Math.round(stageH*want));pr=w/stageW;
  if(view.width!==w||view.height!==h){view.width=w;view.height=h}
  // On whole pixels, so that a picture which only moves is as sharp as a new one.
  const v=camera.view(),opt={...v,panX:Math.round(v.panX*pr),panY:Math.round(v.panY*pr),live:true,unit:pr,lod:rough&&pr<1.2?9:5,moving:rough,group,reference,alpha:refOpacity,
-  keep:carried&&selection.list==='objects'?null:picture,stretch:rough&&pace.part<1?.09:0};
+  keep:carried&&selection.list==='objects'?null:picture,stretch:rough&&pace.part<1?.09:0,shine};
  if(selection)opt[selection.list==='objects'?'object':'pin']=selection.i;
  if(reveal){if(reveal<0)reveal=t;opt.reveal=(t-reveal)/740;if(opt.reveal>=1){reveal=0;delete opt.reveal}}
  const cam=MapScene.draw(view,m,opt);marks=cam.marks;
  if(first||cursor)overlay(view.getContext('2d'),cam);
  paintDone.port2.postMessage(0);
- if(reveal||!camera.resting||rough)wake();
+ if(reveal||!camera.resting||rough)wake();else if(shine<1)draw();
 }
 /** What is being drawn right now: from where, to where, how long, and the cross that the arrow keys move. */
 function overlay(q,cam){
@@ -815,13 +820,13 @@ function applyEdit(){
 
 /* ───── Keys and licenses ───── */
 function help(){
- const k=t=>t.split(' ').map(x=>x==='or'||x==='and'?' '+x+' ':'<kbd>'+esc(x)+'</kbd>').join(''),part=(title,rows)=>'<section><h3>'+title+'</h3><dl>'+rows.map(([a,b])=>'<div><dt>'+k(a)+'</dt><dd>'+b+'</dd></div>').join('')+'</dl></section>';
+ const k=t=>/^[A-Z][a-z]+ ?[a-z]*$/.test(t)&&t!=='Esc'?'<span>'+t+'</span>':t.split(' ').map(x=>x==='or'||x==='and'?' '+x+' ':'<kbd>'+esc(x)+'</kbd>').join(''),part=(title,rows)=>'<section><h3>'+title+'</h3><dl>'+rows.map(([a,b])=>'<div><dt>'+k(a)+'</dt><dd>'+b+'</dd></div>').join('')+'</dl></section>';
  const c=MAC?'⌘':'Ctrl',arrows='← ↑ ↓ →';
- show('Keys','<div class="keys">'+part('Draw',[['W','Walls'],['A','A device'],['R','A row of devices'],['S','A shape'],[arrows,'Move the cross 1 ft, 5 ft with Shift'],['↵','Set a corner or a device there'],['C','Close the outline'],['⌫','Take back the last corner'],['Esc','Finish']])+
+ const hands=part('On glass',[['One finger','Turns 3D, moves the plan'],['Two fingers','Move, pinch and turn'],['Tap','Picks a device, then drag it']])+part('Mouse and trackpad',[['Drag','Turns or moves, or carries a device'],['Two fingers','Move the site'],['Pinch','Zooms at the pointer, a wheel too']]),glass=matchMedia('(pointer:coarse)').matches;
+ show('Keys and gestures','<div class="keys">'+(glass?hands:'')+part('Draw',[['W','Walls'],['A','A device'],['R','A row of devices'],['S','A shape'],[arrows,'Move the cross 1 ft, 5 ft with Shift'],['↵','Set a corner or a device there'],['C','Close the outline'],['⌫','Take back the last corner'],['Esc','Finish']])+
  part('Change',[['PgDn or PgUp','Next or last device, shapes with Shift'],['L','Go to the list, then type a number'],[arrows,'Move it 0.1 ft, 1 ft with Shift'],['↵','Edit its words'],['⌫','Delete it'],[c+' Z','Undo'],[MAC?'⇧ ⌘ Z':'Ctrl Y','Do it again']])+
  part('Look',[['2 or 3','Plan or 3D'],[arrows,'Turn, or move the plan'],['+ or -','Zoom'],['F','Show the whole site'],['P','Present']])+
- part('In words',[['E','Type changes'],[c+' ↵','Show the change, then make it'],['N','New map'],['D','Done']])+'</div>'+
- '<p>On glass and on a trackpad: one finger turns or moves, two fingers move, pinch and turn. Tap a device, then drag it.</p>'+btn('notices','Fonts, icons and PDF tools in this editor','','ghost'));
+ part('In words',[['E','Type changes'],[c+' ↵','Show the change, then make it'],['N','New map'],['D','Done']])+(glass?'':hands)+'</div>'+btn('notices','Fonts, icons and PDF tools in this editor','','ghost'));
 }
 const notices=()=>show('What this editor is made with','<pre class="notices" tabindex="0">'+esc(el('notices').content.textContent)+'</pre>'+btn('help','Back to the keys','ArrowLeft'));
 
@@ -921,6 +926,17 @@ modal.addEventListener('cancel',e=>{e.preventDefault();if(asking)stopAsking();el
 document.addEventListener('gesturestart',e=>e.preventDefault());
 document.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false});
 
+/** Room for the notch and the home bar. Only the page around the frame knows them for sure, and it may have left that room already. */
+function edges(){
+ try{
+  const w=inside?parent:window,d=w.document,p=d.createElement('div'),f=inside?frameElement.getBoundingClientRect():{top:0,left:0,right:innerWidth,bottom:innerHeight};
+  p.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+  d.body.append(p);const s=w.getComputedStyle(p),n=k=>parseFloat(s[k])||0,to=document.documentElement.style;
+  for(const [k,v] of [['--t',n('paddingTop')-f.top],['--r',n('paddingRight')-(w.innerWidth-f.right)],['--b',n('paddingBottom')-(w.innerHeight-f.bottom)],['--l',n('paddingLeft')-f.left]])to.setProperty(k,Math.max(0,v)+'px');
+  p.remove();
+ }catch{}
+}
+edges();window.addEventListener('resize',edges);
 /** The part of the window that can be seen. An iPhone lays its keyboard over the page, and only the window around this frame knows how far. */
 function room(){
  let above=0,below=0;

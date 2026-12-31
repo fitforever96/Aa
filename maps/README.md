@@ -1,66 +1,36 @@
-# Proposal Studio | Placement maps
+# The map editor
 
-Open **dist/index.html** in a desktop browser after extracting the ZIP. The demo opens on a fictional receiving suite. Press **P** to present it. Press **Space** to advance, **R** to replay the view and **Esc** to return. Use a full browser for editing. File preview apps can disable scripts.
-
-**For Claude Code** read MERGE.md first. This package runs independently. The live Proposal Studio and its proposal store remain separate until the host integration is complete.
-
-## Draw without touching the screen
-
-Press **N**. Paste the lines below into the site description. Choose **Quick sketch**. On an unconnected demo you can press **Command + Enter** on Mac or **Ctrl + Enter** on Windows. When online access is configured that shortcut sends the brief to Claude.
-
-```text
-Blank 60 by 40 ft
-outline 1,1 59,1 59,39 1,39
-row of 4 monitors from 5,3 to 40,3
-```
-
-Press **E** for **Type changes**. Choose local commands for exact coordinates. Enter any of these lines together. Press **Command + Enter** to preview and again to apply. Use **Ctrl** on Windows.
-
-```text
-add room Reception at 20,22 size 16x10
-add counter at 35,22 size 6x3
-move device 3 left 2 ft
-label device 3 Left of reception
-add custom sensor at 55,20
-```
-
-To make an L-shaped footprint start a separate blank 90 by 55 ft site and use this command.
-
-```text
-outline 1,1 89,1 89,34 58,34 58,54 1,54
-```
-
-Distances are in feet. Coordinates start at the top left in Plan view. X goes right and Y goes down. Shapes use their center. Rows include the endpoints. Device numbers follow the visible list. Check labels after moving points and check numbering after deleting points. Undo with **Command + Z**. Add Shift for redo.
-
-* Press **2** for the plan, **3** for 3D and **F** to fit. Use the arrow keys to orbit or pan. When a point or shape is selected the arrows move it by 0.1 ft. Hold Shift to move it by 1 ft.
-* On a touch display select a device from the list, choose **Move to a spot on the map** and tap its new location. Pinch to zoom. A mouse and trackpad work too. Plan view is best for precise placement.
-* Choose a device type or supply your own. Record a customer-facing location separately from private instructions. Use A and B for service groups if needed. Additional areas and floors can be separate maps in one proposal.
-* For a different example use **Maps** and **Open file** with either of the JSON drawings in examples. Use **Save editable copy** for a backup. Browser drafts belong to the current device and browser profile. A downloaded JSON file can include internal notes, so keep it private.
-
-## Quick sketch and Claude
-
-Quick sketch uses local layout rules and typed commands. It also supports manual drawing and tracing. An uploaded plan image or PDF page can serve as a temporary guide. For an angled floor photo, align the known corners and enter dimensions. Save the drawing itself before closing.
-
-For free-form instructions and automatic photo interpretation, follow **AI.md** to use the included server on a Mac or connect the app's approved backend. Try “Draw a parts warehouse with a small office on the left and two loading doors on the back wall. Put a monitor on either side of each door.” An AI draft is an estimate. Check dimensions, device positions and hidden areas on site. A single photo cannot establish a measured floor plan.
-
-## Finish the proposal
-
-Press **D** or **Done**. Select the current, most recent or earlier editable proposal and confirm the destination. In this standalone demo those are local records. You can also import a fictional proposal PDF to try adding an appendix. The customer version includes map views and a numbered location list. Internal notes belong only in the internal document. See **examples/Placement-Map-Sample.pdf** for a finished example.
-
-Use one map per area when needed. Limits per map are 8 to 2,000 ft per axis, 300 shapes and 500 points. A 3D drawing is a schematic. Use Plan view and field measurements for placement decisions.
-
-## Build and verification
-
-The editor already includes the renderer, PDF tools, fonts and icons. Third-party notices are in vendor. From the extracted directory, use Node 22 or newer. The browser suites also require Playwright, Chromium and Poppler tools on PATH. If using system Chromium set CHROMIUM_BIN to its absolute executable path.
+Placement maps are drawn here and kept inside their proposal. This folder is plain browser script without a framework. `build.mjs` puts it together as one page, which the app opens in a frame of its own address: `/map-editor/index.html?ps=1`.
 
 ```sh
-node build.mjs
-node --test tests/commands.cjs tests/planner.cjs tests/trace.cjs tests/ai.mjs tests/host.mjs
-for test in keyboard pdf underlay bridge editor
-do
-  node "tests/$test.cjs" || exit 1
-done
-node tests/sample.cjs sample.pdf
+node maps/build.mjs                # the app's editor, into public/map-editor (npm run dev and every build do this first)
+node maps/build.mjs --standalone   # one file to open by itself, with a local store and made-up examples, into maps/dist
+node maps/tests/run.mjs            # every check, about two minutes; names after it run only those
+BROWSER=webkit WEBKIT_BIN=… node maps/tests/run.mjs   # touch, trackpad, sizes and drawing in Safari's engine
+node maps/tests/frames.cjs --all   # how smoothly it moves, as a table
 ```
 
-The supplied build passed 43 automated checks and all five Chromium suites. These cover keyboard-only edits, touch emulation, custom layouts, PDF imports and exports, simulated AI responses, and a test proposal store. Live API access, the production proposal store, real Safari and physical touch hardware still need verification in the host app.
+| File in `src` | What it does |
+|---|---|
+| `app.js` | The editor: panels, sheets, tools, keys |
+| `camera.js` | Where the camera looks and how it swings there. Knows nothing of the page |
+| `gestures.js` | Fingers, pen, mouse, trackpad and wheel |
+| `scene.js` | Paints a map, on the screen and for the PDF. The app loads it too |
+| `frame.js` | The line to the app: start, ask the AI, stop, save, close |
+| `keep.js` | The unfinished drawing, kept on this device until it is attached or discarded |
+| `commands.js` | Typed commands such as `move devices 1 to 5 down 2 ft` |
+| `planner.js` | Quick sketch: typical layouts from a few words, made on this device |
+| `data.js` | What a map is, and its limits: 8 to 2,000 ft, 300 shapes, 500 points |
+| `underlay.js`, `trace.js`, `projection.js` | A plan or a photo to trace |
+| `pdf.js` | The pages for the proposal. The app loads it too |
+| `standalone.js`, `examples.js` | Only in the standalone form |
+
+Two large parts, the PDF writer and the PDF reader, are separate files next to the page and are fetched when they are needed. `public/sw.js` stores all three for use without internet.
+
+**Between the app and the editor** go only the messages of the supplied package's HOST.md, with three additions: `aiName` at the start, the app's own words when a request fails, and `ps:stop` when the rep calls an AI request off. The editor never talks to the network itself. Private notes, groups and names of customers are never part of a request to an AI.
+
+**Nothing gets lost.** An unfinished drawing is kept in `localStorage` under `ops-map-draft:<proposal or new>:<map or new>`. A confirmed save or an explicit discard removes it.
+
+**Without a pointer.** `?` shows all keys. `W`, `A`, `R` and `S` start walls, a device, a row and a shape; arrow keys move a cross, Return does what a tap would do. `E` changes the map in words. Everything can also be reached with the Tab key.
+
+**Licenses** of the fonts, the icons, pdf-lib and PDF.js are in `vendor`, and in the editor under `?`. `vendor-pdf.cjs` rebuilds the pdf-lib bundle.
