@@ -592,13 +592,16 @@ function fromCopy(input,copy,{now=Date.now()}={}){
   const warnings=new Set(['Federal notices only, from the daily file SAM.gov publishes. Check the notice itself for changes since then.']);
   if(old)warnings.add('This copy is '+age+' days old, so nothing in it is called open. Open the notice to see where it stands.');
   const about=new Map(copy.rows.map(r=>[String(r.noticeId).toLowerCase(),r]));
-  const read=(rows,where,notes=new Set())=>collect(rows,where,now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
-  const placed=copy.rows.filter(r=>r.placeOfPerformance?.state?.code),nowhere=copy.rows.filter(r=>!r.placeOfPerformance?.state?.code);
-  const notices=read(placed,q,warnings);
+  // What can still be answered is shown whenever it was posted. The posting window is for everything else.
+  const timely=copy.rows.filter(r=>r.postedDate>=q.from||Date.parse(r.responseDeadLine)>now);
+  const read=(rows,where,notes=new Set())=>collect(rows,{...where,from:'2000-01-01'},now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
+  const placed=timely.filter(r=>r.placeOfPerformance?.state?.code),nowhere=timely.filter(r=>!r.placeOfPerformance?.state?.code);
+  const inState=state=>placed.filter(r=>r.placeOfPerformance.state.code===state);
+  const notices=read(inState(q.state),q,warnings);
   // Some agencies forget to say where the work is. Those are shown apart, never as a match for a state.
   const unplaced=read(nowhere.map(r=>({...r,placeOfPerformance:{state:{code:q.state}}})),{...q,city:''}).filter(n=>n.match!=='text'&&['Open','Verify','Watch'].includes(n.status)).map(n=>({...n,state:'',city:'',address:''}));
   const elsewhere=[...new Set(placed.map(r=>r.placeOfPerformance.state.code))].filter(s=>s!==q.state).map(state=>{
-    const all=read(placed,{...q,state,city:''});
+    const all=read(inState(state),{...q,state,city:''});
     return {state,open:all.filter(n=>n.status==='Open'||old&&n.status==='Verify').length,watch:all.filter(n=>n.status==='Watch').length};
   }).filter(s=>s.open||s.watch).sort((a,b)=>b.open-a.open||b.watch-a.watch||a.state.localeCompare(b.state));
   if(!notices.length)warnings.add('No matches in this copy. Try the state without the city, or check the purchasing portals.');
@@ -702,7 +705,7 @@ const api='https://api.usaspending.gov/api/v2/';
 const page='https://www.usaspending.gov/award/';
 const STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI'.split(' '));
 const WITHIN=[30,90,120,180,365];
-const DAY=86400000, LIMIT=100, PAGES=3, DETAILS=20, SHOWN=60, PAST=120;
+const DAY=86400000, LIMIT=100, PAGES=3, DETAILS=20, SHOWN=60, PAST=120, PATIENCE=30000;
 const fields=['Award ID','Recipient Name','Start Date','End Date','Award Amount','Description','Awarding Agency','Awarding Sub Agency','NAICS','PSC','Primary Place of Performance','Contract Award Type'];
 // Three questions, because agencies file the same work differently: by industry, by service code, or only in words.
 const terms=['pest control','pest management','rodent control','insect control','bed bug','termite','extermination','exterminating','vermin','fumigation','mosquito control','wildlife control','bird control'];
@@ -844,9 +847,12 @@ async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),
  const soonest=(a,b)=>a.end.localeCompare(b.end)||a.number.localeCompare(b.number),here=[...all.values()].filter(c=>!q.city||cityKey(c.city)===q.city);
  const due=here.filter(c=>c.end>=today&&c.end<=until).sort(soonest);
  let missing=0;
+ // On a slow day the list is worth more than the last details.
+ const enough=Date.now()+PATIENCE;
  const opened=await every(due.slice(0,DETAILS),4,async c=>{
   signal?.throwIfAborted();
   if(c.level!=='federal')return c;
+  if(Date.now()>enough){missing++;return c}
   try{return detailed(c,await read(api+'awards/'+encodeURIComponent(c.id)+'/'))}catch{signal?.throwIfAborted();missing++;return c}
  });
  signal?.throwIfAborted();
@@ -974,7 +980,7 @@ function decision(t,today){
 }
 
 function ticket(t,today){
- const about=CODES[t?.ordinance_law],date=asDay(t?.ticket_issued_date);
+ const about=Object.hasOwn(CODES,t?.ordinance_law)&&CODES[t.ordinance_law],date=asDay(t?.ticket_issued_date);
  if(!about||!date||date>today||!Number.isInteger(t.ticket_id))return;
  const [title,relevance]=about,{status,dismissed,paid,amount,fine}=decision(t,today),wording=/infest/i.test(t.ordinance_description)?'':text(t.ordinance_description,220);
  return {id:'det-ticket-'+t.ticket_id,type:'inspection',title:'City ticket · '+title,code:t.ordinance_law,date,relevance:dismissed?'context':relevance,topic:relevance==='direct'?'pest':'sanitation',status,...(dismissed?{dismissed}:{}),...(paid?{paid}:{}),...(fine?{fine}:{}),...(amount?{amount}:{}),

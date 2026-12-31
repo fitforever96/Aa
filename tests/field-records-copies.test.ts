@@ -292,11 +292,14 @@ describe("making the copies", () => {
       empty: { file: "empty.json", make: async () => ({ ...good("2027-01-03"), rows: [] }), enough },
       fine: { file: "fine.json", make: async () => good("2027-01-03"), enough },
     };
-    const index = await makeCopies({ out, copies: set, keep: async (name: string) => (name === "bad" ? { ...good("2026-12-01"), retrieved: "2026-12-02T00:00:00.000Z" } : Promise.reject(new Error("no published copy"))), ...quiet });
+    const index = await makeCopies({ out, copies: set, keep: async (name: string) => (name === "bad" ? { form: 1, ...good("2026-12-01"), retrieved: "2026-12-02T00:00:00.000Z" } : Promise.reject(new Error("no published copy"))), ...quiet });
     expect(tries).toBe(2);
     expect(index.files.bad).toMatchObject({ date: "2026-12-01", retrieved: "2026-12-02T00:00:00.000Z" });
     expect(Object.keys(index.files)).toEqual(["bad", "fine"]);
     expect((await fs.readdir(out)).sort()).toEqual(["bad.json", "fine.json", "index.json"]);
+    // A published copy of another shape would only break the reader.
+    const other = await makeCopies({ out: await folder(), copies: { bad: set.bad }, keep: async () => ({ ...good("2026-12-01"), form: 0 }), ...quiet });
+    expect(other.files).toEqual({});
   });
 
   it("the app lists the copies it has, and none is no error", async () => {
