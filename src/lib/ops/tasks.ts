@@ -3,7 +3,7 @@ import { visitsPerCalendarMonth } from "../engine/coverage";
 import { ANY_DEVICE } from "../quote/devices";
 import { termsOf } from "../quote/ledger";
 import { placesIn } from "../quote/moved";
-import { splitEvidence, splitSentences } from "../quote/read";
+import { readFacts, splitEvidence, splitSentences } from "../quote/read";
 import { wasSeen } from "../quote/seen";
 import { routesOf, type Route } from "../quote/understood";
 import { storyText } from "../qc";
@@ -139,6 +139,8 @@ const REPORTS = /\b(?:report|document|record|log|summar|send|e-?mail|share|photo
 const WILL = /\b(?:we|orkin)(?:\s+will|[’']ll|\s+(?:are|is)\s+going\s+to)\s+(?!not\b)/i;
 /** What can be promised besides the service itself. */
 const BESIDES = /\b(?:go over|review|compare|discuss|meet|call|follow up|present|summar\w*|report|document|record|log|send|e-?mail|share|notify|tell|photo\w*|train|provide)\b/i;
+/** "Inspecting 40 at each service so all 80 are checked monthly" is the route itself, and the route has its own tasks. */
+const isRoute = (s: string) => !REPORTS.test(s) && readFacts(s, "document").some((f) => f.kind === "coverage" || f.kind === "cover_all");
 const tokens = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}|\d+/g) ?? []);
 /** How much of the shorter sentence is in the other one. */
 const alike = (a: string, b: string) => {
@@ -208,7 +210,7 @@ export function tasksOf(p: Proposal): TaskPlan {
   const commitments = termsOf(p)
     .filter((t): t is QuoteTerm & { text: string } => (t.kind === "record" || (t.kind === "instruction" && t.topic !== "access" && t.topic !== "timing")) && t.state !== "excluded" && !!t.text?.trim())
     // A place to check is a task. It isn't promised a second time as a report.
-    .filter((t) => !siteCheck(t.text) && !(siteCheck(t.source) && !REPORTS.test(t.text)))
+    .filter((t) => !siteCheck(t.text) && !(siteCheck(t.source) && !REPORTS.test(t.text)) && !(isRoute(t.text) && scopes.some((x) => x.routes.length)))
     .map((t) => ({ text: asSentence(t.text), source: t.source, report: t.kind === "record" || REPORTS.test(t.text) }));
   for (const d of dictated(p, said)) if (!commitments.some((c) => alike(c.text, d.text) >= 0.6)) commitments.push(d);
   return { tasks: [...spots, ...tasks], start, commitments: commitments.filter((c, i) => commitments.findIndex((x) => x.text === c.text) === i) };

@@ -189,6 +189,8 @@ async function go(s, path) {
   });
   await sleep(300);
   await settled(s.page);
+  // Nobody types a request before the page has read the saved key. The dot in the chat shows that it has.
+  if (path.startsWith("compose")) await s.page.waitForFunction(() => document.querySelector(".build-ping, .text-warn"), null, { timeout: 5000 }).catch(() => {});
 }
 const table = (page, name) =>
   page.evaluate(

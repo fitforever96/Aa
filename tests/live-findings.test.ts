@@ -73,6 +73,20 @@ describe("who saw it", () => {
   });
 });
 
+describe("what the branch reads as promised", () => {
+  it("the route is in the tasks, so only what was promised besides stands there", () => {
+    const p = job();
+    p.terms!.push(
+      { id: "a", programId: null, kind: "instruction", topic: "promise", state: "confirmed", origin: "request", source: "Inspect 40 per service on alternating routes A and B so every station is checked monthly.", text: "We will alternate routes A and B, inspecting 40 exterior stations per visit so all 80 stations are checked each month." } as never,
+      { id: "b", programId: null, kind: "record", state: "confirmed", origin: "request", source: "We will go over the Dock 4 findings with the warehouse manager after 60 days.", text: "We will review the Dock 4 findings with the warehouse manager after 60 days." } as never,
+      { id: "c", programId: null, kind: "record", state: "confirmed", origin: "request", source: "Send a report on all 80 stations each month.", text: "We will send a report on all 80 stations every month." } as never,
+    );
+    const plan = tasksOf(p);
+    expect(plan.tasks.map((x) => `${x.title}, ${x.when}: ${x.action}`)).toEqual(["Dock 4, Both services: Check Dock 4.", "Route A, First service each month: Inspect 40 exterior bait stations.", "Route B, Second service each month: Inspect the other 40 exterior bait stations."]);
+    expect(plan.commitments.map((c) => c.text)).toEqual(["We will review the Dock 4 findings with the warehouse manager after 60 days.", "We will send a report on all 80 stations every month."]);
+  });
+});
+
 describe("a line the change made untrue leaves the job", () => {
   it("with an agreed counteroffer: the old coverage goes, the promise about the dock stays", () => {
     const p = job(),
