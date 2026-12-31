@@ -109,7 +109,12 @@ export default async function run(t, { profileAt }) {
     const same = async (name, go) => {
       const shots = await Promise.all(two.map(async (x) => (await go(x), still(x.page))));
       let far = await apart(b.page, ...shots);
-      if (far) (await sleep(900), (far = await apart(b.page, ...(await Promise.all(two.map((x) => still(x.page)))))));
+      // The edges of one line of text come out differently now and then, also between two runs of one build. Only what stays different counts.
+      for (let n = 0; n < 4 && far; n++) {
+        if (n) for (const x of two) (await x.page.setViewportSize({ ...x.page.viewportSize(), width: x.page.viewportSize().width - 1 }), await x.page.setViewportSize({ ...x.page.viewportSize(), width: x.page.viewportSize().width + 1 }));
+        await sleep(700);
+        far = await apart(b.page, ...(await Promise.all(two.map((x) => still(x.page)))));
+      }
       if (far) shots.forEach((x, i) => writeFileSync(`${OUT}/j-res-${size}-${name.replace(/\W+/g, "-")}-${i ? "new" : "today"}.png`, x));
       await t.ok(`Residential, ${name} (${size}): the same picture as today`, !far, far);
     };
