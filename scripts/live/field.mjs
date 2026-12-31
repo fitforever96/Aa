@@ -334,10 +334,13 @@ export const FIELD = {
     await at(page, AT.where).fill(turn.where);
     await at(page, AT.words).fill(turn.words);
     await at(page, AT.search).click();
+    const began = Date.now();
     const steps = async () => (await told(page)).slice(from).filter((m) => m.action === "progress").map((m) => m.text);
     await until(async () => String((await steps()).length), (n) => Number(n) >= (h.live ? 2 : 1), 60_000);
     const seen = await steps();
     await h.shot(s, `${name}-running`, false);
+    // One button starts and cancels, and the app takes a second tap right after the first for a double tap.
+    await sleep(Math.max(0, 1000 - (Date.now() - began)));
     await at(page, AT.stop).click();
     await sleep(6000);
     await Promise.allSettled(s.pending);
