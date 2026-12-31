@@ -243,27 +243,32 @@ const camera=Camera({lens:v=>MapScene.lens(m,stageW||1,stageH||1,v),stage:()=>[s
 /** Looks after the hands and the camera with the next picture. draw() also asks for a new picture when neither has moved. */
 const wake=()=>{if(!raf)raf=requestAnimationFrame(frame)},draw=()=>{stale=true;wake()};
 const lens=()=>MapScene.lens(m,stageW,stageH,camera.view());
-/** Fewer pixels while things move, and only on a device that would stutter otherwise. */
-const pace={part:1,n:0,sum:0,before:0,done:false,
- ratio(best){return Math.max(Math.min(1,best),best*this.part)},
- get simple(){return this.part<.6},
- feel(ms){
-  if(this.done||ms>400)return;
-  this.sum+=ms;if(++this.n<5)return;
-  const now=this.sum/this.n;this.n=this.sum=0;
-  // A screen that only shows 30 pictures a second, as an iPhone does to save power, gets no faster with fewer pixels.
-  if(this.before&&now>this.before*.9){this.part=1;this.done=true;return}
-  this.before=0;if(now<21)return;
-  this.before=now;this.part=Math.max(.3,this.part*Math.sqrt(15/now));
+/** Fewer pixels while things move, just as few as this device needs to keep up. What a picture costs is measured to the end of
+    its painting. A device that paints beside the page only shows it by late frames, so those count too. */
+const pace={part:1,cost:0,n:0,late:0,seen:0,tried:0,
+ ratio(best){return Math.min(best,Math.max(.8,Math.min(best,2)*this.part))},
+ painted(ms){
+  if(!this.moving)return;
+  this.cost=this.n++?this.cost*.5+ms*.5:ms;if(this.n<2)return;
+  if(this.cost>12&&this.part>.3){this.part=Math.max(.3,this.part*Math.max(.45,Math.sqrt(8.5/this.cost)));this.n=this.late=this.seen=0}
+ },
+ shown(ms){
+  if(ms>250||this.tried<0||this.cost>9)return;
+  this.late+=ms;if(++this.seen<10)return;
+  const now=this.late/this.seen;this.late=this.seen=0;
+  // A screen with 30 pictures a second, as an iPhone has to save power, gets no faster with fewer pixels.
+  if(this.tried&&now>this.tried*.92){this.part=Math.min(1,this.part/.7);this.tried=-1;return}
+  if(now>24&&this.part>.4){this.tried=now;this.part*=.7}else this.tried=0;
  }};
+const paintDone=new MessageChannel();let from=0;paintDone.port1.onmessage=()=>pace.painted(performance.now()-from);
 function frame(t){
- raf=0;
+ raf=0;from=performance.now();
  if(!el('presenter').hidden){paintShow(t);return}
  if(!stageW||!stageH)return;
  const ms=last&&t-last<200?t-last:16,touched=gestures.apply(),moving=camera.step(Math.min(ms,48))||touched;
  last=t;
- if(moving){if(calmAt>t)pace.feel(ms);calmAt=t+120}
- const rough=calmAt>t||gestures.held;
+ if(moving){if(calmAt>t)pace.shown(ms);calmAt=t+120}
+ const rough=calmAt>t||gestures.held||!!reveal;pace.moving=rough;
  // Nothing new to show, except once more in full detail when everything has come to rest.
  if(!moving&&!stale&&!reveal){if(rough){wake();return}if(fine)return}
  stale=false;fine=!rough;
@@ -271,12 +276,13 @@ function frame(t){
  const w=Math.max(1,Math.round(stageW*want)),h=Math.max(1,Math.round(stageH*want));pr=w/stageW;
  if(view.width!==w||view.height!==h){view.width=w;view.height=h}
  // On whole pixels, so that a picture which only moves is as sharp as a new one.
- const v=camera.view(),opt={...v,panX:Math.round(v.panX*pr),panY:Math.round(v.panY*pr),live:true,unit:pr,lod:rough&&pace.simple?11:5,moving:rough,group,reference,alpha:refOpacity,
+ const v=camera.view(),opt={...v,panX:Math.round(v.panX*pr),panY:Math.round(v.panY*pr),live:true,unit:pr,lod:rough&&pr<1.2?9:5,moving:rough,group,reference,alpha:refOpacity,
   keep:carried&&selection.list==='objects'?null:picture,stretch:rough&&pace.part<1?.09:0};
  if(selection)opt[selection.list==='objects'?'object':'pin']=selection.i;
  if(reveal){if(reveal<0)reveal=t;opt.reveal=(t-reveal)/740;if(opt.reveal>=1){reveal=0;delete opt.reveal}}
  const cam=MapScene.draw(view,m,opt);marks=cam.marks;
  if(first||cursor)overlay(view.getContext('2d'),cam);
+ paintDone.port2.postMessage(0);
  if(reveal||!camera.resting||rough)wake();
 }
 /** What is being drawn right now: from where, to where, how long, and the cross that the arrow keys move. */
