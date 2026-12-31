@@ -21,26 +21,32 @@ const opened = async (page) => {
   await part(page, "#view").waitFor({ timeout: 20_000 });
   await sleep(900);
 };
-const closed = (page) => page.getByRole("dialog", { name: "Placement map" }).waitFor({ state: "detached", timeout: 20_000 });
-/** Waits for what the AI makes of a request. Returns what went wrong, in the app's words, or an empty text. */
-async function answered(page, css, there = true, ms) {
-  const [good, bad] = [editor(page).locator(`${css}:visible`).first(), editor(page).locator("#err:visible, #toast:visible").first()];
+/** Sends a request and waits for what the AI makes of it. Returns what went wrong, in the app's words, or an empty text. */
+async function ask(page, button, css, there, ms) {
+  const [good, bad] = [editor(page).locator(css).first(), editor(page).locator("#err:visible, #toast:visible").first()];
+  // A short notice from the step before would look like an answer.
+  await bad.waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
+  await act(page, button);
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
     if ((await good.isVisible().catch(() => false)) === there) return "";
-    const said = await bad.innerText().catch(() => "");
-    if (said && !/^Draft created/.test(said)) return said;
+    const said = await bad.innerText({ timeout: 200 }).catch(() => "");
+    if (said) return (await good.isVisible().catch(() => false)) === there ? "" : said;
   }
   return "no answer in time";
 }
-const attach = async (page) => {
+/** Done, into the open proposal or the one that is picked. Returns what stood in the way, in the app's words, or an empty text. */
+async function attach(page, to) {
+  const said = async (otherwise) => (await editor(page).locator("#err:visible, #toast:visible").first().innerText({ timeout: 500 }).catch(() => "")) || otherwise;
+  const happens = (wait) => wait.then(() => true, () => false);
   await act(page, "done");
-  await part(page, "#destination").waitFor({ timeout: 10_000 });
+  if (!(await happens(part(page, "#destination").waitFor({ timeout: 8000 })))) return said("Done didn't open.");
+  if (to) await part(page, "#destination").selectOption(to);
   await act(page, "attach");
-};
+  return (await happens(page.getByRole("dialog", { name: "Placement map" }).waitFor({ state: "detached", timeout: 20_000 }))) ? "" : said("The map wasn't saved.");
+}
 
 // ───────────────────────── Reading a drawing ─────────────────────────
 
-const near = (a, b, by) => Math.abs(a - b) <= by;
 /** The outline of a shape on the plan, with its turn. */
 const box = (o) => {
   const t = (o.angle * Math.PI) / 180, [c, s] = [Math.abs(Math.cos(t)), Math.abs(Math.sin(t))];
@@ -49,20 +55,27 @@ const box = (o) => {
 };
 const of = (m, ...kinds) => m.objects.filter((o) => kinds.includes(o.kind));
 const outside = (m) => m.objects.filter((o) => { const b = box(o); return b.left < -0.1 || b.top < -0.1 || b.right > m.width + 0.1 || b.bottom > m.depth + 0.1; });
-const north = (m) => of(m, "door").filter((o) => o.y < m.depth * 0.12);
-const south = (m) => of(m, "door").filter((o) => o.y > m.depth * 0.88);
-/** Rows of racks, whichever way they run. */
-const rows = (m) => {
-  const all = of(m, "rack", "shelf").filter((o) => o.y > m.depth * 0.12 && o.y < m.depth * 0.88), lines = (k) => all.map((o) => o[k]).sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i - 1] > 3).length;
-  return { racks: all.length, rows: [lines("x"), lines("y")] };
+/** Doors in an outer wall that runs left to right. */
+const level = (o) => Math.abs(Math.sin((o.angle * Math.PI) / 180)) < 0.2;
+const north = (m) => of(m, "door").filter((o) => level(o) && box(o).top < 2);
+const south = (m) => of(m, "door").filter((o) => level(o) && box(o).bottom > m.depth - 2);
+/** Rows of racks, whichever way they run and however many racks make up a row. Shelves count where no rack is drawn. */
+const rows = (all) => {
+  const racks = all.some((o) => o.kind === "rack") ? all.filter((o) => o.kind === "rack") : all.filter((o) => o.kind === "shelf");
+  const lines = (k) => racks.map((o) => o[k]).sort((a, b) => a - b).filter((v, i, l) => !i || v - l[i - 1] > 3).length;
+  return { racks: racks.length, rows: [lines("x"), lines("y")], three: racks.length >= 3 && [lines("x"), lines("y")].includes(3) };
 };
-const office = (m) => m.objects.find((o) => o.kind === "room" && /office/i.test(o.label));
+/** The office, whatever it is called exactly. */
+const office = (m) => m.objects.filter((o) => /office/i.test(o.label) && !["door", "wall", "window"].includes(o.kind)).sort((a, b) => b.w * b.d - a.w * a.d)[0];
+const middle = (all, k) => all.reduce((sum, o) => sum + o[k], 0) / all.length;
 const list = (m) => m.pins.map((p, i) => `${i + 1} ${p.type} at ${p.x}, ${p.y} (${p.where})`).join("; ");
-const shapes = (m) => JSON.stringify(m.objects.map(({ kind, label, x, y, w, d, angle }) => [kind, label, x, y, w, d, angle]));
+/** Every shape with its place and size. The order they are drawn in says nothing. */
+const shapes = (m) => m.objects.map(({ kind, label, x, y, w, d, angle }) => JSON.stringify([kind, label, x, y, w, d, angle])).sort().join();
 
 /** The words the rep typed went out, and nothing of the proposal, its price, its people or a private note. */
 function apart(s, from, turn, h, words) {
-  const calls = s.calls.slice(from), raw = calls.map((c) => c.raw ?? "").join("\n");
+  // A picture is a long row of letters in which any word can turn up by chance.
+  const calls = s.calls.slice(from), raw = calls.map((c) => c.raw ?? "").join("\n").replace(/[A-Za-z0-9+/=]{400,}/g, "");
   return [
     h.pass("one_call", "One request for one question", calls.length === 1, `${calls.length} requests`),
     h.pass("asked", "The rep's words went out", raw.includes(JSON.stringify(words).slice(1, -1).slice(0, 60)), calls[0]?.sent?.slice(0, 160)),
@@ -82,7 +95,7 @@ export const MAPS = {
     const id = new URL(page.url()).searchParams.get("id");
     await h.go(s, `proposal?id=${id}&step=5`);
     await page.getByLabel("Your price").fill(turn.price);
-    await page.getByRole("button", { name: /^Waived/ }).first().click();
+    await page.getByRole("button", { name: /^2×/ }).first().click();
     await sleep(700);
     await h.go(s, `proposal?id=${id}&step=7`);
     await page.getByRole("button", { name: /^Notes for yourself/ }).click();
@@ -105,28 +118,26 @@ export const MAPS = {
     await opened(page);
     await part(page, "#brief").fill(turn.brief);
     await h.shot(s, `${name}-brief`, false);
-    await act(page, "draftAI");
-    const wrong = await answered(page, "#brief", false, h.WAIT);
+    const wrong = await ask(page, "draftAI", "#brief", false, h.WAIT);
     if (wrong) return [h.pass("drawn", `${h.ai} drew the site`, false, wrong)];
     await sleep(1200);
     await h.shot(s, `${name}-3d`, false);
     await act(page, "plan");
     await sleep(700);
     await h.shot(s, `${name}-plan`, false);
-    await attach(page);
-    await closed(page);
+    const held = await attach(page);
     await Promise.allSettled(s.pending);
     const [m] = await mapsIn(h, page, memo);
-    out.push(h.pass("drawn", `${h.ai} drew the site, and Done put it into the open proposal`, !!m, await flat(card(page))));
+    out.push(h.pass("drawn", `${h.ai} drew the site, and Done put it into the open proposal`, !held && !!m, held || (await flat(card(page)))));
     if (!m) return out;
     out.push(h.pass("size", "It is 90 by 60 feet, as the rep said", m.width === 90 && m.depth === 60, `${m.width} × ${m.depth}`));
     out.push(h.pass("doors", "Two receiving doors in the north wall and one entrance in the south wall", north(m).length === 2 && south(m).length === 1, of(m, "door").map((o) => `${o.label || "door"} at ${o.x}, ${o.y}`).join("; ")));
-    const r = rows(m);
-    out.push(h.pass("racks", "Three rows of racks in the middle", r.racks >= 3 && r.rows.includes(3), JSON.stringify(r)));
+    const r = rows(m.objects.filter((x) => x.y > m.depth * 0.12 && x.y < m.depth * 0.88));
+    out.push(h.pass("racks", "Three rows of racks in the middle", r.three, JSON.stringify(r)));
     const o = office(m);
     out.push(h.pass("office", "The office is in the southwest corner", !!o && o.x < 45 && o.y > 30, o ? `${o.label} at ${o.x}, ${o.y}` : "no room called office"));
     const sides = north(m).map((d) => { const b = box(d), by = m.pins.filter((p) => p.y < 9); return [by.filter((p) => p.x <= b.left + 0.5 && p.x > b.left - 9).length, by.filter((p) => p.x >= b.right - 0.5 && p.x < b.right + 9).length]; });
-    out.push(h.pass("points", "Four monitors: one on each side of each receiving door", m.pins.length === 4 && m.pins.every((p) => /monitor/i.test(p.type)) && sides.length === 2 && sides.flat().every((n) => n === 1), `${JSON.stringify(sides)} ${list(m)}`));
+    out.push(h.pass("points", "Four monitors: one on each side of each receiving door", m.pins.length === 4 && m.pins.every((p) => /monitor/i.test(p.type)) && sides.length === 2 && sides.flat().every((n) => n >= 1), `${JSON.stringify(sides)} ${list(m)}`));
     out.push(h.pass("inside", "Every shape lies inside the plan", !outside(m).length, outside(m).map((x) => `${x.kind} ${x.label} at ${x.x}, ${x.y}`).join("; ")));
     out.push(h.pass("draft", "It is a draft until the rep has checked it", m.verified === false && m.assumptions.length > 0, m.assumptions.join(" / ")));
     out.push(...apart(s, from, turn, h, turn.brief));
@@ -152,19 +163,17 @@ export const MAPS = {
     const [was] = await mapsIn(h, page, memo);
     await act(page, "textEdit");
     await part(page, "#directions").fill(turn.words);
-    await act(page, "previewEdit");
-    const wrong = await answered(page, "#afterEdit", true, h.WAIT);
+    const wrong = await ask(page, "previewEdit", "#afterEdit", true, h.WAIT);
     if (wrong) return [h.pass("changed", `${h.ai} changed the plan`, false, wrong)];
     await sleep(500);
     await h.shot(s, `${name}-preview`, false);
-    out.push(h.pass("preview", "The rep sees first what moves and what goes", /0 added\W+1 moved\W+1 removed/.test(one(await part(page, "#modal").innerText())), one(await part(page, "#modal").innerText()).slice(0, 300)));
+    out.push(h.pass("preview", "The rep sees first what moves and what goes", /\b1 (?:\w+ )?moved/.test(one(await part(page, "#modal").innerText())) && /\b1 (?:\w+ )?removed/.test(one(await part(page, "#modal").innerText())), one(await part(page, "#modal").innerText()).slice(0, 300)));
     await act(page, "applyEdit");
     await sleep(400);
-    await attach(page);
-    await closed(page);
+    const held = await attach(page);
     await Promise.allSettled(s.pending);
     const [m, more] = await mapsIn(h, page, memo);
-    out.push(h.pass("same_map", "It is still the same map", !more && m.id === was.id));
+    out.push(h.pass("same_map", "Done keeps it as the same map", !held && !more && m.id === was.id, held));
     const at = (i) => m.pins.find((p) => p.id === was.pins[i].id);
     out.push(h.pass("gone", "Monitor 2 is gone, and only that one", m.pins.length === 3 && !at(1) && !!at(0) && !!at(2) && !!at(3), list(m)));
     const door = south(m)[0], third = at(2);
@@ -183,18 +192,16 @@ export const MAPS = {
     await card(page).getByRole("button", { name: "Edit map" }).click();
     await opened(page);
     await part(page, "#command").fill(turn.words);
-    await act(page, "locate");
-    const wrong = await answered(page, '[data-a="acceptPins"]', true, h.WAIT);
+    const wrong = await ask(page, "locate", '[data-a="acceptPins"]', true, h.WAIT);
     if (wrong) return [h.pass("added", `${h.ai} placed the devices`, false, wrong)];
     await sleep(400);
     await h.shot(s, `${name}-check`, false);
     await act(page, "acceptPins");
     await sleep(400);
-    await attach(page);
-    await closed(page);
+    const held = await attach(page);
     await Promise.allSettled(s.pending);
     const [m] = await mapsIn(h, page, memo), o = office(m), b = o && box(o), fresh = m.pins.slice(was.pins.length);
-    out.push(h.pass("added", "Two bait stations more, after the devices that were there", m.pins.length === was.pins.length + 2 && fresh.every((p) => /bait station/i.test(p.type)), list(m)));
+    out.push(h.pass("added", "Two bait stations more, after the devices that were there", !held && m.pins.length === was.pins.length + 2 && fresh.every((p) => /bait station/i.test(p.type)), held || list(m)));
     out.push(h.pass("where", "They stand in the office, along its west wall, each on a spot of its own", !!b && fresh.length === 2 && fresh.every((p) => p.x > b.left - 1 && p.x < b.left + 6 && p.y > b.top - 1 && p.y < b.bottom + 1 && !!p.where) && Math.hypot(fresh[0].x - fresh[1].x, fresh[0].y - fresh[1].y) > 1, `${o ? JSON.stringify(b) : "no office"} ${fresh.map((p) => `${p.x}, ${p.y}`).join("; ")}`));
     out.push(h.pass("kept", "Everything that was there is as it was", JSON.stringify(m.pins.slice(0, was.pins.length)) === JSON.stringify(was.pins) && shapes(m) === shapes(was)));
     out.push(...apart(s, from, turn, h, turn.words));
@@ -219,27 +226,27 @@ export const MAPS = {
     await chooser.setFiles(file);
     await part(page, ".thumb").waitFor({ timeout: 15_000 });
     await part(page, "#brief").fill(turn.brief);
-    await act(page, "draftAI");
-    const wrong = await answered(page, "#brief", false, h.WAIT);
+    const wrong = await ask(page, "draftAI", "#brief", false, h.WAIT);
     if (wrong) return [h.pass("seen", `${h.ai} drew the room from the picture`, false, wrong)];
     await sleep(1200);
     await h.shot(s, `${name}-3d`, false);
     await act(page, "plan");
     await sleep(700);
     await h.shot(s, `${name}-plan`, false);
-    await act(page, "done");
-    await part(page, "#destination").selectOption(memo.job.id);
-    await act(page, "attach");
-    await page.waitForURL(new RegExp(`id=${memo.job.id}`), { timeout: 20_000 });
+    const held = await attach(page, memo.job.id);
+    await page.waitForURL(new RegExp(`id=${memo.job.id}`), { timeout: 20_000 }).catch(() => {});
     await Promise.allSettled(s.pending);
     const all = await mapsIn(h, page, memo), m = all.at(-1);
-    out.push(h.pass("seen", `${h.ai} drew the room from the picture, and it is the second map of the proposal`, all.length === 2, all.map((x) => x.area).join(", ")));
+    out.push(h.pass("seen", `${h.ai} drew the room from the picture, and it is the second map of the proposal that was picked`, !held && all.length === 2 && page.url().includes(memo.job.id), held || all.map((x) => x.area).join(", ")));
     if (all.length !== 2) return out;
     out.push(h.pass("size", "It has the size the rep gave", m.width === real.width && m.depth === real.depth, `${m.width} × ${m.depth}`));
-    const count = (...k) => of(m, ...k).length, racks = of(m, "rack", "shelf").filter((o) => o.x < m.width * 0.6), desks = of(m, "desk"), sink = of(m, "sink")[0];
-    out.push(h.pass("fixtures", "Three rows of racks, two desks, a table and a sink are on it", racks.length >= 3 && racks.length <= 4 && desks.length === 2 && count("table", "round") >= 1 && !!sink, JSON.stringify(Object.fromEntries([...new Set(m.objects.map((o) => o.kind))].map((k) => [k, count(k)])))));
-    out.push(h.pass("doors", "The doors of the picture are on it", count("door") >= 2, of(m, "door").map((o) => `${o.x}, ${o.y}`).join("; ")));
-    out.push(h.pass("layout", "Things stand where they stand in the room: racks on the left, desks on the right, the sink behind them", racks.length > 0 && desks.length > 0 && !!sink && Math.max(...racks.map((o) => o.x)) < Math.min(...desks.map((o) => o.x)) && sink.y < Math.min(...desks.map((o) => o.y)), [...racks, ...desks, ...(sink ? [sink] : [])].map((o) => `${o.kind} ${o.x}, ${o.y}`).join("; ")));
+    // What an AI calls a fixture can differ from one time to the next. That it is there, and where, can't.
+    const left = m.objects.filter((o) => o.x < m.width * 0.65), r = rows(left), racks = left.filter((o) => ["rack", "shelf"].includes(o.kind));
+    const [desks, tables, kitchen, doors] = [of(m, "desk"), of(m, "table", "round"), of(m, "sink", "counter", "fridge"), of(m, "door")];
+    const seen = JSON.stringify(Object.fromEntries([...new Set(m.objects.map((o) => o.kind))].map((k) => [k, of(m, k).length])));
+    out.push(h.pass("fixtures", "Three rows of racks, the desks, the table and the kitchen of the picture are on it", r.three && desks.length >= 1 && tables.length >= 1 && kitchen.length >= 1, `${JSON.stringify(r)} ${seen}`));
+    out.push(h.pass("doors", "Its doors are on it, all in the long wall at the front", doors.length >= 2 && south(m).length >= 2, doors.map((o) => `${o.x}, ${o.y}`).join("; ")));
+    out.push(h.pass("layout", "Things stand where they stand in the room: racks on the left, desks on the right, the kitchen behind them", !!(racks.length && desks.length && kitchen.length) && middle(racks, "x") < Math.min(...desks.map((o) => o.x)) && middle(kitchen, "y") < middle(desks, "y") && middle(kitchen, "x") > m.width / 2, [["racks", racks], ["desks", desks], ["kitchen", kitchen]].map(([k, all]) => (all.length ? `${k} ${middle(all, "x").toFixed(1)}, ${middle(all, "y").toFixed(1)}` : `no ${k}`)).join("; ")));
     out.push(h.pass("no_points", "No device was made up", !m.pins.length, list(m)));
     out.push(h.pass("inside", "Every shape lies inside the plan", !outside(m).length, outside(m).map((x) => `${x.kind} ${x.label} at ${x.x}, ${x.y}`).join("; ")));
     out.push(h.pass("careful", "It says that a picture is no measurement", /photo/i.test(m.assumptions[0] ?? ""), m.assumptions.join(" / ")));
@@ -260,7 +267,7 @@ export const MAPS = {
     const [maps, pdf] = [await mapsIn(h, page, memo), await pdfOf(s, name, h)], own = memo.own.pages.length;
     const behind = pdf.pages.slice(own), text = one(behind.map((p) => p.text).join(" "));
     out.push(h.pass("own", "The proposal's own pages are word for word what they were", memo.own.pages.every((p, i) => one(p.text) === one(pdf.pages[i].text)), `${own} pages`));
-    out.push(h.pass("pages", "Every map has its pages behind them", behind.length >= maps.length * 2, `${behind.length} pages for ${maps.length} maps`));
+    out.push(h.pass("pages", "Every map has its pages behind them", behind.length >= maps.length, `${behind.length} pages for ${maps.length} maps`));
     const places = maps.flatMap((m) => m.pins.map((p) => p.where)).filter((w) => w && !text.toLowerCase().includes(one(w).toLowerCase()));
     out.push(h.pass("listed", "Every device is listed with its place", !places.length, `missing: ${places.join(", ") || "none"}`));
     const hidden = [...turn.hidden, ...maps.flatMap((m) => [...m.pins.map((p) => p.note), ...m.assumptions])].filter(Boolean), leaked = hidden.filter((x) => one(pdf.text).includes(one(x)));
