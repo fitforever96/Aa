@@ -79,6 +79,7 @@ function ask<T extends Result>(task: Task, query: Query, ctx: ResearchCtx, place
       stop.abort();
     }, LIMITS[task].ms);
     try {
+      stop.signal.throwIfAborted();
       say(`Asking ${AIS[ai].name}`);
       const { data } = await aiCall<T>("/api/ai/field", { task, ...query }, settings, stop.signal, (words) => words && say(words));
       clearTimeout(timer);

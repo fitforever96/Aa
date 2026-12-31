@@ -139,7 +139,18 @@ const shown = (rows: Row[]) => rows.map(({ id, source, claim, snippet }) => ({ i
 /** The day where the workspace counts its days. */
 const localDay = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Detroit" }).format(new Date());
 
-export async function run(ctx: AICtx, body: z.infer<typeof Body>) {
+/** The service said it is busy, so it didn't even start. That is free, and by then the search is paid for. */
+const busy = (e: unknown) => [429, 503, 529].includes((e as { status?: number }).status ?? 0) && !/quota|billing|credit/i.test((e as Error).message);
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((done, stopped) => {
+    const stop = () => (clearTimeout(timer), stopped(new DOMException("Stopped", "AbortError")));
+    const timer = setTimeout(() => (signal?.removeEventListener("abort", stop), done()), ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+
+export async function run(given: AICtx, body: z.infer<typeof Body>) {
+  // The packages would repeat a request that got no answer, also one that may have cost something.
+  const ctx = { ...given, client: given.client.withOptions({ maxRetries: 0 }) } as AICtx;
   const today = localDay();
   const warnings: string[] = [];
   const { searches } = LIMITS[body.task];
@@ -148,9 +159,16 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>) {
     return rowsFrom(found, today, warnings);
   };
   /** The second step. It sees the evidence and has no web access, so it can't add anything. */
-  const sort = <T>(system: string, schema: z.ZodType<T>, query: object, rows: Row[]) => {
+  const sort = async <T>(system: string, schema: z.ZodType<T>, query: object, rows: Row[]): Promise<T> => {
     ctx.onStep?.("Checking every detail against its source");
-    return callJSON(ctx, { system, content: JSON.stringify({ request: query, evidence: shown(rows) }), schema, effort: "medium", maxTokens: 10_000 });
+    for (const wait of [3000, 9000, 0])
+      try {
+        return await callJSON(ctx, { system, content: JSON.stringify({ request: query, evidence: shown(rows) }), schema, effort: "medium", maxTokens: 10_000 });
+      } catch (e) {
+        if (!wait || !busy(e)) throw e;
+        await pause(wait, ctx.signal);
+      }
+    throw new Error("The evidence wasn't sorted.");
   };
 
   if (body.task === "documents") {
