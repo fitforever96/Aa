@@ -6,10 +6,13 @@ const VERSION = `ops-${BUILD}`;
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
 const SHELL = ["/", "/new", "/compose", "/intel", "/residential", "/proposal", "/estimates", "/library", "/import", "/knowledge", "/settings", "/manifest.webmanifest", "/pdf.worker.6.2.108.min.mjs", "/sounds/intro-reveal-strings.mp3"].map((p) => BASE + p);
+// The map editor: one page, and two parts it fetches when they are needed. maps/build.mjs writes them.
+const EDITOR = ["/map-editor/index.html", "/map-editor/pdf.js", "/map-editor/plan.js"].map((p) => BASE + p);
+const NO_EDITOR = '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0a0a0c;color:#f5f5f7;font:16px/1.5 sans-serif"><p style="max-width:320px;padding:24px;text-align:center">The map editor isn\'t on this device yet. Connect to the internet once, then open the map again.</p>';
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
 
 self.addEventListener("install", (e) => {
-  const fresh = [...SHELL, ...FONTS].map((u) => new Request(u, { cache: "reload" }));
+  const fresh = [...SHELL, ...EDITOR, ...FONTS].map((u) => new Request(u, { cache: "reload" }));
   e.waitUntil(
     caches
       .open(VERSION)
@@ -59,6 +62,20 @@ self.addEventListener("fetch", (e) => {
         .open(VERSION)
         .then((c) => c.match(req))
         .then((hit) => hit || fetch(req).then((res) => store(req, res)).catch(() => caches.match(req).then((old) => old || Response.error()))),
+    );
+    return;
+  }
+
+  // The map editor belongs to its release: what was stored with it, then the network, then what the last release left.
+  // Never a page of the app instead, which would open inside the editor's frame.
+  if (rel.startsWith("/map-editor/")) {
+    const page = !rel.endsWith(".js");
+    const key = BASE + (page ? "/map-editor/index.html" : rel);
+    e.respondWith(
+      caches
+        .open(VERSION)
+        .then((c) => c.match(key))
+        .then((hit) => hit || fetch(key, { cache: "no-cache" }).then((res) => store(key, res)).catch(() => caches.match(key).then((old) => old || (page ? new Response(NO_EDITOR, { headers: { "Content-Type": "text/html" } }) : Response.error())))),
     );
     return;
   }
