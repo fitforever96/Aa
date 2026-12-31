@@ -65,11 +65,13 @@ export function answers(ai: AIName, ...list: (Search | { sort: unknown } | { mor
   vi.stubGlobal("fetch", async (u: RequestInfo | URL, init?: RequestInit) => {
     const headers = Object.fromEntries(new Headers(init?.headers));
     const request = { url: String(u instanceof Request ? u.url : u), key: headers["x-api-key"] ?? headers.authorization ?? "", headers, body: String(init?.body), signal: init?.signal };
+    const second = request.body.includes("FIND what is still missing");
+    const isMore = (x: (typeof list)[number] | undefined) => !!x && typeof x !== "function" && "more" in x;
+    // Nothing was missing, so nobody asked for it.
+    if (!second && isMore(list[at])) at++;
     const next = list[at];
-    if (request.body.includes("FIND what is still missing")) {
-      looks++;
-      if (!next || typeof next === "function" || !("more" in next)) return searched[ai]({ queries: ["nothing more"] });
-    }
+    if (second) looks++;
+    if (second && !isMore(next)) return searched[ai]({ queries: ["nothing more"] });
     mine.push(request);
     at++;
     if (!next) throw new Error(`Request ${mine.length} was not expected.`);

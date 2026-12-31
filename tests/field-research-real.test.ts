@@ -193,6 +193,19 @@ describe("A real convention center", () => {
       }
     });
 
+    it("a job without a name, a fax and one hall don't count as found", async () => {
+      const page = (path: string, words: string): Finding => ({ url: `${SITE}${path}`, title: `${path.slice(1)} - ${NAME}`, said: words, words, page: words, how: "result" });
+      const asks = async (pages: Finding[]) => {
+        answers("openai", { findings: pages, last: LAST }, { more: { findings: [] } }, { sort: draft({}) });
+        await siteBrief({ address: ADDRESS }, { settings: using("openai") });
+        const asked = looks ? (body(1).instructions as string) : "";
+        return [/office phone, the shared mailbox and the street/.test(asked) && "phone", /The person who runs the site/.test(asked) && "people", /size of the whole building in square feet, from/.test(asked) && "size"].filter(Boolean);
+      };
+      expect(await asks([page("/plan", "Call Your Catering Sales Manager or the Convention Services Manager. General Manager Office Hours. Fax: (614) 555-0199"), page("/rooms", "114,000 square feet of ballroom space")])).toEqual(["phone", "people", "size"]);
+      expect(await asks([page("/plan", "Our staff: Robin Example Operations Manager"), page("/rooms", "114,000 square feet of ballroom space")])).toEqual(["phone", "size"]);
+      expect(await asks([page("/team", "General Manager: Jordan Sample. Phone (614) 827-2500"), page("/about", "The building has 1.8 million square feet")])).toEqual([]);
+    });
+
     it("a nursing home on its operator's website counts, when the AI names that website and its page shows name and address", async () => {
       const [home, at, op] = ["Juniper Bend Rehabilitation", "7 Juniper Lane, Ember, MI 48000", "https://exampleseniorliving.example.com"];
       const record: Finding = { url: "https://licenses.example.gov/juniper-bend", title: "License", said: `${home}, ${at}, 90 licensed beds.`, words: `${home}, ${at}. Licensed beds: 90.` };

@@ -289,17 +289,29 @@ export function websiteIn(text: string, found: Findings): { name: string; host: 
 }
 
 export type Lack = "phone" | "people" | "size";
-const JOB = "(?:[Mm]anager|[Dd]irector|[Aa]dministrator|[Ss]uperintendent|[Pp]resident|[Pp]rincipal|[Oo]wner|[Oo]fficer)";
-const SOMEBODY = new RegExp(`\\b\\p{Lu}[\\p{L}'’-]+ (?:\\p{Lu}\\. )?\\p{Lu}[\\p{L}'’-]+,? (?:is |as |the |our |its |new )*(?:[\\p{L}&]+ ){0,3}${JOB}\\b|\\b${JOB}[:,]? \\p{Lu}[\\p{L}'’-]+ (?:\\p{Lu}\\. )?\\p{Lu}[\\p{L}'’-]+`, "u");
-/** What the words of this website don't show yet, of the three things a rep asks for first. */
-export function lacking(found: Findings, host?: string): Lack[] {
-  const on = (url: string) => !host || `.${hostOf(url)}`.endsWith(`.${host}`);
-  const words = [...found.cited.map((c) => ({ ...c, words: c.excerpt })), ...found.pages].flatMap((p) => (webUrl(p.url) && on(webUrl(p.url)!) && p.words ? [unmarked(p.words)] : []));
-  return [
-    ...(words.some((w) => w.match(PHONE)) ? [] : ["phone" as const]),
-    ...(words.some((w) => SOMEBODY.test(w)) ? [] : ["people" as const]),
-    ...(words.some((w) => w.match(SIZE)) ? [] : ["size" as const]),
-  ];
+const [JOB, PERSON] = ["(?:[Mm]anager|[Dd]irector|[Aa]dministrator|[Ss]uperintendent|[Pp]resident|[Pp]rincipal|[Oo]wner|[Oo]fficer)", "(\\p{Lu}[\\p{L}'’-]+ (?:\\p{Lu}\\. )?\\p{Lu}[\\p{L}'’-]+)"];
+const SOMEBODY = [`\\b${PERSON},? (?:is |as |the |our |its |new )*(?:[\\p{L}&]+ ){0,3}${JOB}\\b`, `\\b${JOB}[:,]? ${PERSON}`].map((r) => new RegExp(r, "gu"));
+/** Beside a job these begin with a capital letter too: "Your Catering Sales Manager" is nobody. */
+const NO_NAME = new Set("a the our your its his her their this for from with and or of in at by to contact call ask please meet team staff leadership about office hours general assistant associate senior executive vice deputy interim regional national district area city county state public school health medical nursing plant project projects capital account marketing sales catering event events planning convention conventions exhibit exhibitor exhibition hall center centre service services guest customer client human resources finance financial information technology food beverage kitchen culinary safety quality production warehouse distribution logistics maintenance engineering facility facilities operation operations property building environmental sanitation purchasing procurement security parking store branch department division program manager director administrator superintendent president principal owner officer board chief new open job jobs career careers wanted apply arena hotel hospital".split(" "));
+function somebody(text: string, business: string): boolean {
+  const known = new Set(norm(business).split(" "));
+  return SOMEBODY.some((r) => {
+    for (let from = 0; ; ) {
+      r.lastIndex = from;
+      const m = r.exec(text);
+      if (!m) return false;
+      if (!norm(m[1]).split(" ").some((w) => NO_NAME.has(w) || known.has(w))) return true;
+      from = m.index + 1;
+    }
+  });
+}
+/** What the words of this website don't show yet, of the three things a rep asks for first. A fax or one hall is none of them. */
+export function lacking(found: Findings, own?: { name: string; host: string }): Lack[] {
+  const on = (url: string) => !own || `.${hostOf(url)}`.endsWith(`.${own.host}`);
+  const words = [...found.cited.map((c) => ({ url: c.url, words: `${c.title ?? ""} … ${c.excerpt}` })), ...found.pages.map((p) => ({ url: p.url, words: `${p.title ?? ""} … ${p.words ?? ""}` }))].flatMap((p) => (webUrl(p.url) && on(webUrl(p.url)!) ? unmarked(p.words).split(/\s*(?:…|\.{3})\s*/) : []));
+  const office = (w: string) => [...w.matchAll(PHONE)].some((m) => ![undefined, "private"].includes(channel({ kind: "phone", scope: "site", value: m[0], refs: [] }, w)));
+  const whole = (w: string) => sizesIn(w).some((n) => /exact|rough/.test(sizeIn(n, w)?.how ?? ""));
+  return [...(words.some(office) ? [] : ["phone" as const]), ...(words.some((w) => somebody(w, own?.name ?? "")) ? [] : ["people" as const]), ...(words.some(whole) ? [] : ["size" as const])];
 }
 
 /** The citations that count: they point to a page the search really found, and the page speaks to people. */
@@ -564,14 +576,18 @@ const NOT_NOW = /\b(?:proposed|(?<!floor )plans?|planned|future|project|construc
 const ROUGH = /(?:\b(?:estimated?|estimates?|approximately|approx|about|up to|over|more than|nearly|almost|around|roughly|some)\b\.?|[~±≈])\s*(?:an?|the|its|at|of)?\s*#|#\s*\(?(?:est\b|estimated?|approx)/;
 const SIZE = /\b(\d+(?:\.\d+)?)\+?[\s-]*(million|thousand)?\+?[\s–-]*(?:(?:gross|total|interior|indoor|usable|rentable|leasable)\s+)?(?:sq\.?[\s-]*(?:ft|feet|foot)|square[ -](?:foot|feet)|sf\b|ft²|ft2\b)/gi;
 
+const plainNumbers = (text: string) => text.toLowerCase().replace(/(?<=\d),(?=\d)/g, "");
+const feet = (m: RegExpMatchArray) => Math.round(Number(m[1]) * ({ million: 1e6, thousand: 1e3 }[m[2]] ?? 1));
+const sizesIn = (text: string) => [...plainNumbers(text).matchAll(SIZE)].map(feet);
+
 /**
  * What the page's own words say about this number of square feet: exact, rough, only part of a building, or
  * nothing. Large buildings are often given in millions: that is the same number, written shorter.
  */
 function sizeIn(sqft: number, excerpt: string): { how: "exact" | "rough" | "other"; kind?: (typeof AREAS)[number] } | undefined {
-  const low = excerpt.toLowerCase().replace(/(?<=\d),(?=\d)/g, "");
+  const low = plainNumbers(excerpt);
   const all = [...low.matchAll(SIZE)];
-  const i = all.findIndex((m) => Math.round(Number(m[1]) * ({ million: 1e6, thousand: 1e3 }[m[2]] ?? 1)) === sqft);
+  const i = all.findIndex((m) => feet(m) === sqft);
   if (i < 0) return;
   // Only the words around this number belong to it: up to the next size and the end of the sentence.
   const start = i ? all[i - 1].index + all[i - 1][0].length : 0;

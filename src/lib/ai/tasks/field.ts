@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { AREAS, CATEGORIES, CHANNELS, FITS, LIMITS, ROLES, SCALES, SCOPES, SITE_FIELDS, TOPICS, briefResult, day, documentsResult, hostOf, lacking, pagesFrom, publicText, rowsFrom, scanResult, websiteIn, type Category, type Findings, type Lack, type Row, type Topic } from "../../field/evidence";
 import { callJSON, type AICtx } from "../engine";
-import type { AIName } from "../who";
 import { classify } from "../classify";
-import { AIS } from "../who";
+import { AIS, type AIName } from "../who";
 import { refuse, search } from "./field-search";
 
 /**
@@ -214,7 +213,7 @@ async function research(given: AICtx, body: z.infer<typeof Body>) {
     const first = await look(FIND.brief(ai), query, LIMITS.brief.searches - (ai === "claude" ? 1 : 0));
     let found: Findings = first;
     const own = websiteIn(first.text, first);
-    const lacks = lacking(first, own?.host);
+    const lacks = lacking(first, own);
     if (first.cited.length && lacks.length && Date.now() - began < LIMITS.brief.ms / 2)
       try {
         ctx.onStep?.(own ? `Looking on ${own.host}` : "Looking for a phone, people and the size");
