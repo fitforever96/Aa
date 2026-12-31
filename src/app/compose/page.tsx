@@ -267,7 +267,7 @@ function Composer() {
   const undo = async (t: ChatTurn) => {
     if (!t.beforeVersionId) return;
     try {
-      await restoreVersion(t.beforeVersionId);
+      await restoreVersion(t.beforeVersionId, db(), { keepMaps: true });
       setFreshSince(null);
       toast("Undone. The proposal is back to how it was before that request.", "ok");
     } catch (e) {

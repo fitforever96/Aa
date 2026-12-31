@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { db, saveProposal } from "./db";
+import { liveQuery } from "dexie";
+import { db, saveProposal, withMapsOf } from "./db";
+import { mapsOn } from "./maps/on";
 import { adoptEdits } from "./quote/ledger";
 import type { Proposal, QuoteStamp } from "./types";
 import { priceProposal, type ProgramPricingResult } from "./engine/pricing";
@@ -36,6 +38,17 @@ export function useProposal(id: string | null) {
     return () => {
       cancelled = true;
     };
+  }, [id]);
+
+  // A map may be drawn in another window while this screen holds its copy. Nothing here changes a map, so the stored
+  // ones are taken over as they come. Otherwise the next edit on this screen would put them back to what they were.
+  useEffect(() => {
+    if (!id || !mapsOn()) return;
+    const watch = liveQuery(() => db().proposals.get(id)).subscribe((stored) => {
+      if (pending.current?.id === stored?.id && pending.current) pending.current = withMapsOf(pending.current, stored);
+      setProposal((cur) => (cur && cur.id === stored?.id ? withMapsOf(cur, stored) : cur));
+    }, () => undefined);
+    return () => watch.unsubscribe();
   }, [id]);
 
   const flush = useCallback(async () => {
