@@ -190,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </aside>
         )}
         {!online && (
-          <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
+          <div className={clsx("pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center", !path.startsWith("/residential") && "field-offline pointer-events-none")}>
             <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
               <WifiOff size={13} /> No internet. {AI} reconnects on its own.
             </div>

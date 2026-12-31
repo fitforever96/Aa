@@ -250,6 +250,37 @@ describe("moving", () => {
     expect(window.history.length).toBe(steps + 3);
   });
 
+  it("Back right after a step leads back too, although the step was never drawn", async () => {
+    await open();
+    await state("radar");
+    const f = frame()!;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { channel: "intel:1", action: "state", view: "site", address: BIRCH }, origin: window.location.origin, source: f.contentWindow }));
+      const back = new Promise((r) => window.addEventListener("popstate", r, { once: true }));
+      window.history.back();
+      await back;
+    });
+    expect(at()).toBe("/field?view=radar");
+    expect(shown()).toEqual([["radar", undefined]]);
+  });
+
+  it("a word from just before Back doesn't undo it", async () => {
+    await open();
+    await state("radar");
+    await state("site", BIRCH);
+    const steps = window.history.length;
+    await act(async () => window.history.back());
+    await until(() => shown().length === 1);
+    await state("site", BIRCH, true);
+    expect(at()).toBe("/field?view=radar");
+    await state("radar", "", true);
+    expect(at()).toBe("/field?view=radar");
+    expect(window.history.length).toBe(steps);
+    // What the rep does afterwards counts again.
+    await state("field");
+    expect(at()).toBe("/field?view=field");
+  });
+
   it("the menu switches the tool without loading the workspace again", async () => {
     await open();
     await state("radar");
@@ -284,6 +315,7 @@ describe("leaving with notes that are in no proposal", () => {
     await show(<FieldPage />);
     await says({ action: "ready" });
     await answered("configure");
+    await says({ action: "state", view: "radar", address: "", unsaved: false });
     await says({ action: "state", view: "site", address: BIRCH, unsaved: true });
   };
   const link = () => {

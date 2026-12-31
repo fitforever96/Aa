@@ -15,7 +15,7 @@ import { copies as readCopies } from "@/lib/field/records";
 import { COST } from "@/lib/field/research";
 import { companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { NotesDialog } from "./NotesDialog";
-import { FIELD_TOOLS, fieldHref } from "./tools";
+import { FIELD_TOOLS, fieldHref, placeIn } from "./tools";
 import { useStay } from "./useStay";
 
 /** What happens while the workspace opens, for each tool. */
@@ -48,8 +48,8 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   const stay = useStay(unsaved || asking > 0);
   useWakeLock(asking > 0);
 
-  /** Where the workspace is. `asked` while the app sent it there and it hasn't said that it arrived. */
-  const at = useRef({ view, address, asked: true });
+  /** Where the workspace is. `asked` is when the app sent it there, until it says that it arrived. */
+  const at = useRef({ view, address, asked: 0 });
   const now = useRef({ engine, settings, router, view, address, stay });
   now.current = { engine, settings, router, view, address, stay };
 
@@ -60,7 +60,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   useEffect(() => {
     if (!known || !slot.current) return;
     const { view, address } = now.current;
-    at.current = { view, address, asked: true };
+    at.current = { view, address, asked: Date.now() };
     setState("opening");
     setCovered(true);
     setUnsaved(false);
@@ -114,10 +114,12 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
     setUnsaved(s.unsaved);
     const was = at.current;
     const site = s.view === "site" ? s.address : "";
-    const answers = was.asked && s.view === was.view;
+    const answers = !!was.asked && s.view === was.view;
+    // It said this before it heard where the app sends it. Taken at its word it would undo the step back.
+    if (was.asked && !answers && Date.now() - was.asked < 1500) return;
     // It is still looking for the address it was sent to.
     if (answers && was.address && !site) return;
-    at.current = { view: s.view, address: site, asked: false };
+    at.current = { view: s.view, address: site, asked: 0 };
     if (s.view === now.current.view && site === now.current.address) return;
     const step = !answers && (s.view !== was.view || (!!was.address && site !== was.address));
     Object.assign(now.current, { view: s.view, address: site });
@@ -125,11 +127,19 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   }
 
   // The rep chose another tool in the app's menu, or went back.
+  const lead = (to: { view: FieldView; address: string }) => {
+    if (at.current.view === to.view && at.current.address === to.address) return;
+    at.current = { ...to, asked: Date.now() };
+    frame.current?.show(to.view, to.address || undefined);
+  };
+  useEffect(() => lead({ view, address }), [view, address]);
+  // Back right after a step: the page never got to draw that step, so nothing above has changed. The address tells.
   useEffect(() => {
-    if (at.current.view === view && at.current.address === address) return;
-    at.current = { view, address, asked: true };
-    frame.current?.show(view, address || undefined);
-  }, [view, address]);
+    const { pathname } = window.location;
+    const back = () => window.location.pathname === pathname && lead(placeIn(new URLSearchParams(window.location.search)));
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
 
   // The cover fades once and is gone. It never comes back while the workspace is open.
   const open = state === "open";

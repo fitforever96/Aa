@@ -8,5 +8,9 @@ export const FIELD_TOOLS: readonly { view: FieldView; label: string; icon: Lucid
   { view: "field", label: "Reports & bids", icon: FileCheck2, about: "Agency findings, public bids and contracts that end" },
 ];
 export const fieldHref = (view: FieldView, address?: string) => `/field?view=${view}${address ? `&address=${encodeURIComponent(address)}` : ""}`;
-/** What an address asks for. Anything unknown opens the radar. */
+/** What the page's address asks for. Anything unknown opens the radar. */
 export const viewOf = (v: string | null): FieldView => FIELD_TOOLS.find((t) => t.view === v)?.view ?? "radar";
+export function placeIn(params: { get: (name: string) => string | null }): { view: FieldView; address: string } {
+  const view = viewOf(params.get("view"));
+  return { view, address: view === "site" ? (params.get("address") ?? "").trim().slice(0, 240) : "" };
+}

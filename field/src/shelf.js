@@ -53,7 +53,8 @@ window.Shelf=(()=>{
   if(!fits(key))return warn(key==='scan'?'This scan is too large to keep. It stays until you close Field Intelligence.':'There is no more room for saved leads. Remove a few of them.');
   try{await put(key,values[key])}catch(e){warn(e?.message||'This could not be stored on this device.')}
  }
- function save(key,soon=350){clearTimeout(timers.get(key));timers.set(key,setTimeout(()=>void write(key),soon))}
+ /** Almost at once. The app may take the workspace away with the next tap, and then nothing can be handed over any more. */
+ function save(key){clearTimeout(timers.get(key));timers.set(key,setTimeout(()=>void write(key),20))}
  function flush(){for(const [key,timer] of timers){clearTimeout(timer);void write(key)}}
  addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
  return {open,save,flush,visits,keepVisit,get saved(){return values.saved},get prefs(){return values.prefs},get scan(){return values.scan},set scan(v){values.scan=v}};

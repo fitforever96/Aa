@@ -247,6 +247,8 @@ window.Stage=(()=>{
    else if(!was.moved&&!lost){if(tapped&&e.timeStamp-tapped.t<320&&far(tapped,was.from)<30){zoom(1,was.from.x,was.from.y);tapped=null}else tapped={...was.from,t:e.timeStamp}}
    wake();
   }
+  // The site turns or moves under the finger. Only where the page itself may scroll is the movement left to it.
+  canvas.addEventListener('touchmove',e=>{if(e.cancelable&&(canvas.style.touchAction==='none'||e.touches.length>1||drag?.moved))e.preventDefault()},{passive:false});
   canvas.addEventListener('pointerup',e=>release(e,false));canvas.addEventListener('pointercancel',e=>release(e,true));canvas.addEventListener('lostpointercapture',e=>release(e,true));
   const MAC=/^(?:Mac|iP)/.test(navigator.platform||'');
   canvas.addEventListener('wheel',e=>{
