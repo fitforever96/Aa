@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {Script} from 'node:vm';
+process.chdir(fileURLToPath(new URL('.',import.meta.url)));
+const read=p=>fs.readFileSync(p,'utf8');
+const js=['vendor/pdf-lib.js','vendor/plan-vendor.js',...['projection','trace','underlay','planner','scene','pdf','data','commands','app'].map(t=>'src/'+t+'.js')];
+const scripts=js.map(s=>{const t=read(s);new Script(t,{filename:s});return '<script>\n'+t.replace(/<\/script/gi,'<\\/script')+'\n</script>'}).join('\n');
+const fonts=['Inter_400Regular','Inter_700Bold','BarlowCondensed_700Bold'].map(n=>'@font-face{font-family:'+(n.startsWith('Barlow')?'Barlow':'Inter')+';font-style:normal;font-weight:'+(n.includes('700')?700:400)+';font-display:swap;src:url("data:font/woff;base64,'+fs.readFileSync('vendor/'+n+'.woff').toString('base64')+'") format("woff")}').join('\n');
+const html=read('src/page.html').replace('/*CSS*/',()=>fonts+read('src/style.css')).replace('<!--ICONS-->',()=>read('vendor/icons.svg')).replace('<!--SCRIPTS-->',()=>scripts);
+fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/index.html',html);
+console.log('Built editor',html.length);

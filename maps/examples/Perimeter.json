@@ -1,0 +1,375 @@
+{
+  "version": 1,
+  "id": "c9556529-6cec-41cf-928d-2e57908c9141",
+  "title": "Mariner Works",
+  "area": "Building perimeter",
+  "width": 240,
+  "depth": 120,
+  "angle": -16,
+  "pitch": 52,
+  "demo": true,
+  "verified": false,
+  "scope": "Six proposed exterior stations cover the north and south walls and both ends of the building. We will confirm access and exact placement during the site walk.",
+  "source": "Fictional example",
+  "assumptions": [
+    "Fictional example. Verify the perimeter on site."
+  ],
+  "objects": [
+    {
+      "id": "791e7dfa-c4f8-40a1-a9ea-0daf49b3a093",
+      "x": 119,
+      "y": 56.5,
+      "kind": "building",
+      "w": 188,
+      "d": 69,
+      "angle": 0,
+      "label": "Distribution hall"
+    },
+    {
+      "id": "d1c47094-9299-4fa9-8e9b-0c3d17d3d758",
+      "x": 42.556,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "e2bb6e35-1872-4a33-9e0a-cedc4a8aaf84",
+      "x": 39.556,
+      "y": 109,
+      "kind": "car",
+      "w": 7,
+      "d": 15,
+      "angle": 0,
+      "label": "Delivery van"
+    },
+    {
+      "id": "9cd09aaa-509a-42c9-ac5f-4fbd1c4e415b",
+      "x": 61.667,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "a6b9a828-7e10-4814-ac5c-6811bb3b694c",
+      "x": 80.778,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "e6f3051a-47ba-4f6c-9200-37cd6e99e9f1",
+      "x": 77.778,
+      "y": 109,
+      "kind": "car",
+      "w": 7,
+      "d": 15,
+      "angle": 0,
+      "label": "Delivery van"
+    },
+    {
+      "id": "ee2f1b8b-df5d-491f-bc54-67cbcce06433",
+      "x": 99.889,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "20ffdbcf-8481-4b5c-8260-98812e431ad6",
+      "x": 96.889,
+      "y": 109,
+      "kind": "car",
+      "w": 7,
+      "d": 15,
+      "angle": 0,
+      "label": "Delivery van"
+    },
+    {
+      "id": "8bc18a63-ed54-465b-a18f-11fd7aaae466",
+      "x": 119,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "49da5c5b-4aab-4901-bd2b-7e388733084c",
+      "x": 138.111,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "ec25d99e-0da1-4236-9b50-dd10e743dda4",
+      "x": 135.111,
+      "y": 109,
+      "kind": "car",
+      "w": 7,
+      "d": 15,
+      "angle": 0,
+      "label": "Delivery van"
+    },
+    {
+      "id": "cf43546a-1c4e-44c2-9c87-b2bc1d1e2086",
+      "x": 157.222,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "b13868a5-ef3e-4fbf-86ee-aef90cd17595",
+      "x": 154.222,
+      "y": 109,
+      "kind": "car",
+      "w": 7,
+      "d": 15,
+      "angle": 0,
+      "label": "Delivery van"
+    },
+    {
+      "id": "805b5b22-adca-4acc-a1f4-1d758bea2cb9",
+      "x": 176.333,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "28eca84f-1e3e-4824-8321-e842ed2b8960",
+      "x": 195.444,
+      "y": 109,
+      "kind": "parking",
+      "w": 18,
+      "d": 16,
+      "angle": 0,
+      "label": "Loading apron"
+    },
+    {
+      "id": "3a84f850-70c0-4dd2-bfcf-583289c4f8a7",
+      "x": 192.444,
+      "y": 109,
+      "kind": "car",
+      "w": 7,
+      "d": 15,
+      "angle": 0,
+      "label": "Delivery van"
+    },
+    {
+      "id": "6adc6fe9-92eb-418f-8026-8d575e35c9cf",
+      "x": 6,
+      "y": 18.3,
+      "kind": "tree",
+      "w": 8,
+      "d": 8,
+      "angle": 0,
+      "label": "Tree"
+    },
+    {
+      "id": "1766092e-e533-4c22-9e15-ee3af3b667d8",
+      "x": 6,
+      "y": 38.9,
+      "kind": "tree",
+      "w": 8,
+      "d": 8,
+      "angle": 0,
+      "label": "Tree"
+    },
+    {
+      "id": "c80362fd-f815-46aa-8a7b-af2b011adfe9",
+      "x": 6,
+      "y": 59.5,
+      "kind": "tree",
+      "w": 8,
+      "d": 8,
+      "angle": 0,
+      "label": "Tree"
+    },
+    {
+      "id": "07ca89e3-0447-4be0-90e8-92824d07b743",
+      "x": 6,
+      "y": 80.1,
+      "kind": "tree",
+      "w": 8,
+      "d": 8,
+      "angle": 0,
+      "label": "Tree"
+    },
+    {
+      "id": "e15647d6-e672-4f9c-a327-f50969267ac5",
+      "x": 6,
+      "y": 100.7,
+      "kind": "tree",
+      "w": 8,
+      "d": 8,
+      "angle": 0,
+      "label": "Tree"
+    },
+    {
+      "id": "1e1f3a26-2f17-4f21-af81-31512ab02abe",
+      "x": 231,
+      "y": 15.75,
+      "kind": "parking",
+      "w": 15,
+      "d": 16,
+      "angle": 0,
+      "label": "Staff parking"
+    },
+    {
+      "id": "f96a21ec-9b29-4113-ad7a-1ee5b8e41cc9",
+      "x": 231,
+      "y": 15.75,
+      "kind": "car",
+      "w": 7,
+      "d": 13,
+      "angle": 90,
+      "label": "Car"
+    },
+    {
+      "id": "60cc8749-b51b-49ac-8738-e7a8efbe6711",
+      "x": 231,
+      "y": 33.25,
+      "kind": "parking",
+      "w": 15,
+      "d": 16,
+      "angle": 0,
+      "label": "Staff parking"
+    },
+    {
+      "id": "46184439-a30e-4c31-b23f-5c16219ebce1",
+      "x": 231,
+      "y": 50.75,
+      "kind": "parking",
+      "w": 15,
+      "d": 16,
+      "angle": 0,
+      "label": "Staff parking"
+    },
+    {
+      "id": "9367ad57-bdcc-4989-b10d-e731966e09a5",
+      "x": 231,
+      "y": 50.75,
+      "kind": "car",
+      "w": 7,
+      "d": 13,
+      "angle": 90,
+      "label": "Car"
+    },
+    {
+      "id": "a877b400-b6b8-4e92-8822-7e6b6c4cd9e8",
+      "x": 231,
+      "y": 68.25,
+      "kind": "parking",
+      "w": 15,
+      "d": 16,
+      "angle": 0,
+      "label": "Staff parking"
+    },
+    {
+      "id": "2766ccfd-ca86-4fd6-8be2-96b2edf0cd8d",
+      "x": 231,
+      "y": 85.75,
+      "kind": "parking",
+      "w": 15,
+      "d": 16,
+      "angle": 0,
+      "label": "Staff parking"
+    },
+    {
+      "id": "99b4c247-31d1-46a0-b988-e9a0737fc43c",
+      "x": 231,
+      "y": 85.75,
+      "kind": "car",
+      "w": 7,
+      "d": 13,
+      "angle": 90,
+      "label": "Car"
+    },
+    {
+      "id": "b3c46546-02a5-4e1b-91fa-84cd90c862b8",
+      "x": 231,
+      "y": 103.25,
+      "kind": "parking",
+      "w": 15,
+      "d": 16,
+      "angle": 0,
+      "label": "Staff parking"
+    }
+  ],
+  "pins": [
+    {
+      "id": "d00204c6-08e6-4308-82c6-96335643a091",
+      "x": 43,
+      "y": 20,
+      "type": "Bait station",
+      "where": "North wall, west end",
+      "group": "",
+      "note": ""
+    },
+    {
+      "id": "ad254c65-0785-496d-8e45-d9ddaa8c39d5",
+      "x": 195,
+      "y": 20,
+      "type": "Bait station",
+      "where": "North wall, east end",
+      "group": "",
+      "note": ""
+    },
+    {
+      "id": "e3c82c04-dc7f-46c4-a166-7b25e9670c2d",
+      "x": 216,
+      "y": 60,
+      "type": "Bait station",
+      "where": "East wall, facing staff parking",
+      "group": "",
+      "note": ""
+    },
+    {
+      "id": "cff830e5-1ef2-4ace-a4c2-065baa711dc1",
+      "x": 192,
+      "y": 93,
+      "type": "Bait station",
+      "where": "South wall, east loading area",
+      "group": "",
+      "note": ""
+    },
+    {
+      "id": "1b115408-4466-420c-bd40-73db99ac2f61",
+      "x": 45,
+      "y": 93,
+      "type": "Bait station",
+      "where": "South wall, west loading area",
+      "group": "",
+      "note": ""
+    },
+    {
+      "id": "9e3d254e-9410-47cc-949f-1d7f4e55f7f9",
+      "x": 22,
+      "y": 60,
+      "type": "Bait station",
+      "where": "West wall, facing the tree line",
+      "group": "",
+      "note": ""
+    }
+  ]
+}
