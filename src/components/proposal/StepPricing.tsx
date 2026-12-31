@@ -245,9 +245,9 @@ export function StepPricing(props: StepProps) {
       <More label="Rate, markup and discount" note={[`${formatMoney(r.rateCentsPerHour)}/hr`, pr.pricing.markupPct ? `${pr.pricing.markupPct}% markup` : "", pr.pricing.discountPct ? `${pr.pricing.discountPct}% discount` : "", pr.pricing.applyMinimumCharge && p.assumptions.minimumCharge.enabled ? "minimum charge on" : ""].filter(Boolean).join(", ")}>
         <div className="space-y-1">
           {/* Beside a service with an older price, the rate counts for this service alone. */}
-          <MoneyField label={alone ? "Hourly sell rate for this service" : r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${early ? `Your usual rate is ${formatMoney(usual!)} now.` : RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={alone ? (pr.labor!.rateCents ?? null) : p.laborRateOverrideCents} onChange={(c) => update((d) => {
+          <MoneyField label={alone ? "Hourly sell rate for this service" : r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${early ? `This proposal started at this rate. Your usual rate is ${formatMoney(usual!)} now.` : RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={early ? r.rateCentsPerHour : alone ? (pr.labor!.rateCents ?? null) : p.laborRateOverrideCents} onChange={(c) => update((d) => {
             const x = d.programs.find((y) => y.id === pr.id)!;
-            if (early && c == null) return setRate(d, x, null, usual);
+            if (r.plan && c == null) return setRate(d, x, null, usual);
             if (alone) x.labor!.rateCents = c ?? undefined;
             else d.laborRateOverrideCents = c;
           })} placeholder={((r.plan ? r.rateCentsPerHour : p.assumptions.laborRateCentsPerHour) / 100).toFixed(2)} />

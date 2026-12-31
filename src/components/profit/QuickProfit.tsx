@@ -14,9 +14,8 @@ import { mapCosts, proposalFromQuick, quickProposal, useCosts, type CostRow, typ
 import { loadSheet, profitSettings, startCosts } from "@/lib/profit/sheet";
 import type { AssumptionVersion, EquipmentItem, Proposal, Settings } from "@/lib/types";
 import { MarginFirst } from "@/components/desktop/MarginFirst";
-import { DurationField } from "@/components/DurationField";
 import { Rolling } from "@/components/motion";
-import { QuickTimes } from "@/components/proposal/LaborCard";
+import { TimeField } from "@/components/proposal/LaborCard";
 import { onDesktop } from "@/lib/desktop/scope";
 import { hourly, QUICK_MINUTES } from "@/lib/engine/labor";
 import { formatMinutes, formatMoney } from "@/lib/engine/money";
@@ -46,10 +45,7 @@ export function QuickProfit({ q, onChange, settings, version, catalog }: { q: Qu
         </div>
       )}
       <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
-        <div className="space-y-2.5">
-          <DurationField large label="Time per service" name="Time per service" minutes={q.minutes ?? null} onChange={time} />
-          <QuickTimes value={q.minutes ?? null} options={QUICK_MINUTES} onPick={time} />
-        </div>
+        <TimeField large label="Time per service" name="Time per service" minutes={q.minutes ?? null} options={QUICK_MINUTES} onChange={time} />
         <div>
           <MoneyField label={<span className="flex items-center gap-1.5">Hourly sell rate {q.rateCents != null && q.rateCents !== usual && <Badge tone="warn">This estimate only</Badge>}</span>} cents={rate} onChange={(c) => onChange({ ...q, rateCents: c == null || c === usual ? null : c })} />
           {q.rateCents != null && q.rateCents !== usual ? (
