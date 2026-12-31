@@ -8,10 +8,12 @@ import { readFileSync } from "node:fs";
 import type { z } from "zod";
 import type { FactsT } from "../../src/lib/ai/tasks/compose";
 import type { LookWireT } from "../../src/lib/ai/tasks/look";
+import type { BriefDraft, ScanDraft } from "../../src/lib/field/evidence";
 import type { DraftWire, PlaceWire, ReviseWire } from "../../src/lib/ai/tasks/map";
 import type { NegotiationReadT } from "../../src/lib/ai/tasks/negotiate";
 import type { RepliesT } from "../../src/lib/ai/tasks/reply";
 import { blockToWire, type BlockWireT, type StoryOutput } from "../../src/lib/ai/tasks/story";
+import { searched, type Finding, type Search } from "../../tests/field-answers";
 import { PAST_READ, PAST_STYLE, industry } from "../../tests/industries";
 import { detail, facts, factsA, factsB, factsC, factsD, id, nothing, pagesFor, program, paragraph, price, stations, term, words, wordsA, wordsB, wordsC } from "../../tests/claude";
 
@@ -352,8 +354,82 @@ function mapFor(text: string, more: boolean): z.infer<typeof DraftWire> | z.infe
   return { map: { title: "Parts warehouse", area: "Main floor", width: 90, depth: 60, objects: [...shell, ...office, ...racks], pins, assumptions: ["Check how wide the receiving doors are."] } };
 }
 
+// ───────────────────────── Field Intelligence ─────────────────────────
+
+const isoDay = (shift: number) => new Date(Date.now() + shift * 86_400_000).toISOString().slice(0, 10);
+interface FieldQuery { territory?: string; address?: string; topic?: string; where?: string; query?: string }
+/** A few made-up businesses in whatever place is asked for, each with a page that says it. */
+function townOf(q: FieldQuery) {
+  const place = (q.territory ?? q.where ?? "").split(",").map((p) => p.trim()), state = place.at(-1)!, city = place.length > 1 ? place[0] : "Fairmont";
+  const news = "https://news.example.org", plant = `1200 Birch Hall Road, ${city}, ${state}`;
+  const lead = (over: Partial<ScanDraft["opportunities"][number]> & { words: string; url: string; title: string }) => over;
+  return {
+    city,
+    state,
+    leads: [
+      lead({ category: "expansion", name: "Birch Hall Foods", address: plant, date: isoDay(-20), event: "Birch Hall Foods opened a second line.", scale: "large", fit: "sensitive", url: `${news}/birch-hall-foods`, title: "Birch Hall Foods grows", words: `On ${isoDay(-20)}, Birch Hall Foods opened a second line at ${plant}.` }),
+      lead({ category: "distribution", name: "Meridian Fold Cold Storage", address: "", date: isoDay(-45), event: "Meridian Fold Cold Storage announced a distribution center of 240,000 square feet.", scale: "large", fit: "sensitive", url: `${news}/cold-storage`, title: "A new cold store", words: `Meridian Fold Cold Storage announced a distribution center of 240,000 square feet in ${city}, ${state} on ${isoDay(-45)}.` }),
+      lead({ category: "inspection", name: "Birch Street Diner", address: `14 Birch Street, ${city}, ${state}`, date: isoDay(-9), event: "The county recorded grease behind equipment, corrected at the visit.", scale: "single", fit: "direct", url: "https://health.example.gov/reports/birch-street-diner", title: "Inspection report: Birch Street Diner", words: `Birch Street Diner, 14 Birch Street, ${city}, ${state}. Inspected ${isoDay(-9)}: grease behind equipment, corrected at the visit.` }),
+      // Its day isn't on the page, so it must not reach the rep.
+      lead({ category: "opening", name: "Juniper Valley Market", address: "", date: isoDay(-3), event: "Juniper Valley Market opened.", scale: "single", fit: "sensitive", url: `${news}/market`, title: "A market opens", words: `Juniper Valley Market opened in ${city}, ${state} this month.` }),
+    ],
+  };
+}
+function siteOf(address: string): { findings: Finding[]; draft: BriefDraft } {
+  const home = "https://birchhallcenter.example.com", name = "Birch Hall Center";
+  const page = (path: string, title: string, words: string, said = words): Finding => ({ url: `${home}${path}`, title, said, words });
+  return {
+    // As a real center writes it: the name only in the title, a bare size, and one name that only the AI's own sentence has.
+    findings: [
+      page("/contact", `Contact - ${name}`, `${address} (614) 555-0142`, `${name} is at ${address}.`),
+      page("/about", `About - ${name}`, "1.8 million square feet", `${name} covers 1.8 million square feet.`),
+      page("/dana-sample-new-general-manager", `${name} Appoints Dana Sample as New General Manager`, `${name} announced the appointment today.`, `Dana Sample is General Manager of ${name}.`),
+      page("/services", `Services - ${name}`, "Our operations team is there for every event.", `Jamie Placeholder is Director of Operations at ${name}.`),
+      { url: "https://health.example.gov/reports/birch-hall-center", title: `Inspection reports: ${name}`, said: `${name}, ${address}: food debris in the main kitchen on ${isoDay(-200)} and on ${isoDay(-60)}, corrected.`, words: `${name}, ${address}. Food debris, main kitchen: ${isoDay(-200)}, ${isoDay(-60)}. Corrected.` },
+    ],
+    draft: {
+      name,
+      others: [],
+      identityRefs: [1],
+      fields: [
+        { key: "operations", status: "documented", text: "A convention center with kitchens.", refs: [1, 5] },
+        { key: "building", status: "documented", text: "The center covers 1.8 million square feet.", refs: [2] },
+        { key: "history", status: "documented", text: `Food debris in the main kitchen was recorded on two dates, ${isoDay(-200)} and ${isoDay(-60)}, and corrected.`, refs: [5] },
+        // The evidence doesn't say this. It has to stay a question.
+        { key: "docks", status: "documented", text: "There are 14 loading docks.", refs: [1] },
+      ],
+      strategy: [{ title: "Start in the main kitchen", detail: "Ask how the floor and the drains are checked after an event." }, { title: "Walk the loading area", detail: "With permission, look at how waste leaves the building." }],
+      contacts: [{ kind: "phone", scope: "site", value: "(614) 555-0142", refs: [1] }],
+      decisionMakers: [{ name: "Dana Sample", role: "General Manager", scope: "organization", refs: [3] }, { name: "Jamie Placeholder", role: "Director of Operations", scope: "organization", refs: [4] }],
+      areas: [{ sqft: 1_800_000, kind: "building", refs: [2] }],
+      suggestedRoles: ["Facilities manager", "Food safety manager"],
+    },
+  };
+}
+/** The answer to a search: the first request of each of the three researches. */
+function fieldSearch(q: FieldQuery): Search {
+  if (q.address) return { queries: [`${q.address} business`, `${q.address} inspection`], findings: siteOf(q.address).findings };
+  const { city, state, leads } = townOf(q);
+  if (q.territory) return { queries: [`${q.territory} new restaurants and plants ${isoDay(0).slice(0, 4)}`, `${q.territory} health inspections`], findings: leads.map((l) => ({ url: l.url, title: l.title, said: l.words, words: l.words })) };
+  const what = q.topic === "tender" ? `Request for proposals 27-014, pest control services, ${city}, ${state}. Responses are due ${isoDay(30)}.` : q.topic === "awards" ? `Award of contract 26-118, pest control services, ${city}, ${state}. Term ends ${isoDay(170)}, with one extension.` : `Survey of Birch Hall Care, ${city}, ${state}: refuse area and floor drains, ${isoDay(-80)}. Corrected ${isoDay(-60)}.`;
+  const page = (url: string, title: string, words: string): Finding => ({ url, title, said: words, words });
+  return { queries: [`${q.query} ${q.where}`], findings: [page("https://purchasing.example.gov/documents/1", "Official document", what), page("https://www.example.org/news/2", "A page about it", `More about ${q.query} in ${city}, ${state}.`), page("https://www.example.org/elsewhere", "Another place", "Pest control in Nevada.")] };
+}
+/** The second request: the evidence, sorted the way the app expects it. */
+function fieldSort(text: string): ScanDraft | BriefDraft {
+  const { request, evidence } = JSON.parse(text) as { request: FieldQuery & { categories?: string[] }; evidence: { id: number; claim: string }[] };
+  if (request.address) return siteOf(request.address).draft;
+  const { city, leads } = townOf(request);
+  return {
+    opportunities: leads
+      .filter((l) => request.categories?.includes(l.category!))
+      .map(({ words, url: _, title: __, ...l }) => ({ city, deadline: "", reason: "More deliveries may change how the site is cleaned.", opener: "Who plans the cleaning of the new area?", role: "Facilities manager", refs: evidence.filter((e) => e.claim.includes(words)).map((e) => e.id), ...l }) as ScanDraft["opportunities"][number]),
+  };
+}
+
 export const answerFor = (format: Record<string, unknown> | undefined, text: string) => {
   const has = (k: string) => !!format && k in (format.properties as object);
+  if (has("opportunities") || has("identityRefs")) return fieldSort(text);
   if (has("map") || has("pins")) return mapFor(text, has("pins"));
   if (has("pictures")) return lookFor(text);
   if (has("sentences")) return PAST_STYLE;
@@ -406,6 +482,13 @@ export async function simulate(page: Page, api: string) {
     const schema = (body.output_config ?? body.text)?.format?.schema;
     const answer = answerFor(schema, said);
     const system = JSON.stringify(body.system ?? body.instructions ?? "");
+    if (body.tools && /commercial pest prevention/.test(system)) {
+      const q = JSON.parse(said) as FieldQuery;
+      // The search that is going to be stopped takes long enough for that.
+      await new Promise((r) => setTimeout(r, /integrated pest management/.test(said) ? 15_000 : 1500));
+      const made = searched[openai ? "openai" : "claude"](fieldSearch(q));
+      return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: (await made.text()).replaceAll('"req_', '"req_simulated_') }).catch(() => undefined);
+    }
     const found = /Pest Intelligence|Industry Updates/.test(system) ? researchFor(system, said, JSON.stringify(last).includes("image"), !!body.tools?.length) : null;
     const text = found?.text ?? (schema ? JSON.stringify(answer ?? {}) : body.tools ? "No lookup in a simulated run." : "ready");
     const message = { id: `msg_simulated_${n}`, type: "message", role: "assistant", model: `${body.model} (simulated)`, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1 } };

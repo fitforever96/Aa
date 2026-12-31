@@ -4,7 +4,9 @@ import Link from "next/link";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import { BookOpen, Calculator, ChartNoAxesCombined, ClipboardCheck, FileText, FolderOpen, Handshake, LayoutDashboard, MapPinned, Plus, ScanSearch, Settings as Cog, type LucideIcon } from "lucide-react";
+import { FieldGroup } from "@/components/field/FieldGroup";
 import type { ActiveProposal, FrameState } from "@/lib/desktop/view";
+import { fieldOn } from "@/lib/field/on";
 import { mapsOn } from "@/lib/maps/on";
 import type { DesktopSurface } from "./eligibility";
 
@@ -54,6 +56,7 @@ export function Rail({ at, path = "", frame, current, residential, name, title }
         <Item href="/library" icon={FolderOpen} label="Library" on={/^\/(?:library|import)/.test(path)} />
         <Item href="/knowledge" icon={BookOpen} label="Knowledge" on={path.startsWith("/knowledge")} />
       </nav>
+      {fieldOn() && <FieldGroup here={/^\/field(?:\/|$)/.test(path)} />}
       {p && (
         <nav aria-label={`Active account: ${p.name}`}>
           <h2 className="psx-label">Active account</h2>

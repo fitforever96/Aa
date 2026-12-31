@@ -14,26 +14,32 @@ import { chargesOf, UNIT_LABEL } from "@/lib/quote/charges";
 import type { Proposal } from "@/lib/types";
 import { dealFacts, nextStep, STAGES, stageOf } from "@/lib/desktop/next";
 import { openQuestion } from "@/lib/quote/understood";
+import { OfficeModel } from "./OfficeModel";
 import { artOf, Drawing, nameOf, siteIcon, siteOf, Square, TextLink, workOf } from "./Frame";
 import { toolHref } from "./Rail";
 
 const line = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join("  ·  ");
 
+/** Medical and office accounts have a drawing that builds itself. */
+const OFFICES = new Set<string>(["healthcare", "small_office"]);
+
 /** The account the rep is working on: what is sold, for how much, how far it is, and the one next step. */
 export function Hero({ p }: { p: Proposal }) {
-  const art = artOf(p);
+  const office = OFFICES.has(p.property.model),
+    art = artOf(p);
   const next = nextStep(p),
     stage = stageOf(p);
   const open = !openQuestion(p)?.blocking;
   const href = next.to === "chat" ? `/compose?id=${p.id}` : toolHref(p.id, next.to);
   const Icon = next.to === "handoff" ? ClipboardCheck : next.to === "chat" ? MessageSquare : FileText;
   return (
-    <section className={clsx("psx-box psx-hero", art && "psx-drawn")} aria-label="Current account">
-      {art && (
+    <section className={clsx("psx-box psx-hero", (art || office) && "psx-drawn")} aria-label="Current account">
+      {(art || office) && (
         <div className="psx-drawing">
-          <Drawing src={art} />
+          {office ? <OfficeModel key={p.id} of={p.id} before={art} /> : <Drawing src={art!} />}
         </div>
       )}
+      {office && <small className="psx-model-says">Illustrative model</small>}
       <div className="psx-words">
         <div className="psx-kicker">Current account</div>
         <h2 className="psx-account">{nameOf(p)}</h2>

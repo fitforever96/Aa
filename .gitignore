@@ -14,3 +14,8 @@ tmp-qa
 # Built from maps/ by maps/build.mjs
 /public/map-editor
 /maps/dist
+# Built from field/ by scripts/build-field.mjs, and copies of public agency files fetched for a build
+/public/intelligence
+/public/field-data
+/field/dist
+build.log

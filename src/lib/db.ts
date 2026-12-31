@@ -17,6 +17,8 @@ import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
 import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
 import { PRIVATE_PREFIXES, RESEARCH_PREFIXES } from "./private";
+import { withNotesOf } from "./field/noteText";
+import { SHELF_PREFIX, shelvesFrom } from "./field/shelves";
 import { STARTING_RATE } from "./engine/labor";
 
 /**
@@ -191,11 +193,17 @@ export async function restoreVersion(versionId: string, d: StudioDB = db(), opts
   return restored;
 }
 
-/** The proposal with the maps another copy of it has. The same object when they are the same, or when there is no other copy. */
+/**
+ * The proposal with what another copy of it got from elsewhere in the app: its maps, and field notes added to the internal
+ * notes. The same object when there is nothing new, or when there is no other copy.
+ */
 export function withMapsOf(p: Proposal, other: Proposal | undefined): Proposal {
-  if (!other || JSON.stringify(p.placementMaps) === JSON.stringify(other.placementMaps)) return p;
+  if (!other) return p;
+  const internalNotes = withNotesOf(p.internalNotes ?? "", other.internalNotes ?? "");
+  const same = JSON.stringify(p.placementMaps) === JSON.stringify(other.placementMaps);
+  if (same) return internalNotes === (p.internalNotes ?? "") ? p : { ...p, internalNotes };
   const { placementMaps: _, ...rest } = p;
-  return other.placementMaps ? { ...rest, placementMaps: other.placementMaps } : rest;
+  return { ...rest, internalNotes, ...(other.placementMaps ? { placementMaps: other.placementMaps } : {}) };
 }
 
 // ───── Backup & restore ─────
@@ -217,9 +225,11 @@ export async function exportBackup(d: StudioDB = db()) {
     d.settings.toArray(),
   ]);
   const research = (await d.meta.where("key").startsWithAnyOf([...RESEARCH_PREFIXES]).toArray()).map((r) => ({ id: r.key, value: r.value }));
+  // Saved leads, the watch list and the last scan of Field Intelligence.
+  const field = (await d.meta.where("key").startsWith(SHELF_PREFIX).toArray()).map((r) => ({ id: r.key, value: r.value }));
   // The passcode and the AI keys are credentials; never include them in backup files.
   const safeSettings = settings.map((s) => ({ ...s, ai: { ...s.ai, accessToken: "", apiKey: "", ...(s.ai.openai ? { openai: { ...s.ai.openai, key: "" } } : {}) } }));
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: nowISO(), data: { proposals, versions, customers, equipment, historical, capabilities, knowledge, assets, assumptionVersions, research, settings: safeSettings } };
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: nowISO(), data: { proposals, versions, customers, equipment, historical, capabilities, knowledge, assets, assumptionVersions, research, field, settings: safeSettings } };
 }
 
 export interface RestoreReport {
@@ -250,6 +260,11 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
       if (mode === "replace") await d.meta.where("key").startsWithAnyOf([...RESEARCH_PREFIXES]).delete();
       await d.meta.bulkPut(research);
       counts.research = research.length;
+    }
+    if (Array.isArray(data.field)) {
+      const here = d.meta.where("key").startsWith(SHELF_PREFIX);
+      if (mode === "replace") await here.delete();
+      await d.meta.bulkPut(shelvesFrom(data.field, mode === "merge" ? await here.toArray() : []));
     }
     if (mode === "replace") await d.meta.where("key").startsWithAnyOf([...PRIVATE_PREFIXES]).delete();
     for (const t of tables) {

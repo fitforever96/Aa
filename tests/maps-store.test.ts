@@ -18,9 +18,21 @@ import { storyFacts } from "@/lib/story/ai";
 import { storyBody } from "@/lib/story/request";
 import type { Proposal } from "@/lib/types";
 import { writerContext } from "@/lib/writer/aiPayload";
-import { A, B } from "./claude";
+import { A, B, nothing, pagesFor, wordsA } from "./claude";
 import { blank, dense, perimeter, pin, receiving, shape } from "./maps";
 import "../maps/src/scene.js";
+
+/** Everything that would have gone to the AI, and the answers prepared for it. */
+const asked = vi.hoisted(() => ({ sent: [] as { path: string; body: unknown }[], answers: [] as unknown[] }));
+vi.mock("@/lib/client", async (real) => ({
+  ...(await real<object>()),
+  aiCall: async (path: string, body: { pieces: Parameters<typeof pagesFor>[0]; most: number | null; priceLater: boolean }) => {
+    asked.sent.push({ path, body });
+    const data = path === "/api/ai/design" ? pagesFor(body.pieces, {}, body) : asked.answers.shift();
+    if (!data) throw new Error(`Nothing prepared for ${path}`);
+    return { data, meta: null };
+  },
+}));
 
 let d: StudioDB;
 beforeEach(async () => {
@@ -147,7 +159,7 @@ describe("a map never lands where it doesn't belong", () => {
     await saveProposal({ ...(await stored(p.id)), internalNotes: "Changed in another window." });
     const now = await stored(p.id);
     await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(MapConflict);
-    await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(/changed after you opened the map, so nothing was saved to it\. Open the map again/);
+    await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(/changed after you opened the map, so nothing was saved to it\.$/);
     expect(await stored(p.id)).toEqual(now);
   });
 
@@ -344,9 +356,21 @@ describe("the branch's sheet", () => {
 });
 
 describe("what never leaves", () => {
-  it("no part of a map is in anything the app sends to an AI about the proposal", async () => {
-    const mark = (x: string) => `SENTINEL ${x}`;
-    const p = await put(await quote(), receiving({ title: mark("title"), area: mark("area"), scope: mark("scope"), assumptions: [mark("assumption")], objects: [shape({ label: mark("label") })], pins: [pin({ type: mark("type"), where: mark("where"), note: mark("note"), group: "A" })] }));
+  const mark = (x: string) => `SENTINEL ${x}`;
+  const marked = () => receiving({ title: mark("title"), area: mark("area"), scope: mark("scope"), assumptions: [mark("assumption")], objects: [shape({ label: mark("label") })], pins: [pin({ type: mark("type"), where: mark("where"), note: mark("note"), group: "A" })] });
+
+  it("no part of a map is in a request to the AI, and the map is still there afterwards", async () => {
+    const p = await put(await quote(), marked());
+    asked.answers.push(nothing("Shorter now.", { wording: "all" }), wordsA);
+    const { proposal } = await composeTurn({ proposalId: p.id, request: "Make it shorter and a little friendlier. New page design, please.", attachments: [], useAI: true, length: "auto" });
+    expect([...new Set(asked.sent.map((x) => x.path))]).toEqual(["/api/ai/compose", "/api/ai/story", "/api/ai/design"]);
+    expect(JSON.stringify(proposal)).toContain("SENTINEL");
+    expect(JSON.stringify(asked.sent)).not.toContain("SENTINEL");
+    expect((await stored(p.id)).placementMaps).toEqual(p.placementMaps);
+  });
+
+  it("nor in any of the parts such requests are made of", async () => {
+    const p = await put(await quote(), marked());
     const sections = p.document.sections;
     const sent = [toFacts(p), storyFacts(p, sections), writerContext(p), customerTerms(p, { handles: true }), storyBody(p, sections, { mode: "revise", request: "Shorter, please.", chat: p.chat ?? [], prev: p.story ?? null })];
     expect(JSON.stringify(p)).toContain("SENTINEL");

@@ -4,13 +4,14 @@ name: Rehearse everything
 # No AI is asked, no key is used and nothing is published. Runs only when the commit says [rehearse].
 on:
   push:
-    branches: [dev/placement-maps]
+    branches: [dev/placement-maps, dev/field-intelligence]
 
 permissions:
   contents: read
 
+# A newer rehearsal stops the one before it. A push that isn't one stops nothing.
 concurrency:
-  group: rehearse
+  group: rehearse${{ !contains(github.event.head_commit.message, '[rehearse]') && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -29,6 +30,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:residential
+      - run: npm run test:field
       - run: bash scripts/build-pages.sh
       - uses: actions/upload-artifact@v4
         with:

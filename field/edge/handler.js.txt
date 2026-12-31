@@ -1,0 +1,25 @@
+const json=(payload,status=200)=>Response.json(payload,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+export default {async fetch(request,env){
+ const url=new URL(request.url);
+ if(request.method==='GET' && ['/','/index.html'].includes(url.pathname))return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
+ if(url.pathname==='/favicon.ico')return new Response(null,{status:204});
+ if(request.method==='GET'&&url.pathname==='/api/status')return json({public:true,configured:false,sam:false,field:true});
+ if(!['/api/us','/api/public','/api/field'].includes(url.pathname)||request.method!=='POST')return json({error:'Unknown record request.'},404);
+ const origin=request.headers.get('Origin');
+ if(!origin||origin!==url.origin)return json({error:'Use the signed-in workspace.'},403);
+ if(!/^application\/json(?: *;|$)/i.test(request.headers.get('content-type')||'') || Number(request.headers.get('content-length'))>4096)return json({error:'Use a single search term.'},400);
+ try{
+ const text=await request.text();if(text.length>4096)return json({error:'Use a single search term.'},413);
+ const input=JSON.parse(text);const signal=request.signal;
+ if(url.pathname==='/api/field'){
+   if(!input||Object.keys(input).some(k=>!['action','input'].includes(k))||!['health','food'].includes(input.action))return json({error:'Use the public facility or restaurant search.'},400);
+   const action=input.action==='health'?health:food;
+   return json({checkedAt:new Date().toISOString(),...await action(input.input,{signal})});
+ }
+ if(url.pathname==='/api/us')return json(await national({address:input?.address},{signal}));
+ return json(await run(input,{signal}));
+ }catch(err){
+ if(err instanceof IntelError)return json({error:err.message},err.status);
+ return json({error:'A public source did not respond. Retry in a moment.'},502)
+ }
+}};

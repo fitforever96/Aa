@@ -78,12 +78,12 @@
     [hidden]{display:none!important}
     dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(1180px,96vw);max-width:none;max-height:96vh;max-height:96dvh;border:1px solid #364351;border-radius:19px;background:#11161c;color:#f9fafc;box-shadow:0 30px 90px #000a;overflow:auto;overscroll-behavior:contain;font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
     dialog::backdrop{background:#030609d9;backdrop-filter:blur(8px)}
-    button,input,select{font:inherit;min-width:0;min-height:43px;border:1px solid #35414c;border-radius:9px;padding:9px 12px;color:#fff;background:#1d2530}
+    button,input,select{font:inherit;min-width:0;min-height:44px;border:1px solid #35414c;border-radius:9px;padding:9px 12px;color:#fff;background:#1d2530}
     button{cursor:pointer;font-weight:600;transition:background .15s,border-color .15s;touch-action:manipulation}
     button:hover:enabled{border-color:#9eacbb;background:#293848}
     button:disabled{cursor:default;opacity:.42}
-    button.primary{background:#f41b42;border-color:#ff405d}
-    button.primary:hover:enabled{background:#dc1036;border-color:#ff627a}
+    button.primary{background:#e4072c;border-color:#f2183b}
+    button.primary:hover:enabled{background:#fa0c35;border-color:#ff3b5d}
     button[aria-pressed=true]{background:#42202d;border-color:#ff4564;box-shadow:inset 0 -2px #f41b42}
     button:focus-visible,input:focus,select:focus,#stage:focus-visible{outline:2px solid #96dcff;outline-offset:3px}
     input,select{display:block;width:100%;background:#0b1016;margin-top:5px;font-size:16px}
@@ -101,7 +101,7 @@
     h2{font-size:20px;letter-spacing:-.45px}
     h3{font-size:20px;font-weight:650;letter-spacing:-.5px;line-height:1.22}
     small,p{font-size:13px;color:#b5c2d1}
-    .tag{color:#a7cce4;text-transform:uppercase;letter-spacing:1.7px;font-size:10px;font-weight:700}
+    .tag{color:#a7cce4;text-transform:uppercase;letter-spacing:1.2px;font-size:12px;font-weight:700}
     .tag:before{content:"";display:inline-block;width:14px;height:2px;background:#ff3155;vertical-align:middle;margin-right:8px}
     main{display:grid;grid-template-columns:minmax(0,1fr) 307px}
     section{display:grid;grid-template-rows:minmax(0,1fr) auto;background:#090e14;min-width:0}
@@ -109,7 +109,7 @@
     #stage{position:relative;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none;outline:none;max-width:100%;max-height:100%;overflow:hidden;border-radius:6px}
     #stage img,#stage svg{display:block;position:absolute;width:100%;height:100%;inset:0;pointer-events:none;user-select:none}
     #stage svg{overflow:visible}
-    #pins span{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;font-weight:700;font-size:11px;box-shadow:0 1px 7px #08121bb0,0 0 12px #ff244c88;background:#da143c;color:#fff;border:1.5px solid white;pointer-events:none}
+    #pins span{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;font-weight:700;font-size:12px;box-shadow:0 1px 7px #08121bb0,0 0 12px #ff244c88;background:#da143c;color:#fff;border:1.5px solid white;pointer-events:none}
     #pins span.corner{background:#153749;border:2px solid #a3ebff;box-shadow:0 0 6px #001728}
     #pins span.first{background:#12877b;border:2px solid #baffe9;box-shadow:0 0 6px #001728}
     aside{display:flex;flex-direction:column;gap:13px;padding:20px 20px 15px;min-width:0;border-left:1px solid #28313b}

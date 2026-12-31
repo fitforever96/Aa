@@ -1,0 +1,33 @@
+/* Local to commercial views that explicitly opt in. Does not style document roots. */
+[data-ps-surface="commercial"] .psm-model {
+  position:relative; isolation:isolate; mix-blend-mode:screen; width:100%; aspect-ratio:1983/793;
+  overflow:hidden; pointer-events:none; user-select:none;
+  
+  background:radial-gradient(ellipse at 55% 72%, #440c183d,transparent 62%);
+  font:600 clamp(9px,.66vw,12px)/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;
+  color:#e1e2e7; letter-spacing:.15em;
+}
+.psm-model [data-psm-part]{display:block;position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:contain}
+.psm-model [data-psm-part="body"]{mix-blend-mode:screen;filter:saturate(.79) brightness(.88)}
+.psm-model [data-psm-part="draft"]{clip-path:polygon(61% 0,100% 0,100% 100%,55% 100%);mix-blend-mode:screen}
+.psm-model [data-psm-part="draft"] img{position:absolute;inset:0;width:100%;height:100%;filter:grayscale(1) brightness(.66) contrast(1.1)}
+.psm-model [data-psm-part="body"].psm-cut{clip-path:polygon(0 0,61% 0,55% 100%,0 100%)}
+.psm-model .psm-beam{position:absolute;left:58%;top:0;width:6%;height:100%;transform:translateX(-50%) skewX(-8.53deg);background:linear-gradient(90deg,transparent,#ff34282a 36%,#ff331c77 47%,#fff8ec 49%,#fff 51%,#ff766087 53%,#ff502524 70%,transparent);opacity:.83;mask-image:linear-gradient(0deg,transparent 5%,#000 31% 76%,transparent 95%)}
+.psm-beam::before{content:"";position:absolute;width:1px;left:50%;top:0;bottom:0;background:#fff;box-shadow:0 0 3px 1px #fff9d7,0 0 12px 3px #ff3414}
+.psm-model .psm-mark{position:absolute;right:7%;top:6%;font-size:inherit;letter-spacing:inherit;color:inherit;text-transform:uppercase}
+.psm-model .psm-reg{position:absolute;inset:7% 2.5% 9%;pointer-events:none;--p:linear-gradient(#eceff9ad,#eceff9ad);background:var(--p) left 0 top 4px/20px 1px,var(--p) left 4px top/1px 10px,var(--p) right 0 top 4px/10px 1px,var(--p) right 4px top/1px 10px,var(--p) left 0 bottom 4px/20px 1px,var(--p) left 4px bottom/1px 10px,var(--p) right 0 bottom 4px/20px 1px,var(--p) right 4px bottom/1px 10px;background-repeat:no-repeat}
+.psm-model [hidden]{display:none!important}
+[data-ps-surface="commercial"] [data-psm-notes]{transition:box-shadow .18s ease}
+[data-ps-surface="commercial"] [data-psm-notes]:focus-within{box-shadow:inset 2px 0 0 #ff2945,inset 13px 0 19px -18px #ff2945}
+[data-ps-surface="commercial"] .map .psGeoPin[aria-pressed="true"]::before{animation:none}
+[data-ps-surface="commercial"] .psm-frame{position:absolute;left:50%;top:50%;width:34px;height:34px;z-index:0;pointer-events:none;opacity:0;--p:linear-gradient(#ffedf1,#ffedf1);background:var(--p) top left/8px 1px,var(--p) top left/1px 8px,var(--p) top right/8px 1px,var(--p) top right/1px 8px,var(--p) bottom left/8px 1px,var(--p) bottom left/1px 8px,var(--p) bottom right/8px 1px,var(--p) bottom right/1px 8px;background-repeat:no-repeat}
+[data-ps-surface="commercial"] .psm-light{display:block;position:absolute;left:0;top:0;bottom:0;width:25%;opacity:0;background:linear-gradient(90deg,transparent,#ff264921 96%,#ff9f9f80 99.4%,transparent);mask-image:linear-gradient(0deg,transparent,#000 22% 78%,transparent);pointer-events:none}
+[data-ps-surface="commercial"] .psiCad .psm-light{top:49px;bottom:39px;background:linear-gradient(90deg,transparent,#97d8ff17 97%,#b7e3ffab 99.3%,transparent)}
+@media(prefers-reduced-motion:reduce){
+  [data-ps-surface="commercial"] [data-psm-notes]{transition:none}
+  [data-ps-surface="commercial"] :is(.psm-frame,.psm-light){display:none}
+}
+@media print{
+  [data-ps-surface="commercial"] :is(.psm-model,.psm-frame,.psm-light){display:none!important}
+  [data-ps-surface="commercial"] [data-psm-notes]{box-shadow:none!important}
+}

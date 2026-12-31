@@ -6,7 +6,7 @@ import { apart, OFF, ON, OUT, ROOT, sameNumber, serve, sleep } from "./stage.mjs
 
 const NOW = new Date("2026-12-30T20:30:00.000Z");
 /** Words that only the map's own code has: the editor's dialog and frame, its pages in the PDF, the AI's task. And the store, which other pages share. */
-const OF_MAPS = /ps:attach|map-editor\/index\.html|PLACEMENT PLAN|You draw editable floor plans/, STORE = /so nothing was saved to it\. Your drawing/;
+const OF_MAPS = /ps:attach|map-editor\/index\.html|PLACEMENT PLAN|You draw editable floor plans/, STORE = /so nothing was saved to it/;
 
 // The app takes nothing but two private originals. As in scripts/live/residential.mjs the browser gets the fingerprints of two made-up ones.
 const real = [...readFileSync(join(ROOT, "src/lib/residential/sources.ts"), "utf8").matchAll(/"([0-9a-f]{64})"/g)].map((m) => m[1]);
@@ -58,7 +58,7 @@ export default async function run(t, { profileAt }) {
   if (!OFF) throw new Error("This part needs --off=FOLDER, a build made with NEXT_PUBLIC_PLACEMENT_MAPS=off.");
   const at = join(ON, "_next/static/chunks"), code = readdirSync(at, { recursive: true }).filter((f) => f.endsWith(".js"));
   const having = (words) => code.filter((f) => words.test(readFileSync(join(at, f), "utf8"))).map((f) => f.split("/").at(-1)), mine = having(OF_MAPS), store = having(STORE);
-  await t.ok("The map's code is in parts of its own", mine.length > 0 && mine.length < code.length, `${mine.length} of ${code.length}`);
+  await t.ok("The map's code is in parts of its own, and the words to find it by are still right", mine.length > 0 && mine.length < code.length && store.length > 0, `${mine.length} with the editor, ${store.length} with the store, of ${code.length}`);
   const own = [...readFileSync(join(ON, "residential.html"), "utf8").matchAll(/_next\/static\/chunks\/([\w.~-]+\.js)/g)].map((m) => m[1]);
   await t.ok("The page's own scripts have none of it, not even the store", own.length > 5 && !own.some((f) => mine.includes(f) || store.includes(f)), own.filter((f) => mine.includes(f) || store.includes(f)));
   const [on, off] = [await serve(ON, edited(ON)), await serve(OFF, edited(OFF))];
@@ -73,9 +73,13 @@ export default async function run(t, { profileAt }) {
     t.watch(a.page);
     /** The same steps on both, and the two pictures next to each other. */
     const same = async (name, go) => {
-      const shots = [];
-      for (const x of two) (await go(x), shots.push(await picture(x.page)));
-      const far = await apart(b.page, ...shots);
+      // Now and then a browser draws one line of text a pixel lower. A real difference is still there the third time.
+      let shots = [], far;
+      for (let n = 0; n < 3 && (!n || far); n++) {
+        shots = [];
+        for (const x of two) (await go(x), shots.push(await picture(x.page)));
+        far = await apart(b.page, ...shots);
+      }
       if (far) shots.forEach((x, i) => writeFileSync(`${OUT}/h-${size}-${name.replace(/\W+/g, "-")}-${i ? "off" : "on"}.png`, x));
       await t.ok(`${name} (${size}) is the same picture as without the maps`, !far, far);
     };

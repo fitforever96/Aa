@@ -36,6 +36,6 @@ describe("the map editor inside the app", () => {
     for (const f of Object.keys(app)) expect(sw).toContain(`"/map-editor/${f}"`);
     expect(read("scripts/build-pages.sh")).toMatch(/maps\/build\.mjs[^]*next build/);
     expect(read("scripts/stamp-sw.cjs")).toContain("out/map-editor");
-    expect(JSON.parse(read("package.json")).scripts).toMatchObject({ predev: "node maps/build.mjs", prebuild: "node maps/build.mjs" });
+    expect(JSON.parse(read("package.json")).scripts).toMatchObject({ predev: expect.stringMatching(/^node maps\/build\.mjs\b/), prebuild: "node maps/build.mjs" });
   });
 });

@@ -16,6 +16,7 @@ import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
 import { ResidentialIcon } from "../residential/ResidentialIcon";
 import { BUILD_ID } from "@/lib/build";
+import "../field/hold";
 import { Rail } from "../desktop/Rail";
 import { nameOf } from "../desktop/Frame";
 import { useDesktopLook } from "../desktop/useDesktopLook";
@@ -49,7 +50,7 @@ function active(path: string, href: string) {
 }
 
 /** Commercial pages without a desktop frame of their own. Residential isn't one of them. */
-const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick|maps)(?:\/|$)/;
+const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick|field|maps)(?:\/|$)/;
 
 /** One entry of the side navigation. */
 const sideLink = (n: (typeof NAV)[number], path: string) => (
@@ -189,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </aside>
         )}
         {!online && (
-          <div className="pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center">
+          <div className={clsx("pt-safe fixed inset-x-0 top-0 z-[70] flex justify-center", !path.startsWith("/residential") && "field-offline pointer-events-none")}>
             <div className="mt-1 flex items-center gap-1.5 rounded-full bg-surface3 px-3 py-1 text-[12px] font-medium text-warn shadow-lg ring-1 ring-warn/40">
               <WifiOff size={13} /> No internet. {AI} reconnects on its own.
             </div>
