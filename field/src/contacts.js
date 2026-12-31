@@ -20,7 +20,7 @@ function overview(p,{site=null,lead=null,cap={},done=[],open=[]}={}){
   (one?'<p>Named in public: <b>'+esc(one.name)+'</b>, '+esc(one.role)+'. '+cite(one)+'</p><small>Confirm that this is still the role, and who approves service.</small>':p.bid?'<p>Use only the channel the notice names.</p>':'<small>No name is confirmed. Ask for the role.</small>')+
   (p.people.length>1?btn('section',(p.people.length-1)+' more '+(p.people.length===2?'name':'names'),'','miniLink','contacts'):'');
  const how=best?'<div class="channelRow"><a class="big1" href="'+esc(hrefOf(best))+'"'+target(best)+'>'+esc(best.kind==='website'?'Contact page':best.value)+'</a>'+ico('copychannel','Copy '+best.label,'Copy','quiet',at)+'</div><p>'+esc(scopes[best.scope]+' · '+best.label)+'. '+cite(best)+'</p>'+(p.contacts.length>1?btn('section',(p.contacts.length-1)+' more '+(p.contacts.length===2?'channel':'channels'),'','miniLink','contacts'):'')
-  :'<p>'+(p.bid?'The contact is in the original solicitation.':'No published phone, inbox or page is on record yet.')+'</p>'+(cap.configured&&!p.bid?'<div class="actions">'+btn('research','Research contacts &amp; size','WandSparkles')+'</div>'+costLine(cap):'');
+  :'<p>'+(p.bid?'The contact is in the original solicitation.':'No published phone, inbox or page is on record yet.')+'</p>'+(cap.configured&&!p.bid?'<div class="actions">'+btn('research',esc('Research contacts & size'),'WandSparkles')+'</div>'+costLine(cap):'');
  const row=(kind,name)=>{
   const all=p.areas.filter(a=>a.kind===kind),main=p.primary?.kind===kind;
   return '<span class="'+(all.length?main?'main':'':'none')+'"><span>'+name+'</span><b>'+(all.length?kind===clash?'Check sizes':esc(pretty(all[0])):'Not on record')+'</b></span>';
@@ -51,7 +51,7 @@ function panel(p,site,lead,cap){
  (p.contacts.length?'<div class="contactGroup">'+p.contacts.map(contact).join('')+'</div>':'<div class="contactGroup"><p>No published phone, shared inbox or contact page matched this record.</p></div>')+
  '<div class="peopleGroup">'+title('Possible decision makers')+people(p)+'</div>'+
  '<div class="askBox">'+title('Roles to ask for')+'<b>'+esc(p.roles.join('  ·  '))+'</b><p>Who manages pest prevention for this location, and does someone else approve the agreement?</p></div>'+
- (cap.configured?'<div class="research">'+btn('research','Research contacts &amp; size','WandSparkles','stretch')+costLine(cap)+'</div>':(!p.contacts.length?'<small>Connect your AI in Settings to research this address on the web.</small>':''))+
+ (cap.configured?'<div class="research">'+btn('research',esc('Research contacts & size'),'WandSparkles','stretch')+costLine(cap)+'</div>':(!p.contacts.length?'<small>Connect your AI in Settings to research this address on the web.</small>':''))+
  '<div class="line">'+btn('areas','Square footage','Ruler','miniLink')+(lead&&lead.category!=='facility'?btn('call','Call plan','ClipboardList','sm',lead.id):'')+'</div></section>';
 }
 function compact(p,id){

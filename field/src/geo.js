@@ -295,7 +295,8 @@ window.Geo=(()=>{
   let full=1,quick=9,pace=16;
   function density(want){if(want===dpr)return;dpr=want;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr)}
   function tick(t){
-   frame=0;if(gone||!W||!H)return;
+   // Without a place there is no area to ask for a picture of.
+   frame=0;if(gone||!W||!H||empty)return;
    const gap=last?t-last:16,ms=Math.min(50,gap);last=t;
    const used=apply(),moving=step(ms)||used||held.size>0;
    if(moving&&(used||flight||swing||coast)){
