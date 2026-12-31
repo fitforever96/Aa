@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   manifest: withBase("/manifest.webmanifest"),
   robots: { index: false, follow: false },
   // On a home screen or in a list of tabs a preview is never taken for the app.
-  ...(PREVIEW ? { title: "Preview of Proposal Studio", applicationName: "Studio preview", appleWebApp: { title: "Studio preview" } } : {}),
+  ...(PREVIEW ? { title: "Preview of Proposal Studio", applicationName: "Studio preview", appleWebApp: { capable: false, title: "Studio preview" } } : {}),
 };
 
 export const viewport: Viewport = {
