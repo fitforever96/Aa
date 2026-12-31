@@ -100,8 +100,8 @@ describe("A real convention center", () => {
       const { site } = await siteBrief({ address: ADDRESS }, { settings: using(ai) });
       expect([site.contacts, site.decisionMakers, site.areas]).toEqual([[], [], []]);
       expect(site.toCheck.map((x) => x.text)).toEqual([
-        "(614) 827-2500 stands on tradeshowtips.com, not on a page of the business itself. Check the page.",
-        "Jordan Sample, General Manager, is named on tradeshowtips.com, not on a page of the business itself. Check the page.",
+        "(614) 827-2500 stands on tradeshowtips.com, which doesn’t look like the business’s own website. Check the page.",
+        "Jordan Sample, General Manager, is named on tradeshowtips.com, which doesn’t look like the business’s own website. Check the page.",
         "About 1,800,000 sq ft stands on tradeshowtips.com. Check the page.",
       ]);
       expect(site.toCheck.map((x) => x.value)).toEqual(["(614) 827-2500", "Jordan Sample, General Manager", "1,800,000 sq ft"]);
@@ -176,5 +176,84 @@ describe("A real convention center", () => {
       it(what, async () => {
         for (const ai of ["claude", "openai"] as const) expect(await ask(ai, ...args), ai).toEqual(want);
       });
+  });
+
+  describe("the words of a page, as websites really write them", () => {
+    const NAME = "Birch Hall Foods", A = "1200 Birch Hall Road, Toledo, OH 43604", H = "https://birchhallfoods.example.com";
+    type Page = [url: string, title: string, words: string];
+    const HOME: Page = [`${H}/`, NAME, `${NAME}, ${A}`];
+    /** What is confirmed, what is to be checked, or "nothing". */
+    const read = async (pages: Page[], over: Partial<BriefDraft>, { name = NAME, address = A } = {}) => {
+      answers("claude", { findings: pages.map(([url, title, words]) => ({ url, title, said: words, words })) }, { sort: draft({ name, fields: [], suggestedRoles: [], ...over }) });
+      const { site } = await siteBrief({ address }, { settings: using("claude") });
+      return [...site.contacts.filter((c) => c.kind !== "website").map((c) => `${c.scope} ${c.value}`), ...site.decisionMakers.map((p) => `${p.name}, ${p.role}`), ...site.areas.map((a) => `${a.sqft} ${a.kind}`), ...site.toCheck.map((x) => `check: ${x.text}`)].join(" | ") || "nothing";
+    };
+    const phone = (ref = 1, scope: "site" | "organization" = "site"): Partial<BriefDraft> => ({ contacts: [{ kind: "phone", scope, value: "(419) 555-0100", refs: [ref] }] });
+
+    it("the business has one name, with or without The, Inc. and &", async () => {
+      for (const [name, title] of [["The Birch Hall Foods", NAME], ["Birch Hall Foods, Inc.", NAME], ["Birch Hall Foods LLC", NAME], ["Birch Hall Foods – Toledo plant", NAME], ["Birch Hall Foods & Kitchens", "Birch Hall Foods and Kitchens"], ["Birch Hall Foods and Kitchens", "Birch Hall Foods & Kitchens"], ["Birch Hall’s Foods", "Birch Hall's Foods"]])
+        expect(await read([[`${H}/contact`, `Contact - ${title}`, `${A} (419) 555-0100`]], phone(), { name }), name).toBe("site (419) 555-0100");
+      // What is left of a name has to be more than the city or "Center".
+      expect(await read([["https://toledocenter.example.com/", "Toledo", `${A} (419) 555-0100`]], phone(), { name: "Toledo, Inc." })).toBe("check: (419) 555-0100 stands on toledocenter.example.com, but the page doesn’t name the business. Check the page.");
+    });
+
+    it("a phone counts in every usual spelling and line", async () => {
+      for (const words of [`${A} Phone: (419) 555-0100 Fax: (419) 555-0199`, `${A} P (419) 555-0100 F (419) 555-0199`, `Home | Contact | (419) 555-0100 | ${A}`, `${A} Call or text (419) 555-0100`, `${A} 419–555–0100`, `${A} 419/555-0100`, `${A} T: +1 419 555 0100 ext. 2`, `(419) 555-0199 fax (419) 555-0100 phone ${A}`, `Suite F, ${A}, Building C: (419) 555-0100`, `© 2026 BHF ${A} (419) 555-0100`, `Plan Your Event ${A} (419) 555-0100`, `Our Campus: ${A} (419) 555-0100`, `00 Birch Hall Road, Toledo, OH 43604. ${A} (419) 555-0100`, "1200 Birch Hall Rd., Toledo 43604 (419) 555-0100", `Mail: P.O. Box 12, Toledo, OH 43697. Plant: ${A}. (419) 555-0100`])
+        expect(await read([[`${H}/contact`, `Contact - ${NAME}`, words]], phone()), words).toBe("site (419) 555-0100");
+      expect(await read([["https://junipernursing.example.com/", "Juniper Nursing Home", `${A} Juniper Nursing Home (419) 555-0100`]], phone(), { name: "Juniper Nursing Home" })).toBe("site (419) 555-0100");
+      for (const [address, words] of [["410 North 8th Street, St. Louis, MO 63101", "410 N. 8th Street, St. Louis, MO 63101"], ["410 North 8th Street, Saint Louis, MO", "410 N. 8th Street, St. Louis, MO 63101"], ["1200 Saint Clair Avenue, Toledo, OH 43604", "1200 St. Clair Ave, Toledo, OH 43604"]])
+        expect(await read([[`${H}/contact`, `Contact - ${NAME}`, `${words} (419) 555-0100`]], phone(), { address }), address).toBe("site (419) 555-0100");
+    });
+
+    it("OpenAI: in a long result the places that speak of the claim count, each on its own", async () => {
+      const long = (words: string) => `${"Events, parking and tickets for every season. ".repeat(12)}${words} ${"Read about our kitchens and our awards. ".repeat(12)}`;
+      const found = (words: string, said: string): Finding => ({ url: `${H}/contact`, title: `Contact - ${NAME}`, said, words: long(words), how: "unquoted" });
+      const ask = async (findings: Finding[], over: Partial<BriefDraft>) => {
+        answers("openai", { findings }, { sort: draft({ name: NAME, fields: [], ...over }) });
+        return (await siteBrief({ address: A }, { settings: using("openai") })).site;
+      };
+      const at = found(A, `${NAME} is at ${A}.`);
+      expect((await ask([at, found("Plant office 419.555.0100, weekdays", `The office phone of ${NAME} is (419) 555-0100.`)], phone(2))).contacts[0]).toMatchObject({ kind: "phone", value: "(419) 555-0100", scope: "site" });
+      expect((await ask([at, found("Dana Sample, Plant Manager, leads the team", `Dana Sample is Plant Manager of ${NAME}.`)], { decisionMakers: [{ name: "Dana Sample", role: "Plant Manager", scope: "site", refs: [2] }] })).decisionMakers).toMatchObject([{ name: "Dana Sample", role: "Plant Manager" }]);
+      expect((await ask([at, found("The building has 84,000 square feet", `${NAME} has 84,000 square feet.`)], { areas: [{ sqft: 84_000, kind: "building", refs: [2] }] })).areas).toMatchObject([{ sqft: 84_000, kind: "building" }]);
+      // Two far places of one page aren't one: the name here and the job there make no person.
+      const apart = await ask([at, found(`Dana Sample wrote this page. ${"More about soups. ".repeat(30)} Our Plant Manager is away.`, `Dana Sample is Plant Manager of ${NAME}.`)], { decisionMakers: [{ name: "Dana Sample", role: "Plant Manager", scope: "site", refs: [2] }] });
+      expect([apart.decisionMakers, apart.toCheck.map((x) => x.what)]).toEqual([[], ["person"]]);
+      expect(JSON.stringify(apart.toCheck)).not.toMatch(/Dana Sample/);
+    });
+
+    it("a fax, a mobile number and somebody's own line never count, however they are marked", async () => {
+      for (const words of [`${A} P: (419) 555-0199 F: (419) 555-0100`, `${A} P (419) 555-0199 F (419) 555-0100`, `${A} M: (419) 555-0100`, `${A} (C) 419-555-0100`, `${A} (419) 555-0100 (mobile)`, `${A} (419) 555-0100 – cell`, `${A} Direct dial: (419) 555-0100`, `${A} Home phone (419) 555-0100`, `${A} Cell phone: (419) 555-0100`, `(419) 555-0100 fax (419) 555-0199 phone ${A}`])
+        expect(await read([[`${H}/contact`, `Contact - ${NAME}`, words]], phone()), words).toBe("nothing");
+    });
+
+    it("another branch's number isn't this site's, and beside several addresses the rep is sent to the page", async () => {
+      const page = (words: string, title = `Contact - ${NAME}`): Page[] => [HOME, [`${H}/contact`, title, words]];
+      const Beside = (n: string) => `check: (419) 555-0100 stands on birchhallfoods.example.com beside ${n} address. Check the page.`;
+      for (const words of ["9 Other Street, Dayton, OH 45402 (419) 555-0100", "9 Other Plaza, Dayton, OH 45402 (419) 555-0100", "Dayton, OH 45402 (419) 555-0100"]) expect(await read(page(words), phone(2)), words).toBe("nothing");
+      expect(await read(page("(419) 555-0100 1200 Birch Hall Road Toledo (937) 555-0111 9 Other Street Dayton"), phone(2))).toBe(Beside("more than one"));
+      expect(await read(page("500 Lake Street, Chicago, IL 60601 (419) 555-0100"), phone(2, "organization"))).toBe(Beside("another"));
+      expect(await read(page("Headquarters: 500 Lake Street, Chicago, IL 60601 (419) 555-0100"), phone(2, "organization"))).toBe("organization (419) 555-0100");
+      expect(await read([HOME, ["https://careers.birchhallfoods.example.com/", "Careers", "Questions? (419) 555-0100"]], phone(2))).toBe("organization (419) 555-0100");
+    });
+
+    it("the entry with the address counts, also when the AI names its neighbour", async () => {
+      expect(await read([[`${H}/about`, `About - ${NAME}`, `${NAME} makes soups.`], [`${H}/contact`, `Contact - ${NAME}`, `${A} (419) 555-0100`]], phone(2))).toBe("site (419) 555-0100");
+      expect(await read([[`${H}/about`, `About - ${NAME}`, `${NAME} makes soups.`], ["https://other.example.org/x", "Other", `Other Works, ${A} (419) 555-0100`]], phone(2))).toBe("nothing");
+    });
+
+    it("a person counts with initials, titles and letters, and beside another address is one to check", async () => {
+      const who: Partial<BriefDraft> = { decisionMakers: [{ name: "Dana Sample", role: "Plant Manager", scope: "organization", refs: [2] }] };
+      for (const words of ["Dana M. Sample, Plant Manager", "Plant Manager: Ms. Dana Sample", "Dana Sample, MBA, is our new Plant Manager", "DANA SAMPLE PLANT MANAGER"]) expect(await read([HOME, [`${H}/team`, `Team - ${NAME}`, words]], who), words).toBe("Dana Sample, Plant Manager");
+      expect(await read([HOME, [`${H}/team`, `Team - ${NAME}`, "Dana Sample, Plant Manager. 9 Other Street, Dayton, OH 45402"]], who)).toBe("check: Dana Sample, Plant Manager, is named on birchhallfoods.example.com beside another address. Check the page.");
+    });
+
+    it("a size counts as what the page says it is", async () => {
+      const size = (words: string) => read([HOME, [`${H}/about`, `About - ${NAME}`, words]], { areas: [{ sqft: 84_000, kind: "building", refs: [2] }] });
+      for (const words of ["Floor plans: the building has 84,000 square feet", "In addition, our 84,000-square-foot plant is certified.", "The building has 84,000 gross square feet.", "Our facility covers 84 thousand sq. ft.", "The warehouse has 84,000 SF available for events", "The 84,000-square-foot facility serves more than 100,000 guests in July."]) expect(await size(words), words).toBe("84000 building");
+      expect(await size("The parcel has 84,000 square feet.")).toBe("84000 parcel");
+      for (const words of ["The plant has 84,000+ square feet.", "The plant has about 84,000 square feet."]) expect(await size(words), words).toBe("check: About 84,000 sq ft stands on birchhallfoods.example.com. Check the page.");
+      for (const words of ["84,000 square feet of ballroom space", "An 84,000-square-foot expansion of the building opens in 2027.", "The building has 84,000 square feet of available space"]) expect(await size(words), words).toBe("check: 84,000 sq ft stands on birchhallfoods.example.com for a part of the building or a plan. Check the page.");
+    });
   });
 });

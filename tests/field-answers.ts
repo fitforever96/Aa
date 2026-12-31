@@ -18,8 +18,8 @@ export interface Finding {
   words?: string;
   /** Only OpenAI: the page's words stand behind the citation instead of before it. */
   after?: boolean;
-  /** Only OpenAI: the page's words come with the search result, the AI opened the page, or neither. */
-  how?: "result" | "opened" | "neither";
+  /** Only OpenAI: the page's words come with the search result, also when the answer doesn't quote them, the AI opened the page, or neither. */
+  how?: "result" | "unquoted" | "opened" | "neither";
   /** The page isn't among those the search found. */
   invented?: boolean;
 }
@@ -72,7 +72,7 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
   const pages = [...new Map(findings.filter((f) => !f.invented).map((f) => [f.url, f])).values()];
   let text = "";
   const annotations = findings.map((f) => {
-    text += `- ${f.before ?? ""}${f.said}${f.words && !f.after ? ` "${f.words}"` : ""} `;
+    text += `- ${f.before ?? ""}${f.said}${f.words && !f.after && f.how !== "unquoted" ? ` "${f.words}"` : ""} `;
     const start_index = [...text].length;
     text += `([${host(f.url)}](${own(f.url)}))`;
     const end_index = [...text].length;
@@ -86,7 +86,7 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
       id: `ws_${i}`,
       status: i < failed ? "failed" : "completed",
       action: { type: "search", queries: [q], sources: i < failed ? [] : [...pages.map((p) => p.url), ...others].map((url) => ({ type: "url", url })) },
-      results: i < failed ? null : findings.filter((f) => !f.invented && f.words && f.how === "result").map((f) => ({ type: "text_result", url: f.url, title: f.title ?? "A page", snippet: `Home. ${f.words} Read more.` })),
+      results: i < failed ? null : findings.filter((f) => !f.invented && f.words && (f.how === "result" || f.how === "unquoted")).map((f) => ({ type: "text_result", url: f.url, title: f.title ?? "A page", snippet: `Home. ${f.words} Read more.` })),
     })),
     ...pages.filter((p) => (p.how ?? "opened") === "opened").map((p, i) => ({ type: "web_search_call", id: `op_${i}`, status: "completed", action: { type: "open_page", url: p.url } })),
     { type: "message", id: "msg_1", role: "assistant", status: "completed", content: end === "declined" ? [{ type: "refusal", refusal: "No." }] : [{ type: "output_text", text, annotations }] },

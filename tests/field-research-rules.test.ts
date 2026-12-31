@@ -66,8 +66,8 @@ async function byKit(run: "brief" | "scan", input: object, findings: Finding[], 
   const steps = [content, [{ type: "text", text: JSON.stringify(draft) }]];
   return kit[run](input, { apiKey: "fixture", samKey: "", now: NOW, fetchImpl: async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: steps.shift() })) });
 }
-/** What both have to agree on: who it is, what is stated, how large it is and how to prepare. */
-const facts = (s: SiteBrief) => ({ name: s.name, areas: s.areas, roles: s.suggestedRoles, strategy: s.strategy, fields: Object.fromEntries(Object.entries(s.fields).flatMap(([k, f]) => (k === "people" ? [] : [[k, f.status === "unknown" ? "unknown" : [f.status, f.text, f.sources]]]))) });
+/** What both have to agree on: who it is, what is stated and how to prepare. */
+const facts = (s: SiteBrief) => ({ name: s.name, roles: s.suggestedRoles, strategy: s.strategy, fields: Object.fromEntries(Object.entries(s.fields).flatMap(([k, f]) => (k === "people" ? [] : [[k, f.status === "unknown" ? "unknown" : [f.status, f.text, f.sources]]]))) });
 /** Every contact and person of the kit, and what the app adds. */
 const extra = (mine: SiteBrief, theirs: SiteBrief) => {
   const plain = (s: SiteBrief) => [...s.contacts.map((c) => JSON.stringify([c.kind, c.value, c.scope])), ...s.decisionMakers.map((p) => JSON.stringify([p.name, p.role, p.scope]))];
@@ -104,6 +104,9 @@ describe("The app keeps the kit's rules", () => {
         expect(facts(mine), AIS[ai].name).toEqual(facts(theirs));
         // The app may add the business's own website, and what its pages give without an address, as the organization's.
         for (const x of extra(mine, theirs)) expect(x[0] === "website" || x[2] === "organization", x.join()).toBe(true);
+        // A size the AI calls a building counts for what the page's own words say it is. The kit leaves it out.
+        expect(mine.areas).toEqual(expect.arrayContaining(theirs.areas));
+        for (const a of mine.areas.filter((x) => !theirs.areas.some((y) => y.kind === x.kind && y.sqft === x.sqft))) expect(name).toContain(a.kind);
       }
     });
 });
