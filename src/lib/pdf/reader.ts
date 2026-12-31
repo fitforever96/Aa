@@ -6,12 +6,30 @@ import { withBase } from "../base";
 /** The compatibility build: the standard one needs JavaScript features that older iPhones don't have. */
 let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
 export function loadPdfjs() {
-  if (!pdfjsPromise)
-    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs").then((m) => {
-      m.GlobalWorkerOptions.workerSrc = withBase(`/pdf.worker.${m.version}.min.mjs`);
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist/legacy/build/pdf.mjs").then(async (m) => {
+      m.GlobalWorkerOptions.workerSrc = await inMemory(withBase(`/pdf.worker.${m.version}.min.mjs`));
       return m;
     });
+    // A part that didn't arrive isn't kept, so the next try loads it again.
+    pdfjsPromise.catch(() => (pdfjsPromise = null));
+  }
   return pdfjsPromise;
+}
+
+/**
+ * The reader works beside the page, in a worker. In the seconds in which a browser takes over a new version of the app it can
+ * hold back the file such a worker starts from, for good and without an error, and then no PDF gets finished. The page itself
+ * still gets every file. So the page fetches it, and the worker starts from memory.
+ */
+async function inMemory(url: string): Promise<string> {
+  try {
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), 20_000);
+    const r = await fetch(url, { signal: stop.signal }).finally(() => clearTimeout(late));
+    return r.ok ? URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "text/javascript" })) : url;
+  } catch {
+    return url;
+  }
 }
 
 /**

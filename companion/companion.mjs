@@ -1047,7 +1047,8 @@ async function property(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}
  signal?.throwIfAborted();
  // Sent as a form: a list of parcels is longer than an address may be.
  const read=async(url,fields)=>{
-  const timer=AbortSignal.timeout(20000);
+  // The city's parcel table takes a second on a good day and close to a minute on a bad one.
+  const timer=AbortSignal.timeout(url===PARCELS?80000:20000);
   const r=await fetchImpl(url,{method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([timer,signal]):timer,headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...fields,returnGeometry:'false',f:'json'}).toString()});
   const d=r.ok?await r.json():null;
   if(!Array.isArray(d?.features))throw Error('Unexpected answer');

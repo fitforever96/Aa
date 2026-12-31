@@ -24,6 +24,7 @@ import type { DesktopSurface } from "../desktop/eligibility";
 import { useFolded, useFrameState } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
 import { openQuestion } from "@/lib/quote/understood";
+import { Spinner } from "@/components/ui";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
@@ -227,8 +228,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 /** Tells you when a newer version has been published, so fixes reach the phone without guesswork. */
+/** Stores the new version completely and only then opens it, so that nothing changes under a page in use. Nobody waits longer than twenty seconds. */
+async function takeOver() {
+  const enough = new Promise<void>((done) => setTimeout(done, 20_000));
+  const stored = (async () => {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update();
+    const next = reg?.installing ?? reg?.waiting;
+    if (next && next.state !== "activated") await new Promise<void>((done) => next.addEventListener("statechange", () => /^(?:activated|redundant)$/.test(next.state) && done()));
+  })().catch(() => undefined);
+  await Promise.race([stored, enough]);
+  location.reload();
+}
+
 function UpdateBanner() {
   const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (BUILD_ID === "dev") return;
     const check = () =>
@@ -249,9 +264,16 @@ function UpdateBanner() {
   return (
     <div className="pt-safe pointer-events-none fixed inset-x-0 top-0 z-[80] flex justify-center px-4">
       <div className="hud-toast pointer-events-auto relative mt-2 flex items-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-surface/95 py-2 pl-4 pr-2 shadow-2xl backdrop-blur-xl before:bg-ok">
-        <span className="text-[13px] font-medium">A new version is ready</span>
-        <button className="btn-primary btn-sm" onClick={() => location.reload()}>
-          Update
+        <span className="text-[13px] font-medium" aria-live="polite">{busy ? "Getting the new version" : "A new version is ready"}</span>
+        <button
+          className="btn-primary btn-sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void takeOver();
+          }}
+        >
+          {busy ? <Spinner size={14} /> : "Update"}
         </button>
       </div>
     </div>

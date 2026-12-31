@@ -13,15 +13,17 @@ window.Scan=(()=>{
   return runs;
  }
  /** A federal notice counts here only with an exact closing time that is still ahead, like in the Bid desk. */
- function bid(n){
+ function bid(n,copied=''){
+  // One out of the daily file says its day on the card, in the call plan and in the evidence.
+  const day=copied?new Date(copied+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'';
   const until=Signals.officialDeadline(n),posted=String(n.posted||'').slice(0,10);
   if(!until||!/^\d{4}-\d\d-\d\d$/.test(posted)||!n.url)return null;
   const days=Math.round((until-Date.now())/DAY);
   return {id:'sam-'+n.id,category:'bid',name:n.title,address:n.address||'',city:[n.city,n.state].filter(Boolean).join(', '),date:posted,deadline:String(n.deadline).slice(0,10),
-   event:[n.agency,'posted this solicitation',n.number&&'('+n.number+')'].filter(Boolean).join(' ')+'.',role:'Contracting officer',
+   event:[n.agency,'posted this solicitation',n.number&&'('+n.number+')'].filter(Boolean).join(' ')+'.'+(day?' From the SAM.gov file of '+day+'.':''),role:'Contracting officer',
    reason:'Read the scope, the site visit and the amendments before you decide. Questions go only through the channel the notice names.',
    opener:'Is a site visit planned before questions close for this solicitation?',value:35,timing:Math.max(45,100-Math.max(0,days-7)),fit:95,provider:'SAM.gov',
-   sources:[{title:'SAM.gov · '+(n.number||n.id),url:n.url,date:posted}]};
+   sources:[{title:(day?'SAM.gov copy of '+day:'SAM.gov')+' · '+(n.number||n.id),url:n.url,date:posted}]};
  }
  const window4=days=>[30,90,180,365].find(n=>n>=days)||365;
  function sources({area,types,days,cap}){
@@ -31,7 +33,7 @@ window.Scan=(()=>{
   if(cap.sam&&cap.field&&state)all.push(['bid',async signal=>{
    const r=await IntelBridge.request('field',{action:'bids',input:{state,days:window4(days)}},signal);
    if(!Array.isArray(r?.notices))throw Error('The answer was incomplete.');
-   return {opportunities:r.notices.map(bid).filter(Boolean),warnings:[...(r.warnings||[]),...(r.from==='copy'&&r.asOf?['Federal bids come from the public file of '+r.asOf.slice(0,10)+'.']:[])],asOf:r.from==='copy'?r.asOf:''};
+   return {opportunities:r.notices.map(n=>bid(n,r.from==='copy'?String(r.asOf||'').slice(0,10):'')).filter(Boolean),warnings:[...(r.warnings||[]),...(r.from==='copy'&&r.asOf?['Federal bids come from the public file of '+r.asOf.slice(0,10)+'.']:[])],asOf:r.from==='copy'?r.asOf:''};
   }]);
   return all.filter(([key])=>types.includes(key)).map(([key,run])=>({key,name:names[key],run}));
  }

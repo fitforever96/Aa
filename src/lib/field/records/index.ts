@@ -61,7 +61,8 @@ export async function renewals(input: RenewalsInput, opts: ReadOptions = {}): Pr
 
 /** Federally assisted apartments with their inspection score, or commercial buildings in Detroit with a city ticket. Live. */
 export async function property(input: PropertyInput, opts: ReadOptions = {}): Promise<PropertyAnswer> {
-  const net = network(["services.arcgis.com", "services2.arcgis.com"], opts);
+  // The city's parcel table takes close to a minute on a bad day.
+  const net = network(["services.arcgis.com", "services2.arcgis.com"], opts, { time: 85_000 });
   return told(input?.kind === "tickets" ? "Detroit's ticket list" : "HUD's housing list", net, opts.signal, async () => ({ from: "live" as const, ...(await readProperty(input, { ...plain(opts), fetchImpl: net.fetch })) }));
 }
 

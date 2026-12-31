@@ -702,3 +702,4 @@
 }
 @media(max-width:350px){.fdNo{display:none}.fdMini,.fdTrack.small{width:60px}.fdDays{width:44px}.fd .fdItem{gap:10px}}
 @media(prefers-reduced-motion:reduce){.fdPulse{opacity:1}}
+@media(pointer:coarse){.fdFilters button{min-height:44px}}

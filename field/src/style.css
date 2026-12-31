@@ -230,3 +230,5 @@ dialog.touring{inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;
  #paper .sources a{padding:2pt 0;border:0;background:none}#paper .sources svg{display:none}#paper .sources small{display:inline;margin-left:6pt}
  @page{size:letter portrait;margin:15mm}
 }
+/* A finger needs 44 px. What is lower on a computer gets it on a touch screen. */
+@media(pointer:coarse){.mapKey .keyBtn,.mapKey .layerBtn,.switch button,button.stretch,button.sm,button.miniLink{min-height:44px}button.icon.quiet{min-width:44px;min-height:44px}a.big1,a.contactAction{display:inline-flex;align-items:center;min-height:44px}a.cite{display:inline-block;padding-block:8px;margin-block:-8px}.grab,button[aria-label="Show more of the list"]{min-height:30px}}
