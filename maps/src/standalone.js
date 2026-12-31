@@ -75,7 +75,9 @@
   }
 
   // The included server for one user (server.mjs of the supplied package), when it is running.
-  async function ask(input){
+  /** stopped rejects when the rep calls the request off. */
+  const ask=(input,stopped)=>Promise.race([answer(input),stopped]);
+  async function answer(input){
    const r=await fetch('/api/map',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
    if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('The map server is unavailable.');
    const value=await r.json();if(!r.ok)throw Error(value.error||'That map could not be drafted.');return value
