@@ -1,7 +1,8 @@
 name: Preview of new work
 
 # Puts a trial build next to the live app, at https://fitforever96.github.io/Aa/preview/ . It has its own storage and
-# made-up customers. The live app and its files stay exactly as they are. Runs only when the commit says [preview].
+# made-up customers. The live app and its files stay exactly as they are. Runs only when the last commit of a push says
+# [preview] and doesn't say [skip ci]. The next publishing of the live app takes the preview away again.
 on:
   push:
     branches: [dev/placement-maps]
@@ -9,15 +10,16 @@ on:
 permissions:
   contents: write
 
-# The same line as the live app's own publishing, so the two never write at the same time.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   preview:
     if: ${{ contains(github.event.head_commit.message, '[preview]') }}
+    # The same line as the live app's own publishing, so the two never write at the same time.
+    # It belongs to this job and not to the whole file: a push without [preview] doesn't stand in that line.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,20 +28,24 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: cp scripts/preview/examples.json public/preview-examples.json
+      - run: npm run test:residential
       - run: bash scripts/build-pages.sh
         env:
           PAGES_BASE_PATH: /Aa/preview
           NEXT_PUBLIC_PREVIEW: "1"
       - name: Add it to the site
         run: |
+          set -euo pipefail
           git clone -q --depth 1 --branch gh-pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" site
-          before=$(cd site && git ls-files -s -- ':!preview' | sha256sum)
-          rm -rf site/preview && cp -r out site/preview
+          rm -rf site/preview
+          cp -r out site/preview
           cd site
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A preview
-          [ "$before" = "$(git ls-files -s -- ':!preview' | sha256sum)" ] || { echo "the live app would change"; exit 1; }
           git commit -qm "Preview ${GITHUB_SHA::7}"
-          git push origin gh-pages
+          # What would be published is compared with what is published now. Only this one folder may be different.
+          others=$(git diff --name-only HEAD~1 HEAD -- . ':(exclude)preview')
+          if [ -n "$others" ]; then echo "Nothing was published, because the live app would change: $others"; exit 1; fi
+          # Not forced: when the live app was published in the meantime, this is refused.
+          git push origin HEAD:gh-pages
