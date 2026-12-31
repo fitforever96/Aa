@@ -1,4 +1,4 @@
-/* The desktop look of the six Commercial screens. Every rule needs the attribute on the Commercial
+/* The desktop look of the Commercial screens. Every rule needs the attribute on the Commercial
    workspace and a wide window with a mouse or trackpad. It is never on html, body, a dialog, a PDF
    or Residential, so nothing here can reach them. */
 @media screen and (min-width: 1200px) and (hover: hover) and (pointer: fine) {
@@ -19,6 +19,8 @@
     min-height: 100dvh; padding-left: 226px; background: var(--psx-bg); color: var(--psx-ink);
     font-size: 14px; line-height: 1.5; letter-spacing: -.014em; font-feature-settings: normal;
   }
+  /* The other Commercial pages keep their own layout. The attribute is only around their navigation. */
+  [data-psx-desktop="pages"] { min-height: 0; padding: 0; background: none; }
   [data-psx-desktop].psx-folded { padding-left: 0; }
   [data-psx-desktop].psx-folded > .psx-rail { display: none; }
   /* The Residential entry stays the link it is everywhere else. */
@@ -35,6 +37,7 @@
     display: flex; flex-direction: column; padding: 27px 15px 18px; background: var(--psx-rail); border-right: 1px solid #25252c;
   }
   [data-psx-desktop] > .psx-rail::-webkit-scrollbar { display: none; }
+  [data-psx-desktop="pages"] > .psx-rail { width: 232px; padding-right: 21px; }
   [data-psx-desktop] .psx-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 12px 29px; border-radius: 4px; }
   [data-psx-desktop] .psx-brand strong { font: 700 36px/.95 PSXBarlow, "Roboto Condensed", Impact, sans-serif; letter-spacing: -.01em; color: #fc1438; }
   [data-psx-desktop] .psx-brand small { font-size: 10px; font-weight: 700; letter-spacing: .235em; text-transform: uppercase; color: #c0c0c9; }
@@ -149,7 +152,7 @@
     padding: clamp(20px, 1.9vw, 34px) clamp(22px, 2.1vw, 38px) 0; border-color: #39343a;
     background: radial-gradient(ellipse 38% 100% at 70% 82%, #780c1d2a, transparent), linear-gradient(108deg, #1e1c21 0%, #161619 29%, #0c0c0f 70%);
   }
-  [data-psx-desktop] .psx-drawing { position: absolute; z-index: -1; top: 38%; right: -1.5%; width: 58%; transform: translateY(-50%); mix-blend-mode: screen; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); }
+  [data-psx-desktop] .psx-drawing { position: absolute; z-index: -1; top: 96px; right: -.5%; width: 51%; transform: translateY(-50%); mix-blend-mode: screen; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); }
   [data-psx-desktop] .psx-art { display: block; width: 100%; height: auto; filter: brightness(1.29) contrast(1.03); }
   [data-psx-desktop] .psx-hero .psx-kicker { font-size: 11px; color: #dcdce0; }
   [data-psx-desktop] .psx-hero.psx-drawn > :is(.psx-words, .psx-stages) { max-width: 52%; }
@@ -176,7 +179,7 @@
   [data-psx-desktop] .psx-next > p > b { margin-right: 6px; color: #fff; }
   [data-psx-desktop] .psx-compose { display: block; padding: 17px 18px 14px; border-color: #36363f; box-shadow: 0 4px 16px #0001; transition: border-color .16s ease; }
   [data-psx-desktop] .psx-compose:focus-within { border-color: #ce5064; box-shadow: 0 4px 16px #0001; }
-  [data-psx-desktop] .psx-compose textarea { display: block; width: 100%; min-height: 49px; max-height: 320px; padding: 0; background: transparent; resize: none; field-sizing: content; font-size: 15px; line-height: 1.6; }
+  [data-psx-desktop] .psx-compose textarea { display: block; width: 100%; min-height: 25px; max-height: 320px; padding: 0; background: transparent; resize: none; field-sizing: content; font-size: 15px; line-height: 1.6; }
   [data-psx-desktop] .psx-compose textarea::placeholder { color: #a8a8b4; }
   [data-psx-desktop] .psx-recent > a { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 15px 20px; border-bottom: 1px solid var(--psx-edge); }
   [data-psx-desktop] .psx-recent > a:last-child { border-bottom: 0; }

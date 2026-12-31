@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 
 export const DESKTOP_MEDIA = "(min-width: 1200px) and (hover: hover) and (pointer: fine)";
 
-const surfaces = ["dashboard", "research", "estimates", "review", "profit", "negotiate", "handoff"] as const;
+/** "pages" are the other Commercial pages. They keep their own layout and only get the same navigation. */
+const surfaces = ["dashboard", "research", "estimates", "review", "profit", "negotiate", "handoff", "pages"] as const;
 export type DesktopSurface = (typeof surfaces)[number];
 const allowed: ReadonlySet<string> = new Set(surfaces);
 

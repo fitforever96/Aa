@@ -17,7 +17,7 @@ import { DeskNegotiation } from "@/components/desktop/Negotiate";
 import { LostCoverage } from "@/components/desktop/LostCoverage";
 import { Offers } from "@/components/desktop/Offers";
 import { lostCoverage } from "@/lib/desktop/coverage";
-import { onDesktop } from "@/lib/desktop/scope";
+import { eachService, onDesktop } from "@/lib/desktop/scope";
 import { CounterControls, PathCards } from "./Options";
 import { RefreshLine } from "./RefreshLine";
 import { ReplyPanel } from "./ReplyPanel";
@@ -279,7 +279,7 @@ function Compare({ p, n, sheet, parts, onEdit, onAgain, onWorksheet }: { parts: 
           <Card hud>
             <div className="hud-eyebrow mb-1.5">The decision</div>
             <p className="text-[16px] font-semibold leading-snug" aria-live="polite" data-testid="lead">
-              {c.lead.join(" ")}
+              {eachService(c.lead.join(" "))}
             </p>
             <p className="mt-2 text-[12.5px] leading-snug text-ink3">
               Every option covers the same {/one-time/i.test(c.period) ? "job" : c.period}. Profit and hours are estimates from your worksheet

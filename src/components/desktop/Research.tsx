@@ -17,6 +17,7 @@ import { termsOf } from "@/lib/quote/ledger";
 import type { Proposal } from "@/lib/types";
 import { artOf, Drawing, Head, nameOf, Square } from "./Frame";
 import { toolHref } from "./Rail";
+import { wasSeen } from "@/lib/ops/tasks";
 
 const KINDS = ["Field questions", "Photo ID", "Customer research"];
 
@@ -225,9 +226,8 @@ function FieldNotes({ p, onAsk }: { p: Proposal; onAsk: (text: string) => void }
   const art = artOf(p);
   const said = termsOf(p).filter((t) => t.kind === "concern" && t.state !== "excluded" && t.text);
   // Seen by the rep: the quote says so, or their own words do.
-  const own = (t: (typeof said)[number]) => t.basis === "observed" || /\b(?:I|we)\s+(?:\w+\s+)?(?:found|saw|observed|noted|noticed|counted|measured)\b/i.test(t.source);
-  const reported = said.filter((t) => !own(t)).map((t) => t.text!);
-  const seen = said.filter(own).map((t) => t.text!);
+  const reported = said.filter((t) => !wasSeen(t)).map((t) => t.text!);
+  const seen = said.filter(wasSeen).map((t) => t.text!);
   const open = openQuestions(kickoffOf(p));
   return (
     <section className="psx-box overflow-hidden" aria-label="Field notes">

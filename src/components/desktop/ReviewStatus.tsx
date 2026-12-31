@@ -31,9 +31,13 @@ interface Props {
   onGo: (step: number) => void;
   onModel: (f: Finding) => void;
   onRetry: () => void;
+  /** Where the open question is asked. In the editor that is the Pricing step. */
+  onAnswer?: () => void;
+  /** An answer is being written, so nothing is changed underneath it. */
+  held?: boolean;
 }
 
-export function ReviewStatus({ p, ready, report, checks, commit, onGo, onModel, onRetry }: Props) {
+export function ReviewStatus({ p, ready, report, checks, commit, onGo, onModel, onRetry, onAnswer, held }: Props) {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const line = useRef<HTMLDivElement>(null);
@@ -41,7 +45,8 @@ export function ReviewStatus({ p, ready, report, checks, commit, onGo, onModel, 
 
   const settle = async (b: Blocker, how: FixKind | "fix") => {
     const f = b.finding;
-    if (!f || (how === "fix" && ["answer", "manual"].includes(f.fixes[0]))) return onGo(f?.fixes[0] === "answer" ? 5 : b.step);
+    if (how === "fix" && f?.fixes[0] === "answer") return onAnswer ? onAnswer() : onGo(5);
+    if (!f || (how === "fix" && f.fixes[0] === "manual")) return onGo(b.step);
     if (how === "expand") return onModel(f);
     setBusy(b.id);
     try {
@@ -75,7 +80,7 @@ export function ReviewStatus({ p, ready, report, checks, commit, onGo, onModel, 
       {ready.blockers.length > 0 && (
         <ol className="psx-blockers" aria-label="To fix">
           {ready.blockers.map((b) => (
-            <BlockerRow key={b.id} p={p} b={b} busy={busy} onSettle={settle} onGo={onGo} />
+            <BlockerRow key={b.id} p={p} b={b} busy={held ? "held" : busy} here={!!onAnswer} onSettle={settle} onGo={onGo} />
           ))}
         </ol>
       )}
@@ -95,7 +100,7 @@ export function ReviewStatus({ p, ready, report, checks, commit, onGo, onModel, 
   );
 }
 
-function BlockerRow({ p, b, busy, onSettle, onGo }: { p: Proposal; b: Blocker; busy: string | null; onSettle: (b: Blocker, how: FixKind | "fix") => Promise<void> | void; onGo: (step: number) => void }) {
+function BlockerRow({ p, b, busy, here, onSettle, onGo }: { p: Proposal; b: Blocker; busy: string | null; /** The question is asked on this page. */ here: boolean; onSettle: (b: Blocker, how: FixKind | "fix") => Promise<void> | void; onGo: (step: number) => void }) {
   const f = b.finding;
   const put = f ? correctionFor(p, f) : null;
   const first = f?.fixes[0] ?? "manual";
@@ -104,7 +109,7 @@ function BlockerRow({ p, b, busy, onSettle, onGo }: { p: Proposal; b: Blocker; b
       Changes it to <q>{put}</q>
     </>
   ) : first === "answer" ? (
-    "Opens Pricing, where you confirm or change it."
+    here ? "Shows the question, right above the document." : "Opens Pricing, where you confirm or change it."
   ) : first === "manual" ? (
     `${OPEN[b.step] ?? "Opens the document"} to change it.`.replace("Open ", "Opens ")
   ) : f?.where === "agreement" ? (

@@ -48,6 +48,7 @@ import { isLeftOut, writeBlock } from "@/lib/composer/edit";
 import { blockPages, design } from "@/lib/design";
 import { designFonts } from "@/lib/design/fonts";
 import { refreshKey } from "@/lib/private";
+import { inUnits } from "@/lib/desktop/scope";
 
 beforeEach(async () => {
   calls.length = 0;
@@ -82,7 +83,7 @@ describe("the four example deals through the Claude path (prepared answers)", ()
     expect(visitsInTerm(p.programs[0].frequency, 12)).toMatchObject({ visits: 24 });
     expect(money(p)).toEqual([[50000, "visit"]]);
     expect(p.property.squareFeet).toBeNull();
-    expect(labels(p)).toEqual(["120 existing stations", "60 per visit", "2 visits a month", "$500 per visit", "No setup fee"]);
+    expect(labels(p)).toEqual(["120 existing stations", "60 per visit", "2 visits a month", "$500 per visit", "No setup fee"].map(inUnits));
     expect(text(p)).toContain("We will inspect 60 stations at the first visit each month and the remaining 60 at the second visit.");
     expect(text(p)).toContain("loading docks");
     expect(matchReport(p).findings.filter((f) => f.severity === "fail")).toEqual([]);
@@ -147,7 +148,7 @@ describe("the four example deals through the Claude path (prepared answers)", ()
     expect(visitsInTerm(p.programs[0].frequency, 9)).toMatchObject({ visits: 27 });
     expect(p.document.options.contractMonths).toBe(9);
     expect(money(p)).toEqual([[41000, "visit"]]);
-    expect(labels(p)).toEqual(["84 existing stations", "28 per visit", "3 visits a month", "$410 per visit", "No setup fee"]);
+    expect(labels(p)).toEqual(["84 existing stations", "28 per visit", "3 visits a month", "$410 per visit", "No setup fee"].map(inUnits));
     expect(p.document.options.length).toBe("one_page");
   });
 
@@ -311,7 +312,7 @@ describe("revisions change only what was asked", () => {
     const { proposal: q, turn } = await revise(p, "Change the price to $465 per visit", nothing("The price is now $465 per visit.", { prices: [price("per_visit", 465, "$465 per visit", { id: "p0_recurring" })] }));
     expect(calls.map((c) => c.path)).toEqual(["/api/ai/compose"]);
     expect(money(q)).toEqual([[46500, "visit"]]);
-    expect(turn.changes).toEqual(["Exterior Rodent Program · recurring price: $500.00 per visit → $465.00 per visit"]);
+    expect(turn.changes).toEqual([inUnits("Exterior Rodent Program · recurring price: $500.00 per visit → $465.00 per visit")]);
     expect(q.story?.blocks.filter((b) => b.kind !== "priceStrip")).toEqual(p.story?.blocks.filter((b) => b.kind !== "priceStrip"));
     expect(q.quote).toMatchObject({ version: 2 });
   });

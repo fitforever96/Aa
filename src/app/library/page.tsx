@@ -15,6 +15,8 @@ import { formatMoney } from "@/lib/engine/money";
 import { useToast } from "@/components/shell/Toast";
 import { openWithTransition } from "@/lib/motion";
 import type { Proposal } from "@/lib/types";
+import { onDesktop } from "@/lib/desktop/scope";
+import { mainPrice } from "@/components/desktop/Frame";
 
 const FILTERS = [
   ["all", "All"],
@@ -91,7 +93,7 @@ function LibraryInner() {
                     {p.importedFrom ? ` · imported` : ""}
                   </div>
                 </Link>
-                {price ? <span className="num hidden text-[14px] font-semibold sm:block">{formatMoney(price)}</span> : null}
+                {onDesktop() ? <span className="num whitespace-nowrap text-[14px] font-semibold">{mainPrice(p)}</span> : price ? <span className="num hidden text-[14px] font-semibold sm:block">{formatMoney(price)}</span> : null}
                 <button className="btn-ghost btn-sm !px-2" onClick={() => setMenu(p)} aria-label="More actions">
                   <MoreHorizontal size={18} />
                 </button>

@@ -11,7 +11,7 @@ import type { DesktopSurface } from "./eligibility";
 import { nameOf, TopBar } from "./Frame";
 import { toolHref } from "./Rail";
 
-const TITLE: Record<DesktopSurface, string> = { dashboard: "Dashboard", research: "Pest Intelligence", estimates: "Estimates", review: "Proposal review", profit: "Profitability", negotiate: "Negotiation", handoff: "Operations handoff" };
+const TITLE: Record<DesktopSurface, string> = { dashboard: "Dashboard", research: "Pest Intelligence", estimates: "Estimates", review: "Proposal review", profit: "Profitability", negotiate: "Negotiation", handoff: "Operations handoff", pages: "Proposal" };
 
 interface Props {
   p: Proposal;

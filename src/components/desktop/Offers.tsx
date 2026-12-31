@@ -10,6 +10,7 @@ import { usd } from "@/lib/profit/format";
 import type { Proposal } from "@/lib/types";
 import { FactFold } from "./Fold";
 import { ScenarioTable, type Column } from "./ScenarioTable";
+import { eachService } from "@/lib/desktop/scope";
 
 const lower = (s: string) => s.replace(/^./, (c) => c.toLowerCase());
 const pathOf = (c: Comparison, id: PathId): Path | null => (id === "keep" ? c.keep : id === "accept" ? c.accept : c.counter);
@@ -33,7 +34,7 @@ export function Offers({ p, c, chosen, onChoose }: { p: Proposal; c: Comparison;
   const [more, setMore] = useState(false);
   const column = (id: PathId, title: string, hint: string): Column => {
     const x = pathOf(c, id);
-    if (!x) return { id, title, hint: "Not possible this way", price: "", sums: c.keep.profit.sums.combined, change: null, reach: [], none: c.counterReason };
+    if (!x) return { id, title, hint: /nothing to counter/.test(c.counterReason ?? "") ? "Not needed" : "Not possible this way", price: "", sums: c.keep.profit.sums.combined, change: null, reach: [], none: c.counterReason };
     const changed = x.prices.filter((y) => y.changed),
       shown = x.prices.length > 2 && changed.length ? changed : x.prices;
     return { id, title, hint, price: shown.map((y) => [y.label, y.text].filter(Boolean).join(" ")).join(", "), sums: x.profit.sums.combined, change: id === "keep" ? null : (x.change as Difference), reach: reachesOf(x.proposal), lost: id === "keep" ? null : lostCoverage(p, x.proposal) };
@@ -47,7 +48,7 @@ export function Offers({ p, c, chosen, onChoose }: { p: Proposal; c: Comparison;
       {x && (
         <div className="border-t hairline pt-4">
           <p className="max-w-[860px] text-[14px] leading-relaxed" data-testid="why">
-            {x.why}
+            {eachService(x.why)}
           </p>
           {x.own && (
             <p className="mt-1.5 text-[12.5px] leading-snug text-ink2">

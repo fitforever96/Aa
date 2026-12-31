@@ -71,8 +71,10 @@ export function DocumentCard({
   settle = "below",
   commit,
   desk,
+  elsewhere = desk,
   children,
 }: {
+  /** Whether it can go out is said in one place next to the card, so the card doesn't say it as well. */ elsewhere?: boolean;
   /** The large page of the desktop review. Sending is in its heading. */ desk?: boolean;
   proposal: Proposal;
   doc: CustomerPdf;
@@ -95,7 +97,7 @@ export function DocumentCard({
   const own = doc.pdf?.qa.pageCount ?? pages.length;
   const said = (
     <>
-      {doc.error && (
+      {doc.error && !elsewhere && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t hairline px-4 py-3 text-[13.5px] text-warn">
           <span className="min-w-0 flex-1">{doc.error}</span>
           <button className="btn-secondary !py-2 text-[13px]" onClick={doc.render}>
@@ -127,7 +129,7 @@ export function DocumentCard({
       {proposal.document.options.show?.agreement && <AgreementRow proposal={proposal} commit={commit} />}
     </>
   );
-  const waits = doc.current && doc.blocking.length > 0 && (
+  const waits = !elsewhere && doc.current && doc.blocking.length > 0 && (
     <div role="status" data-testid="held" className="space-y-1 border-t hairline px-4 py-2.5 text-[12.5px] leading-snug">
       <p className="text-warn">You can read the draft, but it can’t be sent until {held.length === doc.blocking.length ? (held.length === 1 ? "this is settled:" : "these are settled:") : `the points ${settle} are settled.`}</p>
       {held.map((c) => (
@@ -176,7 +178,7 @@ export function DocumentCard({
       </div>
       {said}
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-t hairline p-3">
-        <button className="btn-primary !py-3" disabled={!doc.canExport} onClick={() => void send("share")}>
+        <button className="btn-primary !py-3" disabled={!doc.canExport} aria-describedby={elsewhere ? STATUS_ID : undefined} onClick={() => void send("share")}>
           <Share size={17} /> Send PDF
         </button>
         <button className="btn-secondary !px-3.5" disabled={!doc.canExport} onClick={() => void send("download")} aria-label="Download PDF">

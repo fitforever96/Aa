@@ -15,7 +15,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf, sharedSentences } from "./checks.mjs";
+import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, checkPdf, checkPictures, checkStory, factsOf, inUnits, sharedSentences } from "./checks.mjs";
+import { ACCOUNTS } from "./accounts.mjs";
 import { DESK } from "./desk.mjs";
 import { DEAL } from "./deal.mjs";
 import { INTEL } from "./intel.mjs";
@@ -106,7 +107,7 @@ async function open(device) {
     if (write) navigator.clipboard.writeText = (t) => ((window.__copied = t), write(t).catch(() => {}));
   });
   // `expected` is on only while a failure is being caused on purpose.
-  const s = { ctx, page, calls: [], pings: [], errors: [], preloads: new Set(), pending: [], expected: false };
+  const s = { ctx, page, desk: device === "desktop", calls: [], pings: [], errors: [], preloads: new Set(), pending: [], expected: false };
   // Safari's engine reports a page preload that was cut off by moving to another page as an access error.
   // Those files are requested again at the end: only one that really can't be opened is an error.
   const problem = (text) => {
@@ -152,6 +153,8 @@ async function recordCall(s, r) {
     const asked = sent.messages ?? (typeof sent.input === "string" ? [{ content: sent.input }] : (sent.input ?? []).filter((m) => m.role === "user"));
     const parts = asked.flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => /^(input_)?text$/.test(b.type)).map((b) => b.text)));
     Object.defineProperty(call, "sent", { value: parts.join("\n"), enumerable: false });
+    // All of it, rules and settings included, to prove what is not in it.
+    Object.defineProperty(call, "raw", { value: r.request().postData() ?? "", enumerable: false });
     const has = Object.keys((sent.output_config ?? sent.text)?.format?.schema?.properties ?? {});
     call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document" }).find(([k]) => has.includes(k))?.[1] ?? "other";
     call.memory = JSON.stringify(sent.system ?? [sent.instructions, (sent.input ?? []).filter?.((m) => m.role === "developer")]).includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
@@ -298,13 +301,13 @@ async function trialRun(s, name, memory) {
   // It waits behind a line of its own, so that Settings stays short.
   if (!(await start.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Check that everything works/ }).click();
   await start.click();
-  const end = page.getByText(/^(?:Everything works\.|Something needs a look)/).first();
+  const end = page.getByText(/^(?:Everything works|Something needs a look)/).first();
   await page.getByRole("button", { name: "Check again" }).waitFor({ timeout: WAIT * 2 });
   await end.waitFor({ timeout: 5000 }).catch(() => {});
-  const lines = (await page.getByTestId("check-lines").innerText()).replace(/\s+/g, " ");
+  const lines = [s.desk ? await page.getByTestId("check-about").innerText() : "", await page.getByTestId("check-lines").innerText()].join(" ").replace(/\s+/g, " ");
   await page.getByTestId("check-lines").scrollIntoViewIfNeeded().catch(() => {});
   await shot(s, `${name}-check`, false);
-  out.push(pass("trial", "The one-tap check passes: write, change, PDF and a customer's request", await page.getByText("Everything works.").isVisible().catch(() => false), lines));
+  out.push(pass("trial", "The one-tap check passes: write, change, PDF and a customer's request", await page.getByText(/^Everything works/).isVisible().catch(() => false), lines));
   out.push(pass("trial_memory", "It says which memory was used", (memory ? /written with your master memory/i : /isn’t loaded/i).test(lines), lines));
   out.push(pass("trial_clean", "Its sample proposal is gone afterwards", (await table(page, "proposals")).length === before));
   await go(s, `compose?id=${s.job}`);
@@ -405,13 +408,16 @@ function picture(file, name) {
   try { execFileSync("pdftoppm", ["-r", "110", "-png", file, join(OUT, name)]); } catch { report.problems.push("pdftoppm is not installed, so the PDF pages were not turned into pictures."); }
 }
 
+/** The one place that says whether the PDF can go out. On a wide desktop window it is the same as in the review. */
+const verdict = (s) => (s.desk ? s.page.getByRole("region", { name: "Quality review" }) : s.page.locator(".card", { hasText: "Matches your instructions" })).first();
+
 /**
  * A section the rep locked keeps its wording when the deal changes. The app has to stop the PDF and
- * say why; the rep then settles it with "Correct wording". Returns what happened as checks.
+ * say why; the rep then settles it with one tap. Returns what happened as checks.
  */
 async function settleLocked(s) {
   const { page } = s, out = [];
-  const card = page.locator(".card", { hasText: "Matches your instructions" }).first();
+  const card = verdict(s);
   const read = async () => {
     // The verdict comes once the new PDF has been read.
     for (const end = Date.now() + 60_000; Date.now() < end; await sleep(500)) if (!/Checking the finished PDF/.test(await card.innerText().catch(() => ""))) break;
@@ -420,12 +426,12 @@ async function settleLocked(s) {
   for (let i = 0; i < 4; i++) {
     const text = await read();
     if (!/You locked this section/.test(text)) break;
-    if (!i) out.push(pass("locked_clash", "A locked section that contradicts the new terms stops the PDF and says why", /to settle before this goes out/.test(text), text));
-    await card.getByRole("button", { name: "Correct wording" }).first().click();
+    if (!i) out.push(pass("locked_clash", "A locked section that contradicts the new terms stops the PDF and says why", (s.desk ? /to fix before this can go out/ : /to settle before this goes out/).test(text), text));
+    await card.getByRole("button", { name: s.desk ? "Fix" : "Correct wording", exact: true }).first().click();
     await sleep(2500);
     await settled(page);
   }
-  if (out.length) out.push(pass("locked_settled", "“Correct wording” settles it", !/You locked this section/.test(await read())));
+  if (out.length) out.push(pass("locked_settled", `“${s.desk ? "Fix" : "Correct wording"}” settles it`, !/You locked this section/.test(await read())));
   return out;
 }
 
@@ -436,7 +442,7 @@ async function getPdf(s, name) {
   const until = Date.now() + 90_000;
   while (Date.now() < until) {
     if (await button.isEnabled().catch(() => false)) break;
-    if (await page.getByText("but it can’t be sent until").isVisible().catch(() => false)) {
+    if (await page.getByText(s.desk ? /to fix before this can go out/ : "but it can’t be sent until").first().isVisible().catch(() => false)) {
       await sleep(1500);
       if (await button.isEnabled().catch(() => false)) break;
       return { blocked: (await page.getByRole("region", { name: "Document" }).innerText()).replace(/\s+/g, " ").slice(0, 700) };
@@ -547,7 +553,7 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(...(await offlineRetry(s, name, before)));
       memo.job = await jobOf(page);
     } else if (turn.desk) {
-      r.checks.push(...(await DESK[turn.desk](s, name, memo, turn, kit)));
+      r.checks.push(...(await (DESK[turn.desk] ?? ACCOUNTS[turn.desk])(s, name, memo, turn, kit)));
       if (!memo.job) return r;
       // Not every one of these screens has the proposal in its address.
       memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
@@ -575,7 +581,7 @@ async function doTurn(s, sc, turn, memo) {
     }
     if (expect.strip) {
       const strip = (await page.getByTestId("understood-strip").first().innerText().catch(() => "")).trim();
-      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(expect.strip), strip));
+      r.checks.push(pass("strip", "“What I understood” is right", strip.includes(inUnits(expect.strip, s.desk)), strip));
     }
     r.checks.push(...(await settleLocked(s)));
     memo.job = await jobOf(page);
@@ -586,8 +592,8 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("held", "The app asks, and holds the PDF until it is answered", !!pdf.blocked && turn.held.test(seen), pdf.blocked ? seen : "The PDF could be downloaded."));
       return r;
     }
-    const verdict = (await page.locator("button", { hasText: "Matches your instructions" }).innerText().catch(() => "")).replace(/\s+/g, " ");
-    if (!pdf.blocked) r.checks.push(pass("match", "The app's own check against the instructions passes", /instructions? (?:are|is) in the document|worth a look/i.test(verdict), verdict));
+    const says = (await verdict(s).innerText().catch(() => "")).replace(/\s+/g, " ");
+    if (!pdf.blocked) r.checks.push(pass("match", "The app's own check against the instructions passes", (s.desk ? /^Ready to send/ : /instructions? (?:are|is) in the document|worth a look/i).test(says), says));
     await shot(s, `${name}-chat`);
     if (pdf.blocked) {
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", false, pdf.blocked));
@@ -597,7 +603,7 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(pass("pdf", "The customer PDF can be downloaded", true, pdf.suggested));
       // The engine on the device composes its text while drawing; there is no saved story to compare with.
       const services = (memo.job?.story?.blocks ?? []).filter((b) => b.kind === "scope").flatMap((b) => b.cards.map((c) => c.bullets));
-      r.checks.push(...checkPdf(pdf.text, pdf.pages, { ...expect, services }), ...(usesClaude ? checkStory(memo.job, pdf.text) : []));
+      r.checks.push(...checkPdf(pdf.text, pdf.pages, { ...expect, services, desk: s.desk }), ...(usesClaude ? checkStory(memo.job, pdf.text) : []));
       if (turn.names) r.checks.push(...checkNames(memo.job, pdf, turn.names));
       if (turn.paper) r.checks.push(...checkAgreement(pdf, await readPdf(turn.paper)));
       if (sc.memory && usesClaude) r.checks.push(pass("memory_apart", "Nothing from the memory's earlier job is in this proposal", !EARLIER_JOB.test(pdf.text.replace(/\s+/g, " ")), pdf.text.replace(/\s+/g, " ").match(EARLIER_JOB)?.[0] ?? "none"));

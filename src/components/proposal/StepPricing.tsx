@@ -1,6 +1,6 @@
 "use client";
 
-import { perService } from "@/lib/desktop/scope";
+import { onDesktop, perService } from "@/lib/desktop/scope";
 import { Collapse, Rolling } from "@/components/motion";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -135,7 +135,7 @@ export function StepPricing(props: StepProps) {
         </Callout>
       ))}
       <div className="grid items-start gap-3 lg:grid-cols-2">
-        {r.recurring && <PricePanel title={`Service, ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : perService()}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} />}
+        {r.recurring && <PricePanel title={`${onDesktop() ? "Price" : "Service,"} ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : perService()}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} />}
         <PricePanel title={r.recurring ? "First visit" : "This job"} none={r.recurring ? "No initial charge" : "No charge"} point={r.initial} override={pr.pricing.initialOverride} onOverride={(o) => set((x) => void (x.pricing.initialOverride = o))} rate={r.rateCentsPerHour} />
       </div>
       <p className="!mt-3 text-[12.5px] leading-snug text-ink3">The customer sees only the prices. The way there, the hours and your rate stay with you.</p>

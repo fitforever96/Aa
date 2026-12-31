@@ -6,6 +6,7 @@ import { agreementConflicts, blockers, matchReport } from "@/lib/quote/match";
 import { commercialKey, documentKey } from "@/lib/quote/key";
 import type { PreparedAttachment } from "@/lib/composer/run";
 import { deviceProgram, proposalWith } from "./helpers";
+import { inUnits } from "@/lib/desktop/scope";
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
@@ -75,7 +76,7 @@ describe("the agreement and the quote", () => {
 
   it("another price in the agreement holds the PDF until somebody has looked", async () => {
     const p = await job("Customer agrees to pay $410.00 per visit for the services listed.");
-    expect(agreementConflicts(p)).toEqual(["The agreement says $410 per visit, and the proposal says $385 per visit."]);
+    expect(agreementConflicts(p)).toEqual([inUnits("The agreement says $410 per visit, and the proposal says $385 per visit.")]);
     expect(held(p)).toEqual(["The agreement has another price"]);
     p.agreement = { ...p.agreement!, checked: commercialKey(p) };
     expect(held(p)).toEqual([]);

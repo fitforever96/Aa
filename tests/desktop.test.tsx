@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -71,6 +71,15 @@ describe("the new styles stay where they belong", () => {
     expect(files.length).toBeGreaterThan(10);
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/desktop\/|psx-|useDesktopLook/);
   });
+  it("no shared part that Residential shows or calls behaves differently on the desktop", () => {
+    const files = ["src/components/residential", "src/lib/residential", "src/app/residential"].flatMap((d) => readdirSync(d, { recursive: true }).map((f) => join(d, String(f)))).filter((f) => /\.tsx?$/.test(f));
+    const shared = new Set(files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/from "@\/((?:components|lib)\/(?!residential)[^"]+)"/g)].map((m) => m[1])));
+    expect(shared).toContain("components/chat/Reply");
+    for (const m of shared) {
+      const file = [`src/${m}.tsx`, `src/${m}.ts`].find((f) => existsSync(f))!;
+      expect(readFileSync(file, "utf8"), m).not.toMatch(/desktop\/|onDesktop|useDesktopLook/);
+    }
+  });
 });
 
 describe("figures", () => {
@@ -110,8 +119,23 @@ describe("the left navigation", () => {
     const html = rail({});
     for (const href of ["/", "/compose", "/intel", "/residential", "/estimates", "/library", "/knowledge", "/settings"]) expect(html).toContain(`href="${href}"`);
     // Without a proposal there is no group for one.
-    expect(html).not.toContain("Active proposal");
+    expect(html).not.toContain("Active account");
     expect(html).toContain("JS");
+  });
+  it("names the account its shortcuts belong to, long names included", () => {
+    const name = "Sample & Sons Refrigerated Warehousing and Distribution of the Upper Midwest";
+    const html = rail({ at: "research", current: { id: "pro_9", name, negotiable: true } });
+    expect(html).toContain("Active account</h2>");
+    expect(html).toContain(`title="${name.replace("&", "&amp;")}"`);
+    for (const at of ["review", "profit", "negotiate", "handoff"] as const) expect(html).toContain(toolHref("pro_9", at).replaceAll("&", "&amp;"));
+  });
+  it("is the same on the pages that keep their own layout, and says which one is open", () => {
+    for (const [path, label] of [["/library", "Library"], ["/import", "Library"], ["/knowledge", "Knowledge"], ["/settings", "Settings"]]) {
+      const html = rail({ at: "pages", path });
+      expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+      expect(html).toMatch(new RegExp(`aria-current="page"[^>]*>(?:(?!</a>).)*${label}`));
+    }
+    expect(rail({ at: "pages", path: "/compose" })).not.toContain("aria-current");
   });
   it("marks one place, and leaves Negotiation out while the quote has an open question", () => {
     const active = { id: "pro_1", name: "Alder Creek", negotiable: false };

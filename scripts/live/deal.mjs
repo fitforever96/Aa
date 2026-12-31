@@ -3,7 +3,7 @@
  * the branch handoff. The expected figures are written out in scenarios.mjs, worked out by hand.
  */
 import { join } from "node:path";
-import { amountsIn, changedFacts, factsOf } from "./checks.mjs";
+import { amountsIn, changedFacts, factsOf, inUnits } from "./checks.mjs";
 import { readPdf } from "./pdf.mjs";
 
 const usd = (c) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0 })}`;
@@ -23,9 +23,9 @@ async function until(read, good, ms = 15_000) {
   }
   return last;
 }
-const has = (list) => (t) => list.every((x) => t.includes(x));
 /** A plain text has to be there word for word. Where Claude chooses the words, a pattern says what has to be there. */
-const lacking = (list, t) => list.filter((x) => (x instanceof RegExp ? !x.test(t) : !t.toLowerCase().includes(x.toLowerCase())));
+const lacking = (list, t) => list.filter((x) => (x instanceof RegExp ? !x.test(t) : !inUnits(t).toLowerCase().includes(inUnits(x).toLowerCase())));
+const has = (list) => (t) => !lacking(list, t).length;
 /** A panel over the screen, or a page of its own where the desktop look has one. */
 const sheet = (page) => page.locator('[role="dialog"], [data-testid="desk-panel"]').last();
 /** A step that stopped halfway must not take the following ones with it. */
@@ -75,7 +75,8 @@ async function setTime(box, costs) {
   }
   await box.getByRole("button", { name: "Save", exact: true }).click();
   if (costs.target) {
-    await box.getByRole("button", { name: /^What if/ }).click();
+    // A computer shows the comparison and the target without a tap.
+    if (await box.getByLabel("Target margin").isHidden().catch(() => true)) await box.getByRole("button", { name: /^What if/ }).click();
     await box.getByLabel("Target margin").fill(String(costs.target));
   }
   await sleep(500);
@@ -88,7 +89,7 @@ async function worksheet(s, name, memo, turn, h) {
   await figures.waitFor();
   const first = await flat(figures);
   // Before anything is answered the profit is unknown, not zero.
-  out.push(h.pass("withheld", "Profit is withheld until the costs are known", /ESTIMATED PROFIT —/i.test(first) && /MARGIN —/i.test(first), first));
+  out.push(h.pass("withheld", "Profit is withheld until the costs are known", s.desk ? /ESTIMATED PROFIT MARGIN —.*isn’t known yet/i.test(first) : /ESTIMATED PROFIT —/i.test(first) && /MARGIN —/i.test(first), first));
   const asked = await answer(box, turn.costs);
   out.push(h.pass("questions", "Only the missing costs were asked", asked.length > 0 && asked.length <= 6, asked.join(" / ")));
   if (turn.costs.crew || turn.costs.fixed) await setTime(box, turn.costs);
@@ -149,13 +150,19 @@ async function ask(s, box, turn, h) {
 }
 
 const card = (box, path) => box.getByTestId(`path-${path}`);
-async function choose(box, path) {
-  await card(box, path).getByRole("radio").click();
+/** A phone shows each option on a card. A computer shows them as columns next to each other. */
+const COLUMN = { keep: 1, accept: 2, counter: 3 };
+const option = (s, box, path) => (s.desk ? box.getByTestId("scenarios").evaluate((t, i) => [...t.rows].map((r) => r.cells[i]?.innerText ?? "").join(" ").replace(/\s+/g, " ").trim(), COLUMN[path]) : flat(card(box, path)));
+/** The columns have two decimals, so a tenth of a point is never lost. */
+const asShown = (s, x) => (s.desk && typeof x === "string" ? x.replace(/^(\d+(?:\.\d+)?)%$/, (_, n) => `${Number(n).toFixed(2)}%`).replace(/^([\u2212+])(\d+(?:\.\d+)?) pts$/, (_, sign, n) => `${sign}${Number(n).toFixed(2)} points`) : x);
+async function choose(s, box, path) {
+  if (s.desk) await box.getByTestId("scenarios").getByRole("button").nth(COLUMN[path] - 1).click();
+  else await card(box, path).getByRole("radio").click();
   await sleep(250);
 }
 /** The reply on screen for one option, once Claude has finished it. */
-async function replyFor(box, path, h) {
-  await choose(box, path);
+async function replyFor(s, box, path, h) {
+  await choose(s, box, path);
   const field = box.getByLabel("Reply to the customer", { exact: true });
   const standard = box.getByRole("button", { name: "Use the standard reply" });
   const state = await until(async () => ((await field.isVisible().catch(() => false)) ? "written" : (await box.getByText(`${h.ai}’s wording wasn’t used`).isVisible().catch(() => false)) ? "refused" : !h.usesClaude && (await standard.isVisible().catch(() => false)) ? "standard" : ""), Boolean, h.WAIT);
@@ -198,7 +205,7 @@ async function negotiate(s, name, memo, turn, h) {
   let state = await ask(s, box, turn, h);
   if (turn.question) {
     const q = await flat(box);
-    out.push(h.pass("question", "An unclear request gets one question, not a guess", state === "question" && !(await box.getByTestId("path-keep").count()), q.match(/One question first (.{0,200})/i)?.[1] ?? state));
+    out.push(h.pass("question", "An unclear request gets one question, not a guess", state === "question" && !(await box.getByTestId(s.desk ? "scenarios" : "path-keep").count()), q.match(/One question first (.{0,200})/i)?.[1] ?? state));
     await h.shot(s, `${name}-question`, false);
     if (state === "question") {
       await box.getByLabel("Your answer").fill(turn.question);
@@ -217,16 +224,16 @@ async function negotiate(s, name, memo, turn, h) {
   if (turn.cites) out.push(h.pass("cites", "It shows their sentence next to the current term", !lacking(turn.cites, read).length, read));
   if (h.usesClaude && !turn.percent) out.push(h.pass("read_by", `Read by ${h.ai}`, read.includes(`Read by ${h.ai}`), read.match(/Read (?:by|on) .{0,60}/)?.[0] ?? ""));
   if (turn.lead) {
-    const lead = await until(() => flat(box.getByTestId("lead")), (t) => t === turn.lead);
-    out.push(h.pass("lead", "The decision comes first, with the right figures", lead === turn.lead, lead));
+    const lead = await until(() => flat(box.getByTestId("lead")), (t) => inUnits(t) === inUnits(turn.lead));
+    out.push(h.pass("lead", "The decision comes first, with the right figures", inUnits(lead) === inUnits(turn.lead), lead));
   }
   for (const [path, want] of Object.entries(turn.paths ?? {})) {
-    const got = await until(() => flat(card(box, path)), has(want));
-    out.push(h.pass(`path_${path}`, `${TITLE[path]}: ${want.join(", ")}`, !lacking(want, got).length, got));
+    const shown = want.map((x) => asShown(s, x)), got = await until(() => option(s, box, path), has(shown));
+    out.push(h.pass(`path_${path}`, `${TITLE[path]}: ${shown.join(", ")}`, !lacking(shown, got).length, got));
   }
   await sleep(700); // the rows have settled
   await h.shot(s, `${name}-options`, false);
-  for (const [path, want] of Object.entries(turn.replies ?? {})) out.push(...replyChecks(path, await replyFor(box, path, h), want, h));
+  for (const [path, want] of Object.entries(turn.replies ?? {})) out.push(...replyChecks(path, await replyFor(s, box, path, h), want, h));
   await box.getByLabel("Reply to the customer", { exact: true }).scrollIntoViewIfNeeded().catch(() => {});
   await h.shot(s, `${name}-reply`, false);
   // Copying puts only the customer's text on the clipboard.
@@ -250,7 +257,7 @@ async function negotiate(s, name, memo, turn, h) {
 }
 
 /** After a change is applied, Claude goes over the wording by itself. The rep does nothing, and no term may move. */
-async function rewritten(s, box, h) {
+export async function rewritten(s, box, h) {
   const line = box.getByTestId("refresh-state");
   await line.waitFor({ timeout: 15_000 });
   if (!h.usesClaude) return [h.pass("refresh_plain", "Without Claude it says that the wording is plain for now", /plain for now/i.test(await flat(line)), await flat(line))];
@@ -269,7 +276,7 @@ async function apply(s, name, memo, turn, h) {
   const box = await openNegotiation(page);
   await box.getByTestId("lead").waitFor({ timeout: 15_000 });
   out.push(h.pass("remembered", "The comparison is still there after closing it", true));
-  await choose(box, turn.path);
+  await choose(s, box, turn.path);
   await box.getByRole("button", { name: "Review change" }).click();
   await box.getByRole("button", { name: "Apply revision" }).waitFor({ timeout: 20_000 });
   const review = await flat(box);
@@ -384,7 +391,7 @@ async function handoff(s, name, memo, turn, h) {
     const got = await ask(s, n, turn.amend, h);
     out.push(h.pass("amend_read", "The change was read and compared", got === "compared", got));
     if (got !== "compared") return out;
-    await replyFor(n, turn.amend.path, h);
+    await replyFor(s, n, turn.amend.path, h);
     await n.getByRole("button", { name: "Review change" }).click();
     await n.getByRole("button", { name: "Apply revision" }).waitFor({ timeout: 20_000 });
     out.push(h.pass("amend_says", "It says this amends a sold deal", /Amendment to a sold deal/i.test(await flat(n)), ""));

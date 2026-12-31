@@ -3,10 +3,11 @@ import { localNew } from "@/lib/composer/local";
 import { pretendDesktop } from "@/lib/desktop/scope";
 import { kickoffEmail } from "@/lib/ops/email";
 import { kickoffOf, openQuestions } from "@/lib/ops/kickoff";
-import { placeIn, routeNames, scopeState, siteCheck, taskLine, tasksOf } from "@/lib/ops/tasks";
+import { placeIn, routeNames, scopeState, siteCheck, taskLine, tasksOf, wasSeen } from "@/lib/ops/tasks";
 import { commercialKey } from "@/lib/quote/key";
 import { addTerm } from "@/lib/quote/ledger";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT } from "@/lib/seed";
+import { storyOf } from "@/lib/story/resolve";
 import type { Proposal, QuoteTerm } from "@/lib/types";
 import { settings, version } from "./helpers";
 
@@ -69,7 +70,28 @@ describe("the branch gets one action for each place and route", () => {
     expect(tasks[0].known).toEqual([{ text: "Daylight was found under the door at Dock 4 during the site inspection.", seen: true }]);
     expect(tasks[1].action).toBe("Check the east wall.");
     expect(tasks[2].known.map((k) => k.seen)).toEqual([false]);
+    // "I saw" is a sighting, whatever the AI filed it as.
+    expect(wasSeen({ basis: "reported", source: "I saw daylight under the door at Dock 4." })).toBe(true);
+    expect(wasSeen({ basis: "reported", source: "They saw a mouse at Dock 4." })).toBe(false);
     expect(taskLine(tasks[0])).toBe("Dock 4, both services: Check Dock 4. Daylight was found under the door at Dock 4 during the site inspection.");
+  });
+  it("a promise the rep dictated is listed as long as the customer can read it", () => {
+    const say = "Add one sentence: we will go over the Dock 4 findings with the warehouse manager after 60 days.";
+    const p = job(ASK, say);
+    // Said, but not in the document: nobody was promised anything.
+    expect(tasksOf(p).commitments).toEqual([]);
+    p.story = structuredClone(storyOf(p));
+    p.story.blocks.push({ kind: "paragraph", id: "x", priority: 1, text: "Thank you for the walk. We'll go over the Dock 4 findings with your warehouse manager after 60 days." });
+    expect(tasksOf(p).commitments).toEqual([{ text: "We'll go over the Dock 4 findings with your warehouse manager after 60 days.", source: say, report: false }]);
+    // It is a promise and no task, and it is never listed twice.
+    expect(lines(p).map((x) => x[0])).toEqual(["Dock 4", "Route A", "Route B"]);
+    term(p, { kind: "instruction", topic: "promise", text: "We will go over the Dock 4 findings with the warehouse manager after 60 days.", source: say });
+    expect(tasksOf(p).commitments).toHaveLength(1);
+    // What the service does anyway is not a promise of its own.
+    const q = job(ASK, "We will inspect the stations twice a month.");
+    q.story = structuredClone(storyOf(q));
+    q.story.blocks.push({ kind: "paragraph", id: "y", priority: 1, text: "We will inspect the stations twice a month." });
+    expect(tasksOf(q).commitments).toEqual([]);
   });
   it("confirmed reports and promises are listed on their own, word for word", () => {
     const p = job(ASK);

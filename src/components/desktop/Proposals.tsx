@@ -88,7 +88,7 @@ export function LinkBar({ site, lost, busy, onLink, onUnlink }: { site: Proposal
             <Link2 size={15} className="shrink-0 text-red" aria-hidden />
             <span className="min-w-0 break-words">
               <span className="text-ink2">Linked to </span>
-              <b>{nameOf(site)}</b>
+              <b className="text-ink">{nameOf(site)}</b>
               {twin && <span className="text-ink2"> ({[workOf(site), mainPrice(site), `started ${started(site)}`].filter(Boolean).join(", ")})</span>}
             </span>
           </span>

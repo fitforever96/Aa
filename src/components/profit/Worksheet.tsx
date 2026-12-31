@@ -17,7 +17,7 @@ import { keep, useHost } from "@/components/desktop/keep";
 import { MarginFirst } from "@/components/desktop/MarginFirst";
 import { DeskProfit } from "@/components/desktop/Profit";
 import { Scenarios } from "@/components/desktop/Scenarios";
-import { onDesktop } from "@/lib/desktop/scope";
+import { inServices, onDesktop } from "@/lib/desktop/scope";
 import { useSheet } from "./useSheet";
 import { useAI } from "@/lib/client";
 
@@ -341,7 +341,7 @@ function Line({ label, formula, value, source, editing, onEdit, form, desk }: { 
         <span className="block text-[14px] text-ink">{label}</span>
         {(formula || source) && (
           <span className="mt-0.5 block text-[12px] leading-snug text-ink3">
-            {formula}
+            {inServices(formula)}
             {source && (
               <span className={clsx("whitespace-nowrap", source === "Not answered" || source === "Suggested price" ? "text-warn" : "text-ink3")}>
                 {formula ? " · " : ""}
@@ -360,7 +360,7 @@ function Line({ label, formula, value, source, editing, onEdit, form, desk }: { 
       <>
         <span className="min-w-0 flex-1">
           <span className="psx-dim">{label}</span>
-          {formula && <span className="psx-formula"> {formula}</span>}
+          {formula && <span className="psx-formula"> {inServices(formula)}</span>}
           {source && <span className={clsx("ml-1.5 whitespace-nowrap text-[12px]", source === "Not answered" || source === "Suggested price" ? "text-warn" : "text-ink3")}>{source}</span>}
         </span>
         {onEdit && <Pencil size={13} className="psx-pencil" aria-hidden />}

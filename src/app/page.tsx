@@ -26,6 +26,7 @@ import { playBuildStart, prepareBuildSounds } from "@/lib/chime";
 import { Hero, RecentRow } from "@/components/desktop/Dashboard";
 import { Section, TextLink, TopBar } from "@/components/desktop/Frame";
 import { useDesktopLook } from "@/components/desktop/useDesktopLook";
+import { inUnits } from "@/lib/desktop/scope";
 import { useFrame } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
 
@@ -64,7 +65,7 @@ export default function Dashboard() {
   };
 
   const date = now ? now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "\u00a0";
-  const examples = EXAMPLES.map((x) => (
+  const examples = EXAMPLES.map((e) => ({ ...e, text: inUnits(e.text) })).map((x) => (
     <Link key={x.title} href={`/compose?q=${encodeURIComponent(x.text)}`} className="card press block p-3.5 text-left">
       <span className="block text-[14px] font-semibold">{x.title}</span>
       <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink3">{x.text}</span>
@@ -369,9 +370,16 @@ function CommandBar({ desk }: { desk: boolean }) {
           </span>
         )}
         <textarea
-          rows={2}
+          rows={desk ? 1 : 2}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            // One line until there is more to read. Browsers that don't grow the box by themselves are told to.
+            if (desk && !CSS.supports("field-sizing", "content")) {
+              e.target.style.height = "auto";
+              e.target.style.height = `${e.target.scrollHeight}px`;
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
               e.preventDefault();

@@ -9,6 +9,7 @@ import { Row } from "@/components/ui";
 import { Collapse, Rolling } from "@/components/motion";
 import type { ProgramPricingResult } from "@/lib/engine/pricing";
 import type { ServiceProgram } from "@/lib/types";
+import { eachService, onDesktop, perService } from "@/lib/desktop/scope";
 
 /** What the customer pays for this program, in the unit it was quoted in. A monthly price is never shown as a price per visit. */
 export function priceOf(r: ProgramPricingResult, program: ServiceProgram, phase: "service" | "first") {
@@ -37,19 +38,19 @@ export function LiveEstimatePanel({ r, program }: { r: ProgramPricingResult; pro
       {comps.filter((c) => c !== "devices").map((c) => (
         <Row key={c} label={COMPONENT_LABELS[c]} value={formatMinutes(rec.byComponent[c])} sub="Estimated" />
       ))}
-      <Row strong label={r.recurring ? "Work at each visit" : "Work for this job"} value={formatHours(r.recurring ? rec.technicianMinutes : e.initial.technicianMinutes)} sub={`${formatMinutes(r.recurring ? rec.elapsedMinutes : e.initial.elapsedMinutes)} on site with ${e.technicians} ${e.technicians === 1 ? "technician" : "technicians"}`} />
+      <Row strong label={r.recurring ? eachService("Work at each visit") : "Work for this job"} value={formatHours(r.recurring ? rec.technicianMinutes : e.initial.technicianMinutes)} sub={`${formatMinutes(r.recurring ? rec.elapsedMinutes : e.initial.elapsedMinutes)} on site with ${e.technicians} ${e.technicians === 1 ? "technician" : "technicians"}`} />
       <Row label="Labor rate" value={`${formatMoney(r.rateCentsPerHour)}/hr`} />
-      {r.recurring && !service?.own && <Row strong label="Suggested, each visit" value={formatMoney(r.recurring.calculatedCents)} sub={`${formatMoney(laborCents(rec.technicianMinutes, r.rateCentsPerHour))} of it is labor`} />}
+      {r.recurring && !service?.own && <Row strong label={eachService("Suggested, each visit")} value={formatMoney(r.recurring.calculatedCents)} sub={`${formatMoney(laborCents(rec.technicianMinutes, r.rateCentsPerHour))} of it is labor`} />}
       {service?.own && (
         <Row
           strong
           label={
             <span className="flex items-center gap-1">
-              {service.locked && <Lock size={12} className="text-ok" />} Your price, each {service.monthly ? "month" : "visit"}
+              {service.locked && <Lock size={12} className="text-ok" />} Your price, {service.monthly ? "each month" : eachService("each visit")}
             </span>
           }
           value={service.words ?? formatMoney(service.cents)}
-          sub={service.words ? undefined : `Suggested: ${formatMoney(r.recurring!.calculatedCents)} a visit`}
+          sub={service.words ? undefined : `Suggested: ${formatMoney(r.recurring!.calculatedCents)} ${onDesktop() ? perService() : "a visit"}`}
         />
       )}
       <Row label={r.recurring ? "First visit" : "This job"} value={first.words ?? formatMoney(first.cents)} sub={first.own ? "Your price" : "Suggested"} />

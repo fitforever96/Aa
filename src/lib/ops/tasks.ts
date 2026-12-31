@@ -5,6 +5,7 @@ import { termsOf } from "../quote/ledger";
 import { placesIn } from "../quote/moved";
 import { splitEvidence, splitSentences } from "../quote/read";
 import { routesOf, type Route } from "../quote/understood";
+import { storyText } from "../qc";
 import { storyOf } from "../story/resolve";
 import type { Proposal, QuoteTerm, ServiceProgram } from "../types";
 import { asSentence, capital } from "../writer/text";
@@ -96,6 +97,9 @@ function checksOf(said: string[]): Check[] {
 
 // ───────────────────────── Where something was reported or seen ─────────────────────────
 
+/** The rep saw it, as opposed to: somebody told the rep. "I saw daylight under the door" says so by itself. */
+export const wasSeen = (t: Pick<QuoteTerm, "basis" | "source">) => t.basis === "observed" || /\b(?:I|we)\s+(?:\w+\s+)?(?:found|saw|observed|noted|noticed|counted|measured)\b/i.test(t.source);
+
 const NEAR = /\b(?:near|at|in|around|by|along|inside|outside|behind|under|beside|next to|close to)\s+(?:the\s+|their\s+|one of the\s+)?([a-z][\w'-]*(?:\s+[a-z][\w'-]*){0,2}?)(?=\s+(?:after|before|during|when|while|where|that|which|is|are|was|were|on|and|overnight|at|this|last|every|since|for|in|by|near)\b|[.,;]|$)/gi;
 const NO_WHERE = /^(?:night|morning|evening|afternoon|noon|once|least|times?|staff|tenants?|employees?|the|a|an|all|both|each|every|general|particular|site|once)\b/i;
 export function placeIn(text: string, names: string[] = []): string | null {
@@ -129,10 +133,36 @@ function routeTasks(pr: ServiceProgram, r: Route, names: string[] | null): Task[
   return groups.map((n, i) => ({ id: `${pr.id}:${r.key}:${i}`, title: names?.[i] ?? `${ORDINAL[i]} group`, when: label(i), action: `Inspect ${i && !twice ? (groups.length === 2 ? "the other " : "the next ") : ""}${num(n)} ${r.noun}.`, known: [] }));
 }
 
-// ───────────────────────── The plan ─────────────────────────
+// ───────────────────────── Promises ─────────────────────────
 
 /** Words that promise a report, a record or a message, and not work on site. */
 const REPORTS = /\b(?:report|document|record|log|summar|send|e-?mail|share|photo|note|write|notify|trend|map)\w*\b/i;
+const WILL = /\b(?:we|orkin)(?:\s+will|[’']ll|\s+(?:are|is)\s+going\s+to)\s+(?!not\b)/i;
+/** What can be promised besides the service itself. */
+const BESIDES = /\b(?:go over|review|compare|discuss|meet|call|follow up|present|summar\w*|report|document|record|log|send|e-?mail|share|notify|tell|photo\w*|train|provide)\b/i;
+const tokens = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}|\d+/g) ?? []);
+/** How much of the shorter sentence is in the other one. */
+const alike = (a: string, b: string) => {
+  const [x, y] = [tokens(a), tokens(b)];
+  return [...x].filter((w) => y.has(w)).length / Math.max(1, Math.min(x.size, y.size));
+};
+
+/**
+ * "Add one sentence: we will go over the findings after 60 days." The rep dictated it and the customer
+ * reads it, so the branch has to know. A sentence that was taken out of the document again isn't a promise.
+ */
+function dictated(p: Proposal, said: string[]): Commitment[] {
+  const printed = splitSentences(storyText(storyOf(p)));
+  return said.flatMap((s) => {
+    const at = WILL.exec(s);
+    const words = at ? s.slice(at.index) : "";
+    if (!BESIDES.test(words) || siteCheck(words)) return [];
+    const text = printed.find((x) => WILL.test(x) && alike(words, x) >= 0.6);
+    return text ? [{ text: asSentence(text), source: s, report: REPORTS.test(words) }] : [];
+  });
+}
+
+// ───────────────────────── The plan ─────────────────────────
 
 export function tasksOf(p: Proposal): TaskPlan {
   const said = directions(p);
@@ -142,7 +172,7 @@ export function tasksOf(p: Proposal): TaskPlan {
   // What was reported or seen belongs to its place. Without a place it is asked about once, all of it together.
   const loose: { text: string; seen: boolean }[] = [];
   for (const t of termsOf(p).filter((x) => x.kind === "concern" && x.state !== "excluded" && x.text)) {
-    const what = { text: asSentence(t.text!), seen: t.basis === "observed" };
+    const what = { text: asSentence(t.text!), seen: wasSeen(t) };
     const place = placeIn(t.text!, own);
     const at = place && (spots.find((s) => s.id === `place:${plain(place)}`) ?? spots.find((s) => s.title.toLowerCase().includes(place.toLowerCase())));
     if (at) at.known.push(what);
@@ -181,6 +211,7 @@ export function tasksOf(p: Proposal): TaskPlan {
     // A place to check is a task. It isn't promised a second time as a report.
     .filter((t) => !siteCheck(t.text) && !(siteCheck(t.source) && !REPORTS.test(t.text)))
     .map((t) => ({ text: asSentence(t.text), source: t.source, report: t.kind === "record" || REPORTS.test(t.text) }));
+  for (const d of dictated(p, said)) if (!commitments.some((c) => alike(c.text, d.text) >= 0.6)) commitments.push(d);
   return { tasks: [...spots, ...tasks], start, commitments: commitments.filter((c, i) => commitments.findIndex((x) => x.text === c.text) === i) };
 }
 

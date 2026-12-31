@@ -9,6 +9,7 @@ import { understood } from "@/lib/quote/understood";
 import { loadSheet, updateSheet } from "@/lib/profit/sheet";
 import { SEED_EQUIPMENT } from "@/lib/seed";
 import { deviceProgram, proposalWith, settings, version } from "./helpers";
+import { inUnits } from "@/lib/desktop/scope";
 
 const q: Quick = { tin: 40, stations: 30, cents: 45000, unit: "visit", every: "monthly", existing: true };
 const job = (over: Partial<Quick> = {}) => quickProposal({ ...q, ...over }, settings, version, SEED_EQUIPMENT);
@@ -59,7 +60,7 @@ describe("taking the figures into a proposal", () => {
       ["Cost per person, per hour", "$30", "The whole job", "$28"],
       ["Time per visit besides the devices", "30 min", "Rodent Service", null],
       ["People on each visit", "1 person", "Rodent Service", null],
-      ["Supplies", "$15 per visit", "Rodent Service", null],
+      ["Supplies", inUnits("$15 per visit"), "Rodent Service", null],
       ["Time for one interior Tin Cat trap", "2 min", "Rodent Service", null],
       ["Other costs", "None", "The whole job", null],
       ["Sales commission", "5% of the service", "The whole job", null],

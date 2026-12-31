@@ -19,6 +19,7 @@ import { Legend, MarginBar, StationGrid, toneOf } from "./Figures";
 import { Head, nameOf } from "./Frame";
 import { MarginFirst } from "./MarginFirst";
 import { Offers } from "./Offers";
+import { eachService } from "@/lib/desktop/scope";
 
 const cap = (s: string) => s.replace(/^./, (x) => x.toUpperCase());
 const YEAR = (period: string) => /^12 months$/.test(period);
@@ -160,7 +161,7 @@ export function DeskNegotiation({
                   <section className="psx-box psx-pad" aria-label="Your three answers">
                     <h2 className="psx-title">Original quote, request and counteroffer</h2>
                     <p className="mb-4 mt-2 max-w-[900px] text-[14px] leading-relaxed text-ink2" aria-live="polite" data-testid="lead">
-                      {c.lead.join(" ")}
+                      {eachService(c.lead.join(" "))}
                     </p>
                     <Offers p={p} c={c} chosen={n.chosen} onChoose={n.choose} />
                     <p className="psx-dim mt-3 text-[12.5px]">Every answer covers the same {/one-time/i.test(c.period) ? "job" : c.period}. Profit and hours are estimates from your worksheet and stay on this device.</p>
@@ -337,7 +338,7 @@ function Impact({ n, c, x }: { n: Negotiation; c: Comparison; x: Path }) {
         <div>
           <span className="psx-dim text-[13px]">{YEAR(c.period) ? "Change in annual profit" : "Change in profit"}</span>
           <div className="psx-num">{d.profit === 0 ? usd(0) : usdChange(d.profit)}</div>
-          <span className="psx-dim text-[12.5px]">{usd(sums.profit)} left</span>
+          <span className="psx-dim text-[12.5px]">{usd(sums.profit)} profit</span>
         </div>
         <div>
           <span className="psx-dim text-[13px]">{(d.hours ?? 0) < 0 ? "Less labor" : "Extra labor"}</span>

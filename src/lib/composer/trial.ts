@@ -9,6 +9,7 @@ import { exportConflicts, runQC } from "../qc";
 import { chargesOf } from "../quote/charges";
 import type { ID, Proposal } from "../types";
 import { composeTurn, TurnError } from "./run";
+import { inUnits } from "../desktop/scope";
 
 /**
  * One tap in Settings: a made-up job goes through everything a real one goes through, with this
@@ -42,7 +43,7 @@ export function trialQuote(p: Proposal, cents: number): { ok: boolean; detail: s
   const stations = p.programs.flatMap((pr) => pr.equipment).reduce((n, e) => n + e.quantity, 0);
   const visits = p.programs[0]?.frequency.kind;
   const ok = price?.cents === cents && price.unit === "visit" && stations === 24 && visits === "monthly" && p.programs.length === 1;
-  return { ok, detail: `${stations} stations, ${visits?.replace("_", " ") ?? "no schedule"}, ${price ? `${formatMoney(price.cents)} per ${price.unit}` : "no price"}${ok ? "" : `. Expected 24 stations, monthly, ${formatMoney(cents)} per visit`}` };
+  return { ok, detail: `${stations} stations, ${visits?.replace("_", " ") ?? "no schedule"}, ${price ? `${formatMoney(price.cents)} ${inUnits(`per ${price.unit}`)}` : "no price"}${ok ? "" : `. Expected 24 stations, monthly, ${formatMoney(cents)} ${inUnits("per visit")}`}` };
 }
 
 /** A sample that an earlier, interrupted check left behind. */

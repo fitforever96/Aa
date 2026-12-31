@@ -123,7 +123,9 @@ export function checkPdf(text, pages, x) {
     const act = promised(t, /\b(?:reported activity|activity level|active infestation|moderate|severe|heavy activity)\b/i);
     add(out, "pdf_invented", "No invented activity", !act.length, act[0] ?? "none");
   } else if (x.unit === "visit") {
-    add(out, "pdf_unit", "Price is shown per visit", new RegExp(`\\${usd(x.amounts[0]).replace(/,/g, ",")}(?:\\.00)?\\s*(?:\\/|per|each|a|for each)?\\s*(?:completed |service |scheduled )*visit`, "i").test(t) || /per (?:completed |service |scheduled )*visit/i.test(t), "");
+    // A computer calls it "per service", a phone "per visit". Each document sticks to its own word next to a price the app wrote.
+    const each = x.desk ? "service" : "visit";
+    add(out, "pdf_unit", `Price is shown per ${each}`, new RegExp(`\\${usd(x.amounts[0]).replace(/,/g, ",")}(?:\\.00)?\\s*(?:\\/|per|each|a|for each)?\\s*(?:completed |service |scheduled )*${each}`, "i").test(t) || new RegExp(`per (?:completed |service |scheduled )*${each}`, "i").test(t), "");
     const month = promised(t, new RegExp(`\\$[\\d,.]+\\s*(?:\\/|per|a|each)\\s*month`, "i"));
     add(out, "pdf_not_monthly", "Per-visit price is not turned into a monthly price", !month.length, month[0] ?? "none");
   }
@@ -297,3 +299,9 @@ export function checkStory(p, text) {
   add(out, "story_twice", "No bullet repeats another", !double.length, double[0] ?? "none");
   return out;
 }
+
+/**
+ * A computer says "per service" and "at each service" where a phone says "per visit" and "at each visit".
+ * What a test expects is written once, the phone's way, and read here the way the device under test says it.
+ */
+export const inUnits = (t, desk = true) => (desk && typeof t === "string" ? t.replace(/\bper (?:service )?visit\b/g, "per service").replace(/\b(each|every) visit\b/g, "$1 service") : t);

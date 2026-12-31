@@ -22,7 +22,7 @@ function workOf(profit: Profit): [string, string] {
   if (!d || job.devices.length > 1) return [job.name, job.cadence];
   const short = deviceShort(d.tag);
   if (!job.recurring) return [devicesText(d.total, d.tag), job.cadence];
-  return [`${devicesText(d.perVisit, d.tag)} at each visit`, `${job.cadence}, ${d.perVisit < d.total ? `rotating all ${d.total.toLocaleString("en-US")} ${short}` : `all ${d.total.toLocaleString("en-US")} ${short} at every visit`}`];
+  return [`${devicesText(d.perVisit, d.tag)} at each service`, `${job.cadence}, ${d.perVisit < d.total ? `rotating all ${d.total.toLocaleString("en-US")} ${short}` : `all ${d.total.toLocaleString("en-US")} ${short} at every service`}`];
 }
 
 /** Profitability: what the job leaves first, the comparison right below it, and then the worksheet it comes from. */

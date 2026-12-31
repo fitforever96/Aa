@@ -110,7 +110,7 @@ export function ScenarioTable({ label, columns, chosen, onChoose, change: byChan
               <>
                 <b className={clsx("num", tone(c.change.profit) === "text-ink3" ? "text-ink" : tone(c.change.profit))}>{usdChange(c.change.profit)}</b>
                 <span className={clsx("num mt-0.5 block text-[13px]", c.sums.profit < 0 ? "text-red" : "text-ink2")}>
-                  {usd(c.sums.profit)} {c.sums.profit < 0 ? "loss" : "left"}
+                  {usd(c.sums.profit)} {c.sums.profit < 0 ? "loss" : "profit"}
                 </span>
               </>
             ) : (

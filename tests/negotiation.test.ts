@@ -16,6 +16,7 @@ import { chargesOf } from "@/lib/quote/charges";
 import { comparableAmounts, matchReport, quoteFacts, sentenceConflict } from "@/lib/quote/match";
 import type { EquipmentItem, Proposal } from "@/lib/types";
 import { A, B, C } from "./claude";
+import { inUnits } from "@/lib/desktop/scope";
 
 const $ = (n: number) => Math.round(n * 100);
 let items: EquipmentItem[] = [];
@@ -53,9 +54,9 @@ describe("more work at the same price", () => {
       { hours: 120, revenue: 12000, labor: 6000, supplies: 1200, commission: 1200, expenses: 8400, profit: 3600, margin: 30 },
       { hours: 120, revenue: 18000, labor: 6000, supplies: 1200, commission: 1800, expenses: 9000, profit: 9000, margin: 50 },
     ]);
-    expect([c.keep, c.accept, c.counter!].map((x) => x.prices[0].text)).toEqual(["$500 per visit", "$500 per visit", "$750 per visit"]);
+    expect([c.keep, c.accept, c.counter!].map((x) => x.prices[0].text)).toEqual(["$500 per visit", "$500 per visit", "$750 per visit"].map(inUnits));
     expect([c.keep, c.accept, c.counter!].map((x) => x.scope[0])).toEqual(["60 of 120 stations each visit · Twice monthly", "All 120 stations every visit · Twice monthly", "All 120 stations every visit · Twice monthly"]);
-    expect(c.lead.join(" ")).toBe("Checking all 120 stations every visit adds 48 labor hours over the term. At $500 per visit, estimated profit falls by $2,400 and margin drops 20 percentage points. At $750 per visit, the expanded scope retains 50% margin.");
+    expect(c.lead.join(" ")).toBe(inUnits("Checking all 120 stations every visit adds 48 labor hours over the term. At $500 per visit, estimated profit falls by $2,400 and margin drops 20 percentage points. At $750 per visit, the expanded scope retains 50% margin."));
     expect(c.accept.why).toContain("modeled concession of $2,400 over 12 months");
     expect(c.missing).toEqual([]);
     // Looking at options changes nothing.
@@ -76,10 +77,10 @@ describe("more work at the same price", () => {
     const keep = draftReply(c, "keep");
     const accept = draftReply(c, "accept");
     const counter = draftReply(c, "counter");
-    expect(keep).toContain("$500 per visit");
-    expect(accept).toBe("Yes, we can inspect all 120 exterior bait stations at every visit for $500 per visit. Everything else in the proposal stays the same.");
-    expect(counter).toContain("inspect all 120 exterior bait stations at every visit for $750 per visit");
-    expect(counter).toContain("$500 per visit");
+    expect(keep).toContain(inUnits("$500 per visit"));
+    expect(accept).toBe(inUnits("Yes, we can inspect all 120 exterior bait stations at every visit for $500 per visit. Everything else in the proposal stays the same."));
+    expect(counter).toContain(inUnits("inspect all 120 exterior bait stations at every visit for $750 per visit"));
+    expect(counter).toContain(inUnits("$500 per visit"));
     for (const [x, t] of [[c.keep, keep], [c.accept, accept], [c.counter!, counter]] as const) expect(replyProblems(t, x, c.keep, ASK), t).toEqual([]);
     for (const t of [keep, accept, counter]) expect(t).not.toMatch(/margin|profit|labor|cost|target/i);
   });
@@ -93,7 +94,7 @@ describe("a discount on the same work", () => {
     const c = compare({ proposal: p, costs: costsA(p), items, moves: r.moves, samePrice: false });
     expect(row(c.accept)).toMatchObject({ hours: 72, revenue: 10800, profit: 4920 });
     expect(c.accept.profit.sums.combined.margin).toBeCloseTo(45.56, 2);
-    expect(c.accept.prices[0].text).toBe("$450 per visit");
+    expect(c.accept.prices[0].text).toBe(inUnits("$450 per visit"));
     expect(c.accept.scope).toEqual(c.keep.scope);
     // Nothing between today's price and theirs holds 50%, so the honest alternative is less work, and it says so.
     expect(c.counter!.mode).toBe("work");
@@ -152,7 +153,7 @@ describe("reading the request", () => {
     const r = read(p, "Our budget is $900.", [change({ kind: "price", program: "p0", words: "Our budget is $900", amount: 900 })]);
     expect(r.moves).toEqual([]);
     expect(r.question!.text).toContain("$900");
-    expect(r.question!.options.map((o) => o.label)).toEqual(["Yes, per visit", "No, per month"]);
+    expect(r.question!.options.map((o) => o.label)).toEqual(["Yes, per visit", "No, per month"].map(inUnits));
     expect(r.question!.options[1].moves).toMatchObject([{ kind: "price", cents: $(450) }]);
   });
   it("the customer's own word decides which device is meant", async () => {
@@ -228,7 +229,7 @@ describe("what Claude is given and what it may say", () => {
     const p = await quote(A);
     const c = compare({ proposal: p, costs: costsA(p), items, moves: askA(p).moves, samePrice: true });
     const text = fillPrice("Opening all 120 stations on both monthly visits is [PRICE]. At today's $500 rate, 60 stations take turns and each one is still seen once a month. Which would you like?", c.counter!);
-    expect(text).toBe("Opening all 120 stations on both monthly visits is $750 per visit. At today's $500 rate, 60 stations take turns and each one is still seen once a month. Which would you like?");
+    expect(text).toBe(inUnits("Opening all 120 stations on both monthly visits is $750 per visit. At today's $500 rate, 60 stations take turns and each one is still seen once a month. Which would you like?"));
     expect(replyProblems(text, c.counter!, c.keep, ASK)).toEqual([]);
   });
 
@@ -247,7 +248,7 @@ describe("what Claude is given and what it may say", () => {
     const p = await quote(A);
     const t = customerTerms(p, { handles: true }).join("\n");
     expect(t).toContain("p0 ");
-    expect(t).toContain("$500 per visit");
+    expect(t).toContain(inUnits("$500 per visit"));
     expect(t).toMatch(/60 stations at the first visit each month/);
   });
 });

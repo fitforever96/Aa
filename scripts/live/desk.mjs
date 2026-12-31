@@ -5,27 +5,49 @@ import { readPdf } from "./pdf.mjs";
 import { changedFacts, factsOf } from "./checks.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const flat = async (l) => (await l.innerText()).replace(/\s+/g, " ").trim();
+export const flat = async (l) => (await l.innerText()).replace(/\s+/g, " ").trim();
 /** Which Commercial screen has the desktop look right now. Empty = the look every other screen has. */
-const look = (page) => page.evaluate(() => document.querySelector("[data-psx-desktop]")?.getAttribute("data-psx-desktop") ?? "");
+export const look = (page) => page.evaluate(() => document.querySelector(".psx-shell")?.getAttribute("data-psx-desktop") ?? "");
 const outside = (page) => page.evaluate(() => document.documentElement.hasAttribute("data-psx-desktop") || document.body.hasAttribute("data-psx-desktop") || !!document.querySelector("[role=dialog] [data-psx-desktop], [data-psx-desktop] [role=dialog]"));
-const panel = (page) => page.getByTestId("desk-panel");
-const rail = (page, name) => page.locator("aside").getByRole("link", { name, exact: true });
-const until = async (read, ok, ms = 20_000) => {
+export const panel = (page) => page.getByTestId("desk-panel");
+export const rail = (page, name) => page.locator("aside").getByRole("link", { name, exact: true });
+export const until = async (read, ok, ms = 20_000) => {
   let last;
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) if (ok((last = await read().catch(() => "")))) return last;
   return last;
 };
-const lacking = (list, t) => list.filter((x) => !(x instanceof RegExp ? x.test(t) : t.includes(x)));
+export const lacking = (list, t) => list.filter((x) => !(x instanceof RegExp ? x.test(t) : t.includes(x)));
 /** Nothing in the saved proposal moved, apart from where the rep is in it and what is named here. */
-const same = (h, before, after, but = []) => {
+export const same = (h, before, after, but = []) => {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !["updatedAt", "wizardStep", "handoff", ...but].includes(k) && JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
   return h.pass("untouched", "The proposal is exactly as it was", !keys.length, [...keys, ...changedFacts(factsOf(before), factsOf(after))].join("; "));
 };
-const saved = async (h, page, memo) => (await h.table(page, "proposals")).find((p) => p.id === memo.job.id);
-const PRIVATE = /margin|profit|worksheet|negotiat|commission|internal/i;
-const wide = async (h, page) => h.pass("fits", "Nothing is wider than the window", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+export const saved = async (h, page, memo) => (await h.table(page, "proposals")).find((p) => p.id === memo.job.id);
+export const PRIVATE = /margin|profit|worksheet|negotiat|commission|internal/i;
+export const wide = async (h, page) => h.pass("fits", "Nothing is wider than the window", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 const WIDE = { width: 1440, height: 900 }, NARROW = { width: 1199, height: 900 };
+
+/** Answers what the worksheet asks, then sets the time for a service on its own line. Returns what was asked. */
+export async function fillCosts(page, box, c) {
+  const q = box.getByTestId("profit-question"), asked = [];
+  for (let i = 0; i < 12 && (await q.count()); i++) {
+    const text = await flat(q);
+    asked.push(text.replace(/^.*?to go /i, "").slice(0, 60));
+    const money = q.locator('input[inputmode="decimal"]').first();
+    const value = /one hour of labor/i.test(text) ? c.wage : /supplies and materials/i.test(text) ? c.supplies : /sales commission/i.test(text) ? c.sales : /travel/i.test(text) ? c.travel : null;
+    if (value) {
+      await money.fill(String(value));
+      await q.getByRole("button", { name: "Save", exact: true }).click();
+    } else await q.getByRole("button", { name: /^None$|^No cost$/ }).click();
+    await until(async () => ((await q.count()) ? flat(q) : "answered"), (t) => t !== text, 6000);
+  }
+  // Each line of the worksheet is changed where it stands.
+  await box.getByRole("button", { name: /^Change .*Service visits/ }).first().click();
+  await box.getByLabel("Minutes besides devices").fill(String(c.fixed));
+  await box.getByLabel(/^Minutes per /).fill(String(c.each));
+  await box.getByRole("button", { name: "Save", exact: true }).click();
+  return asked;
+}
 
 /** Every figure of the negotiation that is on screen. */
 const figures = async (page) => ({
@@ -53,13 +75,13 @@ const steps = {
   async home(s, name, memo, turn, h) {
     const { page } = s, out = [];
     await h.go(s, "");
-    const hero = page.getByRole("region", { name: "Continue proposal" });
+    const hero = page.getByRole("region", { name: "Current account" });
     await hero.waitFor({ timeout: 15_000 });
     const said = await flat(hero), drawn = await hero.locator("img").evaluate((i) => i.complete && i.naturalWidth > 500).catch(() => false);
     out.push(h.pass("hero", "The proposal worked on last leads the page", said.includes(turn.customer), said));
     out.push(h.pass("art", "A warehouse has its drawing, which only decorates", drawn && (await hero.locator("img").getAttribute("alt")) === ""));
-    const row = await flat(page.locator(".psx-recent a", { hasText: turn.customer }).first());
-    out.push(h.pass("row", `Recent proposals: ${turn.row.join(", ")}`, !lacking(turn.row, row).length, row));
+    out.push(h.pass("deal", `Scope, schedule and price basis lead: ${turn.deal.join(", ")}`, !lacking(turn.deal, said).length, said));
+    out.push(h.pass("row", "The current account isn't repeated under the recent proposals", !(await page.locator(".psx-recent a", { hasText: turn.customer }).count())));
     out.push(h.pass("scope", "The new look is on the Commercial workspace only", !(await outside(page))));
     out.push(await wide(h, page));
     await h.shot(s, `${name}-home`, false);
@@ -68,13 +90,18 @@ const steps = {
 
   async review(s, name, memo, turn, h) {
     const { page } = s, out = [];
-    await page.getByRole("link", { name: "Review proposal" }).click();
+    await page.getByRole("link", { name: "Review and send" }).click();
     out.push(h.pass("look", "Proposal review has the desktop look", (await until(() => look(page), (x) => x === "review")) === "review"));
     const send = page.getByRole("button", { name: "Send PDF" });
     await until(async () => String(await send.isEnabled()), (x) => x === "true", 60_000);
     out.push(h.pass("ready", "The finished PDF can be sent", await send.isEnabled(), await flat(page.getByRole("region", { name: "Quality review" }))));
-    const facts = await flat(page.getByRole("region", { name: "Quality review" })), m = /Instructions matched (\d+) \/ (\d+)/.exec(facts);
+    const quality = page.getByRole("region", { name: "Quality review" });
+    out.push(h.pass("verdict", "One status says that it can go out, without a count next to it", /Ready to send/.test(await flat(quality)) && !/\d+ (?:of|\/) \d+/.test(await flat(quality)), await flat(quality)));
+    await quality.getByRole("button", { name: /^What was checked/ }).click();
+    await sleep(400);
+    const facts = await flat(quality), m = /Your instructions (\d+) of (\d+)/.exec(facts);
     out.push(h.pass("matched", "Every instruction is matched, as the app counted it", !!m && m[1] === m[2] && Number(m[1]) > 3, facts));
+    await quality.getByRole("button", { name: /^What was checked/ }).click();
     const job = await saved(h, page, memo), paper = page.getByRole("button", { name: /^Open page 1$/ }).locator("img");
     out.push(h.pass("paper", "The customer's real page is shown, sharp enough to read", (await paper.evaluate((i) => i.naturalWidth)) >= 1200));
     if (await page.getByRole("button", { name: "Next page" }).count()) {
@@ -109,24 +136,8 @@ const steps = {
     const first = await flat(figs);
     out.push(h.pass("withheld", "Profit is withheld until the costs are known, never shown as zero", /—/.test(first) && !/PROFIT \$/i.test(first), first));
     await h.shot(s, `${name}-questions`, false);
-    const c = turn.costs, asked = [];
-    for (let i = 0; i < 12 && (await q.count()); i++) {
-      const text = await flat(q);
-      asked.push(text.replace(/^.*?to go /i, "").slice(0, 60));
-      const money = q.locator('input[inputmode="decimal"]').first();
-      const value = /one hour of labor/i.test(text) ? c.wage : /supplies and materials/i.test(text) ? c.supplies : /sales commission/i.test(text) ? c.sales : /travel/i.test(text) ? c.travel : null;
-      if (value) {
-        await money.fill(String(value));
-        await q.getByRole("button", { name: "Save", exact: true }).click();
-      } else await q.getByRole("button", { name: /^None$|^No cost$/ }).click();
-      await until(async () => ((await q.count()) ? flat(q) : "answered"), (t) => t !== text, 6000);
-    }
+    const asked = await fillCosts(page, box, turn.costs);
     out.push(h.pass("questions", "Only the missing costs were asked", asked.length > 0 && asked.length <= 7, asked.join(" / ")));
-    // Each line of the worksheet is changed where it stands.
-    await box.getByRole("button", { name: /^Change .*Service visits/ }).first().click();
-    await box.getByLabel("Minutes besides devices").fill(String(c.fixed));
-    await box.getByLabel(/^Minutes per /).fill(String(c.each));
-    await box.getByRole("button", { name: "Save", exact: true }).click();
     const text = await until(() => flat(box), (t) => !lacking(turn.shows, t).length);
     out.push(h.pass("figures", `The worksheet shows ${turn.shows.join(", ")}`, !lacking(turn.shows, text).length, `missing: ${lacking(turn.shows, text).join(", ") || "none"} · ${await flat(figs)}`));
     out.push(await wide(h, page));
@@ -159,7 +170,7 @@ const steps = {
     // One tap holds the margin.
     await box.getByRole("button", { name: turn.hold }).click();
     f = await figures(page);
-    const price = /Price per visit (\$[\d,.]+)/.exec(f.text)?.[1] ?? "";
+    const price = /Price per service (\$[\d,.]+)/.exec(f.text)?.[1] ?? "";
     out.push(h.pass("held", "One tap finds the price that keeps the margin", !lacking([...turn.kept, "Repriced"], f.text).length && Number(price.replace(/[$,]/g, "")) > Number(turn.price.replace(/[$,]/g, "")), `${price} · missing: ${lacking([...turn.kept, "Repriced"], f.text).join(", ") || "none"}`));
     const reply = await until(async () => (await figures(page)).reply, (t) => t.includes(price), h.WAIT);
     out.push(h.pass("reply_new", `${h.ai}'s reply names the new price`, reply.includes(price) && !PRIVATE.test(reply), reply));
@@ -186,7 +197,7 @@ const steps = {
     out.push(h.pass("forward", "Forward leads to the negotiation again", (await until(() => look(page), (x) => x === "negotiate")) === "negotiate", await look(page)));
     await page.reload();
     await h.settled(page);
-    const price = await until(async () => /Price per visit (\$[\d,.]+)/.exec(await flat(panel(page)))?.[1] ?? "", (x) => x === memo.negotiation.price);
+    const price = await until(async () => /Price per service (\$[\d,.]+)/.exec(await flat(panel(page)))?.[1] ?? "", (x) => x === memo.negotiation.price);
     out.push(h.pass("reload", "After a refresh the same comparison is there", price === memo.negotiation.price && (await look(page)) === "negotiate", price));
     // Opened from the library the address has no step. Back still finds the way.
     await h.go(s, `proposal?id=${memo.job.id}`);
@@ -281,7 +292,9 @@ const steps = {
 
   async research(s, name, memo, turn, h) {
     const { page } = s, out = [], before = await saved(h, page, memo), from = s.calls.length;
-    await rail(page, "Pest Intelligence").click();
+    // Opened from the proposal, it is linked to it. From the sidebar it wouldn't be.
+    await h.go(s, `proposal?id=${memo.job.id}&step=7`);
+    await page.getByRole("region", { name: "Quality review" }).getByRole("link", { name: "Open Pest Intelligence" }).click();
     out.push(h.pass("look", "Pest Intelligence has the desktop look", (await until(() => look(page), (x) => x === "research")) === "research"));
     const notes = page.getByRole("region", { name: "Field notes" }), said = await flat(notes);
     out.push(h.pass("notes", "The field notes keep what was seen apart from what is unknown", turn.observed.test(said.split(/Observed/i)[1]?.split(/Still unknown/i)[0] ?? "") && turn.reported.test(said.split(/Observed/i)[0]), said));
@@ -298,24 +311,22 @@ const steps = {
     out.push(h.pass("private", "Neither the price nor the customer's name went out", !new RegExp(`\\$600|${turn.customer}`, "i").test(sent), sent.slice(0, 200)));
     await sleep(700);
     await h.shot(s, `${name}-answer`, false);
-    const words = page.getByRole("region", { name: "Proposal wording" });
-    if (await words.count()) {
-      const text = await words.getByLabel("Proposal wording").inputValue();
-      await words.getByRole("link", { name: "Use in proposal" }).click();
-      const chat = page.getByLabel("Message the proposal engine");
-      const put = await until(() => chat.inputValue(), (t) => t.includes(text.slice(0, 40)));
-      out.push(h.pass("use", "The wording waits in the box of the same proposal until it is sent", put.includes(text.slice(0, 40)) && page.url().includes(before.id), put));
-      await chat.fill("");
-    } else {
-      out.push(h.pass("use", "The answer had no wording for a proposal, so none is offered", true, "nothing to offer"));
-      await h.go(s, `compose?id=${before.id}`);
-    }
-    await page.getByLabel("Message the proposal engine").waitFor({ timeout: 20_000 });
+    // The wording the AI suggests, or a sentence of the rep's own. It is shown with the place it goes to first.
+    const words = page.getByRole("region", { name: "Proposal wording" }).getByLabel("Proposal wording");
+    if (!(await words.inputValue())) await words.fill("A gap under a dock door is wide enough for a mouse.");
+    const text = (await words.inputValue()).replace(/[“”"]/g, "'").slice(0, 40);
+    await page.getByRole("button", { name: "Use in proposal" }).click();
+    const see = page.getByRole("dialog", { name: "Use in proposal" }), goes = await until(() => flat(see), (t) => t.includes(turn.customer), 8000);
+    out.push(h.pass("goes_to", "The words and the proposal they go to are shown first", goes.includes(turn.customer) && goes.includes(text), goes));
+    await see.getByRole("button", { name: "Put it in the message box" }).click();
+    const chat = page.getByLabel("Message the proposal engine"), put = await until(() => chat.inputValue(), (t) => t.includes(text));
+    out.push(h.pass("use", "The wording waits in the box of the same proposal, marked as research, until it is sent", put.includes(text) && /not as something seen on site/.test(put) && page.url().includes(before.id), put));
+    await chat.fill("");
     out.push(same(h, before, await saved(h, page, memo)));
     return out;
   },
 
-  /** Residential, and every other screen, never sees the new look. */
+  /** Residential never sees the new look. The other Commercial pages keep their layout and share the navigation. */
   async apart(s, name, memo, turn, h) {
     const { page } = s, out = [];
     const old = () => page.evaluate(() => ({ marked: !!document.querySelector("[data-psx-desktop]"), rail: document.querySelector("aside")?.getBoundingClientRect().width ?? 0, art: [...document.images].some((i) => /warehouse|healthcare|manufacturing/.test(i.src)) }));
@@ -328,11 +339,11 @@ const steps = {
     await h.shot(s, `${name}-residential`, false);
     await page.locator("aside").getByRole("link", { name: "Dashboard" }).click();
     out.push(h.pass("again", "The Dashboard has the desktop look again", (await until(() => look(page), (x) => x === "dashboard")) === "dashboard"));
-    for (const path of ["library", "estimates", "knowledge", "settings", "compose", `proposal?id=${memo.job.id}&step=5`]) {
+    for (const [path, on] of [["library", "Library"], ["knowledge", "Knowledge"], ["settings", "Settings"], ["compose", ""], [`proposal?id=${memo.job.id}&step=5`, ""]]) {
       await h.go(s, path);
       await sleep(400);
-      o = await old();
-      out.push(h.pass(`plain_${path.split("?")[0]}`, `${path.split("?")[0]} keeps its look`, !o.marked && o.rail === 232, JSON.stringify(o)));
+      const p = await page.evaluate(() => ({ frame: document.querySelector(".psx-shell")?.getAttribute("data-psx-desktop") ?? "", inside: !!document.querySelector("[data-psx-desktop] main"), rail: document.querySelector("[data-psx-desktop=pages] > .psx-rail")?.getBoundingClientRect().width ?? 0, on: document.querySelector(".psx-rail [aria-current=page]")?.textContent.trim() ?? "", account: document.querySelector(".psx-active")?.textContent ?? "" }));
+      out.push(h.pass(`plain_${path.split("?")[0]}`, `${path.split("?")[0]} keeps its layout and has the same navigation, with the active account`, !p.frame && !p.inside && p.rail === 232 && p.on === on && p.account === memo.job.customer.name, JSON.stringify(p)));
     }
     return out;
   },

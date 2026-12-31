@@ -10,6 +10,7 @@ import { describe, type Reading } from "@/lib/negotiation/moves";
 import type { Comparison } from "@/lib/negotiation/options";
 import type { Proposal } from "@/lib/types";
 import { useAI } from "@/lib/client";
+import { eachService } from "@/lib/desktop/scope";
 
 const low = (s: string) => s.toLowerCase();
 const and = (a: string[]) => (a.length < 2 ? (a[0] ?? "") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`);
@@ -45,7 +46,7 @@ export function WhatChanged({ p, r, by, asked, fromCustomer, c, onEdit, onRemove
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] text-ink3">
                     {name ? `${name} · ` : ""}
-                    {t.label}
+                    {eachService(t.label)}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[16px] font-semibold leading-snug">
                     {t.from && (

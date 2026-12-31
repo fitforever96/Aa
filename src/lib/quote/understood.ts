@@ -1,4 +1,4 @@
-import { perService } from "../desktop/scope";
+import { eachService, inUnits, perService } from "../desktop/scope";
 import type { Cents, DeviceStatus, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceProgram, TermKind, TermOrigin, TermState } from "../types";
 import { coverageOf, deviceStatus, devicesPerVisit, setCoverage, setQuantity, type Coverage } from "../engine/coverage";
 import { frequencyLabel, termMonthsOf } from "../engine/frequency";
@@ -118,7 +118,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
       const statusKnown = route.lines.every((e) => e.status) || !!get("new_equipment");
       const word = mixed.length > 1 ? mixed.join(" + ") : statusKnown ? `${route.total.toLocaleString()} ${route.existing ? "existing" : route.replaced ? "replacement" : "new"}` : route.total.toLocaleString();
       add({ kind: "devices", label: `${word} ${route.short}`, detail: `${route.noun.replace(/^./, (c) => c.toUpperCase())}${statusKnown ? "" : ". Already on site, or new for this job?"}`, edit: "count", value: route.total, status: statusKnown ? (route.lines.length === 1 ? route.lines[0].status : undefined) : undefined, refId: route.lines[0].id }, t);
-      if (!once) add({ kind: "coverage", label: route.coverage.rotates ? `${route.coverage.groups.length && route.lines[0].groups ? route.coverage.groups.join(", then ") : Math.round(route.coverage.perVisit).toLocaleString()} per visit` : "All at every visit", detail: route.coverage.rotates ? `${route.coverage.groups.length} rotating groups. Every ${route.short.replace(/s$/, "")} is reached ${route.coverage.cycle}.` : `Every ${route.short.replace(/s$/, "")} is inspected at each visit.`, edit: "perVisit", value: Math.round(route.coverage.perVisit), refId: route.lines[0].id }, cover, "estimated");
+      if (!once) add({ kind: "coverage", label: route.coverage.rotates ? `${route.coverage.groups.length && route.lines[0].groups ? route.coverage.groups.join(", then ") : Math.round(route.coverage.perVisit).toLocaleString()} ${perService()}` : eachService("All at every visit"), detail: route.coverage.rotates ? `${route.coverage.groups.length} rotating groups. Every ${route.short.replace(/s$/, "")} is reached ${route.coverage.cycle}.` : `Every ${route.short.replace(/s$/, "")} is inspected at each visit.`, edit: "perVisit", value: Math.round(route.coverage.perVisit), refId: route.lines[0].id }, cover, "estimated");
     }
     add({ kind: "cadence", label: cadenceShort(pr.frequency), detail: once ? "One visit or project. Nothing repeats." : frequencyLabel(pr.frequency), edit: "cadence", frequency: pr.frequency }, get("cadence") ?? (once ? get("recurring_service") ?? install : undefined));
 
@@ -128,7 +128,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
       const monthly = r.billing?.fixedMonthlyCents;
       const cents = monthly ?? r.recurring?.finalCents ?? 0;
       if (ov?.included) add({ kind: "price", label: "Included in the price", detail: "Another price covers this service, so it has no charge of its own.", edit: "money", value: 0, unit: "visit", refId: "recurring", state: "included" }, t);
-      else add({ kind: "price", label: `${money(cents)} per ${monthly != null ? "month" : "visit"}`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "Recurring service price" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: cents, unit: monthly != null ? "month" : "visit", refId: "recurring", state: ov && !ov.assumed ? (cents === 0 ? "zero" : "confirmed") : "estimated" }, t);
+      else add({ kind: "price", label: `${money(cents)} ${monthly != null ? "per month" : perService()}`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "Recurring service price" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: cents, unit: monthly != null ? "month" : "visit", refId: "recurring", state: ov && !ov.assumed ? (cents === 0 ? "zero" : "confirmed") : "estimated" }, t);
     }
     const priceTerm = get("price", (x) => x.phase === "initial");
     const setup = get("initial_fee");
@@ -147,7 +147,7 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
 
     for (const c of r.charges) {
       const t = terms.find((x) => x.refId === c.id);
-      add({ kind: "charge", label: `${c.label.replace(/^./, (x) => x.toUpperCase())} ${money(c.cents)} ${c.basis === "once" ? "once" : `per ${c.basis}`}`, detail: c.description || "Billed separately, one time.", edit: "none", value: c.cents, refId: c.id, state: "confirmed" }, t);
+      add({ kind: "charge", label: `${c.label.replace(/^./, (x) => x.toUpperCase())} ${money(c.cents)} ${c.basis === "once" ? "once" : inUnits(`per ${c.basis}`)}`, detail: c.description || "Billed separately, one time.", edit: "none", value: c.cents, refId: c.id, state: "confirmed" }, t);
     }
     for (const c of chargesOf(p, prices).filter((x) => x.programId === pr.id && x.phase === "equipment" && !x.lineId))
       add({ kind: "charge", label: `${money(c.cents)} for ${c.label.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`, detail: c.each != null ? `${money(c.each)} each, billed once.` : "Billed once.", edit: "none", value: c.cents, refId: c.id, state: "confirmed" }, get("price", (x) => x.phase === "equipment" && x.text === "each" && pr.equipment.some((e) => c.id.endsWith(e.id) && deviceTag(e) === x.device)) ?? get("price", (x) => x.phase === "equipment"));
@@ -201,7 +201,7 @@ export const stripFrame = (groups: UnderstoodGroup[]): Understood[] => groups.fi
 /** The one-line strip: only what identifies the deal, in the order a rep would say it. */
 export function understoodStrip(groups: UnderstoodGroup[]): Understood[] {
   const main: Understood["kind"][] = ["devices", "coverage", "cadence", "price", "initial_fee", "charge"];
-  const items = groups.filter((g) => g.programId).flatMap((g) => g.items.filter((i) => main.includes(i.kind) && !(i.kind === "coverage" && i.label === "All at every visit" && i.state !== "confirmed")));
+  const items = groups.filter((g) => g.programId).flatMap((g) => g.items.filter((i) => main.includes(i.kind) && !(i.kind === "coverage" && i.label === eachService("All at every visit") && i.state !== "confirmed")));
   const once = items.some((i) => i.kind === "cadence" && i.frequency?.kind === "one_time");
   const silent = items.filter((i) => i.label === "Setup fee not mentioned").slice(1);
   const extra = groups.flatMap((g) => g.items.filter((i) => (once && (i.kind === "equipment_fee" || i.kind === "installation" || i.kind === "recurring_service")) || (i.kind === "price" && i.state === "unknown" && !items.includes(i))));

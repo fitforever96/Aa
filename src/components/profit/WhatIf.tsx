@@ -8,6 +8,7 @@ import { UNIT_LABEL } from "@/lib/quote/charges";
 import { hrs, hrsChange, pct, ptsChange, usd, usdChange } from "@/lib/profit/format";
 import type { EquipmentItem, Proposal } from "@/lib/types";
 import type { Sheet } from "@/lib/profit/sheet";
+import { eachService } from "@/lib/desktop/scope";
 
 /** Try a discount, a price, more work or a target margin. Works on copies: the quote and the worksheet stay as they are. */
 export function WhatIf({ proposal, costs, profit, items, onChange }: { proposal: Proposal; costs: Costs; profit: Profit; items: EquipmentItem[]; onChange: (fn: (s: Sheet) => void) => void }) {
@@ -96,9 +97,9 @@ export function WhatIf({ proposal, costs, profit, items, onChange }: { proposal:
           size="sm"
           value={work}
           onChange={(v) => (setWork(v), setNote(""))}
-          options={[{ value: "quoted", label: "As quoted" }, ...(rotating.length ? [{ value: "all" as const, label: rotating.length === 1 ? `All ${rotating[0].total} each visit` : "Every device" }] : []), { value: "more", label: "More time" }]}
+          options={[{ value: "quoted", label: "As quoted" }, ...(rotating.length ? [{ value: "all" as const, label: rotating.length === 1 ? eachService(`All ${rotating[0].total} each visit`) : "Every device" }] : []), { value: "more", label: "More time" }]}
         />
-        {work === "more" && <NumberField label={once ? "Extra person-minutes on the job" : "Extra person-minutes at each visit"} value={minutes} onChange={setMinutes} allowNull max={10000} suffix="min" className="mt-3" />}
+        {work === "more" && <NumberField label={once ? "Extra person-minutes on the job" : eachService("Extra person-minutes at each visit")} value={minutes} onChange={setMinutes} allowNull max={10000} suffix="min" className="mt-3" />}
       </div>
       <div className="mt-3 flex items-end gap-2">
         <NumberField label="Target margin" value={target} allowNull decimal max={95} suffix="%" onChange={(v) => onChange((s) => (v == null ? delete s.costs.target : (s.costs.target = v)))} className="w-[130px]" />

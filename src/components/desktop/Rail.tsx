@@ -31,8 +31,8 @@ function Item({ href, icon: Icon, label, on, onClick }: { href: string; icon: Lu
   );
 }
 
-/** The left navigation of the Commercial desktop screens. Residential comes in as the link it always was. */
-export function Rail({ at, frame, current, residential, name, title }: { at: DesktopSurface; frame: FrameState | null; /** The proposal the rep is working on, on screens that don't show one. */ current?: ActiveProposal | null; residential: ReactNode; name: string; title: string }) {
+/** The left navigation of every Commercial page on the desktop. Residential comes in as the link it always was. */
+export function Rail({ at, path = "", frame, current, residential, name, title }: { at: DesktopSurface; /** The address, for the pages that aren't a screen of their own here. */ path?: string; frame: FrameState | null; /** The proposal the rep is working on, on screens that don't show one. */ current?: ActiveProposal | null; residential: ReactNode; name: string; title: string }) {
   const p = frame?.active ?? current;
   return (
     <aside className="psx-rail">
@@ -49,8 +49,8 @@ export function Rail({ at, frame, current, residential, name, title }: { at: Des
         <Item href="/intel" icon={ScanSearch} label="Pest Intelligence" on={at === "research"} />
         <div className="psx-original">{residential}</div>
         <Item href="/estimates" icon={Calculator} label="Estimates" on={at === "estimates"} />
-        <Item href="/library" icon={FolderOpen} label="Library" />
-        <Item href="/knowledge" icon={BookOpen} label="Knowledge" />
+        <Item href="/library" icon={FolderOpen} label="Library" on={/^\/(?:library|import)/.test(path)} />
+        <Item href="/knowledge" icon={BookOpen} label="Knowledge" on={path.startsWith("/knowledge")} />
       </nav>
       {p && (
         <nav aria-label={`Active account: ${p.name}`}>
@@ -77,7 +77,7 @@ export function Rail({ at, frame, current, residential, name, title }: { at: Des
       )}
       <div className="psx-foot">
         <nav aria-label="Settings">
-          <Item href="/settings" icon={Cog} label="Settings" />
+          <Item href="/settings" icon={Cog} label="Settings" on={path.startsWith("/settings")} />
         </nav>
         {(name || title) && (
           <div className="psx-profile">
