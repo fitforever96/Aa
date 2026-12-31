@@ -53,6 +53,10 @@ export const UNIT_CAPTION: Record<ChargeUnit, string> = {
 /** How a charge is billed, as printed next to it: "Per service", "$310 each, one-time charge". */
 export const captionOf = (c: Pick<Charge, "unit" | "each" | "step">): string => (c.each != null ? `${formatMoney(c.each).replace(/\.00$/, "")} each, one-time charge` : c.step ? `${UNIT_CAPTION[c.unit]}, ${c.step.doors.toLocaleString("en-US")} ${c.step.noun}${c.step.doors === 1 ? "" : "s"}` : UNIT_CAPTION[c.unit]);
 
+/** The price of a one-time job. With equipment or another charge beside it, it isn't the total. Older quotes keep the words they went out with. */
+export const jobLabel = (p: Proposal, c: Pick<Charge, "programId">, all: Pick<Charge, "programId" | "phase">[] = chargesOf(p)): string =>
+  all.filter((x) => x.programId === c.programId && x.phase !== "option").length > 1 && p.programs.some((x) => x.id === c.programId && !!planOf(x)) ? "Service" : "Project total";
+
 /**
  * On a service priced by the rep's own time or doors, an initial service with a price is the whole price of the
  * first service. It takes the place of one regular service in every sum. Older quotes keep the count they had.

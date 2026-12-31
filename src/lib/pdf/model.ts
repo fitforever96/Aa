@@ -4,7 +4,7 @@ import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
 import { planOf } from "../engine/labor";
-import { captionOf as unitsOf, chargesOf, includedOf, initialReplaces, openOf, type Charge } from "../quote/charges";
+import { captionOf as unitsOf, chargesOf, includedOf, initialReplaces, jobLabel, openOf, type Charge } from "../quote/charges";
 import { OPEN_PRICE } from "../story/open";
 import { shownTotals } from "../quote/totals";
 import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
@@ -116,7 +116,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
     // The services of a rotation that differ carry their own name, so the customer can tell them apart.
     if (c.step) return { ...base, label: c.label, sub: unitsOf(c).replace(/^./, (x) => x.toLowerCase()), turn: true };
     if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: planned(c.programId) ? "Per service" : "Per service visit", sub: frequency };
-    if (c.phase === "initial") return c.unit === "project" ? { ...base, label: "Project total", sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
+    if (c.phase === "initial") return c.unit === "project" ? { ...base, label: jobLabel(p, c, charges), sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
     return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : c.unit === "visit" ? `per ${each(c.programId)}` : EXTRA_SUB[c.unit] };
   };
   const free = noPrices ? [] : includedOf(p);

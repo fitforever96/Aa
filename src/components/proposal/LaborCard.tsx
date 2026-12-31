@@ -95,7 +95,7 @@ function Rate({ p, pr, change, active }: Omit<Props, "r">) {
   const rate = plan || !usual ? resolveRate(p, pr) : { cents: p.assumptions.sampleRate ? usual : resolveRate(p).cents, source: "default" as const };
   const own = rate.source === "proposal_override";
   const base = baseRate(p, usual);
-  const changed = own && rate.cents !== base;
+  const changed = rate.cents !== base;
   const set = (cents: Cents | null) => change((d, x) => setRate(d, x, cents, usual));
   const remember = async () => {
     if (!active) return;
@@ -123,7 +123,7 @@ function Rate({ p, pr, change, active }: Omit<Props, "r">) {
       <MoneyField
         label={
           <span className="flex items-center gap-1.5">
-            Hourly sell rate {changed && <Badge tone="warn">This proposal only</Badge>}
+            Hourly sell rate {changed && own && <Badge tone="warn">This proposal only</Badge>}
           </span>
         }
         cents={rate.cents}
@@ -167,11 +167,16 @@ function Hourly({ p, pr, change, active }: Omit<Props, "r">) {
   const minutes = pr.labor?.minutes ?? null;
   const usual = active?.assumptions.laborRateCentsPerHour;
   const set = (v: number | null) => change((d, x) => void (ensurePlan(d, x, usual).minutes = v));
+  // A quick time also clears what was typed wrong before.
+  const [tapped, setTapped] = useState(0);
   return (
     <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
       <div className="space-y-2.5">
-        <DurationField large label={once(pr) ? "Time for the job" : "Time per service"} name={once(pr) ? "Time for the job" : "Time per service"} minutes={minutes} onChange={set} />
-        <QuickTimes value={minutes} options={QUICK_MINUTES} onPick={set} />
+        <DurationField key={tapped} large label={once(pr) ? "Time for the job" : "Time per service"} name={once(pr) ? "Time for the job" : "Time per service"} minutes={minutes} onChange={set} />
+        <QuickTimes value={minutes} options={QUICK_MINUTES} onPick={(m) => {
+          setTapped((n) => n + 1);
+          set(m);
+        }} />
       </div>
       <Rate p={p} pr={pr} change={change} active={active} />
       <p className="text-[12.5px] leading-snug text-ink3 sm:col-span-2">All billable time together, however many people come. Devices, square footage and travel add nothing.</p>
@@ -191,7 +196,8 @@ function CountField({ label, value, units, onChange }: { label: string; value: n
     if (!typing.current) setRaw(value == null ? "" : String(value));
   }, [value]);
   const n = raw.trim() === "" ? null : Number(raw.replace(/,/g, ""));
-  const fault = n != null && Number.isNaN(n) ? "Enter a number." : doorsFault(n, units);
+  const over = doorsFault(n, units);
+  const fault = n != null && Number.isNaN(n) ? "Enter a number." : over && value != null && n === value && units != null && value > units ? `The site has ${units.toLocaleString("en-US")} units, and the price still counts ${value.toLocaleString("en-US")}. Change one of them.` : over;
   return (
     <div>
       <label className="field-label" htmlFor={id}>
@@ -546,6 +552,8 @@ export function InitialService({ p, pr, r, change, narrow }: Omit<Props, "active
   const [custom, setCustom] = useState(active != null && !quick);
   const [typed, setTyped] = useState<number | null>(active != null && !quick ? active : TIMES.usual);
   const [amount, setAmount] = useState(false);
+  /** The rep typed 0 as their own amount. */
+  const [none, setNone] = useState(false);
   const fault = custom ? timesFault(typed) : null;
   const field = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -639,7 +647,11 @@ export function InitialService({ p, pr, r, change, narrow }: Omit<Props, "active
           </button>
         ))}
       </div>
-      {other === "amount" && <MoneyField label="Price of the initial service" cents={own && own.cents > 0 ? own.cents : null} onChange={(c) => c != null && c > 0 && set(c)} className="max-w-[260px]" />}
+      {other === "amount" && <MoneyField label="Price of the initial service" cents={own && own.cents > 0 ? own.cents : own && none ? 0 : null} onChange={(c) => {
+        if (c == null) return;
+        setNone(c === 0);
+        set(c, c === 0 ? "zero" : undefined);
+      }} className="max-w-[260px]" />}
       {own?.assumed && !own.cents && !amount && <p className="text-[12.5px] leading-snug text-ink3">Nobody mentioned an initial charge, so none is in the proposal.</p>}
       {!settled && base == null && !clear && <p className="text-[12.5px] leading-snug text-ink3">The amounts are here as soon as the regular price is.</p>}
 
