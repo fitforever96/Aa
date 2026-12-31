@@ -13,8 +13,6 @@ import { AIS } from "../who";
  * - OpenAI hands over the pages it found and opened, and where in its answer it cites which. The page's own
  *   words come from the search result when they are sent along. Otherwise they count only as a quote right
  *   before the citation, from a page that was really opened in this search.
- *
- * Nothing is asked twice behind the rep's back: a search that may have cost something is never repeated.
  */
 export interface SearchAsk {
   /** What to look for and how to report it. */
@@ -69,7 +67,7 @@ async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
       },
-      { signal: ctx.signal, maxRetries: 0 },
+      { signal: ctx.signal },
     );
     stream.on("contentBlock", (b) => {
       if (b.type === "server_tool_use" && b.name === "web_search") ctx.onStep?.(`Searching: ${plain((b.input as { query?: unknown })?.query, 160)}`);
@@ -117,7 +115,7 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
         reasoning: { effort: "medium" },
         max_output_tokens: ROOM * 2,
       },
-      { signal: ctx.signal, maxRetries: 0 },
+      { signal: ctx.signal },
     )
     .withResponse();
   let response: Response | null = null;
