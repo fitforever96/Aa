@@ -18,7 +18,7 @@ node maps/tests/frames.cjs --all   # how smoothly it moves, as a table
 | `scene.js` | Paints a map, on the screen and for the PDF. The app loads it too |
 | `frame.js` | The line to the app: start, ask the AI, stop, save, close |
 | `keep.js` | The unfinished drawing, kept on this device until it is attached or discarded |
-| `commands.js` | Typed commands such as `move devices 1 to 5 down 2 ft` |
+| `commands.js` | Typed commands such as `move devices 1 to 5 down 2 ft` or `remove all monitors` |
 | `planner.js` | Quick sketch: typical layouts from a few words, made on this device |
 | `data.js` | What a map is, and its limits: 8 to 2,000 ft, 300 shapes, 500 points |
 | `underlay.js`, `trace.js`, `projection.js` | A plan or a photo to trace |
@@ -27,7 +27,7 @@ node maps/tests/frames.cjs --all   # how smoothly it moves, as a table
 
 Two large parts, the PDF writer and the PDF reader, are separate files next to the page and are fetched when they are needed. `public/sw.js` stores all three for use without internet.
 
-**Between the app and the editor** go only the messages of the supplied package's HOST.md, with three additions: `aiName` at the start, the app's own words when a request fails, and `ps:stop` when the rep calls an AI request off. The editor never talks to the network itself. Private notes, groups and names of customers are never part of a request to an AI.
+**Between the app and the editor** go only the messages of the supplied package's HOST.md, with three additions: `aiName` at the start, the app's own words when a request fails, and `ps:stop` when the rep calls an AI request off. The editor never talks to the network itself. An AI gets the drawing, the names of its shapes, the kinds of devices and what the rep types. The site's name, the words for each place and the private notes stay here.
 
 **Nothing gets lost.** An unfinished drawing is kept in `localStorage` under `ops-map-draft:<proposal or new>:<map or new>`. A confirmed save or an explicit discard removes it.
 
