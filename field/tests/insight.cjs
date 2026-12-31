@@ -149,6 +149,19 @@ test('Web-only institutional contacts, candidates and measurements use their evi
   assert.doesNotMatch(text(panel),/Public directory/);
 });
 
+test('What was found but not confirmed is shown as such, never as a contact, a number to call or something to copy',()=>{
+  const d=listed(plant),source={title:'Example page',url:'https://example.org/team',date:'2026-05-02'};
+  const web={address:d.address,name:d.name,researched:d.checked,contacts:[],decisionMakers:[],toCheck:[
+    {what:'phone',text:'A page lists 313-722-0142 for the main office <b>of the group</b>.',value:'313-722-0142',source},
+    {what:'person',text:'Robin Example is named as facilities lead.',source},{what:'size',text:'No source.',source:{title:'x',url:'http://insecure.example'}},{what:'phone',text:'',source}]};
+  const {site,p,panel,summary}=render(null,null,web),printed=ContactUI.print(p,new Map(),site);
+  assert.equal(p.contacts.length+p.people.length,0);
+  assert.match(text(panel),/Found, not confirmed A page lists 313-722-0142/);assert.match(text(panel),/Check the page Web · example\.org · May 2, 2026/);assert.doesNotMatch(panel,/<b>of the group|insecure|No source\./);
+  assert.doesNotMatch(panel,/tel:|copychannel/);assert.doesNotMatch(Insight.describe(p).join(' '),/313-722-0142|Robin/);
+  assert.match(text(printed),/Found, not confirmed\. Check the page first\. A page lists 313-722-0142.*\(example\.org, May 2, 2026\)/);
+  assert.match(text(ContactUI.overview(p,{site,lead:null,cap:{}})),/found, but not confirmed/);assert.doesNotMatch(summary,/tel:/);
+});
+
 test('Web duplicates, untrusted channels, invalid scope and absent citations are removed',()=>{
   const d=listed(creamery);
   const phone=d.contacts[0];
