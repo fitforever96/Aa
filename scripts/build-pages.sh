@@ -11,4 +11,5 @@ PAGES=1 npx next build
 touch out/.nojekyll
 printf '{"build":"%s"}\n' "$NEXT_PUBLIC_BUILD_ID" > out/build.json
 node scripts/stamp-sw.cjs
+if [ "${NEXT_PUBLIC_PREVIEW:-}" = 1 ]; then node scripts/preview/finish.mjs; fi
 echo "Static site in ./out"

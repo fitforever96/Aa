@@ -58,7 +58,8 @@ const sideLink = (n: (typeof NAV)[number], path: string) => (
   </Link>
 );
 
-const PreviewNote = dynamic(() => import("./PreviewNote"), { ssr: false });
+const PreviewNote = PREVIEW ? dynamic(() => import("./PreviewNote"), { ssr: false }) : null;
+const NotInPreview = PREVIEW ? dynamic(() => import("./PreviewNote").then((m) => m.NotInPreview), { ssr: false }) : null;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const AI = useAI().name;
@@ -157,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
       <Intro ready={ready} error={error} onExit={onIntroExit} />
-      {PREVIEW ? <PreviewNote /> : <UpdateBanner />}
+      {PreviewNote ? <PreviewNote /> : <UpdateBanner />}
       {/* Faint HUD grid behind every screen. */}
       <div className="hud-backdrop pointer-events-none fixed inset-0 -z-10" aria-hidden />
       <div className={clsx(desk ? "psx-shell" : "lg:pl-[232px]", desk && folded && "psx-folded", entered && "app-enter")} {...(desk ? { "data-psx-desktop": desk } : {})}>
@@ -196,7 +197,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {ready ? (
           <div key={path} className={clsx(dir === "forward" ? "page-forward" : dir === "back" ? "page-back" : "page-enter", desk && "psx-body")}>
-            {children}
+            {NotInPreview && path.startsWith("/residential") ? <NotInPreview /> : children}
           </div>
         ) : null}
       </div>
