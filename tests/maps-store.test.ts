@@ -159,7 +159,7 @@ describe("a map never lands where it doesn't belong", () => {
     await saveProposal({ ...(await stored(p.id)), internalNotes: "Changed in another window." });
     const now = await stored(p.id);
     await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(MapConflict);
-    await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(/changed after you opened the map, so nothing was saved to it\. Open the map again/);
+    await expect(saveMap({ proposalId: p.id, expectedRevision: draft.revision, map: receiving() })).rejects.toThrow(/changed after you opened the map, so nothing was saved to it\.$/);
     expect(await stored(p.id)).toEqual(now);
   });
 
