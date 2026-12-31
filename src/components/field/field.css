@@ -9,6 +9,8 @@
   /* The menu stands at the side here. */
   .field-room { --field-bar: 0px; }
 }
+/* The app's word that there is no internet gets a strip of its own here, because the workspace has its tabs at the top. */
+.field-offline ~ * .field-room { padding-top: calc(env(safe-area-inset-top) + 34px); }
 
 /* Four corners around the sign of the tool that opens. They close in once. */
 .field-lens {
