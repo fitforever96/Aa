@@ -78,7 +78,8 @@ export default async function run(t, { engine, profile }) {
   const high = await rows();
   await t.ok("High priority are exactly those with 85 and more", high.length > 0 && high.every((r) => r.score >= 85), JSON.stringify(high.slice(0, 4)));
   const sums = [];
-  for (const r of high.slice(0, 2)) {
+  // On a phone the number stands in the row, and the card has no button for it.
+  for (const r of touch ? [] : high.slice(0, 2)) {
     await press(`#leads [data-id="${r.id}"] .rowBtn`);
     await until(async () => (await state()).card === r.name, Boolean, 4000);
     await press("#detail [data-a=score]");
@@ -86,7 +87,7 @@ export default async function run(t, { engine, profile }) {
     sums.push([r.score, Math.round(parts.reduce((n, [x, share]) => n + (x * share) / 100, 0)), parts.length]);
     await press("#modal [data-a=close]");
   }
-  await t.ok("How ranking works gives the three parts, and they add up to the number", sums.every(([a, b, n]) => a === b && n === 3), JSON.stringify(sums));
+  if (!touch) await t.ok("How ranking works gives the three parts, and they add up to the number", sums.every(([a, b, n]) => a === b && n === 3), JSON.stringify(sums));
   await press("#tabs [data-v=all]");
   await press("[data-a=filters]");
   await w.$("#kind").selectOption("inspection");
