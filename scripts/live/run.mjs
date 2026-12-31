@@ -103,6 +103,8 @@ async function open(device) {
   const ctx = await browser.newContext({ ...(device === "phone" ? devices["iPhone 14"] : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }), acceptDownloads: true, ...(ENGINE === "simulated" ? { serviceWorkers: "block" } : {}) });
   const page = await ctx.newPage();
   await ctx.addInitScript(() => {
+    // The lookup of an address runs in a frame that may touch nothing, and neither may this.
+    if (self.origin === "null") return;
     sessionStorage.setItem("ops-intro-seen", "1");
     // Safari's engine won't let a test read the clipboard, so keep a note of what the app put there.
     const write = navigator.clipboard?.writeText?.bind(navigator.clipboard);
@@ -115,6 +117,8 @@ async function open(device) {
   const problem = (text) => {
     // The same goes for the short question whether Claude can be reached. The next page asks it again.
     if (/\/v1\/models\/\S* due to access control checks/.test(text)) return;
+    // The test browser's own switch for service workers fails in that closed frame.
+    if (/'serviceWorker'[^]*sandboxed/.test(text)) return;
     const cut = text.match(/\/([\w.-]+(?::\d+)?\/Aa\/\S*) due to access control checks/)?.[1];
     if (cut) s.preloads.add(`${/^localhost:/.test(cut) ? "http" : "https"}://${cut}`);
     else s.errors.push(clean(text).slice(0, 300));
