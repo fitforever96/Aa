@@ -160,12 +160,21 @@ export default async function run(t, { profile, engine }) {
       const before = await places();
       await page.mouse.move(...(await seen(q.x, q.y)));
       await page.mouse.down();
-      await page.mouse.move(...(await seen(q.x - 4, q.y + 3)), { steps: 6 });
+      const [from, to] = [await seen(q.x, q.y), await seen(q.x - 4, q.y + 3)];
+      for (let i = 1; i <= 12; i++) (await page.mouse.move(from[0] + ((to[0] - from[0]) * i) / 12, from[1] + ((to[1] - from[1]) * i) / 12), await sleep(30));
       await page.mouse.up();
       d = await e.drawing();
       await t.ok(on("the mouse carries a device"), same(d.pins[1].x, q.x - 4, 0.8) && same(d.pins[1].y, q.y + 3, 0.8), JSON.stringify([q, d.pins[1]]));
       await e.act("undo").click();
       await t.ok(on("and undo puts it back"), (await places()) === before);
+      // All in one go, as a quick hand or a busy computer does it.
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 3 });
+      await page.mouse.up();
+      d = await e.drawing();
+      await t.ok(on("a quick pull drops it at the pointer too"), same(d.pins[1].x, q.x - 4, 0.8) && same(d.pins[1].y, q.y + 3, 0.8), JSON.stringify([q, d.pins[1]]));
+      if ((await places()) !== before) await e.act("undo").click();
       // A trackpad: two fingers move the plan, a pinch zooms at the pointer. The mark for it is Ctrl, as browsers send it.
       const fresh = async () => {
         await press(e.act("tool", "pin"));

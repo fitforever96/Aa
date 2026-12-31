@@ -163,6 +163,26 @@ export async function seed(page, base, rows = made(), more = {}) {
   for (const [table, list] of Object.entries(more)) await put(page, table, list);
 }
 
+/**
+ * How far two pictures of the same screen are apart. The browser paints soft edges in pieces, and now and then a few of their
+ * points come out one shade of 255 different. Nobody sees that, so up to two shades count as the same.
+ */
+export async function apart(page, one, two) {
+  if (one.equals(two)) return "";
+  const r = await page.evaluate(
+    async (list) => {
+      const [a, b] = await Promise.all(list.map(async (x) => createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob())));
+      if (a.width !== b.width || a.height !== b.height) return `${a.width} × ${a.height} and ${b.width} × ${b.height}`;
+      const [p, q] = [a, b].map((x) => { const c = new OffscreenCanvas(x.width, x.height).getContext("2d"); c.drawImage(x, 0, 0); return c.getImageData(0, 0, x.width, x.height).data; });
+      let n = 0, most = 0;
+      for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) (n++, (most = Math.max(most, Math.abs(p[i] - q[i]))));
+      return most > 2 ? `${n} values differ, by up to ${most} of 255` : "";
+    },
+    [one, two].map((x) => x.toString("base64")),
+  );
+  return r;
+}
+
 // ─────────────────────────── Checks ───────────────────────────
 
 /** A list of checks. What fails is printed at once, with a picture of what was on the screen. */

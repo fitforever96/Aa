@@ -1,6 +1,6 @@
 // A proposal without maps is what it was, everything works without a connection, and the switch hides the whole feature.
 import { readFileSync, writeFileSync } from "node:fs";
-import { flat, LIVE, made, OFF, ON, OUT, put, sameNumber, seed, serve, sleep, stored } from "./stage.mjs";
+import { apart, flat, LIVE, made, OFF, ON, OUT, put, sameNumber, seed, serve, sleep, stored } from "./stage.mjs";
 import { openMap, until } from "./map.mjs";
 import { download } from "./paper.mjs";
 
@@ -57,13 +57,14 @@ export default async function run(t, { profileAt }) {
         if (name === "Review") await until(() => x.page.getByRole("button", { name: "Download PDF" }).first().isEnabled(), Boolean, 40_000);
       }
       // One of the two may be a moment behind, so what differs is looked at again after a while.
-      let shots = [];
-      for (let n = 0; n < 4 && !(shots[0] && shots[0].equals(shots[1])); n++) {
+      let shots = [], far = "?";
+      for (let n = 0; n < 4 && far; n++) {
         if (n) await sleep(700 * n);
         shots = [await still(a.page), await still(b.page)];
+        far = await apart(b.page, ...shots);
       }
-      if (shots[0].equals(shots[1])) continue;
-      other.push(name);
+      if (!far) continue;
+      other.push(`${name} (${far})`);
       shots.forEach((x, i) => writeFileSync(`${OUT}/g-${size}-${name}-${i ? "off" : "on"}.png`, x));
     }
     await t.ok(`Every screen on ${where} looks the same apart from the ways to the maps`, !other.length, other.join(", "));
