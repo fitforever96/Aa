@@ -147,6 +147,14 @@ export default async function run(t, { engine, profile }) {
   await w.$("#modal [data-a=close]").last().click();
   v.src.set("parcel");
 
+  // ── A name instead of an address: the agency is asked, and its answer is seen where it was asked
+  await w.$("#address").fill("Birch Street Diner");
+  await w.$("#hits [data-a=lookAgency]").click();
+  await t.reads("Asked by name, the agency's answer appears under the field", () => w.text("#hits"), /Found at the agency Birch Street Diner/i, 8000);
+  if (!(await w.$("#hits").isVisible())) await w.$("#address").click();
+  await w.$("#hits [data-a=openHit]").first().click();
+  await t.reads("and opens as a brief with its report history", async () => `${await w.text("#overview")} ${await w.text("#summary")}`, /Birch Street Diner.*218 Birch St.*Agency history/i);
+
   // ── Beyond Detroit
   await look("120 Example Avenue, Ann Arbor, MI 48104");
   const away = await all();
