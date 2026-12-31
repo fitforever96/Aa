@@ -66,6 +66,15 @@ window.Site=w=>{
   if(other||!modes(site)[s.mode])s.mode=Object.keys(modes(site))[0]||'none';
   w.go('site',true);
  }
+ /** Something more is known about a site, and nobody has asked to be taken there. If it is still the open one it is filled in,
+     without moving the page and without a word under the cursor. If the rep is elsewhere they stay there. */
+ function renew(l,site,notes,when,tab){
+  if(s.focus?.id!==site.id)return;
+  Object.assign(s,{lead:l,focus:Insight.decorate(site,l),notes,when,...(tab?{tab,scroll:0}:{})});
+  if(!modes(s.focus)[s.mode])s.mode=Object.keys(modes(s.focus))[0]||'none';
+  if(w.view!=='site'||w.touring)return;
+  overview();summary();switcher();picture();if(document.activeElement?.id!=='observations')facts({keep:!tab});
+ }
  const hasPlan=x=>!!(x?.parcel?.length||x?.footprints?.length),point=x=>Number.isFinite(x?.lat)&&Number.isFinite(x?.lon)&&(x.lat!==0||x.lon!==0);
  const modes=x=>({...(hasPlan(x)?{orbit:'Orbit',plan:'Plan'}:{}),...(point(x)||hasPlan(x)?{aerial:'Aerial'}:{})});
  const inDetroit=a=>/,\s*Detroit(?:\s*,?\s*(?:MI|Michigan)(?:\s+\d{5}(?:-\d{4})?)?)?$/i.test(a)||!a.includes(','),abroad=()=>w.cap.us||w.cap.local,free=a=>inDetroit(a)||abroad();
@@ -107,8 +116,7 @@ window.Site=w=>{
    if(quiet)return;
    return w.box('No confirmed match','<p>'+esc(notes.join(' ')||'The public records have no confirmed match. Check the number, the street, the city and the state.')+'</p>'+(w.cap.configured?'<p>'+esc(w.cap.ai)+' can look for this address on the web instead.</p>'+btn('researchAddress','Research this address','WandSparkles','primary',address)+cost():'')+btn('close','Back',''));
   }
-  // The rep may have gone on to another site while this one was looked up.
-  if(quiet&&s.focus?.id!==made.id)return;
+  if(quiet)return renew(l,made,notes,'Checked '+fmt(today(),true));
   show(l,made,notes,'Checked '+fmt(today(),true),here?s.tab:section);
   if(notes.length&&!quiet)w.toast('Something about this address is worth a look. See Sources.');
   if(!here)automatic();
@@ -167,7 +175,8 @@ window.Site=w=>{
   // Only what is shown is counted: without a confirmed operator no contact counts as one of this site.
   const p=Insight.profile(made,l),of=list=>list.filter(x=>x.origin==='Web research').length,many=(n,one)=>n&&n+' '+one+(n>1?'s':'');
   const got=[many(of(p.contacts),'contact'),many(of(p.people),'name'),of(p.areas)&&'a size'].filter(Boolean).join(', ');
-  if(w.view==='site'&&(!s.focus||still)){show(l,made,c.notes,'Researched '+fmt(today(),true),web?'contacts':'sources')}
+  c.when='Researched '+fmt(today(),true);
+  if(still)renew(l,made,c.notes,c.when,document.activeElement?.id==='observations'?'':web?'contacts':'sources');else if(w.view==='site'&&!s.focus)show(l,made,c.notes,c.when,'contacts');
   w.toast(web?'Research on '+made.name+': '+(got||'context for the visit, no confirmed contact')+'.':'Research finished. Nothing new could be confirmed. See Sources.');
  }
  /** Only if the rep turned it on in Settings, once for a site, never for a bid. */
@@ -208,14 +217,14 @@ window.Site=w=>{
   return '<form id="addressForm" class="finder" role="search"><div class="search">'+ic('Search',18)+'<input type="search" id="address" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" minlength="3" maxlength="160" aria-label="Commercial street address or business name" aria-expanded="false" aria-controls="hits" placeholder="Address or business name" value="'+esc(s.query)+'"></div><button class="primary" type="submit">'+ic('Scan')+'<span>Look up</span></button><div id="hits" class="hits" hidden></div></form>';
  }
  function draw(){
-  const x=s.focus,m=x?modes(x):{};
+  const x=s.focus;
   w.app.innerHTML='<div class="sitePage'+(x?'':' bare')+'"><section class="stagePane"><div class="siteStage map" id="stage"></div><div class="siteHead"><div class="headText"><h1>'+NAME+'</h1><small id="siteScope">'+(abroad()?'U.S. commercial addresses, from public records':'Detroit public records')+'</small></div>'+searchBar()+'<div id="doing" class="doing" role="status" hidden></div></div>'+
-   (Object.keys(m).length>1?'<div class="switch" role="group" aria-label="How the site is shown">'+Object.entries(m).map(([k,t])=>'<button type="button" data-a="scene" data-v="'+k+'" aria-pressed="'+(k===s.mode)+'"'+(k==='plan'?' title="North up"':'')+'>'+t+'</button>').join('')+'</div>':'')+
+   (x?'<div class="switch" id="switch" role="group" aria-label="How the site is shown"></div>':'')+
    (x?'<div class="summary" id="summary"></div>':'')+'</section>'+
    (x?'<aside class="siteBrief" aria-label="Site brief"><div class="siteOverview" id="overview"></div><div class="tabs siteTabs" id="siteTabs"></div><div class="facts" id="facts"></div></aside>':'')+'</div>';
   busy();
   if(!x){$('#stage').innerHTML=empty();return leave}
-  overview();summary();picture();facts({keep:true});
+  overview();summary();switcher();picture();facts({keep:true});
   $('#facts').addEventListener('scroll',()=>{s.scroll=$('#facts').scrollTop},{passive:true});
   watch=new ResizeObserver(pads);watch.observe($('#summary'));
   return leave;
@@ -223,12 +232,13 @@ window.Site=w=>{
  let watch=null;
  function leave(){stage?.();stage=null;watch?.disconnect();watch=null}
  const wide=()=>matchMedia('(min-width:900px)').matches;
- function pads(){if(!stage)return;const on=getComputedStyle($('#summary')).position==='absolute';stage.pad(on?{t:($('.siteHead')?.offsetHeight||0)+18,b:$('#summary').offsetHeight+22,l:4,r:4}:{t:$('.switch')?46:8,b:0,l:0,r:0})}
+ function pads(){if(!stage)return;const on=getComputedStyle($('#summary')).position==='absolute';stage.pad(on?{t:($('.siteHead')?.offsetHeight||0)+18,b:$('#summary').offsetHeight+22,l:4,r:4}:{t:$('#switch').hidden?8:46,b:0,l:0,r:0})}
  function empty(){
   const recent=[...Shelf.visits.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,3),first=w.radar.state.list.filter(l=>l.address).slice(0,3);
   return '<div class="empty big">'+dish(44)+'<h2>Prepare for a site visit</h2><p>Enter a commercial address or a name. You get who to ask for, how to reach them, the size and a plan for the walk.</p>'+(recent.length?'<div class="recent"><h3>With your notes</h3>'+recent.map(v=>btn('lookAgain','<span><strong>'+esc(v.name)+'</strong><small>'+esc(v.address)+'</small></span>'+ic('ChevronRight'),'','listbtn',v.address)).join('')+'</div>':'')+
    (first.length?'<div class="recent"><h3>First on the Radar</h3>'+first.map(l=>btn('openHit','<span><strong>'+esc(l.name)+'</strong><small>'+esc(l.address)+'</small></span>'+ic('ChevronRight'),'','listbtn','lead|'+l.id)).join('')+'</div>':'')+'</div>';
  }
+ function switcher(){const m=modes(s.focus),el=$('#switch');el.hidden=Object.keys(m).length<2;el.innerHTML=Object.entries(m).map(([k,t])=>'<button type="button" data-a="scene" data-v="'+k+'" aria-pressed="'+(k===s.mode)+'"'+(k==='plan'?' title="North up"':'')+'>'+t+'</button>').join('')}
  function picture(){
   const el=$('#stage'),x=s.focus;stage?.();stage=null;
   if(Object.keys(modes(x)).length)stage=Stage.mount(el,{site:x,mode:s.mode});
@@ -240,9 +250,9 @@ window.Site=w=>{
   $('#overview').innerHTML='<h2>'+esc(x.name)+'</h2><div class="where">'+ic('MapPin',15)+'<span>'+esc(x.address)+'</span></div>'+(more.length?btn('neighbors',more.length+' other '+(more.length===1?'business':'businesses')+' at this address','Building2','miniLink'):'');
  }
  function summary(){
-  const x=s.focus,l=s.lead,history=historyOf(x);
+  const x=s.focus,l=s.lead;
   $('#summary').innerHTML='<div class="why"><span class="caps">'+(x.retired?'Previous building removed':l?'Reason to call':'Visit preparation')+'</span><p>'+esc(x.retired?'Confirm the new layout with the project team. The outline shows the parcel only. Ask for a current site plan.':l?.reason||x.strategy[0].detail)+'</p></div>'+
-   '<div class="summaryActs">'+btn('walk','Inspection plan','ListChecks','primary')+(l&&l.category!=='facility'?btn('call','Call plan','ClipboardList','',l.id):'')+(history?btn('agency','Agency history','FileCheck2','','field'):'')+'<span class="minor">'+btn('header','Radar','ArrowLeft','miniLink','radar')+(point(x)?btn('checks','Surroundings','Layers','miniLink'):'')+btn('print','Print brief','Printer','miniLink')+'</span></div>';
+   '<div class="summaryActs">'+btn('walk','Inspection plan','ListChecks','primary')+(l&&l.category!=='facility'?btn('call','Call plan','ClipboardList','',l.id):'')+btn('agency','Agency history','FileCheck2','','field')+'<span class="minor">'+btn('header','Radar','ArrowLeft','miniLink','radar')+(point(x)?btn('checks','Surroundings','Layers','miniLink'):'')+btn('print','Print brief','Printer','miniLink')+'</span></div>';
  }
  const names={facts:'Overview',contacts:'Contacts',walk:'Walkthrough',sources:'Sources'};
  function facts({keep=false}={}){
@@ -250,7 +260,7 @@ window.Site=w=>{
   $('#siteTabs').innerHTML=Object.entries(names).map(([k,t])=>'<button type="button" data-a="section" data-v="'+k+'" class="'+(k===s.tab?'active':'')+'" aria-pressed="'+(k===s.tab)+'">'+t+(k==='sources'&&s.notes.length?'<i class="point" title="Notes about coverage"></i>':'')+'</button>').join('');
   const p=Insight.profile(x,s.lead);
   box.innerHTML=progress(x)+({facts:()=>tabFacts(x,p),contacts:()=>ContactUI.panel(p,x,s.lead,w.cap),walk:()=>tabWalk(x),sources:()=>tabSources(x)})[s.tab]();
-  if(s.tab==='walk')counted();
+  Marks.show(box);if(s.tab==='walk')counted();
   box.scrollTop=keep?s.scroll:0;if(!keep)s.scroll=0;
  }
  /** What is being researched for this very site, in its own brief. */
@@ -261,7 +271,7 @@ window.Site=w=>{
  function tabFacts(x,p){
   const keys=Object.keys(titles),by=k=>keys.filter(f=>x.fields[f].status===k),order=[...by('documented'),...by('inferred'),...by('unknown')],history=historyOf(x);
   return ContactUI.overview(p,{site:x,lead:s.lead,cap:w.cap,done:visit().done,open:by('unknown').map(k=>[k,titles[k],x.fields[k].text])})+
-   (history?'<button type="button" class="agencyLine" data-a="agency">'+Marks.tag('report',26)+'<span><b>Agency history</b><small>'+esc(Signals.facts(history.f))+'</small></span>'+ic('ChevronRight')+'</button>':'')+
+   '<button type="button" class="agencyLine" data-a="agency">'+Marks.tag('report',26)+'<span><b>Agency history</b><small>'+esc(history?Signals.facts(history.f):'No reports of this site are loaded. Search inspections, surveys and fines.')+'</small></span>'+ic('ChevronRight')+'</button>'+
    '<div class="recordsHead"><h3>All ten records</h3><small>'+by('documented').length+' on record, '+by('inferred').length+' inferred, '+by('unknown').length+' to verify</small></div>'+
    order.map(k=>{const f=x.fields[k];return '<details id="field-'+k+'"><summary><span class="sectionTitle">'+ic(fieldI[k],17)+esc(titles[k])+'</span><span class="row slim">'+sign(f.status)+ic('ChevronDown',15)+'</span></summary><div class="expandText"><p>'+esc(tidy(f.text))+'</p>'+(f.sources?.length?btn('field',f.sources.length+' source'+(f.sources.length===1?'':'s'),'ArrowUpRight','miniLink',k):'')+'</div></details>'}).join('');
  }

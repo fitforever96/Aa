@@ -28,9 +28,13 @@ window.Radar=w=>{
  }
  const placeId=f=>'public-'+(f.ccn||f.id);
  /** The same facilities the desk shows, under the same number. */
+ let known=null;
  function places(){
-  const own=window.FieldDesk?.layer?.()?.facilities,list=Array.isArray(own)&&own.length?own:FieldCapture;
-  return list.map(f=>({f,id:placeId(f),name:f.name}));
+  if(known&&known.of===FieldCapture.length)return known.list;
+  // What the desk has found since comes along. Its own list has only those with a point on the map, so the captured ones are added.
+  const found=window.FieldDesk?.layer?.()||[],all=new Map(FieldCapture.map(f=>[placeId(f),f]));
+  for(const r of Array.isArray(found)?found:[]){const f=r.record;if(f?.name&&f.address)all.set(placeId(f),f)}
+  known={of:FieldCapture.length,list:[...all].map(([id,f])=>({f,id,name:f.name}))};return known.list;
  }
  const focuses={all:'All reports',sanitation:'Sanitation',repeatSanitation:'Repeat sanitation',prevention:'Storage, water & entry',pest:'Pest program codes',size:'With capacity'};
  const inFocus=f=>s.focus==='all'||(s.focus==='size'?Signals.measures(f).length>0:!!Signals.profile(f)[s.focus]);
@@ -58,7 +62,7 @@ window.Radar=w=>{
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
    '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
    '<div id="tabs" class="tabs"></div><div id="chips" class="chips"></div><div id="leads" class="feedRows"></div><div id="foot" class="feedFoot"></div></aside></div>';
-  rows=new Map();card=$('#detail');
+  rows=new Map();card=$('#detail');known=null;
   results({first:true});scope();legend();scanBox();
   if(sheeted.matches)sheet();
   watch=new ResizeObserver(()=>pads());watch.observe(card);watch.observe($('#feed'));
@@ -72,10 +76,9 @@ window.Radar=w=>{
  function scope(){const t=$('#scope');document.querySelector('.statusBtn .conn')?.classList.toggle('stale',captured());if(!t)return;t.textContent=s.area+' · '+when();$('#scopeShort').textContent=when().replace(/^Records c/,'C').split(' · ')[0]}
  function legend(){
   const el=$('#legend');if(!el)return;
-  const n=places().length,off=places().filter(p=>!Number.isFinite(p.f.lat)).length;
   el.innerHTML='<div class="keyNames" aria-label="Map key">'+[['hot','85 to 100'],['warm','70 to 84'],['cool','Below 70']].map(([k,t])=>'<span>'+Marks.tag(k,24)+t+'</span>').join('')+'</div>'+
    '<button type="button" data-a="key" class="keyBtn">Key</button>'+
-   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+s.layer+'" title="'+(s.layer?'Hide':'Show')+' '+plural(n,'place')+' with agency reports'+(off?', '+off+' of them without a map position':'')+'">'+Marks.tag('report',24)+'Reports</button>';
+   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+s.layer+'" title="'+(s.layer?'Hide':'Show')+' places with agency reports">'+Marks.tag('report',24)+'Reports</button>';
   Marks.show(el);
  }
  function pads(){
@@ -87,7 +90,6 @@ window.Radar=w=>{
  }
 
  // ───────── List ─────────
- function count(tab){return tab==='reports'?places().filter(p=>inFocus(p.f)).length:tab==='saved'?w.saved.size:0}
  function tabs(){
   const names={all:'All',priority:'High priority',saved:'Saved'+(w.saved.size?' ('+w.saved.size+')':''),reports:'Reports'};
   $('#tabs').innerHTML=Object.entries(names).map(([k,t])=>btn('tab',esc(t),'',s.tab===k?'active':'',k)).join('')+'<span class="cnt" id="cnt" aria-label="'+plural(s.shown.length,'result')+'">'+s.shown.length+'</span>';

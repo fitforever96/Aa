@@ -5,7 +5,9 @@ window.V=(()=>{
  const radar=(z=23)=>'<svg width="'+z+'" height="'+z+'" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2" aria-hidden="true"><path d="M27 9A13 13 0 1 1 22 4.45M23 13A8 8 0 1 1 19 8.6M16 16L27 5"/><circle cx="16" cy="16" r="2" fill="currentColor"/><circle cx="8" cy="22" r="1.9" stroke="none" fill="currentColor"/></svg>';
  const btn=(act,label,icon,cls='',data='')=>'<button type="button" data-a="'+act+'" data-v="'+esc(data)+'" class="'+cls+'">'+(icon==='Radar'?radar(19):icon?ic(icon):'')+label+'</button>';
  const ico=(act,title,n,cls='',v='')=>'<button type="button" data-a="'+act+'" data-v="'+esc(v)+'" class="icon '+cls+'" title="'+esc(title)+'" aria-label="'+esc(title)+'">'+ic(n,18)+'</button>';
- const fmt=(d,year=false)=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))?new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:year?'numeric':undefined,timeZone:'UTC'}):'Undated';
+ // One formatter for all rows. Making a new one for every date takes longer than drawing the row.
+ const days=[false,true].map(year=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:year?'numeric':undefined,timeZone:'UTC'}));
+ const fmt=(d,year=false)=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))?days[+!!year].format(new Date(d+'T12:00:00Z')):'Undated';
  /** Captured texts carry the city's parcel numbers with their dot at the end. Said in a sentence it goes. */
  const tidy=text=>String(text??'').replace(/(\bparcel \d{7,9})\.(?= )/gi,'$1');
  function sourceList(list){

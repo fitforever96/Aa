@@ -46,7 +46,7 @@ window.Geo=(()=>{
   const read=make('span','psGeoRead',foot),scale=make('span','psGeoScale',foot),mile=make('span','',scale);
   const credit=make('a','psGeoCredit',foot,'USGS The National Map');credit.href=Tiles.credit('topo');credit.target='_blank';credit.rel='noopener noreferrer';credit.referrerPolicy='no-referrer';
 
-  let pts=[],nodes=[],active=selected??null,over=null,W=0,H=0,dpr=1,frame=0,last=0,gone=false,empty=null,arranged=null,dressed=null,fitted=false,touched=false;
+  let pts=[],nodes=[],active=selected??null,over=null,W=0,H=0,dpr=1,frame=0,last=0,gone=false,empty=null,arranged=null,dressed=null,fitted=false,touched=false,shown=false;
   let inset={t:0,r:0,b:0,l:0,...pad};
   const now={x:.5,y:.5,z:11},buttons=new Map();
   let flight=null,swing=null,coast=null;
@@ -183,7 +183,8 @@ window.Geo=(()=>{
   }
   function paint(t){
    g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#0a0d12';g.fillRect(0,0,W,H);
-   const seen=ground(still());grid();
+   // The first picture is simply there. Later ones come in softly over what they replace.
+   const seen=ground(still()||!shown);grid();if(!seen.loading&&!seen['enlarged-loading'])shown=true;
    let busy=!!seen.fading;
    for(const n of nodes){
     const [x,y]=spot(n,t);if(n.from)busy=true;
