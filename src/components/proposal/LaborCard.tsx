@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import clsx from "clsx";
 import { Lock, Plus, RotateCcw, Unlock, X } from "lucide-react";
 import { DurationField } from "@/components/DurationField";
@@ -142,7 +142,7 @@ function Rate({ p, pr, change, active }: Omit<Props, "r">) {
             )}
           </>
         ) : (
-          <span>{rate.source === "customer_override" ? "This customer’s own rate." : own ? "For this service." : "Your default. A change here is for this proposal only."}</span>
+          <span>{rate.source === "customer_override" ? "This customer’s own rate." : own ? "For this service." : usual != null && usual !== rate.cents ? `Your default when this proposal was made. It is ${formatMoney(usual)} now.` : "Your default. A change here is for this proposal only."}</span>
         )}
       </div>
     </div>
@@ -163,21 +163,31 @@ export function QuickTimes({ value, options, onPick }: { value: number | null; o
   );
 }
 
+/** A time with the quick ones below it. Tapping one also clears what was typed wrong before. */
+export function TimeField({ options, ...field }: ComponentProps<typeof DurationField> & { options: readonly number[] }) {
+  const [tapped, setTapped] = useState(0);
+  return (
+    <div className="space-y-2.5">
+      <DurationField key={tapped} {...field} />
+      <QuickTimes
+        value={field.minutes}
+        options={options}
+        onPick={(m) => {
+          setTapped((n) => n + 1);
+          field.onChange(m);
+        }}
+      />
+    </div>
+  );
+}
+
 function Hourly({ p, pr, change, active }: Omit<Props, "r">) {
   const minutes = pr.labor?.minutes ?? null;
   const usual = active?.assumptions.laborRateCentsPerHour;
   const set = (v: number | null) => change((d, x) => void (ensurePlan(d, x, usual).minutes = v));
-  // A quick time also clears what was typed wrong before.
-  const [tapped, setTapped] = useState(0);
   return (
     <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
-      <div className="space-y-2.5">
-        <DurationField key={tapped} large label={once(pr) ? "Time for the job" : "Time per service"} name={once(pr) ? "Time for the job" : "Time per service"} minutes={minutes} onChange={set} />
-        <QuickTimes value={minutes} options={QUICK_MINUTES} onPick={(m) => {
-          setTapped((n) => n + 1);
-          set(m);
-        }} />
-      </div>
+      <TimeField large label={once(pr) ? "Time for the job" : "Time per service"} name={once(pr) ? "Time for the job" : "Time per service"} minutes={minutes} options={QUICK_MINUTES} onChange={set} />
       <Rate p={p} pr={pr} change={change} active={active} />
       <p className="text-[12.5px] leading-snug text-ink3 sm:col-span-2">All billable time together, however many people come. Devices, square footage and travel add nothing.</p>
     </div>
@@ -337,10 +347,7 @@ function Areas({ plan, rate, onChange, children }: { plan: LaborPlan; rate: Cent
           {!a.free && (
             <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
               {how === "total" ? (
-                <div className="space-y-2.5">
-                  <DurationField label="Common area time" name="Common area time" minutes={a.minutes} onChange={(m) => onChange((x) => ({ ...x, minutes: m }))} />
-                  <QuickTimes value={a.minutes} options={[10, 15, 30]} onPick={(m) => onChange((x) => ({ ...x, minutes: m }))} />
-                </div>
+                <TimeField label="Common area time" name="Common area time" minutes={a.minutes} options={[10, 15, 30]} onChange={(m) => onChange((x) => ({ ...x, minutes: m }))} />
               ) : (
                 <p className="self-center text-[13.5px] text-ink2">{minutes == null ? "Every area you selected needs a time." : `${formatMinutes(minutes)} together, ${formatMoney(hourly(minutes, rate).cents)}`}</p>
               )}
