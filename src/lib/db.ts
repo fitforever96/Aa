@@ -1,3 +1,4 @@
+import { STORE } from "./preview";
 import Dexie, { type Table } from "dexie";
 import { commercialKey } from "./quote/key";
 import type {
@@ -35,7 +36,7 @@ export class StudioDB extends Dexie {
   settings!: Table<Settings, string>;
   meta!: Table<{ key: string; value: unknown }, string>;
 
-  constructor(name = "orkin-proposal-studio") {
+  constructor(name = STORE) {
     super(name);
     this.version(1).stores({
       proposals: "id, status, updatedAt, customerId, kind",
