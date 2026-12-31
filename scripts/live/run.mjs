@@ -171,6 +171,7 @@ async function recordCall(s, r) {
   } catch { /* not offered by this browser */ }
   try {
     const body = await r.text();
+    Object.defineProperty(call, "body", { value: body, enumerable: false });
     const num = (k) => Math.max(0, ...[...body.matchAll(new RegExp(`"${k}":\\s*(\\d+)`, "g"))].map((m) => Number(m[1])));
     call.model = body.match(/"model":\s*"([^"]+)"/)?.[1] ?? call.model;
     call.messageId = body.match(AI.answerId)?.[1] ?? null;

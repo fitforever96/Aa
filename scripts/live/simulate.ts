@@ -387,6 +387,7 @@ function siteOf(address: string): { findings: Finding[]; draft: BriefDraft } {
     ],
     draft: {
       name: "Birch Hall Center",
+      others: [],
       identityRefs: [1],
       fields: [
         { key: "operations", status: "documented", text: "A convention center with kitchens.", refs: [1, 4] },

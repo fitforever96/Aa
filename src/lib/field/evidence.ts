@@ -54,6 +54,8 @@ export interface ScanDraft {
 }
 export interface BriefDraft {
   name: string;
+  /** Other businesses at the same address. */
+  others: string[];
   identityRefs: number[];
   fields: ({ key: SiteField; status: "documented" | "inferred"; text: string } & Refs)[];
   strategy: { title: string; detail: string }[];
@@ -93,10 +95,18 @@ export interface SiteBrief {
   contacts: { kind: (typeof CHANNELS)[number]; value: string; label: string; scope: (typeof SCOPES)[number]; sources: FieldSource[] }[];
   decisionMakers: { name: string; role: string; scope: (typeof SCOPES)[number]; sources: FieldSource[] }[];
   areas: { sqft: number; kind: (typeof AREAS)[number]; sources: FieldSource[] }[];
+  /** Found, and not confirmed: a sentence for the screen and the page to check. `value` only when the page's own words show it. */
+  toCheck: ToCheck[];
   suggestedRoles: string[];
   sources?: FieldSource[];
   lat?: number;
   lon?: number;
+}
+export interface ToCheck {
+  what: "phone" | "email" | "website" | "person" | "size";
+  text: string;
+  value?: string;
+  source: FieldSource;
 }
 export interface FoundDocument {
   source: FieldSource;
@@ -247,6 +257,9 @@ function updated(t: unknown): string | undefined {
   if (typeof t === "string" && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(t) && Number.isFinite(Date.parse(`${t} UTC`))) return day(Date.parse(`${t} UTC`));
 }
 
+/** The title of a page, without the signs some services leave in it. */
+const titleOf = (t: unknown) => plain(t, 180).replace(/^[#*_>\s|-]+|[#*_\s|-]+$/g, "");
+
 /** The citations that count: they point to a page the search really found, and the page speaks to people. */
 export function rowsFrom(found: Findings, today: string, warnings: string[]): Row[] {
   const pages = new Map<string, { url: string; title: string; date?: string }>();
@@ -255,14 +268,14 @@ export function rowsFrom(found: Findings, today: string, warnings: string[]): Ro
     if (!url) continue;
     const old = pages.get(pageKey(url));
     const date = updated(p.date);
-    pages.set(pageKey(url), { url: old?.url ?? url, title: old?.title || plain(p.title, 180), ...(date && date <= today ? { date } : old?.date ? { date: old.date } : {}) });
+    pages.set(pageKey(url), { url: old?.url ?? url, title: old?.title || titleOf(p.title), ...(date && date <= today ? { date } : old?.date ? { date: old.date } : {}) });
   }
   const cited = found.cited.flatMap((c) => {
     const url = webUrl(c.url);
     const page = url && pages.get(pageKey(url));
     const claim = plain(c.claim, 900);
     if (!page || !claim || SOCIAL.test(hostOf(page.url))) return [];
-    const source: FieldSource = { url: page.url, title: page.title || plain(c.title, 180) || hostOf(page.url), ...(page.date ? { date: page.date } : {}) };
+    const source: FieldSource = { url: page.url, title: page.title || titleOf(c.title) || hostOf(page.url), ...(page.date ? { date: page.date } : {}) };
     const line = plain(c.line, 900);
     return [{ source, claim, snippet: plain(c.excerpt, 300), ...(line && line !== claim ? { line } : {}), ...(c.copied ? { copied: true as const } : {}) }];
   });
@@ -419,128 +432,264 @@ const PHONE = /(?<!\d)(?:\+?1[.\s-]?)?\(?[2-9]\d\d\)?[.\s-]*[2-9]\d\d[.\s-]*\d{4
 const dial = (s: string) => s.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
 const DIRECTORY = /(?:^|\.)(?:linkedin|facebook|instagram|yelp|zoominfo|rocketreach|mapquest|yellowpages|apollo|spokeo|crunchbase|dnb|whitepages|signalhire|lusha|contactout)\./i;
 
-/** The phone number, mailbox or page, if the page's own words publish it for the business. */
-function channel(c: BriefDraft["contacts"][number], row: Row): string | undefined {
-  if (c.kind === "website") {
-    const u = new URL(row.source.url);
-    return u.search || /@|%40|\.(?:pdf|xlsx?|docx?|zip|exe)$/i.test(u.pathname) ? undefined : u.href;
-  }
+/** What the page itself says: its title, which the service hands over, and the excerpt. */
+const pageWords = (r: Row) => `${r.source.title} ${r.snippet}`;
+/** Phone numbers and ZIP codes in front of a street would read as house numbers. */
+const streetsIn = (text: string) => streetWords(text.replace(PHONE, " | ").replace(/\b\d{5}(?:-\d{4})?\b/g, " | ").replace(/[|;\n]+/g, " xxxxx xxxxx xxxxx xxxxx xxxxx ")).match(STREET) ?? [];
+
+/** The number or mailbox as the page's own words publish it. "private" when they mark it as mobile, fax or somebody's own. */
+function channel(c: BriefDraft["contacts"][number], snippet: string): string | "private" | undefined {
   if (typeof c.value !== "string") return;
   if (c.kind === "phone") {
     if (!/^\+?[0-9(). -]{10,25}$/.test(c.value)) return;
     const digits = dial(c.value);
-    const at = [...row.snippet.matchAll(PHONE)].find((m) => dial(m[0]) === digits);
+    const at = [...snippet.matchAll(PHONE)].find((m) => dial(m[0]) === digits);
     if (!at) return;
-    const before = row.snippet.slice(Math.max(0, at.index - 24), at.index);
-    const behind = row.snippet.slice(at.index + at[0].length);
-    if (/\b(?:fax|mobile|cell|personal|direct|sms|text|home)\b/i.test(before) || /^\s*\(?(?:fax|mobile|cell|private|personal|direct)\b/i.test(behind)) return;
+    const before = snippet.slice(Math.max(0, at.index - 24), at.index);
+    const behind = snippet.slice(at.index + at[0].length);
+    if (/\b(?:fax|mobile|cell|personal|direct|sms|text|home)\b[^\d]*$/i.test(before) || /^\s*\(?(?:fax|mobile|cell|private|personal|direct)\b/i.test(behind)) return "private";
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
   }
   const mail = c.value.toLowerCase();
-  const [local, domain] = mail.split("@");
-  const host = hostOf(row.source.url);
-  if (mail.length >= 160 || !SHARED_BOX.test(local) || !domain || !(host === domain || host.endsWith(`.${domain}`))) return;
-  return row.snippet.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)?.includes(mail) ? mail : undefined;
+  if (mail.length >= 160 || !SHARED_BOX.test(mail.split("@")[0])) return "private";
+  return snippet.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)?.includes(mail) ? mail : undefined;
 }
 
-/** One size, in square feet, of exactly this kind, for a building that stands. Estimates, plans and expansions are no size. */
-function areaHolds(a: BriefDraft["areas"][number], excerpt: string): boolean {
-  if (!Number.isSafeInteger(a.sqft) || a.sqft <= 0 || a.sqft > 500_000_000) return false;
+const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii".split(" ");
+/** The page puts this name and this job side by side: "Jordan Sample, General Manager" or "… as General Manager of the Center: Jordan Sample". */
+function pairs(text: string, name: string, role: string, business: string): boolean {
+  const words = norm(text).split(" ");
+  const [n, r] = [norm(name).split(" "), norm(role).split(" ")];
+  const spots = (list: string[]) => words.flatMap((_, i) => (list.every((w, k) => words[i + k] === w) ? [i] : []));
+  const between = new Set([...SMALL, ...norm(business).split(" ")]);
+  return spots(n).some((i) =>
+    spots(r).some((j) => {
+      const [from, to] = i < j ? [i + n.length, j] : [j + r.length, i];
+      if (to < from || to - from > 12 || !words.slice(from, to).every((w) => between.has(w))) return false;
+      // Somebody who had the job before isn't the one to ask for.
+      return !FORMER.test(words.slice(Math.max(0, Math.min(i, j) - 3), Math.max(i + n.length, j + r.length) + 2).join(" "));
+    }),
+  );
+}
+
+const KINDS: [(typeof AREAS)[number], RegExp][] = [
+  ["footprint", /\b(?:footprint|ground coverage)\b/],
+  ["parcel", /\b(?:lot|parcel|land|site area|acres?)\b/],
+  ["tenant", /\b(?:tenant|leased?|suite|occupied|leasable)\b/],
+  ["building", /\b(?:building|floor area|facility|warehouse|plant|distribution center|convention center|gross area|gfa|structure|complex|venue|arena|hospital|school|hotel|store|headquarters)\b/],
+];
+const kindIn = (text: string) => KINDS.find(([, r]) => r.test(text))?.[0];
+/** Part of a building, or a size that isn't there today or isn't exact. */
+const PART = /\b(?:exhibit(?:ion|s)?|ballroom|meeting|retail|office|kitchen|parking|storage|lab(?:oratory)?|production|classroom|showroom|outdoor|patio|lobby|dining)\b[^.;]{0,30}\b(?:space|area|halls?|rooms?|deck|lot)\b|\bballrooms?\b|\bhalls? [a-z]\b|\b(?:per floor|each|average)\b/;
+const NOT_NOW = /\b(?:proposed|plans?|planned|future|project|construction|expansion|addition|redevelop\w*|former|demolition|renovation|portfolio|totaling|available)\b/;
+const ROUGH = /\b(?:estimated?|approximately|approx|about|up to|over|more than|nearly|almost|around|roughly)\b|[~±]/;
+const SIZE = /\b(\d+(?:\.\d+)?)[\s-]*(million|thousand)?[\s–-]*(?:sq\.?[\s-]*(?:ft|feet|foot)|square[ -](?:foot|feet)|sf\b|ft²)/gi;
+
+/**
+ * What the page's own words say about this number of square feet: exact, rough, only part of a building, or
+ * nothing. Large buildings are often given in millions: that is the same number, written shorter.
+ */
+function sizeIn(sqft: number, excerpt: string): { how: "exact" | "rough" | "other"; kind?: (typeof AREAS)[number] } | undefined {
   const low = excerpt.toLowerCase().replace(/(?<=\d),(?=\d)/g, "");
-  // Large buildings are often given in millions. That is the page's own number, only written shorter.
-  const hits = [...low.matchAll(/\b(\d+(?:\.\d+)?)\s*(million|thousand)?\s*[-–]?\s*(?:sq\.?[\s-]*(?:ft|feet|foot)|square[ -](?:foot|feet)|sf\b|ft²)/gi)];
-  if (hits.length !== 1 || Math.round(Number(hits[0][1]) * ({ million: 1e6, thousand: 1e3 }[hits[0][2]] ?? 1)) !== a.sqft) return false;
-  if (/\b(?:proposed|plans?|planned|future|project|construction|expansion|addition|redevelop\w*|estimated?|approximately|approx|about|up to|over|more than|nearly|former|demolition|renovation|portfolio|totaling|available)\b|[~±]/i.test(low)) return false;
-  const kind = /\b(?:footprint|ground coverage)\b/.test(low) ? "footprint" : /\b(?:lot|parcel|land|site area)\b/.test(low) ? "parcel" : /\b(?:tenant|leased?|suite|occupied|leasable)\b/.test(low) ? "tenant" : /\b(?:building|floor area|facility|warehouse|plant|distribution center|gross area|gfa|structure)\b/.test(low) ? "building" : "";
-  return a.kind === kind;
+  const all = [...low.matchAll(SIZE)];
+  const i = all.findIndex((m) => Math.round(Number(m[1]) * ({ million: 1e6, thousand: 1e3 }[m[2]] ?? 1)) === sqft);
+  if (i < 0) return;
+  // Only the words around this number belong to it: up to the next size and the end of the sentence.
+  const start = i ? all[i - 1].index + all[i - 1][0].length : 0;
+  const before = low.slice(Math.max(start, all[i].index - 90), all[i].index).split(/[.;|](?=\s)/).at(-1)!;
+  const behind = low.slice(all[i].index + all[i][0].length, all[i + 1]?.index).split(/[.;|](?:\s|$)/)[0].slice(0, 90);
+  // Words between two sizes can belong to either, so with more than one size they only count behind their own number.
+  const words = i ? `${before.split(/,|\band\b/).at(-1)} # ${behind}` : `${before} # ${behind}`;
+  const kind = kindIn(words);
+  // "120,000 and 23,000 square feet" doesn't say which is which.
+  if (all[i + 1] && /^\s*(?:and|or|to|plus|&|,|[–-])\s*$/.test(behind)) return { how: "other", kind };
+  if (NOT_NOW.test(words) || (PART.test(words) && kind !== "tenant" && kind !== "parcel" && kind !== "footprint")) return { how: "other", kind };
+  return { how: ROUGH.test(words) ? "rough" : "exact", kind };
 }
 
 const few = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v.slice(0, 20) : []);
+/** Words many businesses have in their name. One of them alone doesn't tell whose website it is. */
+const GENERIC = new Set("center centre convention health healthcare medical hospital clinic hotel inn restaurant cafe grill kitchen school schools academy public community district food foods market group care nursing home greater international national american united first services company warehouse storage logistics distribution manufacturing industries property properties management realty apartments church museum library university college state".split(" "));
+/** What stands in front of an address without naming anybody. */
+const LABELS = "address mailing street our visit contact find location locations office offices main headquarters corporate phone call email the and for from you directions parking welcome hours home".split(" ");
+const LEGAL = new Set("the and of for inc corp ltd llc company city department services corporation".split(" "));
 
 /**
- * Contacts, people and sizes. A sentence of the AI is never enough for these: the page's own words have to
- * show the value, on a page that is about this address or belongs to the business that is there.
+ * Contacts, people and sizes. A sentence of the AI is never enough for these. They come out in one of three ways:
+ *
+ * - confirmed: the words of the business's own website show the value (or an agency's record, together with name and address)
+ * - to check: it was found, and only the page can confirm it. The value is shown only when a page's own words have it
+ * - not at all: private and mobile numbers, personal mailboxes, other branches, people who left
+ *
+ * The address can stand on another page of the same website. A number from a page without it is given as the
+ * organization's, never as this site's.
  */
 function enrich(site: SiteBrief, draft: BriefDraft, q: BriefQuery, rows: Row[], warnings: string[]) {
-  const picks = (refs: unknown) => few(refs as number[]).map((i) => rows[i - 1]).filter((r) => r?.snippet);
-  // Excerpts are put together within one page only, never across two.
   const pages = new Map<string, string>();
-  for (const r of rows) pages.set(r.source.url, `${pages.get(r.source.url) ?? ""} ${r.snippet}`.trim());
+  const hosts = new Map<string, string>();
+  for (const r of rows) {
+    // Excerpts are put together within one page, or one website, never across two.
+    pages.set(r.source.url, `${pages.get(r.source.url) ?? ""} | ${r.snippet}`);
+    hosts.set(hostOf(r.source.url), `${hosts.get(hostOf(r.source.url)) ?? ""} | ${r.snippet}`);
+  }
   const pageOf = (r: Row) => pages.get(r.source.url) ?? "";
 
   const unit = q.address.match(UNIT)?.[1];
   const state = q.address.match(/[,\s]([A-Z]{2})(?:\s+\d{5}(?:-\d+)?)?\s*$/i)?.[1].toUpperCase();
   const street = streetWords(q.address.split(",")[0].replace(/(?:\b(?:suite|ste|unit|floor)\b|#).*$/i, ""));
-  const oneSite = (text: string) => !(streetWords(text).match(STREET) ?? []).some((s) => !hasWords(street, s));
+  const oneSite = (text: string) => !streetsIn(text).some((s) => !hasWords(street, s));
   const here = (text: string) =>
     linksPlace(q.address, text) && hasWords(streetWords(text), street) && oneSite(text) &&
     (!unit || [...text.matchAll(UNITS)].some((m) => norm(m[1]) === norm(unit))) &&
     (!state || hasWords(text, state) || hasWords(text, STATES[state] ?? ""));
+  /** The name of the city alone is no sign of the business: the local newspaper has it in its address too. */
+  const placeWords = norm(`${q.address.split(",").slice(1).join(" ")} ${STATES[state ?? ""] ?? ""}`).split(" ").filter((w) => w.length > 2 && !/\d/.test(w));
 
-  const claimed = few(draft.contacts).length + few(draft.decisionMakers).length + few(draft.areas).length;
-  const identity = picks(draft.identityRefs).filter((r) => here(r.snippet));
-  if (!identity.length) {
-    if (claimed) warnings.push("Contacts and sizes were left out because no page confirms this exact address in its own words.");
-    return;
-  }
-  const named = site.name !== UNNAMED && identity.some((r) => hasWords(r.snippet, site.name));
-  const brand = norm(site.name).split(" ").filter((t) => !["the", "group", "inc", "corp", "ltd", "llc", "company", "city", "department", "services", "corporation"].includes(t));
-  // The name of the city alone is no sign of the business: the local newspaper has it in its address too.
-  const place = norm(`${q.address.split(",").slice(1).join(" ")} ${STATES[state ?? ""] ?? ""}`).split(" ");
-  const telling = brand.filter((t) => t.length >= 4 && !place.includes(t));
-  /** The business's own website. */
-  const own = (row: Row) => {
-    const host = hostOf(row.source.url);
-    if (!named || DIRECTORY.test(host)) return false;
-    const labels = host.split(".").slice(0, -1).map((t) => t.replace(/-/g, ""));
-    return labels.some((l) => telling.some((t) => l.includes(t)) || (brand.join("").length >= 3 && l === brand.join(""))) && (hasWords(pageOf(row), site.name) || hasWords(row.source.title, site.name));
+  // ── Whose website is it? ──
+  const name = site.name === UNNAMED ? "" : site.name.replace(/\s*\([^)]*\)/g, "").trim();
+  const names = (text: string) => !!name && hasWords(text, name);
+  const nameWords = norm(name).split(" ").filter((w) => w.length > 2 && !LEGAL.has(w));
+  const initials = norm(name).split(" ").filter((w) => !LEGAL.has(w)).map((w) => w[0]).join("");
+  const looksOwn = (host: string) =>
+    host.split(".").slice(0, -1).some((part) => {
+      const label = part.replace(/-/g, "");
+      const hits = nameWords.filter((w) => label.includes(w));
+      return hits.some((w) => w.length > 3 && !GENERIC.has(w) && !placeWords.includes(w)) || hits.length > 1 || (label.length > 2 && label === norm(name).replace(/ /g, "")) || (initials.length > 2 && label.startsWith(initials) && label.length < initials.length + 4);
+    });
+  const closed = (host: string) => DIRECTORY.test(host) || SOCIAL.test(host);
+  const own = new Set([...new Set(rows.map((r) => hostOf(r.source.url)))].filter((h) => name && !closed(h) && looksOwn(h) && rows.some((r) => hostOf(r.source.url) === h && names(pageWords(r)))));
+  const isOwn = (r: Row) => own.has(hostOf(r.source.url));
+  /** Another company stands right in front of the address: "Other Company at 410 Azure Loop". */
+  const taken = (text: string) => {
+    const house = q.address.match(/^\S+/)![0];
+    const front = text.slice(0, Math.max(0, text.search(new RegExp(`(?<![\\w-])${house.replace(/[^\w]/g, "\\$&")}(?![\\w-])`)))).match(/((?:[A-Z][\w&'’.-]*\s+){1,6})(?:(?:is |are )?(?:located )?(?:at|in)\s+|[:,|–-]\s*)?$/)?.[1] ?? "";
+    const known = new Set([...norm(name).split(" "), ...placeWords, ...LABELS]);
+    return norm(front).split(" ").some((w) => w.length > 2 && !known.has(w));
   };
-  const holds = (x: { scope: string }, row: Row) => own(row) && (x.scope === "site" ? here(row.snippet) || (here(pageOf(row)) && oneSite(pageOf(row))) : x.scope === "organization" && !(streetWords(row.snippet).match(STREET) ?? []).length);
+  /** Somebody's own words show this business at this address. */
+  const settled = rows.some((r) => here(r.snippet) && (names(r.snippet) || ((isOwn(r) || names(r.source.title)) && !taken(r.snippet))));
+  /** An agency's record in which name and address stand next to the value. */
+  const record = (r: Row) => isGovernment(hostOf(r.source.url)) && names(r.snippet) && here(r.snippet);
 
-  let omitted = 0;
+  const at = (r: Row) => hostOf(r.source.url);
+  const local = (r: Row) => here(r.snippet) || (oneSite(r.snippet) && here(pageOf(r)));
+  const cited = (refs: unknown) => few(refs as number[]).map((i) => rows[i - 1]).filter(Boolean);
+  /** The entries the AI names, then everything else the business's own website says. */
+  const look = (refs: unknown) => [...new Set([...cited(refs), ...rows.filter(isOwn)])];
+  const check = (what: ToCheck["what"], row: Row, text: string, value?: string) => {
+    const sentence = `${text} Check the page.`;
+    if (closed(at(row)) || site.toCheck.some((x) => x.text === sentence || (value && x.value === value))) return;
+    site.toCheck.push({ what, text: sentence, ...(value ? { value } : {}), source: row.source });
+  };
+  /** The page has it in its own words, and still something is missing before the rep can rely on it. */
+  const doubt = (r: Row) => (!name ? "and it isn’t clear which business here it belongs to" : isOwn(r) ? "but no page confirms that the business is at this address" : "not on a page of the business itself");
+  /** A page of somebody else can carry their own number. Its words have to name this business, and no other address. */
+  const fair = (r: Row, words: string) => !closed(at(r)) && oneSite(r.snippet) && (isOwn(r) || names(words) || (!name && local(r)));
+  /** Only the AI's sentence has it. The page was really found, so the rep can look there. The value itself is not shown. */
+  const unread = (what: ToCheck["what"], refs: unknown, thing: string) => {
+    const row = cited(refs).find((r) => !closed(at(r)) && (isOwn(r) || names(pageWords(r)) || !name));
+    if (row) check(what, row, `${thing} was found on ${at(row)} and isn’t confirmed in its text.`);
+  };
+  let kept = 0;
   let copied = false;
+
   for (const c of few(draft.contacts)) {
-    const row = picks(c.refs).find((r) => holds(c, r) && channel(c, r));
-    const value = row && channel(c, row);
-    if (!row || !value) {
-      omitted++;
+    if (c.kind === "website") continue;
+    const seen = look(c.refs).map((row) => ({ row, value: channel(c, row.snippet) }));
+    if (seen.some((x) => x.value === "private")) {
+      kept++;
       continue;
     }
-    if (site.contacts.some((x) => (x.kind === c.kind && x.scope === c.scope) || x.value === value)) continue;
-    site.contacts.push({ kind: c.kind, value, label: { phone: "Business phone", email: "Shared inbox", website: "Official website" }[c.kind], scope: c.scope, sources: [row.source] });
-    copied ||= !!row.copied;
+    // A mailbox belongs to the business only under the address of its own website.
+    const mine = (x: { row: Row; value: string }) => c.kind !== "email" || !isOwn(x.row) || at(x.row) === x.value.split("@")[1] || at(x.row).endsWith(`.${x.value.split("@")[1]}`);
+    const all = seen.filter((x): x is { row: Row; value: string } => !!x.value);
+    const shown = all.filter(mine);
+    const good = settled ? shown.find((x) => (isOwn(x.row) && oneSite(x.row.snippet)) || record(x.row)) : undefined;
+    if (good) {
+      const scope = local(good.row) || record(good.row) ? "site" : "organization";
+      if (site.contacts.some((x) => (x.kind === c.kind && x.scope === scope) || x.value === good.value)) continue;
+      site.contacts.push({ kind: c.kind, value: good.value, label: c.kind === "phone" ? "Business phone" : "Shared inbox", scope, sources: [good.row.source] });
+      copied ||= !!good.row.copied;
+      continue;
+    }
+    const open = shown.find((x) => fair(x.row, x.row.snippet));
+    if (open) check(c.kind, open.row, `${open.value} stands on ${at(open.row)}, ${doubt(open.row)}.`, open.value);
+    else if (all.length && name) kept++;
+    else unread(c.kind, c.refs, c.kind === "phone" ? "A phone number" : "A shared mailbox");
   }
+  // The business's own page is a way to reach it, and it was really found. The contact page first.
+  if (settled) {
+    const usable = (r: Row) => isOwn(r) && !new URL(r.source.url).search && !/@|%40|\.(?:pdf|xlsx?|docx?|zip|exe)$/i.test(new URL(r.source.url).pathname);
+    const best = rows.filter(usable).sort((a, b) => rank(b, here(pageOf(b))) - rank(a, here(pageOf(a))))[0];
+    if (best) site.contacts.push({ kind: "website", value: best.source.url, label: "Official website", scope: here(pageOf(best)) ? "site" : "organization", sources: [best.source] });
+  }
+
   for (const p of few(draft.decisionMakers)) {
-    const [name, role] = [safeText(p?.name, 100), safeText(p?.role, 100)];
-    const real = name && role && /^[\p{L} .’'-]+$/u.test(name) && norm(name).includes(" ") && RELEVANT.test(role);
-    const row = real ? picks(p.refs).find((r) => holds(p, r) && (hasWords(r.snippet, `${name} ${role}`) || hasWords(r.snippet, `${role} ${name}`)) && !FORMER.test(r.snippet)) : undefined;
-    if (!row) {
-      omitted++;
+    const [person, whole] = [safeText(p?.name, 100), safeText(p?.role, 100)];
+    // "General Manager, Birch Hall Center" is the job and where it is. Only the job has to stand beside the name.
+    const jobs = [...new Set([whole, whole.split(/,|\s(?:of|at|for)\s/i)[0].trim()])].filter((r) => RELEVANT.test(r));
+    if (!person || !/^[\p{L} .’'-]+$/u.test(person) || !norm(person).includes(" ") || !jobs.length) {
+      if (person && whole) kept++;
       continue;
     }
-    if (site.decisionMakers.length >= 3 || site.decisionMakers.some((x) => norm(x.name) === norm(name))) continue;
-    site.decisionMakers.push({ name, role, scope: p.scope, sources: [row.source] });
-    copied ||= !!row.copied;
+    if (site.decisionMakers.some((x) => norm(x.name) === norm(person))) continue;
+    const hits = look(p.refs).flatMap((row) => jobs.filter((job) => pairs(row.snippet, person, job, name) || pairs(row.source.title, person, job, name)).map((job) => ({ row, job })));
+    const good = settled ? hits.find((x) => isOwn(x.row) && oneSite(x.row.snippet)) : undefined;
+    if (good) {
+      if (site.decisionMakers.length >= 3) continue;
+      site.decisionMakers.push({ name: person, role: good.job, scope: here(pageOf(good.row)) ? "site" : "organization", sources: [good.row.source] });
+      copied ||= !!good.row.copied;
+      continue;
+    }
+    const open = hits.find((x) => fair(x.row, pageWords(x.row)));
+    if (open) check("person", open.row, `${person}, ${open.job}, is named on ${at(open.row)}, ${doubt(open.row)}.`, `${person}, ${open.job}`);
+    else if ((hits.length && name) || cited(p.refs).some((r) => FORMER.test(r.snippet) && hasWords(r.snippet, person))) kept++;
+    else unread("person", p.refs, `A name for the job “${jobs.at(-1)}”`);
   }
+
+  const town = q.address.split(",").slice(1).map((x) => x.trim()).find((x) => !/^(?:suite|unit|ste|floor|#)|^\d/i.test(x))?.replace(/\s+[A-Z]{2}(?:\s+\d.*)?$/, "") ?? "";
   for (const a of few(draft.areas)) {
-    const row = picks(a.refs).find((r) => (here(r.snippet) || here(pageOf(r))) && areaHolds(a, r.snippet));
-    if (!row) {
-      omitted++;
+    if (!Number.isSafeInteger(a?.sqft) || a.sqft <= 0 || a.sqft > 500_000_000) continue;
+    const size = `${a.sqft.toLocaleString("en-US")} sq ft`;
+    const seen = look(a.refs).flatMap((row) => {
+      const said = sizeIn(a.sqft, row.snippet);
+      if (!said) return [];
+      // The page can give the bare number. What it measures may then come from the cited sentence, if that is clear.
+      const claimed = said.kind ? undefined : sizeIn(a.sqft, row.claim.replace(/[“"][^“”"]*[”"]/g, " "));
+      const how = claimed?.how === "other" ? "other" : said.how;
+      const kind = said.kind ?? claimed?.kind ?? (claimed && names(row.claim) ? "building" : undefined);
+      // This property: its address stands there, or it is the business's own page, names the city and knows no other address.
+      const mine = here(row.snippet) || here(pageOf(row)) || (isOwn(row) && oneSite(hosts.get(at(row)) ?? "") && hasWords(pageWords(row), town));
+      return [{ row, how, kind, mine }];
+    });
+    const good = settled ? seen.find((x) => x.how === "exact" && x.kind === a.kind && x.mine) : undefined;
+    if (good) {
+      if (site.areas.length >= 8 || site.areas.some((x) => x.kind === a.kind && x.sqft === a.sqft)) continue;
+      site.areas.push({ sqft: a.sqft, kind: a.kind, sources: [good.row.source] });
+      copied ||= !!good.row.copied;
       continue;
     }
-    if (site.areas.length >= 8 || site.areas.some((x) => x.kind === a.kind && x.sqft === a.sqft)) continue;
-    site.areas.push({ sqft: a.sqft, kind: a.kind, sources: [row.source] });
-    copied ||= !!row.copied;
+    // A lot, an expansion or one hall is no size of the building. It stays in the text of the brief.
+    const open = seen.find((x) => x.how !== "other" && (!x.kind || x.kind === a.kind) && (x.mine || fair(x.row, pageWords(x.row))));
+    if (open) check("size", open.row, `${open.how === "rough" ? "About " : ""}${size} stands on ${at(open.row)}${open.how === "rough" ? "" : open.kind ? ", not clearly for this address" : ", without what it measures"}.`, size);
+    else if (seen.length && (name || seen.every((x) => x.how === "other"))) kept++;
+    else unread("size", a.refs, "A size");
   }
+  // What is confirmed needs no second look.
+  site.toCheck = site.toCheck.filter((x) => !(x.what === "phone" ? site.contacts.some((c) => c.kind === "phone") : x.what === "email" ? site.contacts.some((c) => c.kind === "email") : x.what === "size" ? site.areas.some((a) => a.kind === "building" || a.kind === "tenant") : false)).slice(0, 6);
+
   if (new Set(site.areas.map((a) => a.kind)).size < site.areas.length) warnings.push("Published sizes differ for the same kind of area. Check the dates and ask for a current plan before you quote.");
   site.suggestedRoles = [...new Set(few(draft.suggestedRoles).filter((r) => (ROLES as readonly string[]).includes(r)))].slice(0, 3);
   if (site.decisionMakers.length)
     site.fields.people = { status: "documented", text: `Published roles include ${site.decisionMakers.map((p) => p.role).join(", ")}. Confirm who oversees this site and approves service.`, sources: site.decisionMakers.flatMap((p) => p.sources) };
-  site.sources = [...new Map([...(site.sources ?? []), ...[...site.contacts, ...site.decisionMakers, ...site.areas].flatMap((x) => x.sources)].map((s) => [s.url, s])).values()];
-  if (omitted) warnings.push(`${omitted === 1 ? "One contact, name or size was" : `${omitted} contacts, names or sizes were`} left out because the page’s own words don’t show ${omitted === 1 ? "it" : "them"} for this site.`);
+  site.sources = [...new Map([...(site.sources ?? []), ...[...site.contacts, ...site.decisionMakers, ...site.areas].flatMap((x) => x.sources), ...site.toCheck.map((x) => x.source)].map((s) => [s.url, s])).values()];
+  for (const x of site.toCheck) warnings.push(x.text);
+  if (kept) warnings.push(`${kept === 1 ? "One contact, name or size was" : `${kept} contacts, names or sizes were`} left out: private, out of date, of another place, or only of a part of the building.`);
   if (copied) warnings.push("The AI copied these contacts and sizes from pages it opened. Open the source before you use one.");
   if (site.contacts.length || site.decisionMakers.length) warnings.push("Check the contacts and who is responsible today. A job title doesn’t show who may sign.");
 }
+/** Which page of its website reaches a business best. */
+const rank = (r: Row, here: boolean) => (/contact/i.test(new URL(r.source.url).pathname) ? 4 : 0) + (here ? 2 : 0) + (/location|about/i.test(new URL(r.source.url).pathname) ? 1 : 0);
 
 export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[], warnings: string[]): { site: SiteBrief; warnings: string[] } {
   const site: SiteBrief = {
@@ -551,6 +700,7 @@ export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[]
     contacts: [],
     decisionMakers: [],
     areas: [],
+    toCheck: [],
     suggestedRoles: [],
   };
   const identity = evidence(rows, draft?.identityRefs);
@@ -572,6 +722,8 @@ export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[]
       site.fields[f.key] = { text, status: f.status, sources: e.sources };
     }
     enrich(site, draft, q, rows, warnings);
+    const others = few(draft.others).filter((n) => prose(n, 100, { business: n }) && norm(n) !== norm(site.name) && rows.some((r) => isNamed(n, "", `${r.claim} ${r.snippet}`)));
+    if (others.length) warnings.push(`Also at this address: ${others.slice(0, 5).join(", ")}. Make sure whom you mean before you call.`);
     const all = rows.map((r) => `${r.claim} ${r.snippet}`).join(" ");
     if (SITE_FIELDS.some((k) => site.fields[k].status !== "unknown"))
       site.strategy = few(draft.strategy)
@@ -582,7 +734,8 @@ export function briefResult(draft: BriefDraft | null, q: BriefQuery, rows: Row[]
   if (!site.strategy.length) site.strategy = [{ title: "Confirm the site first", detail: "Ask the site representative to confirm occupancy, access, property limits and any sensitive areas before planning a walk." }];
   if (!site.sources) warnings.push("No public page confirmed this address. Confirm the site before you rely on this briefing.");
   else {
-    const missing = [!site.contacts.some((c) => c.kind === "phone") && "a business phone", !site.decisionMakers.length && "a named contact", !site.areas.some((a) => a.kind === "building" || a.kind === "tenant") && "a confirmed floor area", site.fields.history.status === "unknown" && "an inspection record"].filter(Boolean);
+    const open = (what: ToCheck["what"]) => site.toCheck.some((x) => x.what === what);
+    const missing = [!site.contacts.some((c) => c.kind === "phone") && !open("phone") && "a business phone", !site.decisionMakers.length && !open("person") && "a named contact", !site.areas.some((a) => a.kind === "building" || a.kind === "tenant") && !open("size") && "a floor area", site.fields.history.status === "unknown" && "an inspection record"].filter(Boolean);
     if (missing.length) warnings.push(`Not found: ${missing.join(", ")}. Ask for ${missing.length === 1 ? "it" : "them"} on site.`);
     warnings.push("Check the sources and what you see on site. A record that wasn’t found doesn’t rule out an earlier finding.");
   }
@@ -624,19 +777,18 @@ function readable(url: string): string {
   }
 }
 
-/** The page or its citation names the city, the state or the ZIP that was asked for, or the site and no other state. */
-function aboutPlace(where: string, query: string, row: Row): boolean {
+/** Whether the page or its citation names the city, the state or the ZIP that was asked for, or another state instead. */
+function placeOf(where: string, row: Row): "here" | "elsewhere" | "unknown" {
   const said = `${row.source.title} ${row.claim} ${row.snippet}`;
   const text = `${said} ${readable(row.source.url)}`;
   const state = stateOf(where);
   const zip = where.match(/\b\d{5}\b/g)?.at(-1);
   const parts = where.split(",").map((p) => p.replace(/\b\d{5}(?:-\d{4})?\b/, "").trim()).filter((p) => p.length > 2 && !/^\d/.test(p) && norm(p) !== norm(state ? STATES[state] : ""));
-  if (!state && !parts.length) return true;
-  if (parts.some((p) => hasWords(text, p)) || (zip && text.includes(zip))) return true;
-  if (state && (hasWords(text, STATES[state]) || new RegExp(`\\b${state}\\b`).test(said) || new RegExp(`(?:^|\\.)${state}\\.(?:gov|us)$`, "i").test(hostOf(row.source.url)))) return true;
-  // The words can be the name of a business or just "pest control". Those are the same everywhere.
-  return !!query && hasWords(text, query) && !Object.values(STATES).some((name) => hasWords(text, name));
+  if ((!state && !parts.length) || parts.some((p) => hasWords(text, p)) || (zip && text.includes(zip))) return "here";
+  if (state && (hasWords(text, STATES[state]) || new RegExp(`\\b${state}\\b`).test(said) || new RegExp(`(?:^|\\.)${state}\\.(?:gov|us)$`, "i").test(hostOf(row.source.url)))) return "here";
+  return Object.values(STATES).some((name) => hasWords(text, name)) || new RegExp(`, (?:${CODES})\\b`).test(said) ? "elsewhere" : "unknown";
 }
+const UNPLACED = "Place not named · check the address";
 
 export interface DocumentQuery {
   topic: Topic;
@@ -647,23 +799,29 @@ export interface DocumentQuery {
 export function documentsResult(rows: Row[], q: DocumentQuery, warnings: string[], now: number): { documents: FoundDocument[]; warnings: string[]; checkedAt: string } {
   const docs = new Map<string, FoundDocument>();
   const elsewhere = new Set<string>();
+  const placed = new Set<string>();
   for (const row of rows) {
     const { source, snippet } = row;
     const host = hostOf(source.url);
     const gov = isGovernment(host);
     // A page named after a patient, a resident or a mailbox isn't for a sales call.
     if (isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
-    if (!docs.has(source.url) && !aboutPlace(q.where, q.query, row)) {
+    const place = placeOf(q.where, row);
+    if (!docs.has(source.url) && place === "elsewhere") {
       elsewhere.add(source.url);
       continue;
     }
     const d = docs.get(source.url) ?? { source, gov, cues: [], topic: q.topic };
+    if (place === "here") placed.add(source.url);
     d.cues = [...new Set([...d.cues, ...cues(isPrivate(snippet) ? "" : snippet, q.topic, gov)])].slice(0, 6);
     docs.set(source.url, d);
   }
   const lost = [...elsewhere].filter((u) => !docs.has(u)).length;
-  if (lost) warnings.push(`${lost === 1 ? "One page was" : `${lost} pages were`} left out because ${lost === 1 ? "it doesn’t" : "they don’t"} name the place you asked for.`);
-  const documents = [...docs.values()].sort((a, b) => Number(b.gov) - Number(a.gov) || b.cues.length - a.cues.length).slice(0, 18);
+  if (lost) warnings.push(`${lost === 1 ? "One page was" : `${lost} pages were`} left out because ${lost === 1 ? "it is" : "they are"} about another state.`);
+  // A page that doesn't say where it belongs isn't lost. It says so itself and stands behind the others.
+  const known = (d: FoundDocument) => Number(placed.has(d.source.url));
+  const documents = [...docs.values()].sort((a, b) => known(b) - known(a) || Number(b.gov) - Number(a.gov) || b.cues.length - a.cues.length).slice(0, 18);
+  for (const d of documents) if (!known(d)) d.cues = [UNPLACED, ...d.cues].slice(0, 6);
   if (!documents.length && rows.length) warnings.push("No document for this place was found. Try the agency’s own page, or a shorter name.");
   if (documents.length && !documents.some((d) => d.gov)) warnings.push("No government page was among the results. Look for the agency’s own record before you use one of these.");
   warnings.push("These are pages to check. Verify the operator, address, date and current status in the original. A page can carry a later date than the record.");

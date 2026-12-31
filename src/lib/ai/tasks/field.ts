@@ -92,6 +92,7 @@ export const ScanWire = z.object({
 });
 export const BriefWire = z.object({
   name: z.string(),
+  others: z.array(z.string()),
   identityRefs: refs,
   fields: z.array(z.object({ key: z.enum(SITE_FIELDS), status: z.enum(["documented", "inferred"]), text: z.string(), refs })),
   strategy: z.array(z.object({ title: z.string(), detail: z.string() })),
@@ -123,14 +124,15 @@ LEADS, at most 10, each business once, only in the territory and the categories 
 
 A BRIEF on exactly the address of the request, with its suite if it has one:
 - identityRefs: the entries whose snippet shows a business at this street address. Without them leave everything empty.
-- name: the business that is there now, as written. "" when that isn't clear or several share the address.
-- fields, at most one per key and only with proof: building (size or dimensions, and of what), boundary (the parcel), environment (neighbors), water (nearby), docks, waste, operations (what is done there, with beds, rooms, units or seats and which kind of count; when several businesses share the address, which ones), history (inspections, surveys, audits and penalties: date, subject, what was corrected, sanitation first, and whether a subject came up on more than one date), locations (other sites of the same owner or operator, how it buys, and when a public contract for pest control ends). No entry for people. status is documented when the evidence says it, and inferred only for operations and environment, worded as a possibility.
+- name: the business that is there now, as its own page or the page title writes it, without additions. When several share the address, the one that runs the property or takes up most of it. "" only when no entry names one.
+- others: the other businesses at this address, otherwise empty.
+- fields, at most one per key and only with proof: building (size or dimensions, and of what), boundary (the parcel), environment (neighbors), water (nearby), docks, waste, operations (what is done there, with beds, rooms, units or seats and which kind of count), history (inspections, surveys, audits and penalties: date, subject, what was corrected, sanitation first, and whether a subject came up on more than one date), locations (other sites of the same owner or operator, how it buys, and when a public contract for pest control ends). No entry for people. status is documented when the evidence says it, and inferred only for operations and environment, worded as a possibility.
 - strategy: 3 to 5 steps for the first visit to this very site. Each is a question or something to look at with permission. No claims about its condition.
-- contacts: one office phone, one shared mailbox and one official contact or purchasing page for each scope. value exactly as in the snippet, "" for a website. scope is site for this address and organization for the head office.
-- decisionMakers: up to 3 people with name and title exactly as in one snippet, only from the operator's own pages, nobody who has left.
-- areas: square feet of this property today as a whole number, each with its kind. No project, expansion, estimate or total of several sites.
+- contacts: the office phone and the shared mailbox of this business, value exactly as the entry writes it. scope is site for this address and organization for the head office.
+- decisionMakers: up to 4 people of this business with name and title exactly as one entry writes them, nobody who has left. title is the job alone, without the company.
+- areas: square feet of this property today as a whole number (1.8 million is 1800000), each with its kind: the whole building, a tenant space, the footprint or the parcel. A hall, a ballroom or a parking deck is none of these.
 - suggestedRoles: up to 3 jobs to ask for, the most useful first.
-Contacts, people and areas count only when the snippet itself shows them.`,
+Give contacts, people and areas also when only the claim names them. The app compares each one with the page's own words, and shows the rep the page to check when they don't have it.`,
 };
 
 const shown = (rows: Row[]) => rows.map(({ id, source, claim, line, snippet }) => ({ id, title: source.title, host: hostOf(source.url), claim, line, snippet }));
