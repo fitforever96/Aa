@@ -6,6 +6,8 @@ window.V=(()=>{
  const btn=(act,label,icon,cls='',data='')=>'<button type="button" data-a="'+act+'" data-v="'+esc(data)+'" class="'+cls+'">'+(icon==='Radar'?radar(19):icon?ic(icon):'')+label+'</button>';
  const ico=(act,title,n,cls='',v='')=>'<button type="button" data-a="'+act+'" data-v="'+esc(v)+'" class="icon '+cls+'" title="'+esc(title)+'" aria-label="'+esc(title)+'">'+ic(n,18)+'</button>';
  const fmt=(d,year=false)=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))?new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:year?'numeric':undefined,timeZone:'UTC'}):'Undated';
+ /** Captured texts carry the city's parcel numbers with their dot at the end. Said in a sentence it goes. */
+ const tidy=text=>String(text??'').replace(/(\bparcel \d{7,9})\.(?= )/gi,'$1');
  function sourceList(list){
   let html='';
   for(const s of list||[]){let url;try{url=new URL(s.url);if(url.protocol!=='https:'||url.username||url.password)continue}catch{continue}
@@ -24,5 +26,5 @@ window.V=(()=>{
  function ring(n){
   return '<span class="ring '+color(n)+'"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/><circle class="arc" cx="24" cy="24" r="21.5" pathLength="100" stroke-dasharray="'+n+' 100"/></svg><b>'+n+'</b></span>'
  }
- return {esc,ic,btn,ico,fmt,sourceList,catI,fieldI,badge,state,shape,color,ring,radar};
+ return {esc,tidy,ic,btn,ico,fmt,sourceList,catI,fieldI,badge,state,shape,color,ring,radar};
 })();
