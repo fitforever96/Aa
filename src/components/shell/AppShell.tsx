@@ -24,6 +24,7 @@ import type { DesktopSurface } from "../desktop/eligibility";
 import { useFolded, useFrameState } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
 import { openQuestion } from "@/lib/quote/understood";
+import { keepVersion, openNewVersion } from "@/lib/shell/version";
 import { Spinner } from "@/components/ui";
 
 const NAV = [
@@ -144,17 +145,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production" && !PREVIEW) {
-      navigator.serviceWorker
-        .register(withBase("/sw.js"), { scope: withBase("/") })
-        .then(() => navigator.serviceWorker.ready)
-        .then((reg) => {
-          // Hand already-loaded scripts, styles and fonts to the worker so the app opens offline.
-          const urls = [window.location.href, ...performance.getEntriesByType("resource").map((e) => e.name)];
-          reg.active?.postMessage({ type: "cache-urls", urls });
-        })
-        .catch(() => {});
-    }
+    if (process.env.NODE_ENV === "production" && !PREVIEW) void keepVersion().catch(() => {});
   }, []);
 
   return (
@@ -228,19 +219,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 /** Tells you when a newer version has been published, so fixes reach the phone without guesswork. */
-/** Stores the new version completely and only then opens it, so that nothing changes under a page in use. Nobody waits longer than twenty seconds. */
-async function takeOver() {
-  const enough = new Promise<void>((done) => setTimeout(done, 20_000));
-  const stored = (async () => {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    await reg?.update();
-    const next = reg?.installing ?? reg?.waiting;
-    if (next && next.state !== "activated") await new Promise<void>((done) => next.addEventListener("statechange", () => /^(?:activated|redundant)$/.test(next.state) && done()));
-  })().catch(() => undefined);
-  await Promise.race([stored, enough]);
-  location.reload();
-}
-
 function UpdateBanner() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -270,7 +248,7 @@ function UpdateBanner() {
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            void takeOver();
+            void openNewVersion();
           }}
         >
           {busy ? <Spinner size={14} /> : "Update"}
