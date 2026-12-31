@@ -181,7 +181,7 @@ describe("What leaves the device", () => {
       answers("openai", ...all("openai", kind));
       await RUNS[kind].go({ settings: using("openai") });
       expect(JSON.parse(sent[0].body)).toMatchObject({ store: false, max_tool_calls: 2 * most, tools: [{ type: "web_search" }], include: ["web_search_call.action.sources", "web_search_call.results"], instructions: expect.stringContaining(`at most ${most} searches`) });
-      expect(COST[kind]).toMatch(/^Usually \d+ to \d+ cents on your own account\.$/);
+      expect(COST[kind]).toMatch(/^Usually \d+ (?:to \d+ cents|cents to a dollar) on your own account\.$/);
     }
     answers("claude", { findings: [] });
     await radarScan({ ...SCAN, categories: ["construction", "opening", "inspection", "acquisition", "expansion", "bid", "management", "distribution", "bid"] }, { settings: using("claude") });
