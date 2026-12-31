@@ -464,7 +464,7 @@ Object.assign(SCENARIOS, {
   // The editor's own words are the brief: a parts warehouse with exact sizes and counts. Every site and note is invented.
   X: {
     claudeOnly: true,
-    title: "Placement maps: drawn from words, changed in words, and from a picture",
+    title: "Placement maps: drawn from words, changed in words, from a picture, and around a building",
     device: "desktop",
     turns: [
       {
@@ -485,7 +485,11 @@ Object.assign(SCENARIOS, {
         id: "X5", name: "A room from a picture", document: false, asksClaude: true, map: "picture", never: new RegExp(`${MAP_PRIVATE.source}|Mariner`, "i"), suite: "maps/examples/Receiving.json",
         brief: "The room in the picture is 72 feet wide and 40 feet deep. The long wall at the back is north. Draw it with its walls, doors and larger fixtures. No devices yet.",
       },
-      { id: "X6", name: "The PDF with both maps", document: false, map: "pdf", hidden: ["4417", "$390", "Robin Example before", "No devices yet"] },
+      {
+        id: "X6", name: "Stations around a building", document: false, asksClaude: true, map: "around", never: MAP_PRIVATE,
+        brief: "Distribution building, 120 feet by 80 feet. Only the outside matters: place 12 bait stations around the building, evenly spaced.",
+      },
+      { id: "X7", name: "The PDF with all the maps", document: false, map: "pdf", hidden: ["4417", "$390", "Robin Example before", "No devices yet", "Only the outside matters"] },
     ],
   },
   M: {

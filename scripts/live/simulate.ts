@@ -339,6 +339,12 @@ function mapFor(text: string, more: boolean): z.infer<typeof DraftWire> | z.infe
     const suite = JSON.parse(readFileSync("maps/examples/Receiving.json", "utf8")) as Drawing;
     return { map: { title: "Receiving suite", area: "Main floor", width: 72, depth: 40, objects: suite.objects.map(({ kind, label, x, y, w, d, angle }) => ({ kind, label, x, y, w, d, angle })), pins: [], assumptions: ["The front wall is hidden in part."] } };
   }
+  if (/around the building/.test(x.description)) {
+    const at = (where: string, x: number, y: number) => ({ type: "Bait station", where, x, y, group: "" as const });
+    const along = [["left", 32], ["middle", 72], ["right", 112]] as const, down = [["back", 22], ["middle", 52], ["front", 82]] as const;
+    const stations = [...along.flatMap(([w, x]) => [at(`North side, ${w}`, x, 8), at(`South side, ${w}`, x, 96)]), ...down.flatMap(([w, y]) => [at(`West side, ${w}`, 8, y), at(`East side, ${w}`, 136, y)])];
+    return { map: { title: "Distribution building", area: "Exterior", width: 144, depth: 104, objects: [{ kind: "building", label: "Distribution building", x: 72, y: 52, w: 120, d: 80, angle: 0 }], pins: stations, assumptions: ["Check where doors and docks are."] } };
+  }
   const pins = [18.5, 31.5, 58.5, 71.5].map((x, i) => ({ type: "Monitor", where: `Receiving door ${i < 2 ? 1 : 2}, ${i % 2 ? "right" : "left"} side`, x, y: 1.8, group: "" as const }));
   const racks = [20, 30, 40].map((y, i) => ({ ...wall(48, y, 50), kind: "rack" as const, label: `Rack row ${i + 1}`, d: 4 }));
   const shell = [wall(10, 0.3, 20), door("Receiving door 1", 25, 0.3, 10), wall(45, 0.3, 30), door("Receiving door 2", 65, 0.3, 10), wall(79.9, 0.3, 19.8), wall(0.3, 30, 59.4, 90), wall(89.7, 30, 59.4, 90), wall(21.6, 59.7, 42.8), door("Staff entrance", 45, 59.7, 4), wall(68.4, 59.7, 42.8)];
