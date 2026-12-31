@@ -110,6 +110,8 @@ function Server({ own }: { own: Companion | null }) {
         </div>
       ) : (
         <form
+          // An address without https:// in front is fine. The app adds it.
+          noValidate
           className="grid gap-3 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
