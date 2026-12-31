@@ -1,0 +1,208 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import type { Response, ResponseFunctionWebSearch, ResponseOutputText } from "openai/resources/responses/responses";
+import { hostOf, pageKey, plain, webUrl, type Findings } from "../../field/evidence";
+import { AIHttpError, record, type AICtx } from "../engine";
+import type { Fault, FaultKind } from "../meta";
+import { AIS } from "../who";
+
+/**
+ * One bounded web search with the rep's own AI, and what its answer cites. The two services deliver that
+ * differently, and both are brought to one form here:
+ *
+ * - Claude hands over an excerpt of the page with every citation.
+ * - OpenAI hands over the pages it found and opened, and where in its answer it cites which. The page's own
+ *   words come from the search result when they are sent along. Otherwise they count only as a quote right
+ *   before the citation, from a page that was really opened in this search.
+ *
+ * Nothing is asked twice behind the rep's back: a search that may have cost something is never repeated.
+ */
+export interface SearchAsk {
+  /** What to look for and how to report it. */
+  system: string;
+  /** The public query fields, and nothing else. */
+  said: string;
+  searches: number;
+}
+
+/** Room for the thinking and the answer. Only a ceiling. */
+const ROOM = 12_000;
+
+/** An error the rep reads as it is. */
+export function refuse(ctx: AICtx, kind: FaultKind, message: string, action: string): never {
+  throw Object.assign(new AIHttpError(502, message, kind), { fault: { kind, message, action, requestId: ctx.calls?.at(-1)?.requestId ?? null } satisfies Fault });
+}
+
+export async function search(ctx: AICtx, ask: SearchAsk, warnings: string[]): Promise<Findings> {
+  const { found, good, failed } = ctx.ai === "openai" ? await withOpenAI(ctx, ask) : await withClaude(ctx, ask, warnings);
+  if (!good) {
+    const { name, console } = AIS[ctx.ai ?? "claude"];
+    refuse(ctx, "other", failed ? `${name} couldn’t search the web just now.` : `${name} answered without searching the web, so there is nothing to show.`, failed ? `Retry in a minute. If it happens again, check that web search is allowed in the ${console}.` : "Retry with a more exact name, address or place.");
+  }
+  if (failed) warnings.push("Some searches failed or reached the limit, so this covers only part.");
+  return found;
+}
+
+interface Searched {
+  found: Findings;
+  good: number;
+  failed: number;
+}
+
+// ───────────────────────── Claude ─────────────────────────
+
+async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk, warnings: string[]): Promise<Searched> {
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: ask.said }];
+  const out: Searched = { found: { pages: [], cited: [] }, good: 0, failed: 0 };
+  // The service may pause a long search once. It goes on where it stopped, within the same number of searches.
+  for (let part = 1; part <= 2; part++) {
+    const started = Date.now();
+    const stream = ctx.client.beta.messages.stream(
+      {
+        model: ctx.model,
+        max_tokens: ROOM,
+        // Once something is marked, the service also keeps the pages it has read, so each further search costs a fraction.
+        system: [{ type: "text", text: ask.system, cache_control: { type: "ephemeral" } }],
+        messages,
+        // This version puts every result in front of the model itself, so each citation carries its excerpt.
+        tools: [{ type: "web_search_20250305", name: "web_search", max_uses: ask.searches, user_location: { type: "approximate", country: "US" } }],
+        output_config: { effort: "medium" },
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+      },
+      { signal: ctx.signal, maxRetries: 0 },
+    );
+    stream.on("contentBlock", (b) => {
+      if (b.type === "server_tool_use" && b.name === "web_search") ctx.onStep?.(`Searching: ${plain((b.input as { query?: unknown })?.query, 160)}`);
+      if (b.type === "web_search_tool_result" && Array.isArray(b.content) && b.content.length) ctx.onStep?.(`Reading ${b.content.length} ${b.content.length === 1 ? "page" : "pages"}`);
+    });
+    const msg = await stream.finalMessage();
+    const id = stream.request_id ?? null;
+    if (msg.stop_reason === "refusal") throw new AIHttpError(422, "Claude declined this request.", "refused", id);
+    if (msg.stop_reason === "max_tokens" || msg.stop_reason === "model_context_window_exceeded") throw new AIHttpError(502, "Claude's answer was cut off.", "truncated", id);
+    record(ctx, msg, id, started);
+    for (const b of msg.content) {
+      if (b.type === "web_search_tool_result") {
+        if (!Array.isArray(b.content)) out.failed++;
+        else {
+          out.good++;
+          for (const r of b.content) if (r.type === "web_search_result") out.found.pages.push({ url: r.url, title: r.title, date: r.page_age ?? undefined });
+        }
+      }
+      if (b.type === "text") for (const c of b.citations ?? []) if (c.type === "web_search_result_location") out.found.cited.push({ url: c.url, title: c.title ?? undefined, claim: b.text, excerpt: c.cited_text });
+    }
+    if (msg.stop_reason !== "pause_turn") return out;
+    messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+  }
+  if (!out.found.cited.length) throw new AIHttpError(502, "Claude's search didn't finish.", "truncated", ctx.calls?.at(-1)?.requestId);
+  warnings.push("The search stopped before it was finished, so this covers only part.");
+  return out;
+}
+
+// ───────────────────────── OpenAI ─────────────────────────
+
+async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk): Promise<Searched> {
+  const started = Date.now();
+  const { data: stream, request_id } = await ctx.client.responses
+    .create(
+      {
+        model: ctx.model,
+        store: false,
+        stream: true,
+        instructions: ask.system,
+        input: ask.said,
+        tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" } }],
+        // Opening a page counts too. Only the searches themselves have a price of their own.
+        max_tool_calls: ask.searches * 2,
+        include: ["web_search_call.action.sources", "web_search_call.results"],
+        reasoning: { effort: "medium" },
+        max_output_tokens: ROOM * 2,
+      },
+      { signal: ctx.signal, maxRetries: 0 },
+    )
+    .withResponse();
+  let response: Response | null = null;
+  for await (const e of stream) {
+    if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") response = e.response;
+    else if (e.type === "response.output_item.done" && e.item.type === "web_search_call") {
+      const words = doing(e.item);
+      if (words) ctx.onStep?.(words);
+    }
+  }
+  if (ctx.signal?.aborted) throw new DOMException("Stopped", "AbortError");
+  const id = request_id ?? response?.id ?? null;
+  if (!response) throw new AIHttpError(502, "The answer broke off.", "network", id);
+  if (response.status === "failed") {
+    const code = response.error?.code ?? "";
+    throw new AIHttpError(502, response.error?.message ?? "OpenAI could not answer.", code === "rate_limit_exceeded" ? "rate" : /policy|invalid_prompt/.test(code) ? "refused" : code === "server_error" ? "overloaded" : "other", id);
+  }
+  if (response.status === "incomplete") throw new AIHttpError(502, "The answer stopped early.", response.incomplete_details?.reason === "content_filter" ? "refused" : "truncated", id);
+  const said = response.output.flatMap((o) => (o.type === "message" ? o.content : []));
+  if (said.some((c) => c.type === "refusal")) throw new AIHttpError(422, "OpenAI declined this request.", "refused", id);
+  const { input_tokens = 0, output_tokens, input_tokens_details } = response.usage ?? {};
+  const cached = input_tokens_details?.cached_tokens ?? 0;
+  record(ctx, { model: response.model, stop_reason: response.status ?? null, usage: { input_tokens: input_tokens - cached, cache_read_input_tokens: cached, output_tokens } }, id, started);
+
+  const calls = response.output.filter((o) => o.type === "web_search_call");
+  const searches = calls.filter((c) => c.action.type === "search");
+  const pages: Findings["pages"] = [];
+  const own = new Map<string, string>();
+  const opened = new Set<string>();
+  for (const c of calls) {
+    if (c.status === "failed") continue;
+    if (c.action.type === "search") for (const s of c.action.sources ?? []) pages.push({ url: s.url });
+    else if (c.action.url && webUrl(c.action.url)) {
+      pages.push({ url: c.action.url });
+      opened.add(pageKey(webUrl(c.action.url)!));
+    }
+    for (const r of c.results ?? []) {
+      const url = r.type === "text_result" ? webUrl(r.url) : undefined;
+      if (r.type !== "text_result" || !url) continue;
+      pages.push({ url, title: r.title });
+      if (r.snippet) own.set(pageKey(url), `${own.get(pageKey(url)) ?? ""} ${r.snippet}`.trim());
+    }
+  }
+  return {
+    found: { pages, cited: said.flatMap((c) => (c.type === "output_text" ? citations(c, own, opened) : [])) },
+    good: searches.filter((c) => c.status !== "failed").length,
+    failed: searches.filter((c) => c.status === "failed").length,
+  };
+}
+
+/** What happens right now, from the search itself. */
+function doing({ action }: ResponseFunctionWebSearch): string {
+  if (action.type === "search") {
+    const words = plain(action.queries?.join(", ") || action.query, 160);
+    return words && `Searching: ${words}`;
+  }
+  const url = webUrl(action.url);
+  return url ? `Reading ${hostOf(url)}` : "";
+}
+
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
+
+/** Each citation with the sentence in front of it, and the page's own words where they can be shown to be that. */
+function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<string>): Findings["cited"] {
+  // The service counts whole characters, also those that take two places in a string here.
+  const text = [...c.text];
+  let end = 0;
+  let line = "";
+  return c.annotations
+    .flatMap((a) => (a.type === "url_citation" ? [a] : []))
+    .sort((a, b) => a.start_index - b.start_index)
+    .flatMap((a) => {
+      const between = text.slice(end, a.start_index).join("");
+      end = Math.max(end, a.end_index);
+      // A second source right behind the first one belongs to the same sentence.
+      if (/[\p{L}\d]{2}/u.test(between)) line = between.trimEnd().split("\n").at(-1)!;
+      const claim = plain(line.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").replace(/[\s([,;]+$/, ""), 900);
+      const url = webUrl(a.url);
+      if (!url || !claim) return [];
+      const words = own.get(pageKey(url)) ?? "";
+      const quotes = [...claim.matchAll(/[“"]([^“”"]{8,400})[”"]/g)].map((m) => m[1]);
+      const shown = quotes.filter((q) => ` ${letters(words)} `.includes(` ${letters(q)} `)).map((excerpt) => ({ excerpt }));
+      const copied = quotes.filter((q) => opened.has(pageKey(url)) && !shown.some((s) => s.excerpt === q)).map((excerpt) => ({ excerpt, copied: true }));
+      const excerpts: { excerpt: string; copied?: boolean }[] = [...shown, ...copied];
+      if (!excerpts.length) excerpts.push({ excerpt: words });
+      return excerpts.map((x) => ({ url, title: a.title, claim, ...x }));
+    });
+}

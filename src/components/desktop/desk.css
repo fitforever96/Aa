@@ -153,6 +153,21 @@
     background: radial-gradient(ellipse 38% 100% at 70% 82%, #780c1d2a, transparent), linear-gradient(108deg, #1e1c21 0%, #161619 29%, #0c0c0f 70%);
   }
   [data-psx-desktop] .psx-drawing { position: absolute; z-index: -1; top: 96px; right: -.5%; width: 51%; transform: translateY(-50%); mix-blend-mode: screen; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); }
+  /* Medical and office accounts: half picture, half line model, drawn once. */
+  [data-psx-desktop] .psx-model { position: relative; aspect-ratio: 1983 / 793; overflow: hidden; }
+  [data-psx-desktop] .psx-model img, [data-psx-desktop] .psx-model svg, [data-psx-desktop] .psx-model-lines { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+  [data-psx-desktop] .psx-model-body { clip-path: polygon(0 0, 61% 0, 55% 100%, 0 100%); filter: brightness(1.12) contrast(1.03); }
+  [data-psx-desktop] .psx-model-lines { clip-path: polygon(61% 0, 100% 0, 100% 100%, 55% 100%); }
+  [data-psx-desktop] .psx-model-lines img { filter: grayscale(1) brightness(.72) contrast(1.1); }
+  [data-psx-desktop] .psx-model-beam { position: absolute; left: 58%; top: 0; width: 6%; height: 100%; transform: translateX(-50%) skewX(-8.53deg); opacity: .83; background: linear-gradient(90deg, transparent, #ff34282a 36%, #ff331c77 47%, #fff8ec 49%, #fff 51%, #ff766087 53%, #ff502524 70%, transparent); -webkit-mask-image: linear-gradient(0deg, transparent 5%, #000 31% 76%, transparent 95%); mask-image: linear-gradient(0deg, transparent 5%, #000 31% 76%, transparent 95%); }
+  [data-psx-desktop] .psx-model-says { position: absolute; right: 16px; top: 12px; font: 600 9px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .15em; text-transform: uppercase; color: #b9bac4; }
+  [data-psx-desktop] .psx-model-draw .psx-model-body { animation: psx-model-body 1.16s cubic-bezier(.2, .74, .22, 1); }
+  [data-psx-desktop] .psx-model-draw .psx-model-lines { animation: psx-model-lines 1.16s cubic-bezier(.2, .74, .22, 1); }
+  [data-psx-desktop] .psx-model-draw .psx-model-beam { animation: psx-model-beam 1.16s cubic-bezier(.2, .74, .22, 1); }
+  @keyframes psx-model-body { from { clip-path: polygon(0 0, 108% 0, 102% 100%, 0 100%); } }
+  @keyframes psx-model-lines { from { clip-path: polygon(108% 0, 109% 0, 109% 100%, 102% 100%); } }
+  @keyframes psx-model-beam { from { transform: translateX(733%) skewX(-8.53deg); opacity: 0; } 14% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { [data-psx-desktop] .psx-model-draw > * { animation: none !important; } }
   [data-psx-desktop] .psx-art { display: block; width: 100%; height: auto; filter: brightness(1.29) contrast(1.03); }
   [data-psx-desktop] .psx-hero .psx-kicker { font-size: 11px; color: #dcdce0; }
   [data-psx-desktop] .psx-hero.psx-drawn > :is(.psx-words, .psx-stages) { max-width: 52%; }

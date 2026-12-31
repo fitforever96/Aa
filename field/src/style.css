@@ -161,3 +161,18 @@ dialog.touring::backdrop{background:#03060933;backdrop-filter:none}
  .glance{grid-template-columns:1fr}
  .metricButton+.metricButton{border:0;border-top:1px solid var(--edge)}
 }
+
+/* The first picture, before the page has its content. */
+.waiting i{display:block;border-radius:12px;background:#12161c;border:1px solid var(--edge)}
+.nav.waiting i{width:132px;height:12px;border:0;background:#1a1f27;margin:20px 10px}
+main .waiting{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) minmax(0,.44fr);height:calc(100dvh - 130px)}
+main .waiting p{grid-column:1/-1;font-size:14px;color:var(--low)}
+@media(max-width:700px){main .waiting{grid-template-columns:1fr}.nav.waiting i{width:70px}}
+/* Inside the app: its menu and title are around the workspace, so the workspace starts with its own tabs. */
+.embed .barInside{min-height:52px}
+.embed button[data-a=header]{min-height:52px}
+.embed .barInside,.embed main{padding-inline:clamp(12px,2vw,28px)}
+.embed main{padding-block:16px}
+.embed .barInside .nav{order:0;width:auto;justify-content:flex-start}
+.embed .headerRight{min-height:0}
+@media(min-width:901px){.embed .mapPane,.embed .feed{height:max(460px,calc(100dvh - 164px))}}

@@ -1,6 +1,6 @@
 // Detroit Health Department. Three public tables joined by agency keys, never by proximity.
 // Source field definitions and editorial controls are in FOOD.md.
-import {IntelError} from './engine.mjs';
+import {IntelError} from './error.mjs';
 
 const base='https://services2.arcgis.com/qvkbeam7Wirps6zC/arcgis/rest/services/food_service_establishment_inspections/FeatureServer/';
 const fields=[

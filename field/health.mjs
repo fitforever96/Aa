@@ -1,6 +1,6 @@
 // CMS Provider Data Catalog. Only fixed public datasets and validated record IDs enter requests.
 // HEALTH.md documents the reporting periods and evidentiary limits of these sources.
-import {IntelError} from './engine.mjs';
+import {IntelError} from './error.mjs';
 const root='https://data.cms.gov/provider-data/';
 const ids={nursing:'4pq5-n9py',hospital:'xubh-q36u',survey:'r5ix-sfxw',penalty:'g6vv-u9sr'};
 const titles={nursing:'Provider Information',hospital:'Hospital General Information',survey:'Health Deficiencies',penalty:'Penalties'};
@@ -90,7 +90,7 @@ export async function health(input,{signal,fetchImpl=globalThis.fetch}={}){
  const timeout=AbortSignal.timeout(30000),stop=signal?AbortSignal.any([signal,timeout]):timeout;
  const get=async url=>{
   stop.throwIfAborted();
-  const r=await fetchImpl(url,{signal:stop,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{accept:'application/json','user-agent':'ProposalStudio/1.0 (CMS public records lookup)'}});
+  const r=await fetchImpl(url,{signal:stop,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{accept:'application/json','user-agent':'public-records-lookup/1.0'}});
   if(!r.ok||Number(r.headers?.get?.('content-length'))>13000000)throw Error('Request failed');
   return r.json();
  };

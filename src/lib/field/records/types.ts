@@ -1,0 +1,183 @@
+import type { FieldSource, Renewal } from "../types";
+
+/** What every reader takes besides its question. Tests bring their own fetch and their own day. */
+export interface ReadOptions {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  now?: number;
+}
+
+/** Every answer says when it was asked, what is missing, and whether it comes from the source itself or from a dated copy. */
+export interface Answer {
+  checkedAt: string;
+  warnings: string[];
+  partial?: boolean;
+  from: "live" | "copy";
+  /** The day of the agency's own file. Only for a copy. */
+  asOf?: string;
+}
+
+/** One dated entry of an agency: an inspection, a citation, a fine. */
+export interface AgencyRecord {
+  id: string;
+  type: "inspection" | "survey" | "fine" | "enforcement";
+  title: string;
+  text: string;
+  date: string;
+  status: string;
+  /** direct: a pest code. related: cleaning, waste, storage, moisture, entry. context: neither. */
+  relevance: "direct" | "related" | "context";
+  source: FieldSource;
+  code?: string;
+  topic?: string;
+  inspectionId?: string;
+  ccn?: string;
+  correctedDate?: string;
+  correctionDate?: string;
+  disputed?: boolean;
+  amount?: number;
+}
+
+export interface Facility {
+  name: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  source: FieldSource;
+  records: AgencyRecord[];
+  /** Restaurants of the Detroit health department. */
+  id?: string;
+  establishmentId?: string;
+  listedStatus?: string;
+  lat?: number;
+  lon?: number;
+  citationDays?: Record<"pest" | "sanitation" | "prevention" | "exclusion", number>;
+  /** Nursing homes and hospitals of CMS. */
+  kind?: "nursing" | "hospital";
+  ccn?: string;
+  street?: string;
+  phone?: string;
+  certifiedBeds?: number;
+  occupancy?: number;
+  hospitalBeds?: number;
+  bedPeriodEnd?: string;
+  bedSource?: FieldSource;
+  facilityType?: string;
+  ownership?: string;
+  legalName?: string;
+  chain?: string;
+}
+
+export interface Notice {
+  id: string;
+  number: string;
+  title: string;
+  agency: string;
+  city: string;
+  state: string;
+  address: string;
+  posted: string;
+  /** With the offset the agency gave. Without one the notice is never called open. */
+  deadline: string;
+  stage: string;
+  status: "Open" | "Verify" | "Watch" | "Awarded" | "Closed" | "Canceled";
+  open: boolean;
+  setAside: string;
+  scope: string;
+  url: string;
+  nextStep: string;
+  /** Only from the daily file. */
+  copy?: true;
+  office?: string;
+  zip?: string;
+  /** The scope in the agency's own sentences, shortened. */
+  text?: string;
+  /** Sentences of the notice that decide whether a bid is worth it. */
+  facts?: { kind: "visit" | "questions" | "term" | "license" | "insurance" | "eligibility" | "incumbent"; text: string }[];
+  /** Every change of the notice's type or deadline, the oldest first. */
+  versions?: { posted: string; type: string; deadline: string }[];
+  /** How often the agency posted under this number. */
+  actions?: number;
+  /** Filed as pest control, named in the title, or only one part of a larger package. */
+  match?: "code" | "title" | "text";
+  award?: { number: string; date: string; amount?: number; awardee: string };
+  /** The newest version doesn't name the place. It comes from an earlier one, the ZIP code or the text. */
+  placeFrom?: "earlier" | "zip" | "text";
+}
+
+/** What the award itself adds to the contract's basic record. */
+export interface Contract extends Renewal {
+  /** The part of the agency, when it says more than the agency. */
+  branch?: string;
+  /** The office that pays. Often the hospital, park or base where the work is done. */
+  site?: string;
+  /** With every option used. `amount` is what has been committed so far. */
+  amountWithOptions?: number;
+  county?: string;
+  competed?: string;
+  /** The number of the last bid. The next one is often found by it. */
+  solicitation?: string;
+  parent?: string;
+  kind?: string;
+  /** The day of the last change to the contract. */
+  changed?: string;
+  /** Filed as pest control, or found by its description. */
+  match: "code" | "words";
+  /** Office, options and offers were read. */
+  complete: boolean;
+  /** Another contract for the same place that starts when this one ends. */
+  successor?: { number: string; incumbent: string; start: string; end: string; url: string };
+  notes: string[];
+}
+
+export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" };
+export type HealthInput = { kind: "nursing" | "hospital"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean };
+export type BidsInput = { state: string; city?: string; days: number };
+export type RenewalsInput = { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 };
+
+export type FoodAnswer = Answer & { facilities: Facility[] };
+export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[] };
+export type BidsAnswer = Answer & { notices: Notice[]; unplaced?: Notice[]; elsewhere?: { state: string; open: number; watch: number }[] };
+export type RenewalsAnswer = Answer & { contracts: Contract[] };
+
+/** A place in the kit's own shape. The map draws it, so only the parts the app reads are named. */
+export interface NationalSite {
+  id: string;
+  address: string;
+  name: string;
+  lat: number;
+  lon: number;
+  parcel: number[][][];
+  footprints: number[][][];
+  sources: FieldSource[];
+  parcelId?: string;
+  areaRecords?: { footprintSqft: number | null };
+  fields: Record<string, { text: string; sources: FieldSource[]; status: string }>;
+  strategy: unknown[];
+}
+export type NationalAnswer = { site: NationalSite | null; warnings: string[] };
+
+/** A copy as scripts/field/copies.mjs writes it. */
+interface Copy {
+  date: string;
+  retrieved: string;
+  source: FieldSource;
+  covers: string;
+  counts: Record<string, number>;
+}
+export interface CareCopy extends Copy {
+  state: string;
+  hospitalDate: string;
+  surveysFrom: string;
+  surveysTo: string;
+  tables: Record<string, { columns: string[]; rows: (string | 0)[][] }>;
+}
+export interface NoticesCopy extends Copy {
+  newest: string;
+  rows: Record<string, unknown>[];
+}
+export interface CopyIndex {
+  made: string;
+  files: Partial<Record<"care" | "notices", Copy & { file: string; state?: string }>>;
+}

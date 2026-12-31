@@ -29,6 +29,8 @@ import { inUnits } from "@/lib/desktop/scope";
 import { useFrame } from "@/lib/desktop/view";
 import { useWorkspace } from "@/lib/desktop/workspace";
 import { mapsOn } from "@/lib/maps/on";
+import { fieldOn } from "@/lib/field/on";
+import { FieldCard } from "@/components/field/FieldCard";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -252,6 +254,7 @@ export default function Dashboard() {
               {intel}
               {residential}
               {maps}
+              {fieldOn() && <FieldCard />}
             </div>
 
             {!!proposals?.length && (
