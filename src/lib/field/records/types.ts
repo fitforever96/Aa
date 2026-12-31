@@ -168,7 +168,7 @@ export type PropertyInput = { kind: "housing" | "tickets"; state: string; city?:
 export type RenewalsInput = { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 };
 
 export type FoodAnswer = Answer & { facilities: Facility[] };
-export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[] };
+export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[]; found?: number };
 /** `found`: how many there are. At most a hundred are shown. */
 export type PropertyAnswer = Answer & { facilities: Facility[]; found: number };
 export type BidsAnswer = Answer & { notices: Notice[]; unplaced?: Notice[]; elsewhere?: { state: string; open: number; watch: number }[] };

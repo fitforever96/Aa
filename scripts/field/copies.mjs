@@ -82,6 +82,9 @@ export async function makeCopies({ out, force = false, only, now = Date.now(), l
     index.files[name] = { file, date, retrieved, ...(state ? { state } : {}), counts, source, covers };
     log(name + ': ' + how + '. ' + JSON.stringify(counts) + ', ' + Math.round(JSON.stringify(data).length / 1024) + ' KB, ' + Math.round((Date.now() - started) / 100) / 10 + ' s');
   }
+  // What no longer belongs here goes, so that the folder holds exactly what its list names.
+  const listed = Object.values(index.files).map((x) => x.file);
+  for (const f of await fs.readdir(out)) if (f.endsWith('.json') && !listed.includes(f)) await fs.rm(path.join(out, f));
   await fs.writeFile(path.join(out, 'index.json'), JSON.stringify(index, null, 1) + '\n');
   return index;
 }

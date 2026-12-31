@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {scan,brief,IntelError as EngineError} from './engine.mjs';
+import {scan,brief} from './engine.mjs';
 import {IntelError} from './error.mjs';
 import {field} from './field.mjs';
 import {national} from './national.mjs';
@@ -92,7 +92,7 @@ export function makeServer({apiKey=process.env.ANTHROPIC_API_KEY||'',samKey=proc
         respond(200,result);
       }finally{busy=false;}
     }catch(e){
-      if(e instanceof IntelError||e instanceof EngineError)return fail(e.status,e.message);
+      if(e instanceof IntelError)return fail(e.status,e.message);
       fail(500,'Local service error. Confirm dist/index.html exists and restart.');
     }
   });
