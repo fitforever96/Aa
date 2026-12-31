@@ -311,7 +311,12 @@ export function openField(host: FieldHost): FieldFrame {
       return state?.({ view: at.view, address: at.address ?? "", unsaved: unsaved === true });
     }
     if (typeof id !== "string" || !id || id.length > 80) return;
-    if (action === "cancel") return calls.get(id)?.stop.abort();
+    if (action === "cancel") {
+      // The place is free at once. Whoever cancels and taps again doesn't have to wait until everything has let go.
+      const call = calls.get(id);
+      calls.delete(id);
+      return call?.stop.abort();
+    }
     if (!can || calls.has(id)) return;
 
     const answer = (data: Loose) => tell({ action: "result", id, ...data });
