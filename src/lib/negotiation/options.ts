@@ -7,7 +7,7 @@ import { chargesOf, UNIT_LABEL, type Charge, type ChargeUnit } from "../quote/ch
 import { deviceNoun } from "../quote/ledger";
 import { routesOf, type Route } from "../quote/understood";
 import { followsRegular } from "../quote/labor";
-import { timesText } from "../engine/labor";
+import { planOf, timesText } from "../engine/labor";
 import { applyMoves, costsWith, describe, isMoney, mainPrice, priceText, pricesOf, routeOf, type Move, type MoveOf } from "./moves";
 
 /**
@@ -98,6 +98,7 @@ export interface Comparison {
 
 const num = (n: number) => n.toLocaleString("en-US");
 const lower = (s: string) => s.replace(/^./, (c) => c.toLowerCase());
+const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 /** Half a hundredth of a point: the difference between two ways of rounding, not between two deals. */
 const SAME = 0.005;
 
@@ -117,20 +118,28 @@ export interface FirstChange {
   times: string;
   from: Cents;
   to: Cents;
+  /** The new price has no price per service to multiply, so the amount stays what it is. */
+  stays?: true;
 }
 export function firstChanges(p: Proposal, moves: Move[], items: EquipmentItem[]): FirstChange[] {
-  const linked = p.programs.filter(followsRegular);
-  if (!linked.length || !moves.length) return [];
+  const list = moves.filter((m) => !m.id.startsWith(KEEP_FIRST));
+  // A request about the initial service itself is a change of its own.
+  const own = new Set(list.flatMap((m) => ((m.kind === "price" && m.chargeId === `${m.programId}:initial`) || (m.kind === "waive" && m.phase === "initial") ? [m.programId] : [])));
+  const linked = p.programs.filter((pr) => followsRegular(pr) && !own.has(pr.id));
+  if (!linked.length || !list.length) return [];
+  const next = withMoves(p, list, items);
   const at = (q: Proposal) => new Map(chargesOf(q).filter((c) => c.phase === "initial").map((c) => [c.programId, c.cents]));
-  const [now, then] = [at(p), at(withMoves(p, moves.filter((m) => !m.id.startsWith(KEEP_FIRST)), items))];
-  return linked.flatMap((pr) => {
+  const [now, then] = [at(p), at(next)];
+  return linked.flatMap((pr): FirstChange[] => {
     const [from, to] = [now.get(pr.id), then.get(pr.id)];
-    return from != null && to != null && from !== to ? [{ programId: pr.id, name: p.programs.length > 1 ? pr.name : "", times: timesText(pr.pricing.initialTimes!.times), from, to }] : [];
+    if (from == null || to == null) return [];
+    const x = { programId: pr.id, name: p.programs.length > 1 ? pr.name : "", times: timesText(pr.pricing.initialTimes!.times), from, to };
+    return from !== to ? [x] : next.programs.some((q) => q.id === pr.id && !followsRegular(q)) ? [{ ...x, stays: true }] : [];
   });
 }
 const KEEP_FIRST = "keep-first:";
 /** The same moves, with the initial service left at its amount. */
-const keepingFirst = (p: Proposal, moves: Move[], items: EquipmentItem[]): Move[] => [...moves, ...firstChanges(p, moves, items).map((x): Move => ({ id: `${KEEP_FIRST}${x.programId}`, programId: x.programId, words: "", kind: "price", chargeId: `${x.programId}:initial`, cents: x.from }))];
+const keepingFirst = (p: Proposal, moves: Move[], items: EquipmentItem[]): Move[] => [...moves, ...firstChanges(p, moves, items).filter((x) => !x.stays).map((x): Move => ({ id: `${KEEP_FIRST}${x.programId}`, programId: x.programId, words: "", kind: "price", chargeId: `${x.programId}:initial`, cents: x.from }))];
 
 /** A copy of the quote with the moves applied. */
 export function withMoves(p: Proposal, moves: Move[], items: EquipmentItem[]): Proposal {
@@ -160,8 +169,10 @@ export function scopeText(p: Proposal): string[] {
 function pricesFor(p: Proposal, before: Charge[]): PathPrice[] {
   const all = chargesOf(p).filter((c) => c.phase !== "option");
   return all.map((c) => {
-    const name = p.programs.length > 1 ? (p.programs.find((x) => x.id === c.programId)?.name ?? "") : "";
-    const own = c.phase === "recurring" ? name || "Service" : c.phase === "equipment" || c.phase === "extra" ? c.label : c.unit === "project" ? name || c.label : name ? `${name} setup` : "Setup";
+    const pr = p.programs.find((x) => x.id === c.programId);
+    const name = p.programs.length > 1 ? (pr?.name ?? "") : "";
+    const setup = pr && planOf(pr) ? "initial service" : "setup";
+    const own = c.step ? `${name ? `${name}, s` : "S"}ervice ${c.step.index + 1} of ${c.step.of}` : c.phase === "recurring" ? name || "Service" : c.phase === "equipment" || c.phase === "extra" ? c.label : c.unit === "project" ? name || c.label : name ? `${name} ${setup}` : cap(setup);
     const was = before.find((b) => b.id === c.id);
     return { id: c.id, label: all.length > 1 ? own : "", say: name && c.phase !== "equipment" && c.phase !== "extra" ? own : lower(own), text: priceText(c), cents: c.cents, unit: c.unit, changed: was?.cents !== c.cents || was?.unit !== c.unit };
   });
@@ -226,8 +237,11 @@ export function compare(input: Input): Comparison {
   // ── Counteroffer ──
   const affected = moves.find((m) => m.programId)?.programId ?? null;
   const base = moves.length ? withMoves(p, scope, items) : p;
-  const choices = moves.length ? pricesOf(base) : [];
-  const chargeId = choices.find((c) => c.id === plan.chargeId)?.id ?? money.find((m): m is Move & MoveOf<"price"> => m.kind === "price")?.chargeId ?? (mainPrice(base, affected) ?? mainPrice(base))?.id ?? null;
+  // An initial service that follows the regular price is a choice of its own only when the request is about it.
+  const about = money.find((m): m is Move & MoveOf<"price"> => m.kind === "price")?.chargeId;
+  const free = moves.length ? pricesOf(base) : [];
+  const choices = [...free, ...(moves.length ? chargesOf(base).filter((c) => c.id === about && !free.some((x) => x.id === c.id)) : [])];
+  const chargeId = choices.find((c) => c.id === plan.chargeId)?.id ?? about ?? (mainPrice(base, affected) ?? mainPrice(base))?.id ?? null;
   const everyPrice = money.length > 0 && !scope.length && money.every((m) => m.kind === "discount") && pricesOf(p, money[0].programId).length > 1;
   const wide = everyPrice && !plan.chargeId;
   const swap = money.some((m) => m.kind !== "waive") ? tradeRoute(p, moves) : null;
