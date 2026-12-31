@@ -319,7 +319,7 @@ function FrequencyCards({ m }: { m: PdfModel }) {
         <View key={i} style={{ flex: 1, borderWidth: 0.75, borderColor: C.line, borderRadius: 4, borderTopWidth: 4, borderTopColor: i % 2 ? C.dark : C.red, padding: 14 }}>
           <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 12, color: C.ink, textTransform: "uppercase" }}>{p.name}</Text>
           <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 22, color: i % 2 ? C.ink : C.red, marginTop: 6, textTransform: "uppercase" }}>{p.frequency}</Text>
-          <Text style={[S.small, { marginTop: 4 }]}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : "per completed service visit"}`}</Text>
+          <Text style={[S.small, { marginTop: 4 }]}>{p.billingLabel === "one-time service" ? "One-time service" : `Billed ${p.monthly ? "monthly" : `per ${p.billedEach}`}`}</Text>
         </View>
       ))}
     </View>

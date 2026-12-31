@@ -28,13 +28,14 @@ export const unitBased = (p: Pick<Proposal, "property" | "kind">) => p.property.
 /** Nursing homes, senior living: units with a rotation as well, so doors are offered there. */
 export const hasUnits = (p: Pick<Proposal, "property" | "kind">, pr: Pick<ServiceProgram, "apartmentsPerVisit">) => unitBased(p) || p.property.model === "healthcare" || !!p.property.apartmentCount || pr.apartmentsPerVisit != null;
 
-/** How this service is priced: as the rep chose, or as the account and what was entered suggest. */
+/**
+ * How this service is priced: as the rep chose, or as the account and what was entered suggest. An amount of
+ * the rep's own stands next to that and never changes it, or a rotation would lose its doors with one discount.
+ */
 export function modeOf(p: Pick<Proposal, "property" | "kind">, pr: ServiceProgram): PriceMode {
   const plan = pr.labor;
   if (plan?.mode) return plan.mode;
   if (plan?.minutes != null) return "hourly";
-  const own = pr.chargeType === "one_time" ? pr.pricing.initialOverride : pr.pricing.recurringOverride;
-  if (own && !own.assumed) return "fixed";
   return unitBased(p) && pr.chargeType === "recurring" ? "doors" : "hourly";
 }
 

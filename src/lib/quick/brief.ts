@@ -11,7 +11,7 @@ import { applyDirections, assumeNoSetup, servicesAsked, termsOf } from "../quote
 import { applyWorkText } from "../quote/labor";
 import { planOf } from "../engine/labor";
 import { autoProgramName, autoTitle } from "../quote/naming";
-import { factsOf, readFacts, splitEvidence } from "../quote/read";
+import { factsOf, readFacts, splitEvidence, type PriceRole } from "../quote/read";
 import { generateDocument } from "../writer/generate";
 import { scopeOf } from "../writer/scope";
 import { nowISO } from "../ids";
@@ -71,9 +71,10 @@ export function parseAddress(text: string): Address | null {
   return { line1: m[1].replace(/\s+/g, " ").trim(), city, state, zip: m[4] ?? "" };
 }
 
-export function parsePrice(text: string): { cents: number; basis: QuickPlan["priceBasis"] } | null {
+/** The first amount that can be the price. `other` are amounts the reader knows to be for something else. */
+export function parsePrice(text: string, other: number[] = []): { cents: number; basis: QuickPlan["priceBasis"] } | null {
   const t = normalizeNumberWords(text);
-  const m = t.match(/\$\s*([\d,]+(?:\.\d{1,2})?)\s*(?:(?:\/|per|a|an|each)\s*(visit|service|month|mo\b|time))?/i) ?? t.match(/\b([\d,]+(?:\.\d{1,2})?)\s*(?:dollars|bucks)\s*(?:(?:\/|per|a|an|each)\s*(visit|service|month|mo\b|time))?/i);
+  const m = [...t.matchAll(/\$\s*([\d,]+(?:\.\d{1,2})?)\s*(?:(?:\/|per|a|an|each)\s*(visit|service|month|mo\b|time))?/gi), ...t.matchAll(/\b([\d,]+(?:\.\d{1,2})?)\s*(?:dollars|bucks)\s*(?:(?:\/|per|a|an|each)\s*(visit|service|month|mo\b|time))?/gi)].find((x) => !other.includes(dollarsToCents(x[1]) ?? -1));
   if (!m) return null;
   const cents = dollarsToCents(m[1]);
   if (cents == null || cents <= 0) return null;
@@ -186,6 +187,8 @@ export function defaultFrequency(model: PropertyModel, services: ServiceCategory
   return { frequency: { kind: "monthly" }, reason: "Monthly service fits routine commercial prevention with this level of activity." };
 }
 
+const OTHER_AMOUNTS: PriceRole[] = ["labor", "door", "equipment", "was", "ask", "discount", "option"];
+
 /** Offline reading of a request: deterministic, works with no connection or key. */
 export function parseBrief(brief: string): QuickPlan {
   const text = brief.trim();
@@ -195,7 +198,8 @@ export function parseBrief(brief: string): QuickPlan {
   const street = parseAddress(text);
   const place = parsePlace(text);
   const address = street ? { ...street, city: street.city || place?.city || "", state: street.state || place?.state || "" } : place;
-  const price = parsePrice(directions || text);
+  // An hour, a door, equipment, an earlier price or what the customer has in mind is never the price of the service.
+  const price = parsePrice(directions || text, factsOf(facts, "price").filter((f) => OTHER_AMOUNTS.includes(f.role)).map((f) => f.cents));
   const customerName = parseCustomerName(text, street);
   const model: PropertyModel = intake.model ?? "medium_commercial";
   const once = factsOf(facts, "cadence").at(-1)?.frequency.kind === "one_time" || factsOf(facts, "exclude").some((f) => f.what === "recurring") || price?.basis === "one_time";

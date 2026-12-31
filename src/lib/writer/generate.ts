@@ -5,6 +5,7 @@ import { goalsFor, isDeviceJob, isStationJob, reasonFor, responsibilitiesFor, st
 import { accessLine, concernSentence, concernsOf, feesNote, nextStepFor, saleExclusions, scopeOf, siteInText } from "./scope";
 import { newSection } from "../commands/ops";
 import { frequencyLabel } from "../engine/frequency";
+import { planOf } from "../engine/labor";
 import { SERVICE_LABELS } from "../engine/assumptions";
 import { frequencyRationale, rotationCheck, rotationSentence } from "./rationale";
 import { list } from "./text";
@@ -298,7 +299,7 @@ export function generateSection(type: SectionType, p: Proposal, ctx: WriterConte
           : "No equipment is included in the current scope.",
       });
     case "service_frequency": {
-      const lines = p.programs.map((pr) => `- ${pr.name}: ${frequencyLabel(pr.frequency)}${pr.billing.method === "fixed_monthly" && pr.billing.fixedMonthlyApproved ? ", billed monthly" : pr.chargeType === "recurring" ? ", billed per completed service visit" : ""}`);
+      const lines = p.programs.map((pr) => `- ${pr.name}: ${frequencyLabel(pr.frequency)}${pr.billing.method === "fixed_monthly" && pr.billing.fixedMonthlyApproved ? ", billed monthly" : pr.chargeType === "recurring" ? `, billed per completed service${planOf(pr) ? "" : " visit"}` : ""}`);
       const rationale = p.programs.map((pr) => (p.programs.length > 1 ? `${pr.name}: ` : "") + frequencyRationale(p.property, pr));
       const rot = p.programs.map((pr) => rotationCheck(p.property, pr)).find(Boolean);
       return s({
