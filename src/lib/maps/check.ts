@@ -20,11 +20,17 @@ function kindOf(type: string): string {
   return deviceTag({ name, catalogItemId: null, location: /station|bait box/i.test(name) && !/\b(?:inside|interior|indoor)\b/i.test(name) ? "exterior" : "interior" });
 }
 
-/** How many points each entry stands for. */
+/** How often each entry is there. */
 export function tally(keys: string[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const k of keys) out.set(k, (out.get(k) ?? 0) + 1);
   return out;
+}
+
+/** How many devices of this kind the maps show, and how many of them are in a group. */
+export function drawnOf(maps: PlacementMap[], tag: string): { points: number; grouped: number } {
+  const own = maps.flatMap((m) => m.pins).filter((x) => kindOf(x.type) === tag);
+  return { points: own.length, grouped: own.filter((x) => x.group).length };
 }
 
 /** Counts are compared only where one kind on the maps clearly is one kind in the quote. */

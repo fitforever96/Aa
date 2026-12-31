@@ -10,7 +10,7 @@ import type { PlacementMap } from "./types";
 type Render = ((map: unknown, view: "hero" | "plan" | "reverse", width: number, height: number) => HTMLCanvasElement) & { detail: unknown };
 interface Editor {
   MapScene: { render: Render };
-  MapPDF: { create(x: { lib: unknown; maps: unknown[]; base?: Uint8Array; field: boolean; render: Render; proposalTitle: string; brand?: string; pictures: Map<string, string> }): Promise<Uint8Array & { mapPages: number }> };
+  MapPDF: { create(x: { lib: unknown; maps: unknown[]; base?: Uint8Array; field: boolean; render: Render; proposalTitle: string; brand?: string; stamp?: string; pictures: Map<string, string> }): Promise<Uint8Array & { mapPages: number }> };
 }
 const onWindow = () => globalThis as unknown as Editor;
 async function editor() {
@@ -37,10 +37,10 @@ export async function withMaps(own: Blob & FileFacts, p: Proposal): Promise<Blob
   return Object.assign(new Blob([bytes as BlobPart], { type: "application/pdf" }), { fit: own.fit, plans: own.plans, weak: own.weak, used: own.used, own, maps: bytes.mapPages });
 }
 
-/** For the technician: every map with groups and notes. Never part of what the customer gets. */
+/** For the technician: every map with groups and notes, and on every page whether it was sold. Never part of what the customer gets. */
 export async function fieldPdf(p: Proposal): Promise<Blob> {
   const { lib, MapPDF, MapScene } = await editor();
-  const bytes = await MapPDF.create({ lib, maps: mapsOf(p), field: true, render: MapScene.render, proposalTitle: nameOf(p), pictures });
+  const bytes = await MapPDF.create({ lib, maps: mapsOf(p), field: true, render: MapScene.render, proposalTitle: nameOf(p), stamp: p.sold ? `SOLD, VERSION ${p.sold.version}` : "PREVIEW, NOT SOLD", pictures });
   tidyUp();
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }

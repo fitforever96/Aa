@@ -6,6 +6,8 @@ vi.hoisted(() => {
 });
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream, StandardFonts, type PDFPage } from "pdf-lib";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { createElement } from "react";
+import { renderToBuffer } from "@react-pdf/renderer";
 import "../maps/src/scene.js";
 import { readAgreement } from "@/lib/agreement";
 import { localNew } from "@/lib/composer/local";
@@ -13,7 +15,11 @@ import { readinessOf } from "@/lib/desktop/readiness";
 import { PRINTED } from "@/lib/maps/check";
 import { fieldPdf, mapPicture, withMaps } from "@/lib/maps/pdf";
 import type { PlacementMap } from "@/lib/maps/types";
+import { mapLine } from "@/lib/ops/kickoff";
+import { kickoffModel } from "@/lib/ops/print";
 import { generateCustomerPdf, inspectPdf, type FileFacts } from "@/lib/pdf/client";
+import { designFonts } from "@/lib/design/fonts";
+import { KickoffDocument } from "@/lib/pdf/KickoffDocument";
 import { analyzePdf, type PdfjsLike } from "@/lib/pdf/qa";
 import { exportConflicts, refuseConflicts, runQC, stepFor, type PdfQAResult } from "@/lib/qc";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT } from "@/lib/seed";
@@ -129,9 +135,26 @@ describe("the customer's file", () => {
     for (let i = 1; i <= 6; i++) expect(text).toContain(`SECRET note ${i}`);
     expect(text).toMatch(/From top left, 4\.4 ft right, 38\.1 ft down \/ Group B \/ SECRET note 1/);
     expect(text).toMatch(/Group A: 3 points\. Group B: 3 points\./);
+    // On every page, so that nobody installs anything from a map nobody has bought yet.
+    for (const t of field) expect(t).toContain("OPERATIONS / INTERNAL ONLY / PREVIEW, NOT SOLD");
+    const sold = await pagesOf(await fieldPdf({ ...p, sold: { version: 2, key: "", at: "", versionId: "v" } }));
+    for (const t of sold) expect(t).toContain("OPERATIONS / INTERNAL ONLY / SOLD, VERSION 2");
     // Every map, also one the customer doesn't get. What was only assumed stays with the rep.
     expect(field.filter((t) => t.includes("Left out") && t.includes("OVERVIEW"))).toHaveLength(1);
     expect(text).not.toMatch(/SECRET assumption|SECRET source/);
+  });
+
+  it("the branch's printed sheet names the maps, and the customer's file never does", async () => {
+    await designFonts();
+    const maps = [secret(), perimeter({ leftOut: true })];
+    const print = async (p: Proposal) => pagesOf(new Blob([new Uint8Array(await renderToBuffer(createElement(KickoffDocument, { m: kickoffModel(p, "preview", null) }) as never)) as BlobPart]));
+    const text = (await print(quote(maps))).join(" ").replace(/\s+/g, " ");
+    expect(text).toMatch(/PLACEMENT MAPS/);
+    expect(text).toContain(mapLine(maps[0]));
+    expect(text).toContain(mapLine(maps[1]));
+    expect(text).not.toContain("SECRET");
+    expect((await print(quote())).join(" ")).not.toMatch(/map/i);
+    expect((await pagesOf(await withMaps(await file(["Proposal page"]), quote(maps)))).join(" ")).not.toMatch(/technician|INTERNAL/i);
   });
 
   it("says that an unconfirmed map is a conceptual layout, on every page of it", async () => {

@@ -12,8 +12,9 @@
     return data;
   }
   // An application that has pdf-lib already passes it as lib. brand is the name at the top of each page.
+  // stamp stands on every page of the internal copy, such as whether the work was sold.
   // pictures is a Map the caller may keep between calls, so that an unchanged map isn't drawn again.
-  async function create({maps,base,field=false,render,proposalTitle='',lib,brand='Proposal Studio',pictures}) {
+  async function create({maps,base,field=false,render,proposalTitle='',lib,brand='Proposal Studio',stamp='',pictures}) {
     const L=lib||root.PDFLib;
     if(!L) throw Error('The PDF library could not load. Reopen the complete app.');
     if(!Array.isArray(maps)||!maps.length) throw Error('Choose a map to export.');
@@ -138,7 +139,7 @@
       page=pdf.addPage([W,H]);rect(0,0,W,H,bg);
       rect(34,23,3,16,red);
       text(brand,45,36,14,bold);
-      const label=field?'OPERATIONS / INTERNAL ONLY':'PLACEMENT PLAN',at=Math.max(189,45+width(brand,14,bold)+24);
+      const label=field?'OPERATIONS / INTERNAL ONLY'+(stamp?' / '+stamp:''):'PLACEMENT PLAN',at=Math.max(189,45+width(brand,14,bold)+24);
       text(label,at,35,9,mono,field?red:dim);
       text(fit(clean(proposalTitle)||name,W-66-at-width(label,9,mono),11,bold),W-36,35,11,bold,dim,'right');
       rule(34,56,892);
