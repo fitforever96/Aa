@@ -169,7 +169,7 @@ window.Stage=(()=>{
   let W=0,H=0,dpr=1,frame=0,last=0,gone=false,inset={t:0,r:0,b:0,l:0,...pad},kind=mode,sharp=null,when=null,asked=null,failed=false;
   const home=m=>({yaw:m==='orbit'?g.yaw:0,tilt:MODES[m].tilt,photo:g.spot?1:MODES[m].photo,zoom:m==='aerial'?-.3:0,x:0,y:0});
   const now=home(mode),goal={...now};let hold=null,coast=null;
-  const area=()=>{const m=W<520?20:40,low=W<520?52:40;return {x:(inset.l+W-inset.r)/2,y:(inset.t+H-inset.b-low)/2,w:Math.max(60,W-inset.l-inset.r-2*m),h:Math.max(60,H-inset.t-inset.b-low-2*m)}};
+  const area=()=>{const m=W<520?20:40,low=W<520?60:40;return {x:(inset.l+W-inset.r)/2,y:(inset.t+H-inset.b-low)/2,w:Math.max(60,W-inset.l-inset.r-2*m),h:Math.max(60,H-inset.t-inset.b-low-2*(W<520?33:m))}};
   const wake=()=>{if(!frame&&!gone){last=0;frame=requestAnimationFrame(tick)}};
   function words(seen){
    const photo=goal.photo>.01,parts=[];
@@ -195,8 +195,11 @@ window.Stage=(()=>{
    if(moving||seen.fading)frame=requestAnimationFrame(tick);
   }
   /** Darker at the rims, so that what lies above can be read on a photograph as well. */
+  /** Darker at the edges, so the words up there and the key at the bottom can be read over a bright photograph too. */
   function shade(){
-   const up=c.createLinearGradient(0,0,0,H),a=now.photo>.5?.72:.5;up.addColorStop(0,'rgba(8,10,14,'+a+')');up.addColorStop(.2,'rgba(8,10,14,0)');up.addColorStop(.8,'rgba(8,10,14,0)');up.addColorStop(1,'rgba(8,10,14,'+a+')');c.fillStyle=up;c.fillRect(0,0,W,H);
+   const up=c.createLinearGradient(0,0,0,H),a=now.photo>.5?.76:.5,low=H-inset.b;
+   for(const [y,k] of [[0,a],[Math.min(H*.2,low-116),0],[low-112,0],[low-46,a],[H,a]])up.addColorStop(lim(y/H,0,1),'rgba(8,10,14,'+k+')');
+   c.fillStyle=up;c.fillRect(0,0,W,H);
   }
   const eye=()=>lens(g,now,area());
   function pin(h){const [x,y]=eye().from(h.X,h.Y);for(const v of [now,goal]){v.x+=h.x-x;v.y+=h.y-y}}

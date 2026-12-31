@@ -76,7 +76,7 @@ window.Radar=w=>{
   w.app.innerHTML='<div class="radarPage'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
    '<div class="overMap"><div id="scan" class="scanBox" role="status" hidden></div><div id="legend" class="mapKey"></div></div><div id="detail" class="detail"></div></section>'+
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
-   '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
+   '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Name, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
    '<div id="tabs" class="tabs"></div><div id="chips" class="chips"></div><div id="leads" class="feedRows"></div><div id="foot" class="feedFoot"></div></aside></div>';
   rows=new Map();card=$('#detail');
   results({first:true});scanBox();
@@ -93,14 +93,14 @@ window.Radar=w=>{
  function scope(){
   const t=$('#scope');document.querySelector('.statusBtn .conn')?.classList.toggle('stale',captured());if(!t)return;
   const reports=s.tab==='reports'&&(ages(s.shown.length?s.shown:covered()?places():[])||{long:'No reports here',short:''});
-  t.textContent=s.area+' · '+(reports?reports.long:when());$('#scopeShort').textContent=reports?reports.short?'Reports '+reports.short:reports.long:when().replace(/^Records c/,'C').split(' · ')[0];
+  t.textContent=s.area+' · '+(reports?reports.long:when());$('#scopeShort').textContent=reports?reports.short?'Reports '+reports.short.replace('captured ',''):reports.long:when().replace(/^Records c/,'C').split(' · ')[0];
  }
  function legend(){
   const el=$('#legend');if(!el)return;
   const on=s.layer&&covered(),age=(on||s.tab==='reports')&&ages(covered()?places():[]);
   el.innerHTML='<div class="keyNames" aria-label="Map key">'+[['hot','85 to 100'],['warm','70 to 84'],['cool','Below 70']].map(([k,t])=>'<span>'+Marks.tag(k,24)+t+'</span>').join('')+'</div>'+
    '<button type="button" data-a="key" class="keyBtn">Key</button>'+
-   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+on+'" title="'+esc(age?age.long:(on?'Hide':'Show')+' places with agency reports')+'">'+Marks.tag('report',24)+'<span>Reports'+(age?' <small>'+esc(age.short)+'</small>':'')+'</span></button>';
+   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+on+'" title="'+esc(age?age.long:(on?'Hide':'Show')+' places with agency reports')+'">'+Marks.tag('report',24)+'<span>Reports'+(age?' <small>'+esc(age.short).replace('captured ','<em>captured </em>')+'</small>':'')+'</span></button>';
   Marks.show(el);
  }
  function pads(){
