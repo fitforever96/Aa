@@ -19,7 +19,7 @@ function List({ l, wide }: { l: Pick<KickoffList, "title" | "items" | "steps">; 
   );
 }
 
-const WIDE: KickoffList["key"][] = ["sold", "first", "start", "exclusions", "customer"];
+const WIDE: KickoffList["key"][] = ["sold", "first", "start", "maps", "exclusions", "customer"];
 const Lists = ({ lists }: { lists: KickoffList[] }) => (
   <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
     {lists.map((l) => (

@@ -109,6 +109,7 @@ export function KickoffDocument({ m, dense, onPages }: { m: KickoffModel; dense?
                 {get(s.lists, "sold") && <List l={get(s.lists, "sold")!} strong dense={dense} />}
                 <Pair a={get(s.lists, "first")} b={{ key: "first", title: "Open questions", items: m.open.length ? m.open : ["None."], steps: m.open.length > 0 }} strong dense={dense} />
                 {get(s.lists, "start") && <List l={get(s.lists, "start")!} dense={dense} />}
+                {get(s.lists, "maps") && <List l={get(s.lists, "maps")!} dense={dense} />}
                 <Pair a={people} b={get(s.lists, "access")} dense={dense} />
                 {!single && <Pair a={get(s.lists, "reporting")} dense={dense} />}
                 {m.settled.length > 0 && <List l={{ title: "Settled", items: m.settled }} dense={dense} />}
