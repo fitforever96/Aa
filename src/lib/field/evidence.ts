@@ -24,10 +24,13 @@ export interface Row {
   copied?: true;
 }
 
-/** What one run may use. The cost line in ./research is worked out from these. */
+/**
+ * What one run may use. The cost line in ./research is worked out from these. The workspace itself stops waiting after
+ * 230 seconds, so this ends a little earlier and can say why.
+ */
 export const LIMITS = {
-  scan: { searches: 8, ms: 240_000 },
-  brief: { searches: 6, ms: 240_000 },
+  scan: { searches: 8, ms: 220_000 },
+  brief: { searches: 6, ms: 220_000 },
   documents: { searches: 5, ms: 150_000 },
 } as const;
 
