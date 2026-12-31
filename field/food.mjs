@@ -36,6 +36,10 @@ const prevention={
 };
 const sets={pest:direct,sanitation,prevention};
 const related={...prevention,...sanitation};
+// The four sanitation topics of the report desk (src/signals.js). The same topic on several days counts as repeated,
+// two different ones don't. Entry points are upkeep, no sanitation.
+const topicOf=title=>/drain|plumbing/i.test(title)?'moisture':/refuse|waste/i.test(title)?'waste':/clutter|storage/i.test(title)?'storage':'cleaning';
+const repeated=Object.fromEntries(Object.entries(related).filter(([code])=>!Object.hasOwn(exclusion,code)).map(([code,title])=>[code,topicOf(title)]));
 function topic(code){
  if(Object.hasOwn(direct,code))return [direct[code],'direct'];
  if(Object.hasOwn(related,code))return [related[code],'related'];
@@ -108,14 +112,14 @@ function finding(r,end) {
   source:source(2,where,'Citation '+code+' · inspection '+r.inspection_id,date)};
 }
 export async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={}){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['days','query','signal'].includes(k))||!['pest','sanitation','prevention',undefined].includes(input.signal)||typeof input.query!=='string'||input.query.length>120||![30,90,180,365].includes(input.days))throw bad();
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['days','query','signal'].includes(k))||!['pest','sanitation','prevention','repeat',undefined].includes(input.signal)||typeof input.query!=='string'||input.query.length>120||![30,90,180,365].includes(input.days))throw bad();
  signal?.throwIfAborted();
  const query=input.query.trim(),end=currentDay(now),start=new Date(Date.parse(end)-(input.days-1)*86400000).toISOString().slice(0,10);
  const within=d=>day(d)&&d>=start&&d<=end;
  const range="inspection_date >= DATE '"+start+"' AND inspection_date <= DATE '"+end+"'";
  const warning=new Set(['Detroit food service only. Posted records can lag. Verify the operator and current conditions. This feed does not report monetary penalties.']);
  const done=facilities=>({facilities,warnings:[...warning]});
- async function request(i,where,orderByFields,resultRecordCount,extra={}){
+ async function request(i,where,orderByFields,resultRecordCount,extra={},more){
    const timer=AbortSignal.timeout(18000);
    try{
     signal?.throwIfAborted();
@@ -123,15 +127,39 @@ export async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now
     if(!result.ok)throw Error();
     const body=await result.json();signal?.throwIfAborted();
     if(body.error||!Array.isArray(body.features))throw Error();
-    if(body.exceededTransferLimit||body.features.length>resultRecordCount)warning.add('Partial '+['location','inspection','citation'][i]+' results. Narrow the search or shorten the date range.');
+    if(body.exceededTransferLimit||body.features.length>resultRecordCount)more?more():warning.add('Partial '+['location','inspection','citation'][i]+' results. Narrow the search or shorten the date range.');
     return body.features.slice(0,resultRecordCount).map(f=>f?.attributes).filter(Boolean);
    }catch{signal?.throwIfAborted();throw new IntelError(502,'Detroit inspection data is temporarily unavailable. Try again or open the city portal.');}
  }
- const selected=new Set(),wanted=sets[input.signal??'pest'];
+ const selected=new Set(),again=new Map(),wanted=input.signal==='repeat'?repeated:sets[input.signal??'pest'];
  const criterion=query?search(query):null;
- if(!query){
-   const codes=Object.keys(wanted).map(k=>"'"+k+"'").join(',');
-   const recent=await request(2,range+' AND violation_code IN ('+codes+')','inspection_date DESC,inspection_id DESC',300,{outFields:'establishment_id,inspection_date,violation_code,inspection_id'});
+ const list=codes=>Object.keys(codes).map(k=>"'"+k+"'").join(',');
+ // The whole city in two or three requests: the service counts by location, code and day itself.
+ async function repeats(){
+  const days=new Map();
+  for(let page=0,more=true;more&&page<4;page++){
+   more=false;
+   const rows=await request(2,range+' AND violation_code IN ('+list(repeated)+')','establishment_id,inspection_date,violation_code',1000,{outFields:'establishment_id,violation_code,inspection_date',groupByFieldsForStatistics:'establishment_id,violation_code,inspection_date',
+    outStatistics:JSON.stringify([{statisticType:'count',onStatisticField:'ObjectId',outStatisticFieldName:'n'}]),resultOffset:page*1000},()=>{more=true});
+   for(const r of rows)if(id(r.establishment_id)&&within(r.inspection_date)&&Object.hasOwn(repeated,r.violation_code)){
+    const key=r.establishment_id+' '+repeated[r.violation_code];
+    days.set(key,(days.get(key)??new Set()).add(r.inspection_date));
+   }
+  }
+  for(const [key,ds] of days)if(ds.size>1){
+   const [site,topic]=[Number(key.split(' ')[0]),key.split(' ')[1]],best=again.get(site),last=[...ds].sort().pop();
+   if(!best||ds.size>best.days||ds.size===best.days&&last>best.last)again.set(site,{topic,days:ds.size,last});
+  }
+  const sites=new Set([...days.keys()].map(k=>k.split(' ')[0])).size;
+  warning.add(again.size+' of '+sites+' locations with a sanitation finding had the same topic on two or more days within '+input.days+' days. Shown are the 24 with the most days. Corrected items and follow-up visits count.');
+  return [...again].sort(([,a],[,b])=>b.days-a.days||b.last.localeCompare(a.last)).map(([site])=>site);
+ }
+ if(!query&&input.signal==='repeat'){
+  for(const site of await repeats())selected.add(site);
+  if(!selected.size)return done([]);
+ }
+ else if(!query){
+   const recent=await request(2,range+' AND violation_code IN ('+list(wanted)+')','inspection_date DESC,inspection_id DESC',300,{outFields:'establishment_id,inspection_date,violation_code,inspection_id'});
    for(const v of recent)if(id(v.establishment_id)&&within(v.inspection_date)&&Object.hasOwn(wanted,v.violation_code))selected.add(v.establishment_id);
    warning.add('Discovery samples up to 24 locations from the latest 300 qualifying citations. Search by name for a specific history.');
    if(!selected.size)return done([]);
@@ -180,6 +208,8 @@ export async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now
   // Distinct dates within the requested window, not a claim of a recurring violation.
   f.citationDays=Object.fromEntries(Object.entries({...sets,exclusion}).map(([key,codes])=>[key,new Set(f.records.filter(r=>Object.hasOwn(codes,r.code)).map(r=>r.date)).size]));
  }
- if(!query)result.sort((a,b)=>String(b.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'').localeCompare(String(a.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'')));
+ for(const f of result){const most=again.get(Number(f.establishmentId));if(most)f.repeated={topic:most.topic,days:most.days,last:most.last};}
+ if(again.size)result.sort((a,b)=>(b.repeated?.days??0)-(a.repeated?.days??0)||String(b.repeated?.last).localeCompare(String(a.repeated?.last)));
+ else if(!query)result.sort((a,b)=>String(b.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'').localeCompare(String(a.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'')));
  return done(result);
 }

@@ -76,6 +76,11 @@ await check('Two findings on one day, and one topic on several days', DHD, async
   expect(day && again, 'one of the two is missing');
   return { date: day.g[0].date, count: `${day.g.length} findings on one day, ${new Set(again.g.map((r) => r.date)).size} days for one code`, example: `${day.f.name}: ${day.g.map((r) => r.title).join(' + ')} on ${day.g[0].date} / ${again.f.name}: ${again.g[0].title} on ${[...new Set(again.g.map((r) => r.date))].join(', ')}` };
 });
+await check('The same sanitation topic on several days, across the city', DHD, async () => {
+  const { facilities, warnings } = await food({ query: '', days: 365, signal: 'repeat' }, opts), f = facilities[0];
+  expect(f?.repeated.days > 1, 'none');
+  return { date: 'newest ' + newest(facilities.map((x) => x.repeated.last)), count: warnings.find((w) => w.includes('two or more days'))?.split('.')[0], example: `${f.name}, ${f.address}: ${f.repeated.topic} on ${f.repeated.days} days, last ${f.repeated.last}, pest codes on ${f.citationDays.pest} days` };
+});
 await check('An address with several licenses', DHD, async () => {
   const lines = new Map();
   for (const f of history) { const line = f.address.split(',')[0]; lines.set(line, new Set([...(lines.get(line) ?? []), f.establishmentId])); }
