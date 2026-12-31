@@ -96,7 +96,9 @@ function placeOf(r) {
   if (!state) {
     // Some agencies name the place only in the text, always in this form.
     const said = /\bLocation:\s*([A-Z][A-Za-z .'-]{1,40}),\s*([A-Z]{2})\b/.exec(plain(r.Description, 20000));
-    if (said && states.has(said[2])) { city = said[1].trim(); state = said[2]; from = 'text'; }
+    // Or only at the end of the title: "Falconry services, San Diego, CA".
+    const named = said ?? /(?:,|\bin|\bat|\s[-\u2013])\s+([A-Z][A-Za-z.'-]*(?: [A-Z][A-Za-z.'-]*){0,3}),\s*([A-Z]{2})\s*$/.exec(plain(r.Title, 300));
+    if (named && states.has(named[2])) { city = named[1].trim(); state = named[2]; from = 'text'; }
   }
   if (!state) return;
   const street = plain(r.PopStreetAddress, 155);

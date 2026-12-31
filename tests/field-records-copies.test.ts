@@ -72,6 +72,9 @@ describe("the federal notices", () => {
     const place = (over: Record<string, string>) => from(notice({ PopStreetAddress: "", PopCity: "", PopState: "", PopZip: "", PopCountry: "", ...over }))[0];
     expect(place({ PopZip: "49801" })).toMatchObject({ placeFrom: "zip", placeOfPerformance: { state: { code: "MI" } } });
     expect(place({ Description: "Location: Belcourt, ND" })).toMatchObject({ placeFrom: "text", placeOfPerformance: { city: { name: "Belcourt" }, state: { code: "ND" } } });
+    expect(place({ Title: "Bird control aboard the depot, San Diego, CA" })).toMatchObject({ placeFrom: "text", placeOfPerformance: { city: { name: "San Diego" }, state: { code: "CA" } } });
+    expect(place({ Title: "Pest control at Fort Riley, KS" })).toMatchObject({ placeFrom: "text", placeOfPerformance: { city: { name: "Fort Riley" }, state: { code: "KS" } } });
+    for (const Title of ["Pest control services, Building 4, XX", "Integrated pest management, base year", "Pest control and trash removal, ID"]) expect(place({ Title }).placeOfPerformance, Title).toBeNull();
     expect(place({}).placeOfPerformance).toBeNull();
     expect(place({ PopCountry: "PHL" })).toBeUndefined();
     expect(place({ PopState: "JP-14" })).toBeUndefined();

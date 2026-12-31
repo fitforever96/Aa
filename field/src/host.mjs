@@ -26,9 +26,10 @@ export function openIntelligence({container,src,view='radar',scan,brief,national
   if(typeof id!=='string'||id.length>80)return;
   if(action==='cancel'){calls.get(id)?.abort();return}
   if(calls.has(id))return;
-  // Three public scans may run alongside one web or federal query.
-  if(calls.size>=4||[...calls.values()].filter(c=>c.public===(action==='public')).length>=(action==='public'?3:1))return tell({action:'result',id,error:'Please wait for the previous request to finish.'});
-  const controller=new AbortController();controller.public=action==='public';calls.set(id,controller);
+  // Three public reads and three free searches may run next to one paid or federal request.
+  const free=['food','health','bids','renewals','property'],kind=action==='public'?'public':action==='us'||action==='field'&&free.includes(input?.action)?'free':'one';
+  if([...calls.values()].filter(c=>c.kind===kind).length>=(kind==='one'?1:3))return tell({action:'result',id,error:'Please wait for the previous request to finish.'});
+  const controller=new AbortController();controller.kind=kind;calls.set(id,controller);
   try{
    if(!input||typeof input!=='object')throw Error();
    let result;

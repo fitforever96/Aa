@@ -2,7 +2,7 @@
    going from one to another and back finds everything as it was. */
 (async function(){
  'use strict';
- const {esc,ic,btn,ico,fmt,sourceList,radar:dish}=V,{categories,titles,stamp,scored,today}=Domain;
+ const {esc,tidy,ic,btn,ico,fmt,sourceList,radar:dish}=V,{categories,titles,stamp,scored,today}=Domain;
  const $=q=>document.querySelector(q),bar=$('#bar'),app=$('#app'),modal=$('#modal');
  const names={radar:'Opportunity Radar',site:'Autonomous Site Intelligence',field:'Reports & bids'},short={radar:['Radar'],site:['Site','Intelligence'],field:['Reports','& bids']},icons={radar:'Radar',site:'Scan',field:'FileCheck2'};
  const w={app,cap:{copies:{}},view:'radar',saved:new Map(),jobs:new Map(),touring:false};
@@ -17,7 +17,7 @@
   if(!modal.open)modal.showModal();modal.scrollTop=0;Marks.show(modal);
  };
  w.close=()=>{if(w.touring)return tour.end();if(!modal.open)return;modal.close();const back=opener;opener=null;if(back?.isConnected)back.focus({preventScroll:true})};
- w.problem=text=>w.box('Check this first','<p>'+esc(text)+'</p>'+btn('close','Back','','primary'));
+ w.problem=(text,title='Check this first')=>w.box(title,'<p>'+esc(text)+'</p>'+btn('close','Back','','primary'));
  w.copy=async text=>{try{await navigator.clipboard.writeText(text);w.toast('Copied.')}catch{w.box('Copy this text','<textarea id="clip" readonly>'+esc(text)+'</textarea>');$('#clip').select()}};
  w.keepSaved=()=>{Shelf.saved.leads=[...w.saved.values()];Shelf.save('saved')};
  modal.addEventListener('cancel',e=>{e.preventDefault();w.close()});
@@ -80,7 +80,7 @@
   const job={key,title,address,text:'Starting…',from:Date.now(),stop:new AbortController()};
   job.said=(async()=>{
    try{const r=await run(job.stop.signal,text=>{job.text=text;site.paintJob(job);paintJobs()});await w.quiet();return r}
-   catch(e){await w.quiet();if(job.stop.signal.aborted)w.toast('Research stopped. What was there before stays.');else w.problem(e.message+' Nothing that was found earlier is lost.');return null}
+   catch(e){await w.quiet();if(job.stop.signal.aborted)w.toast('Research stopped. What was there before stays.');else w.problem(e.message+' What was found earlier is still there.','The research did not finish');return null}
    finally{w.jobs.delete(key);paintJobs()}
   })();
   w.jobs.set(key,job);paintJobs();return job.said;
@@ -89,7 +89,7 @@
  /** A line under the tabs while something is researched, except where the brief itself shows it. */
  function paintJobs(){
   let el=$('#jobs');clearTimeout(jobClock);
-  const own=document.querySelector('.working[data-job]')?.dataset.job,list=[...w.jobs.values()].filter(j=>j.key!==own);
+  const list=[...w.jobs.values()].filter(j=>!site.shows(j.key));
   if(!list.length){el?.remove();return}
   if(!el){el=document.createElement('div');el.id='jobs';el.setAttribute('role','status');bar.after(el)}
   const time=j=>{const n=Math.floor((Date.now()-j.from)/1000);return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
@@ -102,10 +102,10 @@
  // ───────── Dialogs both tools open ─────────
  const lead=v=>(v&&(site.state.lead?.id===v&&site.state.lead||radar.find(v)))||(w.view==='site'?site.state.lead:radar.current());
  function callPlan(l){
-  const x=site.siteFor(l),info=Insight.profile(x,l),bid=l.category==='bid',part=(t,text)=>'<div class="fact"><span class="caps">'+esc(t)+'</span><p>'+esc(text)+'</p></div>';
+  const x=site.siteFor(l),info=Insight.profile(x,l),bid=l.category==='bid',part=(t,text)=>'<div class="factBox"><span class="caps">'+esc(t)+'</span><p>'+esc(text)+'</p></div>';
   w.box('Call plan','<div><h3>'+esc(l.name)+'</h3><small>'+esc(l.address||l.city||'')+'</small></div>'+part('Why now',l.reason)+part(bid?'Way to ask':'Ask for',l.role)+(l.address?ContactUI.compact(info,l.id):'')+
    (l.deadline?'<p class="warn">Closes '+fmt(l.deadline,true)+'. Check the exact time and follow the contact rules of the solicitation.</p>':'')+
-   '<div class="fact"><span class="caps">'+(bid?'Question for the official channel':'Opening question')+'</span><div class="quote">“'+esc(l.opener)+'”</div></div><div class="actions">'+btn('copycall','Copy question','Copy','',l.id)+(w.view==='site'?'':btn('brief','Open site brief','Scan','primary',l.id))+btn('record','Sources','FileText','miniLink',l.id)+'</div>');
+   '<div class="factBox"><span class="caps">'+(bid?'Question for the official channel':'Opening question')+'</span><div class="quote">“'+esc(l.opener)+'”</div></div><div class="actions">'+btn('copycall','Copy question','Copy','',l.id)+(w.view==='site'?'':btn('brief','Open site brief','Scan','primary',l.id))+btn('record','Sources','FileText','miniLink',l.id)+'</div>');
  }
  function evidence(l){
   w.box('Source records','<div><h3>'+esc(l.name)+'</h3><small>'+esc(l.address||l.city||'')+'</small></div><p>'+esc(l.event)+'</p>'+sourceList(l.sources)+'<small>An inspection is history. A permit doesn’t say that the work is finished. Confirm who is there today and whether they already have a provider.</small>'+btn('call','Call plan','ClipboardList','primary',l.id));
@@ -137,7 +137,7 @@
    (plan?'<h2>Site plan</h2><img class="outline" alt="Site outline" src="'+plan+'"><p class="under">'+[x.parcel?.length?'Orange: parcel':'',x.footprints?.length?'Blue: mapped building footprint':''].filter(Boolean).join('. ')+'. North is up. From the assessor’s map, not a survey.</p>':'')+
    '<h2 class="nextPage">Inspection plan</h2><p>'+esc(x.address)+'</p>'+x.strategy.map(t=>'<article><b>'+(visit.done.includes(t.title)?'[x]':'[   ]')+' '+esc(t.title)+'</b><p>'+esc(t.detail)+'</p></article>').join('')+
    (visit.notes?.trim()?'<h2>Field notes</h2><pre>'+esc(visit.notes)+'</pre>':'<h2>Field notes</h2><div class="lines"><i></i><i></i><i></i><i></i></div>')+
-   '<h2>Site records</h2>'+[...by('documented'),...by('inferred')].map(([k,f])=>'<article><b>'+esc(titles[k])+' · '+said[f.status]+'</b><p>'+esc(f.text)+' '+cite(f.sources)+'</p></article>').join('')+
+   '<h2>Site records</h2>'+[...by('documented'),...by('inferred')].map(([k,f])=>'<article><b>'+esc(titles[k])+' · '+said[f.status]+'</b><p>'+esc(tidy(f.text))+' '+cite(f.sources)+'</p></article>').join('')+
    '<h2>Still to check on site</h2><ul>'+by('unknown').map(([,f])=>'<li>'+esc(f.text)+'</li>').join('')+'</ul>'+
    '<h2>Sources</h2><p>Outlines are approximate. Confirm conditions, dimensions and who is there today.</p>'+notes.map(n=>'<p>'+esc(n)+'</p>').join('')+x.sources.map((s,i)=>'<article>'+sourceList([{...s,title:'['+(i+1)+'] '+s.title}])+'</article>').join('');
   window.print();
@@ -186,7 +186,7 @@
   e.preventDefault();
   if(e.target.id==='filters')radar.submitFilters();
   else if(e.target.id==='setup')radar.submitSettings(e.submitter?.value||'free');
-  else{const wanted=$('#address').value;$('#address').blur();site.hits();void withParcels(()=>Find.read(wanted).address?site.lookup(wanted):byName(wanted))}
+  else{const wanted=$('#address').value;$('#address').blur();site.hits(true);void withParcels(()=>Find.read(wanted).address?site.lookup(wanted):byName(wanted))}
  });
  /** A name instead of an address: the one it can only be, or the list to choose from. */
  function byName(text){

@@ -71,7 +71,7 @@ async function alone(browser, size) {
   await c.setOffline(true);
   await p.goto(pathToFileURL(page).href + '#reports'); await p.locator('#fdList .fdItem').first().waitFor();
   await fits(p, 'dated records', size);
-  assert.match(await p.locator('.fdLeadLine').innerText(), /15\s+of 84 dated places/);
+  assert.match(await p.locator('.fdLeadLine').innerText(), /15\s+of 84 dated places were cited for the same sanitation topic/);
   await press('[data-fd=filter][data-n=repeatSanitation]');
   assert.match(await p.locator('#fdCue').innerText(), /13 of 15 places have no pest code/); assert.equal(await p.locator('#fdList .fdItem').count(), 15);
   const heights = await p.locator('#fdList .fdItem').evaluateAll(a => a.map(x => x.getBoundingClientRect().height)); assert(Math.max(...heights) < 160, 'rows keep their own height');
@@ -112,8 +112,8 @@ async function inside(browser, size, base) {
   const ui = p.frameLocator('iframe'), press = (s, n = 0) => touch(size) ? ui.locator(s).nth(n).tap() : ui.locator(s).nth(n).click(), frame = () => p.frames()[1], asked = () => p.evaluate(() => window.asked.map(x => x.action + (x.input.signal ? ' ' + x.input.signal : '')));
   // the free sources come by themselves, the paid one never
   await ui.locator('.fdUrgent:not(.calm)').waitFor(); await ui.locator('#fdFrom', { hasText: 'Detroit as of' }).waitFor();
-  assert.deepEqual(await asked(), ['food repeat', 'bids', 'health', 'renewals']);
-  assert.match(await ui.locator('.fdUrgent').innerText(), /ENDS IN 1[89] DAYS[^]*City of Meridian: pest control contract[^]*It was extended/i); assert.match(await ui.locator('.fdLeadLine').innerText(), /132\s+places in Detroit had the same sanitation finding again/);
+  assert.deepEqual((await asked()).slice(0, 2), ['food repeat', 'renewals'], 'both at the same moment'); assert.deepEqual((await asked()).sort(), ['bids', 'food repeat', 'health', 'renewals']);
+  assert.match(await ui.locator('.fdUrgent').innerText(), /ENDS IN 1[89] DAYS[^]*City of Meridian: pest control contract[^]*It was extended/i); assert.match(await ui.locator('.fdLeadLine').innerText(), /132\s+places in Detroit were cited for the same sanitation topic on two or more dates/);
   assert.match(await ui.locator('#fdList').innerText(), /OPEN FOR A RESPONSE[^]*Lakes Depot[^]*PLACES TO REVIEW[^]*Birch Street Diner/i); await fits(frame(), 'review list', size);
   // contracts: what can't wait, later, ours, ended; review dates
   await press('[data-fd=contract]'); await ui.locator('.fdEnds').waitFor(); assert.match(await ui.locator('.fdEnds').innerText(), /An end date isn.t a solicitation/); await fits(frame(), 'contract', size);
@@ -127,8 +127,8 @@ async function inside(browser, size, base) {
   await ui.locator('.fdSaid', { hasText: 'Your note' }).waitFor(); assert.match(await ui.locator('.fdSaid').innerText(), /No requirement\s+Your note/); if (touch(size)) await press('.fdBack');
   await press('[data-fd=mode][data-n=watch]'); assert.equal(await ui.locator('#fdList .fdItem').count(), 2); await fits(frame(), 'watchlist', size);
   // places with a score, and fines in their stages
-  await press('[data-fd=mode][data-n=property]'); await press('#fdForm button[type=submit]'); await ui.locator('#fdList .fdItem').first().waitFor(); if (touch(size)) await press('#fdList .fdItem'); assert.match(await ui.locator('#fdScore').innerText(), /54[^]*60 passes/); await fits(frame(), 'housing', size); if (touch(size)) await press('.fdBack');
-  await press('[data-fd=mode][data-n=health]'); await press('#fdForm button[type=submit]'); await ui.locator('#fdList .fdItem').first().waitFor(); if (touch(size)) await press('#fdList .fdItem'); assert.match(await ui.locator('#fdFines').innerText(), /\$21,000[^]*\$14,250[^]*cause is unconfirmed/); if (touch(size)) await press('.fdBack');
+  await press('[data-fd=mode][data-n=property]'); await ui.locator('#fdList .fdItem').first().waitFor(); if (touch(size)) await press('#fdList .fdItem'); assert.match(await ui.locator('#fdScore').innerText(), /54[^]*60 passes/); await fits(frame(), 'housing', size); if (touch(size)) await press('.fdBack');
+  await press('[data-fd=mode][data-n=health]'); await ui.locator('#fdList .fdItem').first().waitFor(); if (touch(size)) await press('#fdList .fdItem'); assert.match(await ui.locator('#fdFines').innerText(), /\$21,000[^]*\$14,250[^]*cause is unconfirmed/); if (touch(size)) await press('.fdBack');
   // the paid search only runs when it is pressed, once, and its results are pages to check
   await press('[data-fd=mode][data-n=discover]'); assert.match(await ui.locator('.fdHint').innerText(), /Paid/); await ui.locator('[name=query]').fill('Harbor View Care Center'); assert(!(await asked()).includes('discover'));
   await press('#fdForm button[type=submit]'); await ui.locator('#fdList .fdItem').first().waitFor(); assert.equal((await asked()).filter(x => x === 'discover').length, 1); if (touch(size)) await press('#fdList .fdItem'); await press('[data-fd=doc][data-n=checked]'); assert.match(await ui.locator('#fdRight').innerText(), /never an open bid/); await fits(frame(), 'documents', size);

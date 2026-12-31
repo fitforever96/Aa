@@ -74,19 +74,22 @@ function bounds(rings){
  const lat=(top+bottom)/2,lon=(left+right)/2;
  return {lat,lon,width:Math.round((right-left)*365765*Math.cos(lat*Math.PI/180)),height:Math.round((top-bottom)*364445)};
 }
-function brief(parsed,rows,warnings){
+/** silent: the layers that gave no answer. Without the parcel layer nobody can say that an address has no match. */
+function brief(parsed,rows,warnings,silent=[]){
  const all=Object.values(rows).flat();
  const unmatched=note=>({site:null,warnings:warnings.concat(note)});
  const matches=unique(all.filter(f=>parsed.pid?pidOf(f)===parsed.pid:parsed.variants.includes(streetOf(f))).map(pidOf));
+ if(!matches.length&&silent.includes('parcel'))return {site:null,warnings,failed:true};
  if(!matches.length)return unmatched('No exact Detroit parcel match returned. Check the city, street or parcel number.');
  if(matches.length!==1)return unmatched('Several parcel IDs match this address. Enter a parcel number to select one.');
- const pid=matches[0],same=f=>pidOf(f)===pid;
+ // The city writes most parcel numbers with a dot at the end. In a sentence it would read like a slip.
+ const pid=matches[0],lot=pid.replace(/\.$/,''),same=f=>pidOf(f)===pid;
  const parcels=rows.parcel.filter(same),buildings=rows.footprint.filter(same),checks=rows.inspections.filter(same);
  if(parcels.length>1)return unmatched('Multiple parcel records share this identifier. Check the assessor record before using a boundary.');
  const a=parcels[0]?.attributes||{}, c=checks[0]?.attributes||{};
  const street=clean(a.address||c.parcel_address||buildings[0]?.attributes.address);
  if(parsed.variants.length&&street&&!parsed.variants.includes(street)){
-  warnings.push('The city lists '+street+' for parcel '+pid+' — confirm the street address and suite before using this parcel record.');
+  warnings.push('The city lists '+street+' for parcel '+lot+' — confirm the street address and suite before using this parcel record.');
  }
  const parcel=ringsOf(parcels[0]),footprints=buildings.flatMap(ringsOf);
  const bbox=bounds(footprints),center=bounds(parcel)||bbox||(isDetroit(c.longitude,c.latitude)?{lon:c.longitude,lat:c.latitude}:null);
@@ -96,8 +99,8 @@ function brief(parsed,rows,warnings){
  const fact=(text,sources,status='documented')=>({text,sources,status}),unknown=text=>fact(text,[],'unknown');
  const number=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
  const area=a.total_acreage>0?number(a.total_acreage)+' acres':a.total_square_footage>0?number(a.total_square_footage)+' sq ft':'';
- const boundary=parcel.length||area?fact('Parcel '+pid+' • '+[area,a.frontage>0&&number(a.frontage)+' ft frontage',a.zoning&&'zone '+a.zoning,parcel.length&&'assessor outline'].filter(Boolean).join(' · ')+'. Verify shared access and service limits.',p)
-   :unknown('Parcel '+pid+' matched. Confirm the service boundary against a current site plan.');
+ const boundary=parcel.length||area?fact('Parcel '+lot+' • '+[area,a.frontage>0&&number(a.frontage)+' ft frontage',a.zoning&&'zone '+a.zoning,parcel.length&&'assessor outline'].filter(Boolean).join(' · ')+'. Verify shared access and service limits.',p)
+   :unknown('Parcel '+lot+' matched. Confirm the service boundary against a current site plan.');
  const size=a.total_floor_area>0?'Assessor floor area across this parcel is '+number(a.total_floor_area)+' sq ft.':'';
  const building=bbox?fact('Mapped building extent is about '+number(bbox.width)+' ft east–west by '+number(bbox.height)+' ft north–south. '+(size||'This span includes gaps between mapped structures.'),[...b,...p],'inferred')
    :size?fact(size+' Verify the occupied area on site.',p):unknown('Confirm the occupied area and request a floor plan. No reliable building dimensions returned.');
@@ -130,7 +133,7 @@ function brief(parsed,rows,warnings){
   :/HOTEL|APT |APART|DWELL|RESIDENT/.test(use)?['Separate shared and private areas','Review entry permissions, service corridors and shared waste areas with property management.']
   :['Trace a normal workday','Follow the route for deliveries, staff and waste. Identify who controls shared entrances.'];
  const strategy=[
-  {title:'Confirm the service area',detail:'Review parcel '+pid+' with the site contact. '+(parcel.length?'Mark any shared yards, boundaries and excluded spaces on the outline.':'Request the current site plan before marking the service limits.')},
+  {title:'Confirm the service area',detail:'Review parcel '+lot+' with the site contact. '+(parcel.length?'Mark any shared yards, boundaries and excluded spaces on the outline.':'Request the current site plan before marking the service limits.')},
   {title:route[0],detail:route[1]},
   {title:'Check the perimeter',detail:(demolition?'Ask for the latest site plan after demolition. ':bbox?'Use the mapped building outline to plan the walk. ':'Walk each accessible exterior wall. ')+'Record door gaps, moisture and waste access only where observed.'},
   {title:'Review records and agree on access',detail:(latest?'Ask what changed after the '+latest.latest_inspection_date+' building inspection. ':'Request the most recent inspection and service logs. ')+'Agree on entry windows and who approves corrective work.'}
@@ -143,19 +146,19 @@ function brief(parsed,rows,warnings){
  };
  const areaRecords={floorSqft:measure(a.total_floor_area),parcelSqft:measure(a.total_square_footage),
   parcelAcres:measure(a.total_acreage),retired:!!demolition};
- return {site:{id:'detroit-'+pid,parcelId:pid,areaRecords,name:street||'Parcel '+pid,address:street?street+', Detroit, MI':'Detroit, MI',fields,strategy,sources,parcel,footprints,...(center?{lat:center.lat,lon:center.lon}:{})},warnings};
+ return {site:{id:'detroit-'+pid,parcelId:pid,areaRecords,name:street||'Parcel '+lot,address:street?street+', Detroit, MI':'Detroit, MI',fields,strategy,sources,parcel,footprints,...(center?{lat:center.lat,lon:center.lon}:{})},warnings};
 }
 async function batch(inputs,signal,options={}){
  if(!Array.isArray(inputs)||inputs.length>25)throw Error('Pass up to 25 Detroit records per lookup.');
  if(signal?.aborted)throw signal.reason;
  const parsed=inputs.map(parse),keys=unique(parsed.map(r=>r.pid)),streets=unique(parsed.flatMap(r=>r.pid?[]:r.variants||[]));
- const results={},warnings=[];
+ const results={},warnings=[],silent=[];
  if(keys.length||streets.length){
   const duration=options.timeout||30000;
   const load=async(name,points)=>{
    const result=await query(layers[name],keys,streets,signal,duration,points);
    results[name]=result.rows;
-   if(result.warning)warnings.push(result.warning);
+   if(result.warning){warnings.push(result.warning);silent.push(name)}
   };
   // Coordinates only accelerate the spatial query. The join still requires an
   // exact key or street address. Never take the nearest polygon as a match.
@@ -171,7 +174,7 @@ async function batch(inputs,signal,options={}){
   }
  }
  if(signal?.aborted)throw signal.reason;
- return parsed.map(p=>p.error?{site:null,warnings:[p.error]}:brief(p,results,warnings.slice()));
+ return parsed.map(p=>p.error?{site:null,warnings:[p.error]}:brief(p,results,warnings.slice(),silent));
 }
 window.SiteData={lookup:async(input)=>(await batch([input],input?.signal))[0],batch};
 })();

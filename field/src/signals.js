@@ -74,7 +74,7 @@ function findings(f){
   if(r.id)known.add(r.id);
   rows.push({record:r,key,date:r.date,state});
  }
- // The same code again on the day an earlier row was corrected, without a later correction of its own, is that correction.
+ // A row with this code on the day an earlier one was corrected, without a later correction of its own, is that correction.
  const closed=new Set(rows.filter(x=>x.record.code&&correctedOn(x.record)>x.date).map(x=>x.record.code+' '+correctedOn(x.record)));
  return rows.filter(x=>!(closed.has(x.record.code+' '+x.date)&&!(correctedOn(x.record)>x.date))).sort((a,b)=>b.date.localeCompare(a.date));
 }
