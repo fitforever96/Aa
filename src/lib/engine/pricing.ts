@@ -1,7 +1,7 @@
 import type { Cents, EstimatingAssumptions, LineItem, PriceOverride, Proposal, ServiceProgram } from "../types";
 import { estimateProgram, type EstimateResult } from "./estimator";
 import { presentBilling, termMonthsOf, visitsPerYear, type BillingPresentation } from "./frequency";
-import { planOf, planPrice, timesCents, timesFault, timesText, type Need, type PlanPrice } from "./labor";
+import { STARTING_RATE, planOf, planPrice, timesCents, timesFault, timesText, type Need, type PlanPrice } from "./labor";
 import { applyPct, formatMoney, laborCents, roundCents } from "./money";
 
 /**
@@ -99,6 +99,8 @@ export function resolveRate(p: Pick<Proposal, "laborRateOverrideCents" | "custom
   if (pr?.labor?.rateCents != null) return { cents: pr.labor.rateCents, source: "proposal_override" };
   if (p.laborRateOverrideCents != null) return { cents: p.laborRateOverrideCents, source: "proposal_override" };
   if (p.customer.laborRateOverrideCents != null) return { cents: p.customer.laborRateOverrideCents, source: "customer_override" };
+  // A proposal from before the rep had a rate carries a sample nobody chose. Its old estimate keeps it, a service priced by the rep's own entries doesn't.
+  if (pr && planOf(pr) && p.assumptions.sampleRate) return { cents: STARTING_RATE, source: "default" };
   return { cents: p.assumptions.laborRateCentsPerHour, source: "default" };
 }
 
@@ -285,11 +287,13 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
   let contractTotal: ProgramPricingResult["contractTotal"] = null;
   if (recurring && recurring.finalCents != null && proposal.document.options.showContractTotals) {
     const months = termMonthsOf(program, proposal.document.options.contractMonths);
-    const visits = (vpy * months) / 12;
+    // On a service priced by the rep's own entries, an initial service with a price takes the place of the first regular one.
+    const first = active && initial.finalCents ? 1 : 0;
+    const visits = Math.max(0, (vpy * months) / 12 - first);
     const monthly = billing?.fixedMonthlyCents;
     // Services of an unequal rotation take turns, so each amount is counted as often as it comes up.
     const each = recurring.steps?.map((x) => x.cents) ?? [recurring.finalCents];
-    const cents = monthly != null ? monthly * months : each.length > 1 ? stepsTotal(each, Math.round(visits)) : roundCents(each[0] * visits);
+    const cents = monthly != null ? monthly * months : each.length > 1 ? stepsTotal(first ? [...each.slice(1), each[0]] : each, Math.round(visits)) : roundCents(each[0] * visits);
     contractTotal = { months, visits, cents, formula: monthly != null ? `${formatMoney(monthly)} × ${months} months = ${formatMoney(cents)}` : each.length > 1 ? `${each.map((x) => formatMoney(x)).join(", then ")} over ${Math.round(visits)} visits = ${formatMoney(cents)}` : `${formatMoney(each[0])} × ${Number.isInteger(visits) ? visits : visits.toFixed(2)} visits over ${months} months = ${formatMoney(cents)}` };
   }
 

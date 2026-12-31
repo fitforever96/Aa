@@ -8,7 +8,7 @@ import { laborCents, applyPct } from "@/lib/engine/money";
 import { newProgram, allocationFromCatalog } from "@/lib/factories";
 import type { Proposal } from "@/lib/types";
 import { A, B, C, D } from "./claude";
-import { proposalWith, station } from "./helpers";
+import { older, proposalWith, station } from "./helpers";
 
 beforeEach(async () => {
   const d = new StudioDB(`profit-${Math.random()}`);
@@ -278,7 +278,9 @@ describe("against an independent calculation", () => {
     const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     for (let i = 0; i < 400; i++) {
       const qty = 1 + rnd(200), per = 1 + rnd(qty), months = 1 + rnd(24), price = 1000 + rnd(90000), wage = 1500 + rnd(6000), fixed = rnd(180), each = 0.5 * (1 + rnd(10)), people = 1 + rnd(3), supply = rnd(9000), pct = rnd(200) / 10, flat = rnd(30000), setup = rnd(3) ? 0 : 5000 + rnd(50000);
-      const pr = newProgram(["rodent"], { kind: "monthly" }, 1);
+      // Every other deal is an older quote.
+      const before = i % 2 === 1;
+      const pr = before ? older(newProgram(["rodent"], { kind: "monthly" }, 1)) : newProgram(["rodent"], { kind: "monthly" }, 1);
       pr.equipment.push({ ...allocationFromCatalog(station, qty), status: "existing", billable: false, perVisit: per, servicedFraction: per / qty });
       pr.billing = { method: "per_visit" } as typeof pr.billing;
       pr.termMonths = months;
@@ -288,10 +290,12 @@ describe("against an independent calculation", () => {
       const costs: Costs = { wage, visit: { [pr.id]: { people, fixed, each: { [pr.equipment[0].id]: each } } }, once: { [pr.id]: { people: 1, hours: setup ? 3 : 0, days: 1 } }, supplies: { [pr.id]: { cents: supply, per: "visit" } }, sales: { kind: "rate", pct, on: "service" }, production: { kind: "flat", cents: flat }, other: [{ id: "t", label: "Travel", cents: 700, per: "visit" }] };
       const f = profitOf(p, costs);
       expect(f.missing, JSON.stringify(f.missing)).toEqual([]);
-      const revenue = price * months + setup;
-      const labor = laborCents(months * (people * fixed + per * each), wage) + (setup ? laborCents(180, wage) : 0);
       const firsts = setup ? 1 : 0;
-      const expenses = labor + supply * (months + firsts) + 700 * (months + firsts) + applyPct(revenue, pct) + flat;
+      // A first service with a price of its own is one of the scheduled ones. On an older quote it came on top of them.
+      const visits = months - (before ? 0 : firsts);
+      const revenue = price * visits + setup;
+      const labor = laborCents(visits * (people * fixed + per * each), wage) + (setup ? laborCents(180, wage) : 0);
+      const expenses = labor + supply * (visits + firsts) + 700 * (visits + firsts) + applyPct(revenue, pct) + flat;
       expect(total(f)).toMatchObject({ revenue, expenses, profit: revenue - expenses });
       if (f.views.length > 1) expect(f.sums.initial.expenses! + f.sums.recurring.expenses!).toBe(expenses);
 

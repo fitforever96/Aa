@@ -13,7 +13,8 @@ import { db } from "@/lib/db";
 import { newCharge, openQuestion } from "@/lib/quote/understood";
 import { nowISO } from "@/lib/ids";
 import type { PricePoint } from "@/lib/engine/pricing";
-import { workedOut } from "@/lib/quote/labor";
+import { baseRate, workedOut } from "@/lib/quote/labor";
+import { planOf } from "@/lib/engine/labor";
 import type { PriceOverride } from "@/lib/types";
 import { ProgramTabs } from "./ProgramTabs";
 import { InitialService, OPEN_WORDS, PriceChoice } from "./LaborCard";
@@ -120,6 +121,7 @@ export function StepPricing(props: StepProps) {
   const pr = prog(p, programIdx);
   const idx = p.programs.indexOf(pr);
   const r = pricing[idx];
+  const alone = !!r.plan && (pr.labor?.rateCents != null || p.programs.some((x) => !planOf(x)));
   const set = (fn: (x: typeof pr) => void) => update((d) => fn(d.programs[idx]));
   const historical = useLiveQuery(() => db().historical.toArray(), []);
   const [whatIf, setWhatIf] = useState<number | null>(null);
@@ -236,7 +238,8 @@ export function StepPricing(props: StepProps) {
 
       <More label="Rate, markup and discount" note={[`${formatMoney(r.rateCentsPerHour)}/hr`, pr.pricing.markupPct ? `${pr.pricing.markupPct}% markup` : "", pr.pricing.discountPct ? `${pr.pricing.discountPct}% discount` : "", pr.pricing.applyMinimumCharge && p.assumptions.minimumCharge.enabled ? "minimum charge on" : ""].filter(Boolean).join(", ")}>
         <div className="space-y-1">
-          <MoneyField label={r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={p.laborRateOverrideCents} onChange={(c) => update((d) => void (d.laborRateOverrideCents = c))} placeholder={(p.assumptions.laborRateCentsPerHour / 100).toFixed(2)} />
+          {/* Beside a service with an older price, the rate counts for this service alone. */}
+          <MoneyField label={alone ? "Hourly sell rate for this service" : r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={alone ? (pr.labor!.rateCents ?? null) : p.laborRateOverrideCents} onChange={(c) => update((d) => void (alone ? (d.programs.find((x) => x.id === pr.id)!.labor!.rateCents = c ?? undefined) : (d.laborRateOverrideCents = c)))} placeholder={((r.plan ? baseRate(p) : p.assumptions.laborRateCentsPerHour) / 100).toFixed(2)} />
           <div className="grid grid-cols-2 gap-3 pt-2">
             <NumberField label="Markup" suffix="%" value={pr.pricing.markupPct} allowNull decimal onChange={(v) => set((x) => void (x.pricing.markupPct = v))} />
             <NumberField label="Discount" suffix="%" value={pr.pricing.discountPct} allowNull decimal onChange={(v) => set((x) => void (x.pricing.discountPct = v))} />

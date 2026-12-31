@@ -10,7 +10,7 @@ import { allocationFromCatalog, treatmentFromPreset, zoneFromPreset } from "@/li
 import { TREATMENT_PRESETS, ZONE_PRESETS } from "@/lib/engine/assumptions";
 import { coverageOf, deviceStatus, devicesPerVisit, setPerVisit, setQuantity, visitsPerCalendarMonth } from "@/lib/engine/coverage";
 import { deviceServiceMinutes } from "@/lib/engine/estimator";
-import { setDoors } from "@/lib/engine/labor";
+import { coverDoors } from "@/lib/engine/labor";
 import { formatMoney, fmtNum } from "@/lib/engine/money";
 import { planRotation } from "@/lib/engine/rotation";
 import { DEVICE_STATUS } from "@/lib/quote/understood";
@@ -44,7 +44,7 @@ export function StepEquipment(props: StepProps) {
         <div>
           <SectionTitle>Apartment rotation</SectionTitle>
           <Card className="space-y-3">
-            <NumberField label="Apartments at each service" value={pr.apartmentsPerVisit} allowNull stepper onChange={(v) => set((x) => setDoors(x, v == null ? null : [Math.round(v)]))} hint="With a price per door, this is what one service is priced by." />
+            <NumberField label="Apartments at each service" value={pr.apartmentsPerVisit} allowNull stepper onChange={(v) => set((x) => coverDoors(x, v == null ? null : [Math.round(v)]))} hint="With a price per door, this is what one service is priced by." />
             <div className="rounded-xl bg-surface2 p-3">
               <div className="mb-2 text-[13px] font-semibold">Rotation planner</div>
               <div className="grid grid-cols-2 gap-3">
@@ -56,7 +56,7 @@ export function StepEquipment(props: StepProps) {
                   <div className="text-[12.5px] text-ink2">
                     <span className="num">{plan.formula}</span>
                   </div>
-                  <button className="btn-secondary btn-sm shrink-0" onClick={() => set((x) => setDoors(x, [plan.aptsPerVisit]))}>
+                  <button className="btn-secondary btn-sm shrink-0" onClick={() => set((x) => coverDoors(x, [plan.aptsPerVisit]))}>
                     Use {plan.aptsPerVisit}
                   </button>
                 </div>

@@ -1,14 +1,15 @@
 import { perService } from "../desktop/scope";
 import type { Cents, EquipmentItem, ID, Proposal, ServiceProgram } from "../types";
-import { chargesOf, type Charge, type ChargeUnit } from "../quote/charges";
+import { chargesOf, initialReplaces, timesBilled, type Charge, type ChargeUnit } from "../quote/charges";
 import { deviceNoun, deviceTag, dropTerms, termsForProgram } from "../quote/ledger";
+import { followsRegular } from "../quote/labor";
 import { openQuestion } from "../quote/understood";
 import { deviceStatus, devicesPerVisit, purchasedQuantity } from "./coverage";
 import { deviceServiceMinutes, estimateProgram } from "./estimator";
 import { frequencyLabel, termMonthsOf, visitsInTerm } from "./frequency";
 import { applyPct, fmtNum, formatMoney, laborCents, roundCents } from "./money";
 import { planOf } from "./labor";
-import { priceProgram, priceProposal, stepCount } from "./pricing";
+import { priceProgram, priceProposal } from "./pricing";
 
 /**
  * Price & Profit. One calculation for the worksheet, "What if" and the Negotiation Assistant.
@@ -206,8 +207,8 @@ function jobsOf(p: Proposal, costs: Costs, charges: Charge[]): Job[] {
     const waived = termsForProgram(p, pr).some((t) => t.kind === "initial_fee" && t.state === "waived");
     const first = recurring && (waived || charges.some((c) => c.programId === pr.id && c.phase === "initial"));
     const plan = planOf(pr);
-    // An initial service that is a multiple of the regular one is the first of the scheduled services, and not one more.
-    const firstCounts = first && (costs.firstCounts?.[pr.id] ?? (!!plan && !pr.pricing.initialOverride));
+    // An initial service with a price of its own is the first of the scheduled services, and not one more.
+    const firstCounts = first && (costs.firstCounts?.[pr.id] ?? initialReplaces(pr, charges));
 
     const own = costs.visit?.[pr.id] ?? {};
     const each: Record<ID, number> = {};
@@ -288,7 +289,7 @@ export function profitOf(p: Proposal, costs: Costs = {}, items: Pick<EquipmentIt
     .filter((c) => c.phase !== "option")
     .map((c) => {
       const j = job(c.programId);
-      const units = c.unit === "visit" && c.step ? (j?.visits == null ? null : stepCount(c.step.index, c.step.of, j.visits)) : c.unit === "visit" ? (j?.visits ?? null) : c.unit === "month" ? (c.phase === "recurring" ? (j?.billed ?? null) : (costs.months?.[c.programId!] ?? j?.months ?? null)) : 1;
+      const units = c.unit === "visit" ? (j?.visits == null ? null : timesBilled(c, j.visits, j.firstCounts)) : c.unit === "month" ? (c.phase === "recurring" ? (j?.billed ?? null) : (costs.months?.[c.programId!] ?? j?.months ?? null)) : 1;
       return { id: c.id, jobId: c.programId, site: j?.site ?? "", program: j?.name ?? "", label: c.label, phase: c.unit === "visit" || c.unit === "month" ? "recurring" : "initial", kind: c.phase === "equipment" ? "equipment" : "service", unitCents: c.cents, unit: c.unit, units, cents: units == null ? null : c.cents * units, confirmed: c.confirmed, adjustable: adjustable(c) } as RevenueLine;
     });
   for (const s of p.portfolioSchedules) {
@@ -465,8 +466,12 @@ export function withPrice(p: Proposal, chargeId: string, cents: Cents): Proposal
     const now = priceProgram(next, pr).recurring?.steps?.map((x) => x.cents) ?? [];
     now[c.step.index] = cents;
     pr.pricing.recurringOverride = { ...price, cents: now[0], steps: now };
-  } else if (c.phase === "recurring") pr.pricing.recurringOverride = { ...price, ...(c.unit === "month" ? { basis: "month" as const } : {}) };
-  else pr.pricing.initialOverride = price;
+  } else if (c.phase === "recurring") {
+    // A monthly price has no price per service to multiply, so an initial service that followed one keeps its amount.
+    const first = c.unit === "month" && followsRegular(pr) ? priceProgram(next, pr).initial.finalCents : null;
+    pr.pricing.recurringOverride = { ...price, ...(c.unit === "month" ? { basis: "month" as const } : {}) };
+    if (first) pr.pricing.initialOverride = { ...price, cents: first };
+  } else pr.pricing.initialOverride = price;
   // An amount nobody has placed yet belongs to the old price, so it is no longer an open question here.
   dropTerms(next, (t) => t.kind === "price" && t.state === "unknown" && (t.programId === pr.id || (t.programId == null && next.programs.length === 1)));
   return next;
@@ -487,7 +492,7 @@ export function targetPrice(p: Proposal, costs: Costs, pct: number, chargeId: st
   if (now.missing.length || revenue == null || expenses == null) return { ok: false, reason: "Answer the open cost questions first." };
   const m = pct / 100;
   // An initial service that is a multiple of this price moves with it.
-  const rule = line.phase === "recurring" ? p.programs.find((x) => x.id === line.jobId && !x.pricing.initialOverride && x.pricing.initialTimes?.baseCents == null)?.pricing.initialTimes : undefined;
+  const rule = line.phase === "recurring" && line.unit !== "month" ? p.programs.find((x) => x.id === line.jobId && !x.pricing.initialOverride && x.pricing.initialTimes?.baseCents == null)?.pricing.initialTimes : undefined;
   const first = rule ? now.revenue.find((l) => l.id === `${line.jobId}:initial`) : undefined;
   const units = line.units + (first ? rule!.times : 0);
   const moving = line.cents! + (first?.cents ?? 0);

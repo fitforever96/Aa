@@ -43,7 +43,7 @@ export function InternalEstimateDocument({ m }: { m: InternalModel }) {
               <Text style={S.h}>{pr.name} — {frequencyLabel(pr.frequency)}</Text>
               <View style={{ flexDirection: "row", gap: 8 }} wrap={false}>
                 {(r.plan ? [
-                  ["Priced", MODE_LABEL[r.plan.mode]],
+                  ["Priced", MODE_LABEL[(r.recurring ?? r.initial).basis === "set" ? "fixed" : r.plan.mode]],
                   r.plan.mode === "doors" ? ["Doors serviced", `${doorsOf(pr)?.join(", ") ?? "open"}${p.property.apartmentCount ? ` of ${p.property.apartmentCount}` : ""}`] : [r.recurring ? "Time per service" : "Time for the job", r.plan.minutes == null ? "not entered" : formatMinutes(r.plan.minutes)],
                   ["Hourly sell rate", `${formatMoney(r.rateCentsPerHour)} (${r.rateSource.replace("_", " ")})`],
                   [r.recurring ? "Price per service" : "Price for the job", r.recurring?.steps ? r.recurring.steps.map((x) => formatMoney(x.cents)).join(", ") : formatMoney((r.recurring ?? r.initial).finalCents)],

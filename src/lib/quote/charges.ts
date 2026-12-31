@@ -1,7 +1,7 @@
 import type { Cents, ID, PriceRef, Proposal, ServiceProgram } from "../types";
 import { frequencyLabel } from "../engine/frequency";
-import { stepName } from "../engine/labor";
-import { priceProposal, type ProgramPricingResult } from "../engine/pricing";
+import { planOf, stepName, unitBased } from "../engine/labor";
+import { priceProposal, stepCount, type ProgramPricingResult } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { perService } from "../desktop/scope";
 import { deviceNoun, deviceTag } from "./devices";
@@ -27,8 +27,8 @@ export interface Charge {
   shared?: boolean;
   /** Priced by the piece: the amount for one. */
   each?: Cents;
-  /** One service of a rotation whose services differ: which one, how many there are, and the doors it covers. */
-  step?: { index: number; of: number; doors: number };
+  /** One service of a rotation whose services differ: which one, how many there are, and the doors it covers, by the name they have here. */
+  step?: { index: number; of: number; doors: number; noun: "apartment" | "unit" };
   /** A person set or confirmed it. False = worked out from time on site and still open. */
   confirmed: boolean;
 }
@@ -51,7 +51,15 @@ export const UNIT_CAPTION: Record<ChargeUnit, string> = {
 };
 
 /** How a charge is billed, as printed next to it: "Per service", "$310 each, one-time charge". */
-export const captionOf = (c: Pick<Charge, "unit" | "each" | "step">): string => (c.each != null ? `${formatMoney(c.each).replace(/\.00$/, "")} each, one-time charge` : c.step ? `${UNIT_CAPTION[c.unit]}, ${c.step.doors.toLocaleString("en-US")} ${c.step.doors === 1 ? "apartment" : "apartments"}` : UNIT_CAPTION[c.unit]);
+export const captionOf = (c: Pick<Charge, "unit" | "each" | "step">): string => (c.each != null ? `${formatMoney(c.each).replace(/\.00$/, "")} each, one-time charge` : c.step ? `${UNIT_CAPTION[c.unit]}, ${c.step.doors.toLocaleString("en-US")} ${c.step.noun}${c.step.doors === 1 ? "" : "s"}` : UNIT_CAPTION[c.unit]);
+
+/**
+ * On a service priced by the rep's own time or doors, an initial service with a price is the whole price of the
+ * first service. It takes the place of one regular service in every sum. Older quotes keep the count they had.
+ */
+export const initialReplaces = (pr: ServiceProgram, charges: Pick<Charge, "programId" | "phase" | "cents">[]): boolean => pr.chargeType === "recurring" && !!planOf(pr) && charges.some((c) => c.programId === pr.id && c.phase === "initial" && c.cents > 0);
+/** How often a price per service is billed in a number of regular services. Those of a rotation that differ take turns, and go on after the initial one. */
+export const timesBilled = (c: Pick<Charge, "step">, services: number, afterInitial: boolean): number => (c.step ? stepCount((c.step.index + c.step.of - (afterInitial ? 1 : 0)) % c.step.of, c.step.of, services) : services);
 
 /** "Weekly service", "Service, 3 visits per month". */
 const serviceName = (label: string) => (/\bvisits?\b|\btimes\b|\bevery\b/i.test(label) ? `Service, ${label.replace(/^./, (c) => c.toLowerCase())}` : `${label} service`);
@@ -72,7 +80,7 @@ export function chargesOf(p: Proposal, prices: ProgramPricingResult[] = pricePro
     if (r.initial.finalCents)
       out.push({ ...base, id: `${pr.id}:initial`, key: `p${i}_initial`, phase: "initial", label: once ? pr.name : "Initial service", cents: r.initial.finalCents, unit: once ? "project" : "once", ref: { program: i, programId: pr.id, part: "initial" }, confirmed: r.initial.confirmed });
     if (r.recurring?.steps && !pr.pricing.recurringOverride?.included)
-      r.recurring.steps.forEach((x, step, all) => out.push({ ...base, id: `${pr.id}:recurring${step ? `:${step}` : ""}`, key: `p${i}_recurring${step ? `_${step}` : ""}`, phase: "recurring", label: stepName(pr, step, all.length), cents: x.cents, unit: "visit", step: { index: step, of: all.length, doors: x.doors }, ref: { program: i, programId: pr.id, part: "recurring", ...(step ? { step } : {}) }, confirmed: r.recurring!.confirmed }));
+      r.recurring.steps.forEach((x, step, all) => out.push({ ...base, id: `${pr.id}:recurring${step ? `:${step}` : ""}`, key: `p${i}_recurring${step ? `_${step}` : ""}`, phase: "recurring", label: stepName(pr, step, all.length), cents: x.cents, unit: "visit", step: { index: step, of: all.length, doors: x.doors, noun: unitBased(p) ? "apartment" : "unit" }, ref: { program: i, programId: pr.id, part: "recurring", ...(step ? { step } : {}) }, confirmed: r.recurring!.confirmed }));
     // A service without a price yet has no charge. It is never listed at $0.
     else if (r.recurring?.finalCents != null && !pr.pricing.recurringOverride?.included) {
       const monthly = r.billing?.fixedMonthlyCents;
