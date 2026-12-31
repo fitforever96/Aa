@@ -78,7 +78,8 @@ export default async function run(t, { engine, profile }) {
   const high = await rows();
   await t.ok("High priority are exactly those with 85 and more", high.length > 0 && high.every((r) => r.score >= 85), JSON.stringify(high.slice(0, 4)));
   const sums = [];
-  for (const r of high.slice(0, 2)) {
+  // On a phone the number stands in the row, and the card has no button for it.
+  for (const r of touch ? [] : high.slice(0, 2)) {
     await press(`#leads [data-id="${r.id}"] .rowBtn`);
     await until(async () => (await state()).card === r.name, Boolean, 4000);
     await press("#detail [data-a=score]");
@@ -86,7 +87,7 @@ export default async function run(t, { engine, profile }) {
     sums.push([r.score, Math.round(parts.reduce((n, [x, share]) => n + (x * share) / 100, 0)), parts.length]);
     await press("#modal [data-a=close]");
   }
-  await t.ok("How ranking works gives the three parts, and they add up to the number", sums.every(([a, b, n]) => a === b && n === 3), JSON.stringify(sums));
+  if (!touch) await t.ok("How ranking works gives the three parts, and they add up to the number", sums.every(([a, b, n]) => a === b && n === 3), JSON.stringify(sums));
   await press("#tabs [data-v=all]");
   await press("[data-a=filters]");
   await w.$("#kind").selectOption("inspection");
@@ -133,7 +134,11 @@ export default async function run(t, { engine, profile }) {
   await t.reads("Back on the Radar it is still chosen, with its filter", async () => `${(await state()).card} ${(await count()) >= 15} ${await w.$("#chips [data-v=repeatSanitation]").getAttribute("aria-pressed")}`, `${place.name} true true`);
   // What the desk has found today is on the map as well.
   await w.tab("field");
-  await until(() => w.text("#fdFrom"), (x) => /Detroit as of/.test(x), 15_000);
+  // Whoever came to the desk with one place in mind keeps the dated list until they ask for the new one.
+  if (await w.$(".fdBack").isVisible().catch(() => false)) await press(".fdBack");
+  await until(async () => /Detroit as of/.test(await w.text("#fdFrom")) || (await w.$("[data-fd=live]").count()), Boolean, 15_000);
+  if (await w.$("[data-fd=live]").count()) await press("[data-fd=live]");
+  await until(() => w.text("#fdFrom"), (x) => /Detroit as of/.test(x), 8000);
   await w.tab("radar");
   await press("#tabs [data-v=reports]");
   if (await w.$("#chips [data-v=all]").count()) await press("#chips [data-v=all]");
@@ -168,7 +173,7 @@ export default async function run(t, { engine, profile }) {
   await press("#tabs [data-v=reports]");
   await until(() => w.$("#leads .lead.place").count());
   const where = `${await w.text(".head")} ${await w.text("#chips")} ${await w.text("#detail")} ${await w.text("#foot")}`;
-  await t.ok("Reports from the captured day aren't shown under the time of a scan", !/Scanned/.test(where) || /captured|Dec 31, 2026|copy/i.test(where), where);
+  await t.ok("Reports from the captured day aren't shown under the time of a scan", !/Scanned/.test(where) || /captured Dec 31, 2026|records of Dec 31, 2026|CMS copy/i.test(where), where);
 
   // ── Another place: nothing of Detroit stands under its name
   await press("#tabs [data-v=all]");

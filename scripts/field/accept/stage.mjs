@@ -57,7 +57,8 @@ export async function inside(page, view) {
     gone: (q, ms = 8000) => f.locator(q).first().waitFor({ state: "hidden", timeout: ms }).then(() => true, () => false),
     tab: async (to) => {
       await f.locator(`.nav [data-v=${to}]`).click();
-      await f.waitForSelector({ radar: "#leads .lead", site: "#addressForm", field: ".fd .fdTabs" }[to]);
+      // On a phone the desk may come back with one record open. Its tabs are there then, and hidden.
+      await f.waitForSelector({ radar: "#leads .lead", site: "#addressForm", field: ".fd .fdTabs" }[to], { state: "attached" });
     },
   };
   return w;

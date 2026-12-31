@@ -1,3 +1,4 @@
+import { renewals as search } from "../field/renewals.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FieldProblem } from "@/lib/field/problem";
 import { food, national, property, renewals } from "@/lib/field/records";
@@ -242,6 +243,19 @@ describe("contracts that end soon", () => {
     expect(other.warnings.join(" ")).toContain("Detroit’s contract list didn’t answer");
     expect(other.partial).toBe(true);
     expect(await problem(renewals({ state: "OH", within: 30 }, { fetchImpl: federalDown.fetchImpl, now: NOW }))).toContain("USAspending.gov isn't answering");
+  });
+
+  it("shows the city's contracts from the dated copy when its list is silent, and never hides that", async () => {
+    const down = stand(({ url, body }) => (url.hostname === "services2.arcgis.com" ? new Response("", { status: 503 }) : url.pathname.endsWith("spending_by_award/") ? { results: (body.filters as object & { naics_codes?: unknown }).naics_codes ? [one] : [], page_metadata: {} } : details(one)));
+    const state = { form: 1, state: "MI", retrieved: "2026-12-30T10:00:00.000Z", covers: "", counts: {}, rows: [], date: "2026-12-30", source: { title: "Department", url: "https://www.michigan.gov/" }, city: { date: "2026-12-30", rows: [city, { ...city, number: "6000003", end_date: Date.parse("2026-01-19") }] } };
+    const { contracts, warnings, partial } = await search({ state: "MI", within: 30 }, { fetchImpl: down.fetchImpl, now: NOW, state });
+    expect(contracts.find((c) => c.level === "city")).toMatchObject({ number: "6000001", end: "2027-01-19", asOf: "2026-12-30", source: { date: "2026-12-30" } });
+    expect(warnings.join(" ")).toContain("The city’s contracts are from a copy of 2026-12-30");
+    expect(partial).toBe(false);
+    // The live list goes first, and then no row speaks of a copy.
+    const up = await search({ state: "MI", within: 30 }, { fetchImpl: source({ city: [city] }).fetchImpl, now: NOW, state });
+    expect(up.contracts.map((c) => c.asOf)).toEqual([undefined]);
+    expect(up.warnings.join(" ")).not.toContain("a copy of 2026-12-30");
   });
 
   it("opens at most twenty awards and says so", async () => {

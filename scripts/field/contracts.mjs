@@ -1,4 +1,7 @@
-/* Pest control contracts of the Michigan Department of Military and Veterans Affairs, from the table it publishes.
+import { cityRows, DETROIT } from '../../field/local-contracts.mjs';
+
+/* Pest control contracts of the Michigan Department of Military and Veterans Affairs, from the table it publishes, and
+   those of the City of Detroit, whose live list is slow on some days.
    The state's own contract list can't be copied: it is a viewer whose publisher switched exporting off. */
 const PAGE = 'https://www.michigan.gov/dmva/state-operations/financial-services/current-contracts';
 const HEAD = ['Contract ID', 'Contract description', 'Link to contract', 'Vendor name', 'Effective date', 'Expiration date'];
@@ -21,7 +24,15 @@ export function readTable(html) {
   });
 }
 
-export async function contracts({ now }) {
+/** The City of Detroit's contracts, as its list has them today. Two patient tries. */
+async function city(now) {
+  const from = new Date(now - 200 * 86400000).toISOString().slice(0, 10);
+  const ask = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error('The city answered ' + r.status); return r.json(); };
+  const rows = await cityRows(ask, from).catch(() => cityRows(ask, from)).catch(() => null);
+  return rows?.length ? { date: new Date(now).toISOString().slice(0, 10), source: DETROIT, rows } : undefined;
+}
+
+export async function contracts({ now, last }) {
   const r = await fetch(PAGE, { signal: AbortSignal.timeout(60000), headers: { 'user-agent': 'public-records-lookup/1.0' } });
   if (!r.ok) throw new Error('The department answered ' + r.status);
   const all = readTable(await r.text());
@@ -30,5 +41,7 @@ export async function contracts({ now }) {
   return {
     state: 'MI', date: new Date(now).toISOString().slice(0, 10), source: { title: 'Michigan Department of Military and Veterans Affairs · Current contracts', url: PAGE },
     covers: 'Pest control contracts of the Michigan Department of Military and Veterans Affairs', counts: { read: all.length, contracts: rows.length }, rows,
+    // Without an answer the city's rows of the last copy stay, with their own day.
+    city: (await city(now)) ?? last?.city,
   };
 }
