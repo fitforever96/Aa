@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-for(const file of ['scene','data','planner','commands'])require('../src/'+file+'.js');
+for(const file of ['scene','data','planner','examples','commands'])require('../src/'+file+'.js');
 const {run}=MapCommands;
 const blank=()=>Model.normalize({width:48,depth:32,objects:[],pins:[],verified:true});
 test('commands add fixtures and exact points without touching original',()=>{
@@ -44,7 +44,7 @@ test('natural language and precise instructions can be combined',()=>{
  assert.equal(a.pins.length,5);assert.equal(a.pins[0].where,'Behind reception');assert.equal(a.pins[4].type,'Custom sensor');
 });
 test('a single, named landmark can reposition a numbered device',()=>{
- const input=Model.normalize(Planner.example('works'));
+ const input=Model.normalize(Examples.drawing('works'));
  const moved=run(input,'Move device 1 beside the Staff entrance');
  assert.ok(moved.pins[0].x>60 && moved.pins[0].y>30);
  assert.equal(input.pins[0].note,moved.pins[0].note);

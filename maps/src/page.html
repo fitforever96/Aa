@@ -1,11 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Placement maps • Proposal Studio</title>
+<!--APP-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<!--/APP-->
 <meta name="theme-color" content="#0b0d10"><style>/*CSS*/</style></head>
 <body>
 <!--ICONS-->
 <header><div class="brand"><span>ORKIN</span><b>Proposal Studio</b></div>
+<!--ALONE-->
 <nav id="files"><button data-a="library" data-i="FolderOpen">Maps</button><button data-a="proposals" data-i="FileStack">Proposals</button></nav>
+<!--/ALONE-->
 <div class="stretch"></div><small id="saveState"></small>
 <button data-a="textEdit" data-i="WandSparkles" class="write" title="Type changes (E)" aria-keyshortcuts="E">Type changes</button>
 <button data-a="new" aria-keyshortcuts="N" title="New map (N)" data-i="Plus" class="new">New map</button>
@@ -31,5 +36,9 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <input type="file" id="upload" hidden>
 <datalist id="types"><option>Monitor</option><option>Bait station</option><option>Snap trap</option><option>Insect light</option><option>Multi-catch trap</option><option>Inspection point</option><option>Floor drain</option><option>Device</option><option>Glue board</option><option>Exclusion point</option></datalist>
+<template id="notices"><!--NOTICES--></template>
+<!--APP-->
+<section id="alone" hidden><b class="logo">ORKIN</b><p>This is the map editor of Proposal Studio. It opens from a proposal.</p><a href="../">Open Proposal Studio</a></section>
+<!--/APP-->
 <noscript>Open this interactive map in a full browser with JavaScript enabled.</noscript>
 <!--SCRIPTS--></body></html>

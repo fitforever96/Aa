@@ -2,14 +2,14 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {chromium}=require('playwright');
+const {launch}=require('./support.cjs');
 const project=path.resolve(__dirname,'..');
 const scripts=['vendor/pdf-lib.js','vendor/plan-vendor.js','src/underlay.js']
   .map(p=>'<script>'+fs.readFileSync(path.join(project,p),'utf8')+'</script>').join('\n');
 const html=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src data:; worker-src blob:; connect-src 'self' blob: data:; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'">${scripts}`;
 (async()=>{
  const out=fs.mkdtempSync(path.join(os.tmpdir(),'map-underlay-'));
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN});
+ const browser=await launch();
  try{
   const page=await browser.newPage(),external=[];
   page.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url());});

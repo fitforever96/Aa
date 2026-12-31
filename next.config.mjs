@@ -23,6 +23,8 @@ const nextConfig = {
         async headers() {
           return [
             { source: "/(.*)", headers: securityHeaders },
+            // The app shows its own map editor in a frame. Nobody else may.
+            { source: "/map-editor/(.*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
             { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }, { key: "Service-Worker-Allowed", value: "/" }] },
           ];
         },

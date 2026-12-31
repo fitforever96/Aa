@@ -14,15 +14,12 @@ const val=k=>el(k)?.value.trim()||'',num=k=>{const n=Number(val(k));if(!val(k)||
 const embedded=window.parent!==window&&new URLSearchParams(location.search).get('ps')==='1';
 const media=matchMedia('(max-width:860px)'),reduce=matchMedia('(prefers-reduced-motion:reduce)');
 const pretty=n=>(''+n).padStart(2,'0'),cap=t=>t.charAt(0).toUpperCase()+t.slice(1),fmt=n=>Math.round(n*100)/100;
-const SAMPLE={works:'The plan covers both loading doors, the storage aisles and the staff entrance. A separate monitor covers the break room sink.',hotel:'Six floor drains behind the lobby bar are marked for inspection before opening.',warehouse:'Two alternating routes cover the exterior perimeter. Each group includes 40 stations.',office:'Monitor the kitchenette and the main entrance. Review marked locations with the site contact.'};
-const sample=k=>normalize({...Planner.example(k),scope:SAMPLE[k],source:'Fictional example',demo:true});
 const blank=()=>normalize({title:'Untitled site',area:'Floor plan',width:48,depth:30,objects:[],pins:[],assumptions:[],source:'Manual'});
 const tools=[['select','Select','MousePointer2'],['pin','Device','MapPinPlus'],['row','Row','GripHorizontal'],['wall','Wall','VectorSquare'],['object','Shape','Box'],['pan','Pan','Hand']];
 const $v={plan:false,angle:-16,pitch:52,zoom:1,panX:0,panY:0};
-let m=blank(),all=[],proposals=[],active='',editing='',tab='items',tool='select',selection=null,group='',device='Monitor',count=4,shape='room',first=null,hover=null,ai=false,aiChoice=false,localMsg='',lastCam=null;
+let m=blank(),proposals=[],active='',editing='',tab='items',tool='select',selection=null,group='',device='Monitor',count=4,shape='room',first=null,hover=null,ai=false,aiChoice=false,lastCam=null;
 let undo=[],redo=[],reference=null,refOpacity=.52,firstFrame=0,toTimer,opening=false,busy=false,photos=[],uploadJob,hostPending=new Map(),rev=0,draftText='',draftTitle='',fromProposal=false;
-const STORE='ps3d.v1',store=(()=>{try{const a=localStorage;return a}catch{return null}})();
-let lastSaved=0,dirty=false,relocating=null;
+let dirty=false,relocating=null,aiName='';
 function toast(msg){clearTimeout(toTimer);const t=el('toast');t.hidden=false;t.textContent=msg;toTimer=setTimeout(()=>t.hidden=true,3800)}
 function show(title,content,lock=false){
  modal.innerHTML='<div class="mhead row between"><h2 id="modalTitle">'+esc(title)+'</h2>'+(lock?'':btn('cancel','','X','ghost icon','aria-label="Close"'))+'</div><div class="mbody stack">'+content+'<div hidden id="err" role="alert" class="error"></div></div>';if(!modal.open)modal.showModal();modal.scrollTop=0;
@@ -30,21 +27,8 @@ function show(title,content,lock=false){
 function alertMsg(e){let msg=e?.message||String(e);if(modal.open&&el('err')){el('err').hidden=false;el('err').textContent=msg;el('err').scrollIntoView({block:'nearest'})}else toast(msg)}
 function hide(){modal.close();modal.innerHTML='';photos=[]}
 function wait(label){busy=true;show(label,'<p>Keep this window open.</p>',true)}
-function persist(){
- if(embedded){el('saveState').textContent='In proposal editor';return true}
- try{
-  if(!store)throw Error();
-  const old=JSON.parse(store.getItem(STORE)||'null');
-  if(old?.stamp&&old.stamp!==lastSaved)throw Error('A newer session is open. Download this map before reloading.');
-  const stamp=id();store.setItem(STORE,JSON.stringify({stamp,all,proposals,current:m.id,active,editing}));lastSaved=stamp;
-  el('saveState').textContent='Saved here';return true;
- }catch(e){el('saveState').textContent='In memory only';if(!localMsg){localMsg=e.message.startsWith('A newer')?e.message:'Storage unavailable. Save an editable copy from Maps.';toast(localMsg)}return false}
-}
-function sync(){
- const i=all.findIndex(t=>t.id===m.id),saved=structuredClone(m);saved._time=Date.now();saved._linked=active;saved._editing=editing;
- if(i===-1)all.unshift(saved);else all[i]=saved;
- all.sort((a,b)=>b._time-a._time);return persist()
-}
+const state=t=>{el('saveState').textContent=t};
+function sync(){if(home)home.save();else state('In proposal editor')}
 function checkpoint(){undo.push(structuredClone(m));if(undo.length>45)undo.shift();redo=[];rev++}
 function changed(keep=false){if(!keep)m.verified=false;rev++;sync();refresh()}
 function apply(next,keep=false){const candidate=normalize(next);checkpoint();m=candidate;changed(keep)}
@@ -123,7 +107,7 @@ function buildPanel(){
 function outputPanel(){
  return '<h3>Proposal views</h3><p>The PDF includes a 3D overview, a plan, an alternate angle and a numbered location index.</p>'+
  btn('camera','Use current 3D angle','Scan')+btn('present','Present map','Play')+btn('details','Edit scope and site','Pencil')+
- '<div class="list sub">'+act('done','Attach to proposal','Choose the current or an earlier proposal.','FilePlus2')+act('pdf','Customer PDF','Map and public descriptions.','FileDown')+act('field','Operations PDF','Includes private notes and service groups.','ClipboardList')+'</div>'+
+ '<div class="list sub">'+act('done','Attach to proposal','Choose the current or an earlier proposal.','FilePlus2')+act('pdf','Customer PDF','Map and public descriptions.','FileDown')+(home?act('field','Operations PDF','Includes private notes and service groups.','ClipboardList'):'')+'</div>'+
  '<div class="stack tight sub"><h3>Review</h3><p>'+esc(m.source)+' · '+esc(m.area)+'</p>'+m.assumptions.map(a=>'<p>'+esc(a)+'</p>').join('')+'</div>'
 }
 function panel(){
@@ -341,11 +325,6 @@ function pointerEnd(e,canceled){
 }
 view.addEventListener('pointerup',e=>pointerEnd(e,false));view.addEventListener('pointercancel',e=>pointerEnd(e,true));view.addEventListener('lostpointercapture',e=>pointerEnd(e,true));
 view.addEventListener('contextmenu',e=>e.preventDefault());view.addEventListener('wheel',e=>{e.preventDefault();cancelMotion();const p=coords(e);zoom($v.zoom*Math.exp(-limit(e.deltaY,-130,130)*(e.ctrlKey?.009:.0026)),p.x,p.y)},{passive:false});
-function library(){
- show('Maps','<div class="row fill">'+btn('new','New map','Plus','primary')+btn('load','Open file','FolderOpen')+'</div>'+btn('json','Save editable copy','Download')+'<p>Editable files include private instructions. Keep them internal.</p>'+
- (embedded?'':'<div class="stack tight"><div class="smallcap">On this device</div>'+all.map((v,i)=>act('openLocal',v.title,v.area+' · '+v.pins.length+' points','Map',i)).join('')+'</div>'+
- '<div class="stack tight sub"><div class="smallcap">Fictional examples</div>'+act('example','Mariner Works','Receiving suite · 3 point types','Warehouse','works')+act('example','Velaire Hotel','Lobby bar · 6 floor drains','Building2','hotel')+act('example','Northline Demo Packaging','80 stations · two routes','Warehouse','warehouse')+act('example','Meridian Works','Office suite · 3 devices','Grid2x2','office')+'</div>'))
-}
 function newDialog(pid=''){
  if(embedded&&editing)throw Error('Finish the current map. Reopen the proposal to add a new area.');
  draftTitle=proposals.find(t=>t.id===pid)?.title||'';fromProposal=pid;photos=[];draftText='';
@@ -395,10 +374,7 @@ function request(kind,payload){
 }
 async function online(input){
  if(!ai)throw Error('Open the editor in Proposal Studio or launch the included map server first.');
- if(embedded)return await request('ps:generate',{input});
- const r=await fetch('/api/map',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
- if(!(r.headers.get('content-type')||'').includes('application/json'))throw Error('The map server is unavailable.');
- const value=await r.json();if(!r.ok)throw Error(value.error||'Claude could not draft that map.');return value
+ return home?home.ask(input):request('ps:generate',{input});
 }
 async function create(ask){
  const text=val('brief'),pictures=photos.slice();draftTitle=val('siteName');
@@ -442,67 +418,32 @@ async function locate(){
  show('Check '+pins.length+' new '+(pins.length===1?'point':'points'),'<canvas id="proposed" style="width:100%;border-radius:10px" width="940" height="510"></canvas><p>'+esc([...new Set(pins.map(p=>p.type))].join(' · '))+' · '+esc(text.slice(0,220))+'</p>'+btn('acceptPins','Add to map','Check','primary'));
  MapScene.draw(el('proposed'),proposed,{plan:true})
 }
-// Imported proposal originals live apart from geometry. Always compose a fresh
-// copy from the original, never from the last PDF produced by this editor.
-const originals=new Map();
-async function dbFile(key,bytes){
- if(originals.has(key)&&!bytes)return originals.get(key);
- if(bytes)originals.set(key,bytes);
- return new Promise((ok,no)=>{
-  if(!window.indexedDB)return no(Error('This browser has no PDF storage.'));
-  const req=indexedDB.open('PSMapFiles',1);
-  req.onupgradeneeded=()=>req.result.createObjectStore('files');
-  req.onerror=()=>no(Error('PDF storage unavailable.'));
-  req.onsuccess=()=>{
-   const db=req.result,tx=db.transaction('files',bytes?'readwrite':'readonly'),bucket=tx.objectStore('files');
-   const op=bytes?bucket.put(bytes,key):bucket.get(key);tx.oncomplete=()=>{db.close();ok(op.result)};tx.onabort=()=>{db.close();no(Error('Could not save that PDF locally.'))}
-  }
- })
-}
 const fname=x=>x.replace(/[^\p{L}\d]+/gu,'-').replace(/^-|-$/g,'').slice(0,75)||'Map';
 function download(blob,name){
  const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
 let readyFile=null;
-async function makePdf(maps,field=false,proposal=null){
+/** Loads a large part of the editor when it is needed. The standalone form already has it. */
+const part=window.loadPart=(file,name)=>window[name]?Promise.resolve():new Promise((ok,no)=>{
+ const s=document.createElement('script');s.src=file;s.onload=()=>ok();s.onerror=()=>{s.remove();no(Error('This part of the editor is not on this device yet. Go online once and try again.'))};document.head.append(s)
+});
+async function makePdf(maps,field,proposal,label){
  for(const map of maps){const issues=check(map);if(issues.length)throw Error(map.area+' · '+issues[0])}
- const base=proposal?.original?await dbFile(proposal.id):undefined;
- if(proposal?.original&&!base)throw Error('The original proposal PDF is unavailable here. Import the original again.');
- const bytes=await MapPDF.create({maps,base,field,proposalTitle:proposal?.title||maps[0].title,render:MapScene.render});
- const name=fname(proposal?.title||maps[0].title)+'-'+(field?'Internal-Field-Guide':base?'Proposal-with-Maps':'Placement-Plan')+'.pdf';
- readyFile={bytes,name};return name
+ wait(label);
+ try{
+  await part('pdf.js','MapPDF');await new Promise(r=>setTimeout(r,35));
+  const base=proposal?.original?await home.file(proposal.id):undefined;
+  if(proposal?.original&&!base)throw Error('The original proposal PDF is unavailable here. Import the original again.');
+  const bytes=await MapPDF.create({maps,base,field,proposalTitle:proposal?.title||maps[0].title,render:MapScene.render});
+  const name=fname(proposal?.title||maps[0].title)+'-'+(field?'Internal-Field-Guide':base?'Proposal-with-Maps':'Placement-Plan')+'.pdf';
+  readyFile={bytes,name};return name
+ }catch(e){hide();throw e}finally{busy=false}
 }
 async function exportPDF(field=false,p=null){
  if(field&&p)throw Error('A field guide cannot be added to a customer PDF.');
- wait('Rendering map views…');
- try{
-  await new Promise(r=>setTimeout(r,35));
-  const name=await makePdf(p?p.maps:[m],field,p);
-  show('PDF ready','<p>'+esc(name)+'</p>'+btn('download','Download PDF','FileDown','primary')+
-  (field?'<p>Internal use only. This version includes private notes.</p>':'<p>Includes the placement views and customer locations. Private point notes and source photos are excluded.</p>'))
- }catch(e){hide();throw e}finally{busy=false}
-}
-function importProposal(then){
- upload('application/pdf',async([f])=>{
-  if(f.size>40*1024*1024)throw Error('Use an unsigned PDF up to 40 MB.');
-  const bytes=new Uint8Array(await f.arrayBuffer());
-  try{const b=await PDFLib.PDFDocument.load(bytes,{updateMetadata:false});if(!b.getPageCount())throw Error()}catch{throw Error('Choose a readable, unlocked proposal PDF.')}
-  const p={id:id(),title:f.name.replace(/\.pdf$/i,''),original:true,updated:Date.now(),revision:1,maps:[]};
-  try{await dbFile(p.id,bytes)}catch{toast('PDF held for this session only. Download your finished copy.')}
-  proposals.unshift(p);persist();if(then)done(p.id);else proposalPage(p)
- })
-}
-function listProposals(){
- const intro=embedded?'Writable commercial drafts':'Local proposal list · PDF imports stay on this device.';
- show('Proposals','<p>'+intro+'</p>'+(!embedded?btn('importProposal','Import proposal PDF','FilePlus2','primary'):'')+'<div class="list">'+proposals.map((p,i)=>act('proposal',p.title,(i?'':'Most recent · ')+p.maps.length+' maps'+(p.demo?' · Example':''),'FileText',i)).join('')+'</div>');
-}
-let currentProposal=null;
-function proposalPage(p){
- currentProposal=p;
- show(p.title,'<p>'+(p.demo?'Fictional draft · Export creates a standalone map appendix.':p.original?'Imported PDF · The original stays unchanged.':'Commercial draft')+'</p>'+
- btn('fromDraft','Create placement map','MapPinPlus','primary')+'<div class="list">'+p.maps.map((map,i)=>act('linkedMap',map.area,map.pins.length+' points · '+(map.verified?'Reviewed':'Draft'),'Map',i)).join('')+'</div>'+
- (p.maps.length&&!embedded?btn('bundle',p.original?'Download proposal with maps':'Export map appendix','FileDown'):'')+
- btn('proposals','All proposals','FileStack','ghost'))
+ const name=await makePdf(p?p.maps:[m],field,p,'Rendering map views…');
+ show('PDF ready','<p>'+esc(name)+'</p>'+btn('download','Download PDF','FileDown','primary')+
+ (field?'<p>Internal use only. This version includes private notes.</p>':'<p>Includes the placement views and customer locations. Private point notes and source photos are excluded.</p>'))
 }
 let destination='',choice=null;
 function done(pid=''){
@@ -513,7 +454,7 @@ function done(pid=''){
  const flags=m.assumptions.map(t=>'<p>'+esc(t)+'</p>').join('');
  show('Finish map','<div class="case stack tight"><h3>'+esc(m.title)+' · '+esc(m.area)+'</h3><p>'+m.pins.length+' points · '+m.objects.length+' shapes · 3 views</p>'+flags+'</div>'+
  (opts.length?'<label>Attach to proposal'+sel('destination',opts,destination)+'</label><p id="destnote"></p>':'<p>No editable proposals available.</p>')+
- (!embedded?btn('importAttach','Choose a proposal PDF','FilePlus2'):'')+
+ (home?btn('importAttach','Choose a proposal PDF','FilePlus2'):'')+
  '<label class="safety"><input type="checkbox" id="verified" '+(m.verified?'checked':'')+'>I reviewed the layout, positions and customer text. Clear this to keep the map labeled as a draft.</label>'+
  (target?btn('attach','Attach map','Check','primary'):'')+
  btn('pdf','Export map PDF only','Download')+'<p>Source images, service groups and private point notes stay out of the customer PDF.</p>');
@@ -527,17 +468,11 @@ function destinationNote(){
 async function attach(){
  const p=proposals.find(t=>t.id===destination);if(!p)throw Error('Choose a proposal.');
  const map=normalize({...m,verified:el('verified').checked});const matchId=active===p.id?editing:'';
- if(embedded){
-  if(matchId)map.id=matchId;else map.id=id();
-  const ctl=$('[data-a="attach"]');const label=ctl.textContent;ctl.textContent='Saving…';ctl.disabled=true;
-  busy=true;try{await request('ps:attach',{proposalId:p.id,expectedRevision:p.revision,map});hide();parent.postMessage({kind:'ps:close'},location.origin)}
-  finally{busy=false;ctl.disabled=false;ctl.textContent=label}return
- }
- const {draft,copy}=saveProposal(p,map,matchId);let name;
- if(p.original){wait('Adding views to the proposal…');try{name=await makePdf(draft.maps,false,draft)}catch(e){hide();throw e}finally{busy=false}}
- proposals=[draft,...proposals.filter(t=>t.id!==p.id)];active=p.id;editing=copy.id;m.verified=copy.verified;const saved=sync();refresh();currentProposal=draft;
- show(saved?'Map attached':'Attached for this session','<p>'+esc(draft.title)+' · '+draft.maps.length+' attached '+(draft.maps.length===1?'map':'maps')+'.</p>'+
- (name?btn('download','Download proposal PDF','FileDown','primary'):btn('bundle','Export map appendix','FileDown','primary'))+btn('showDraft','View proposal','FileText')+btn('cancel','Back to map','','ghost'))
+ if(home)return home.attach(p,map,matchId);
+ if(matchId)map.id=matchId;else map.id=id();
+ const ctl=$('[data-a="attach"]');const label=ctl.textContent;ctl.textContent='Saving…';ctl.disabled=true;
+ busy=true;try{await request('ps:attach',{proposalId:p.id,expectedRevision:p.revision,map});hide();parent.postMessage({kind:'ps:close'},location.origin)}
+ finally{busy=false;ctl.disabled=false;ctl.textContent=label}
 }
 let showIndex=0,showStart=0;
 const sequence=['hero','plan','reverse','routes'];
@@ -564,7 +499,7 @@ window.addEventListener('resize',schedule);
 window.addEventListener('message',e=>{
  if(!embedded||e.origin!==location.origin||e.source!==parent||!e.data)return;const d=e.data;
  if(d.kind==='ps:init'&&!opening){
-  opening=true;ai=aiChoice=d.ai;proposals=d.proposals;active=d.proposalId||'';editing=d.mapId||'';$('.new').hidden=!!editing;
+  opening=true;ai=aiChoice=d.ai;proposals=d.proposals;active=d.proposalId||'';editing=d.mapId||'';$('.new').hidden=!!editing;aiName=d.aiName||'';
   try{const chosen=proposals.find(x=>x.id===active),obj=chosen?.maps.find(v=>v.id===editing);
     if(editing&&!obj)throw Error('Reopen the map from the current proposal.');
     openMap(obj||blank(),{pid:active,mid:editing,save:false});
@@ -691,21 +626,6 @@ async function action(a,v,b){
  case 'details':details();break;
  case 'saveDetails':updateDetails();break;
  case 'cancel':hide();break;
- case 'library':library();break;
- case 'proposals':listProposals();break;
- case 'proposal':proposalPage(proposals[+v]);break;
- case 'importProposal':importProposal(false);break;
- case 'importAttach':importProposal(true);break;
- case 'fromDraft':newDialog(currentProposal.id);break;
- case 'linkedMap':{
-  const obj=currentProposal.maps[+v];
-  if(embedded&&(editing!==obj.id||active!==currentProposal.id))throw Error('To edit this attached map, open it directly in its proposal.');
-  openMap(obj,{pid:currentProposal.id,mid:obj.id});break
- }
- case 'showDraft':proposalPage(currentProposal);break;
- case 'bundle':await exportPDF(false,currentProposal);break;
- case 'openLocal':{const x=all[+v];openMap(x,{pid:x._linked,mid:x._editing});break}
- case 'example':openMap(sample(v));break;
  case 'blank':{
   draftTitle=val('siteName');show('Start with a blank site',field('newTitle','Site',draftTitle,'placeholder="Site name" maxlength="120"')+field('newArea','Area','Floor plan','maxlength="120"')+
    '<div class="grid">'+numField('newWidth','Width in feet',60,8)+numField('newDepth','Depth in feet',40,8)+'</div><p>Draw connected walls in any direction. Leave gaps for openings. Add rooms, fixtures and points anywhere on the site.</p>'+btn('makeBlank','Draw outline','Pencil','primary'));break
@@ -751,10 +671,8 @@ async function action(a,v,b){
  case 'done':done();break;
  case 'attach':await attach();break;
  case 'pdf':if(el('verified')){m.verified=el('verified').checked;sync();refresh()}await exportPDF(false);break;
- case 'field':await exportPDF(true);break;
  case 'download':download(new Blob([readyFile.bytes],{type:'application/pdf'}),readyFile.name);break;
- case 'json':download(new Blob([JSON.stringify(m,null,2)],{type:'application/json'}),fname(m.title+' '+m.area)+'.json');break;
- case 'load':upload('.json,application/json',async([f])=>{if(f.size>5000000)throw Error('Choose a smaller map file.');if(embedded&&editing)throw Error('Open a new map to import this file.');const x=normalize(JSON.parse(await f.text()));x.id=id();x.verified=false;openMap(x,{pid:embedded?active:''})});break;
+ default:await home?.actions[a]?.(v);
  }
 }
 function dispatch(a,v,b){action(a,v,b).catch(alertMsg)}
@@ -796,22 +714,20 @@ document.addEventListener('keydown',e=>{
  }
 });
 document.querySelectorAll('[data-i]').forEach(b=>{const label=b.textContent;if(label)b.setAttribute('aria-label',label);b.innerHTML=icon(b.dataset.i)+(label?'<span>'+esc(label)+'</span>':'')});
+// What the editor lends to its standalone form. The app's editor is built without that file.
+const home=window.Standalone?.({
+ get map(){return m},get proposals(){return proposals},set proposals(v){proposals=v},get active(){return active},get editing(){return editing},
+ btn,act,esc,show,toast,state,upload,download,done,newDialog,exportPDF,fileName:fname,open:openMap,
+ pdf:makePdf,
+ attached(list,pid,copy){proposals=list;active=pid;editing=copy.id;m.verified=copy.verified;refresh()},
+ connect(name){ai=aiChoice=true;aiName=name;if(!modal.open&&!selection&&tab==='items')panel()}
+});
 function start(){
- if(embedded){
-   el('exit').hidden=false;el('files').hidden=true;$('.new').hidden=!!editing;
-   parent.postMessage({kind:'ps:ready'},location.origin);setTimeout(()=>{if(!opening)show('Proposal editor unavailable','<p>Close and reopen the map from your proposal.</p>',true)},9000);return
- }
- let data;try{
-   data=JSON.parse(store?.getItem(STORE)||'null');if(data?.all?.length){
-    all=data.all;proposals=data.proposals||[];lastSaved=data.stamp;
-    openMap(all.find(o=>o.id===data.current)||all[0],{pid:data.active,mid:data.editing,save:false});el('saveState').textContent='Saved here'
-   }
- }catch{data=null;localMsg='Could not restore the last draft. Import an editable copy.'}
- if(!data?.all?.length){
-  proposals=['Mariner Works','Meridian Works','Northline Demo Packaging','Velaire Hotel'].map((title,i)=>({title,demo:true,id:id(),updated:Date.now()-i*60000,maps:[],revision:1}));
-  openMap(sample('works'))
- }
- if(['127.0.0.1','localhost','[::1]'].includes(location.hostname)||window.PS_MAP_API===true)fetch('/api/status').then(r=>r.json()).then(info=>{if(info.configured===true){ai=aiChoice=true;if(!modal.open&&!selection&&tab==='items')panel()}}).catch(()=>{});
+ if(home)return home.start();
+ // Opened by itself there is no proposal to draw for, only the way back to the app.
+ if(!embedded){el('alone').hidden=false;$('#alone a').href=location.pathname.replace(/\/map-editor.*/,'/');document.querySelectorAll('header,main').forEach(x=>x.remove());return}
+ el('exit').hidden=false;
+ parent.postMessage({kind:'ps:ready'},location.origin);setTimeout(()=>{if(!opening)show('Proposal editor unavailable','<p>Close and reopen the map from your proposal.</p>',true)},9000)
 }
 start();
 })();
