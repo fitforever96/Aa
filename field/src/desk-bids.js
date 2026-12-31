@@ -157,15 +157,47 @@ window.DeskBids = (() => {
   const left = n => n === null || n === undefined ? '' : n < -1 ? 'ended ' + -n + ' days ago' : n === -1 ? 'ended yesterday' : n === 0 ? 'today' : n === 1 ? '1 day left' : n + ' days left';
 
   /* ---------- names, places and the calendar file ---------- */
-  const small = new Set(['OF', 'THE', 'AND', 'FOR', 'IN', 'AT', 'ON']);
-  const upper = new Set(['VA', 'US', 'USA', 'NAICS', 'PSC', 'GSA', 'FAA', 'DOD', 'DHS', 'II', 'III', 'IV', 'LLC', 'INC', 'USDA', 'HUD', 'NCO', 'VAMC']);
+  const small = new Set('of the and for in at on to by a an or dba'.split(' '));
+  const upper = new Set('VA US USA NAICS PSC GSA FAA DOD DHS HUD USDA CSA NCO VAMC HQ DLA TACOM IPM LLC LP II III IV AFC MI OH'.split(' '));
+  const plainWords = new Set('service services control pest pests management maintenance custodial janitorial grounds land landscaping removal snow trash waste refuse facility facilities building buildings inspection inspections exterminating extermination treatment insect insects rodent rodents bird birds goose geese bed bug bugs termite termites mosquito wildlife integrated monthly annual routine general support cleaning with'.split(' '));
+  // Without a vowel it is most likely an abbreviation. These are, but they are not written in capitals.
+  const abbreviated = new Set('ST RD DR LN CT PL SQ FT MT JR SR MR MRS BLVD PKWY HWY MKT CTR SVCS SVC MFG BLDG'.split(' '));
   /** Readable case for names that a register keeps in capitals. Mixed case stays as it is. */
-  const title = s => /[a-z]/.test(String(s || '')) ? String(s) : String(s || '').split(/(\s+|-|\/)/).map((w, i) => upper.has(w.replace(/[.,]/g, '')) || /\d/.test(w) ? w : small.has(w) && i ? w.toLowerCase() : w.charAt(0) + w.slice(1).toLowerCase()).join('');
+  const cased = (s, soft) => /[a-z]{2}/.test(String(s || '')) ? String(s) : String(s || '').replace(/,(?=\S)/g, ', ').replace(/[^\s\-/(),]+/g, (w, i) => { const l = w.toLowerCase(), bare = w.replace(/[.,']/g, ''); return upper.has(bare) || /\d/.test(w) || bare.length > 1 && !/[AEIOUY]/.test(bare) && !abbreviated.has(bare) ? w : i && (small.has(l) || soft && plainWords.has(l)) ? l : l.charAt(0).toUpperCase() + l.slice(1); });
+  const title = s => cased(s, false);
+  /** What an agency describes: a sentence, so the usual words stay small. */
+  const scope = s => cased(s, true).replace(/\.$/, '');
+  /** "250-NETWORK CONTRACT OFFICE 10 (36C250)" is Network Contract Office 10. */
+  const office = s => title(String(s || '').replace(/^\d{2,4}\s*-\s*/, '').replace(/\s*\([A-Z0-9]{4,8}\)\s*$/i, '').replace(/^(.*), (DEPARTMENT|DEPT) OF(?: THE)?$/i, '$2 OF $1').replace(/^(.*), THE$/i, '$1').trim());
   /** The feed writes the whole chain of offices with dots. The office that buys comes first, its department after it. */
-  function buyer(agency) {
-    const parts = String(agency || '').split('.').map(s => s.trim()).filter(Boolean).map(s => title(s.replace(/^(.*), (DEPARTMENT|DEPT) OF(?: THE)?$/i, '$2 OF $1').replace(/^(.*), THE$/i, '$1')));
-    const list = [...new Set(parts)];
+  function buyer(agency, own = '') {
+    const list = [...new Set([...String(agency || '').split('.').map(s => s.trim()).filter(Boolean), own].filter(Boolean).map(office))];
     return { office: list.at(-1) || 'Agency not provided', top: list.length > 1 ? list[0] : '' };
+  }
+  const brief = s => title(s).replace(/^(?:U\.?S\.? )?Department of (?:the )?/, '');
+  /** Who has the work done and where: the hospital, base or park says more than the office that signs. */
+  function holder(c) {
+    const at = office(c.site) || (c.level === 'federal' ? '' : office(c.office)), who = brief(c.agency);
+    return { name: at && at !== who ? who + ', ' + at : who, office: office(c.office), agency: title(c.agency), branch: title(c.branch) };
+  }
+  /** Contracts that can't wait: the period ends within 30 days, or it was only stretched and ends within 120. */
+  const stretched = c => (c.notes || []).some(n => /\bextended\b/i.test(n)) || /\bextension\b/i.test(c.scope || '');
+  function urgent(c, today) { const n = c.end ? between(today, c.end) : null; return n !== null && n >= 0 && (n <= 30 || stretched(c) && n <= 120); }
+  /** Our own work today. It has to be kept, not won. */
+  const ours = c => /\borkin\b/i.test(c.incumbent || '');
+  /** What to do next with a contract that ends. Only the purchasing channel, never the people on site. */
+  function steps(c, today) {
+    const n = c.end ? between(today, c.end) : null, out = [], number = c.solicitation ? ' or the last bid number ' + c.solicitation : '';
+    if (ours(c)) return ['Look through our service record and open items for this site first.', 'Ask the purchasing office whether it renews or bids again, and when.', n !== null && n > 90 ? 'Have the answer before the 90-day mark on ' + longDay(addDays(c.end, -90)) + '.' : 'It ends soon: ask this week.'];
+    if (c.successor) out.push('Check first whether contract ' + c.successor.number + ' already replaces it.');
+    if (n !== null && n < 0) out.push('Find out who does the work today, and under which contract.');
+    else if (c.level === 'city') out.push('Open the city\u2019s bid portal and look for the new solicitation' + (n <= 45 ? ' today' : '') + '.');
+    else if (c.level === 'state') out.push('Look in the state\u2019s bid system for a new solicitation.');
+    else out.push('Look on SAM.gov for a new notice of this office' + number + '.');
+    if (c.setAside && !/^none$/i.test(c.setAside)) out.push('It was reserved last time (' + c.setAside + '). Check whether we may bid, or who we could work with.');
+    if ((c.notes || []).some(x => /one part of a larger package/i.test(x))) out.push('Pest control is one part of it. The company that holds it may buy that part from us.');
+    out.push('Use only the purchasing office named by the ' + (c.level === 'city' ? 'city' : 'agency') + '. People on site can\u2019t accept a bid.');
+    return out;
   }
   const place = r => [title(r.city), r.state].filter(Boolean).join(', ');
   const money = n => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
@@ -176,5 +208,5 @@ window.DeskBids = (() => {
     const rows = events.filter(e => isDay(e.date)).flatMap(e => ['BEGIN:VEVENT', 'UID:' + safe(e.id) + '-' + e.date + '@field.proposalstudio', 'DTSTAMP:' + new Date(now).toISOString().replace(/[-:]|\.\d+/g, ''), 'DTSTART;VALUE=DATE:' + e.date.replace(/-/g, ''), 'SUMMARY:' + safe(e.title), 'DESCRIPTION:' + safe(e.text), ...(/^https:\/\//.test(e.url || '') ? ['URL:' + safe(e.url)] : []), 'TRANSP:TRANSPARENT', 'END:VEVENT']);
     return rows.length ? ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Proposal Studio//Contract review dates//EN', ...rows, 'END:VCALENDAR', ''].map(fold).join('\r\n') : '';
   }
-  return { DAY, MARKS, isDay, addDays, dayIn, between, homeZone, longDay, moment, spell, daysLeft, zoned, zones, status, statusText, statusHelp, facts, papers, reasons, entered, controlling, same, compare, sitesOf, reviewDates, track, left, title, buyer, place, money, calendar };
+  return { DAY, MARKS, isDay, addDays, dayIn, between, homeZone, longDay, moment, spell, daysLeft, zoned, zones, status, statusText, statusHelp, facts, papers, reasons, entered, controlling, same, compare, sitesOf, reviewDates, track, left, title, scope, office, buyer, brief, holder, stretched, urgent, ours, steps, place, money, calendar };
 })();

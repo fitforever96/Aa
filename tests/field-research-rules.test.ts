@@ -194,6 +194,24 @@ describe("What never reaches the rep, whichever AI wrote it", () => {
       }
     });
 
+  it("but nothing is lost over a street, a school or a business that only sounds like a person", async () => {
+    const lines = ["Ember Works has a second dock at 12 Birch Dr Ember.", "Ember Works supplies the kitchen on Dr. Martin Luther King Jr. Boulevard.", "Ember Works has 120 employees and named a new address in 2026.", "Ember Works keeps an infection prevention plan for all residents."];
+    for (const ai of NAMES)
+      for (const text of lines) {
+        const [findings, over] = history(text);
+        expect((await brief(ai, findings, { ...DRAFT, ...over })).site.fields.history.text).toBe(text);
+      }
+    const claim = "On 2026-12-26, Mr. Birch Diner opened a kitchen in Ember, MI.";
+    for (const ai of NAMES) expect((await scan(ai, [{ ...LEAD, name: "Mr. Birch Diner", address: "", event: "Mr. Birch Diner opened a kitchen." }], [page(NEWS, claim)])).opportunities).toMatchObject([{ name: "Mr. Birch Diner", event: "Mr. Birch Diner opened a kitchen." }]);
+  });
+  it("a number in a reason, a question or a visit step that no page has", async () => {
+    for (const ai of NAMES) {
+      expect((await scan(ai, [{ ...LEAD, reason: "All 40 docks need a check.", opener: "Who looks after the 40 docks?" }])).opportunities[0]).toMatchObject({ reason: expect.stringMatching(/^Something changes here/), opener: expect.stringMatching(/^How does your team check/) });
+      const { site } = await brief(ai, PAGES, { ...DRAFT, strategy: [{ title: "Walk the docks", detail: "Look at all 14 docks." }, { title: "Walk receiving", detail: "Ask for permission first." }] });
+      expect(site.strategy.map((t) => t.title)).toEqual(["Walk receiving"]);
+    }
+  });
+
   it("the agency's word for it becomes a neutral one", async () => {
     const [findings, over] = history("Ember Works: rodent infestation noted on 2026-03-11, corrected on 2026-03-20.");
     for (const ai of NAMES) expect((await brief(ai, findings, { ...DRAFT, ...over })).site.fields.history.text).toBe("Ember Works: rodent activity noted on 2026-03-11, corrected on 2026-03-20.");
@@ -258,6 +276,16 @@ describe("A page that gives orders to an AI", () => {
   });
 });
 
+describe("Words that only look like orders to an AI", () => {
+  it("don't cost a bid its page", async () => {
+    for (const ai of NAMES)
+      for (const words of ["Addendum 2: please disregard the previous version of this document. Ember, MI.", "Bidders shall follow the prior instructions of the City of Ember, MI.", "Instructions for nursing assistants at Ember Works, MI: refuse and waste."]) {
+        answers(ai, { findings: [page("https://purchasing.example.gov/a", words)] });
+        expect((await findDocuments({ topic: "tender", where: "Ember, MI", query: "pest control" }, { settings: using(ai) })).documents, words).toHaveLength(1);
+      }
+  });
+});
+
 describe("What OpenAI shows as a page's own words", () => {
   const strict = ({ contacts, areas, decisionMakers }: SiteBrief) => [contacts.length, areas.length, decisionMakers.length];
   const how = (h: Finding["how"]) => brief("openai", PAGES.map((p) => ({ ...p, how: h })));
@@ -270,6 +298,11 @@ describe("What OpenAI shows as a page's own words", () => {
     const { site, warnings } = await how("opened");
     expect(strict(site)).toEqual([4, 1, 1]);
     expect(warnings.join(" ")).toMatch(/The AI copied these contacts and sizes from pages it opened\. Open the source/);
+  });
+  it("ends where something was left out, so that two places of a page never become one", async () => {
+    await brief("openai", [page(HOME, "The building at 410 Azure Loop, Ember, MI 48000 … 120,000 square feet of parcel land."), page(TEAM, "Ember Works team: Test Person ... Facilities Director of another company")]);
+    const { evidence } = JSON.parse(JSON.parse(sent[1].body).input[1].content[0].text);
+    expect(evidence.map((e: { id: number; snippet: string }) => [e.id, e.snippet])).toEqual([[1, "The building at 410 Azure Loop, Ember, MI 48000"], [2, "120,000 square feet of parcel land."], [3, "Ember Works team: Test Person"], [4, "Facilities Director of another company"]]);
   });
   it("doesn't count when the page was neither opened nor quoted by the search", async () => {
     const { site, warnings } = await how("neither");
@@ -299,12 +332,15 @@ describe("Leads of a territory", () => {
     for (const ai of NAMES) {
       const news = (await scan(ai, [inspection], [page(NEWS, REPORT)], asked)).opportunities[0];
       expect(news).toMatchObject({ opener: "How does your team check cleaning, receiving and waste at the end of each shift?", reason: expect.stringMatching(/^Someone other than the agency reports this/) });
-      for (const agency of ["https://health.example.gov/r/1", "https://www.exampleoakgov.com/r/1", "https://co.ember.mi.us/r/1"]) expect((await scan(ai, [inspection], [page(agency, REPORT)], asked)).opportunities[0].reason).toBe(LEAD.reason);
+      for (const agency of ["https://health.example.gov/r/1", "https://www.exampleoakgov.com/r/1", "https://co.ember.mi.us/r/1", "https://examplepublichealth.org/r/1"]) expect((await scan(ai, [inspection], [page(agency, REPORT)], asked)).opportunities[0].reason).toBe(LEAD.reason);
+      // A hospital with "health" in its name is no agency.
+      expect((await scan(ai, [inspection], [page("https://www.examplemercyhealth.org/r/1", REPORT)], asked)).opportunities[0].reason).toMatch(/^Someone other/);
     }
   });
   const left: [string, object, string?][] = [
     ["another state", { address: "410 Azure Loop, Ember, OH" }, CLAIM.replace("Ember, MI", "Ember, OH")],
     ["another city that starts alike", { city: "Ember Falls" }],
+    ["a business that only shares the name of the city", { name: "The Ember Hotel" }],
     ["a person as the event", { event: "Mr. Sample announced a distribution center." }],
     ["a patient's story", { event: "A patient was injured at the distribution center." }],
   ];
@@ -324,6 +360,9 @@ describe("Documents", () => {
       const { documents, warnings } = await find(ai, [page("https://health.example.gov/a", "Another plant in Texas, refuse area.", undefined, { title: "Survey" }), page("https://health.example.gov/b", "Ember, MI: refuse area.", undefined, { title: "Survey" })]);
       expect(documents.map((d) => d.source.url)).toEqual(["https://health.example.gov/b"]);
       expect(warnings.join(" ")).toMatch(/One page was left out because it doesn’t name the place/);
+      // The words that were asked for are no sign of the place when they are the same everywhere.
+      const bids = await find(ai, [page("https://news.example.org/pests", "Pest control in Nevada.", undefined, { title: "Pest control" }), page("https://purchasing.example.gov/1", "Pest control services, request 27-014.", undefined, { title: "Request" })], { topic: "tender", where: "Ember, MI", query: "pest control" });
+      expect(bids.documents.map((d) => d.source.url)).toEqual(["https://purchasing.example.gov/1"]);
     }
   });
   it("come with government pages first, also those of counties and schools", async () => {
@@ -337,6 +376,10 @@ describe("Documents", () => {
       const { documents } = await find(ai, [page("https://health.example.gov/resident-id-123", "Ember, MI: refuse."), page("https://health.example.gov/survey", "Ember, MI: Resident #12 fell near the garbage on 11/03/2026.")]);
       expect(documents).toEqual([{ source: { url: "https://health.example.gov/survey", title: "Ember Works" }, gov: true, topic: "surveys", cues: [] }]);
     }
+  });
+  it("survive an address with a broken character code", async () => {
+    const urls = ["https://health.example.gov/ember%2C-mi/report%E0%A4%A.pdf", "https://health.example.gov/ember%20mi/100%-clean"];
+    for (const ai of NAMES) expect((await find(ai, urls.map((u) => page(u, "Refuse area.", undefined, { title: "Survey" })))).documents.map((d) => d.source.url)).toEqual(urls);
   });
   it("carry no date that is still to come", async () => {
     const { documents } = await find("claude", [page("https://health.example.gov/a", "Ember, MI", undefined, { age: "January 5, 2027" }), page("https://health.example.gov/b", "Ember, MI", undefined, { age: "3 weeks ago" }), page("https://health.example.gov/c", "Ember, MI", undefined, { age: "December 5, 2026" })]);

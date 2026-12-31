@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { holdBack } from "./hold";
 
 /**
  * Asks before the rep leaves this page while something on it isn't saved. It covers the app's own links, Back and
@@ -30,7 +31,7 @@ export function useStay(on: boolean) {
     };
     const back = (e: PopStateEvent) => {
       if (agreed.current || window.location.pathname === pathname || !here.current) return;
-      // Before the app's router hears of it.
+      // The app's router doesn't hear of it, so the page stays as it is.
       e.stopImmediatePropagation();
       window.history.pushState(here.current.state, "", here.current.href);
       setGo(() => () => window.history.back());
@@ -39,11 +40,11 @@ export function useStay(on: boolean) {
       if (!agreed.current) e.preventDefault();
     };
     document.addEventListener("click", link, true);
-    window.addEventListener("popstate", back, true);
+    const release = holdBack(back);
     window.addEventListener("beforeunload", close);
     return () => {
       document.removeEventListener("click", link, true);
-      window.removeEventListener("popstate", back, true);
+      release();
       window.removeEventListener("beforeunload", close);
     };
   }, [on]);

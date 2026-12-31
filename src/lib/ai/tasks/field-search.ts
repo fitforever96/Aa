@@ -213,7 +213,8 @@ function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<
       const url = webUrl(a.url);
       if (!url || !claim) return [];
       const words = own.get(pageKey(url)) ?? "";
-      const quotes = [...claim.matchAll(/[“"]([^“”"]{8,400})[”"]/g)].map((m) => m[1]);
+      // Whatever was left out of a quote ends it: two places of a page aren't one.
+      const quotes = [...claim.matchAll(/[“"]([^“”"]{8,400})[”"]/g)].flatMap((m) => m[1].split(/\s*\[?(?:…|\.{3})\]?\s*/)).filter((q) => q.length >= 8);
       const shown = quotes.filter((q) => ` ${letters(words)} `.includes(` ${letters(q)} `)).map((excerpt) => ({ excerpt }));
       const copied = quotes.filter((q) => opened.has(pageKey(url)) && !shown.some((s) => s.excerpt === q)).map((excerpt) => ({ excerpt, copied: true }));
       const excerpts: { excerpt: string; copied?: boolean }[] = [...shown, ...copied];

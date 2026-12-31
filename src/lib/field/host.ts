@@ -202,10 +202,12 @@ function jobOf(action: unknown, input: unknown, can: FieldSetup, { handlers: to,
 /** What the workspace is told about this app, field by field, so nothing else can slip in with it. */
 function told(s: FieldSetup, { handlers: to, reviewDraft }: Pick<FieldHost, "handlers" | "reviewDraft">): FieldSetup {
   const { health, bids } = s.copies ?? {};
+  const configured = s.configured === true && !!to.radar && !!to.site;
+  const line = (v: unknown) => String(v ?? "").slice(0, 200);
   return {
     view: s.view,
     field: s.field === true && !!to.field,
-    configured: s.configured === true && !!to.radar && !!to.site,
+    configured,
     ai: String(s.ai ?? "").slice(0, 40),
     research: s.research === "auto" ? "auto" : "ask",
     public: s.public === true && !!to.public,
@@ -213,6 +215,7 @@ function told(s: FieldSetup, { handlers: to, reviewDraft }: Pick<FieldHost, "han
     sam: s.sam === true && !!to.field,
     renewals: s.renewals === true && !!to.field,
     handoff: s.handoff === true && !!reviewDraft,
+    ...(s.cost && configured ? { cost: { scan: line(s.cost.scan), brief: line(s.cost.brief), documents: line(s.cost.documents) } } : {}),
     companion: s.companion === true,
     copies: { ...(health ? { health: { state: health.state, date: health.date } } : {}), ...(bids ? { bids: { date: bids.date } } : {}) },
   };

@@ -12,6 +12,7 @@ import { useEngine, useSettings } from "@/lib/client";
 import { fieldHandlers } from "@/lib/field/handlers";
 import { openField, type FieldFrame, type FieldNote, type FieldState, type FieldView } from "@/lib/field/host";
 import { copies as readCopies } from "@/lib/field/records";
+import { COST } from "@/lib/field/research";
 import { companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { NotesDialog } from "./NotesDialog";
 import { FIELD_TOOLS, fieldHref } from "./tools";
@@ -48,12 +49,12 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
 
   /** Where the workspace is. `asked` while the app sent it there and it hasn't said that it arrived. */
   const at = useRef({ view, address, asked: true });
-  const now = useRef({ engine, settings, view, address, stay });
-  now.current = { engine, settings, view, address, stay };
+  const now = useRef({ engine, settings, router, view, address, stay });
+  now.current = { engine, settings, router, view, address, stay };
 
   // It is told once which AI answers, so this waits until the app knows it. From then on nothing closes it but the rep.
   const seen = useRef(false);
-  seen.current ||= engine.known;
+  seen.current ||= engine.known && !!settings;
   const known = seen.current;
   useEffect(() => {
     if (!known || !slot.current) return;
@@ -69,7 +70,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       const [own, copies] = await Promise.all([mine, soon(readCopies(), {}), mine.then(async ({ companion: c }) => void (server = c && (await soon(companionStatus(c), null))))]);
       const { engine: ai, settings: s } = now.current;
       const connected = (!ai.blocked || ai.blocked === "offline") && s?.ai.researchEnabled !== false;
-      return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server });
+      return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server, cost: COST });
     })();
 
     try {
@@ -94,7 +95,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
         late: () => setState({ failed: navigator.onLine === false ? OFFLINE : FAILED }),
         state: follow,
         close: () => {
-          now.current.stay.ask(() => router.push("/"));
+          now.current.stay.ask(() => now.current.router.push("/"));
           return false;
         },
       });
@@ -105,7 +106,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
       frame.current?.();
       frame.current = null;
     };
-  }, [known, round, router]);
+  }, [known, round]);
 
   /** The workspace moved. The page's address goes along: a new step for another tool or site, the same step for the rest. */
   function follow(s: FieldState) {
@@ -186,7 +187,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           </div>
         }
       >
-        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay, and add it to one from the inspection plan, or copy it.</p>
+        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.</p>
       </Sheet>
     </main>
   );

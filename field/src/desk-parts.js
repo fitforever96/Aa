@@ -1,9 +1,9 @@
 /* The drawn pieces of Reports & bids: report strips, the contract line, countdowns, tags and small panels. Every text is escaped here. */
 window.DeskParts = (() => {
   'use strict';
-  const { esc: e, ic } = V, S = Signals, B = DeskBids, R = DeskRank;
+  const { esc: e, ic } = V, S = Signals, B = DeskBids;
   const DAY = 86400000;
-  const kinds = { nursing: 'Nursing facility', hospital: 'Hospital', food: 'Food service', lodging: 'Hotel' };
+  const kinds = { nursing: 'Nursing facility', assisted: 'Assisted living', hospital: 'Hospital', food: 'Food service', lodging: 'Hotel', housing: 'Apartments', tickets: 'Commercial building' };
   const short = day => S.isDay(day) ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
   const act = (name, label, icon = '', cls = '', n = '', more = '') => '<button type="button" data-fd="' + name + '" data-n="' + e(n) + '" class="' + cls + '" ' + more + '>' + (icon ? ic(icon, 16) : '') + (label ? '<span>' + label + '</span>' : '') + '</button>';
   const icon = (name, label, i, cls = '', n = '') => '<button type="button" data-fd="' + name + '" data-n="' + e(n) + '" class="icon ' + cls + '" title="' + e(label) + '" aria-label="' + e(label) + '">' + ic(i, 18) + '</button>';
@@ -13,7 +13,7 @@ window.DeskParts = (() => {
   const tag = (t, cls = '') => '<span class="fdTag ' + cls + '">' + e(t) + '</span>';
   const marks = { new: 'New', changed: 'Changed', corrected: 'Corrected', soon: 'Ending soon' };
   const mark = m => m ? '<span class="fdMark ' + m.kind + '">' + marks[m.kind] + '</span>' : '';
-  const stateClass = k => ({ corrected: 'ok', disputed: 'wait', planned: 'wait', open: 'none', unknown: 'none' })[k] || 'none';
+  const stateClass = k => ({ corrected: 'ok', paid: 'ok', disputed: 'wait', planned: 'wait' })[k] || 'none';
   const state = d => '<span class="fdState ' + stateClass(d.key) + '"><i></i>' + e(d.label) + '</span>';
 
   /* ---------- report dates ---------- */
@@ -36,15 +36,22 @@ window.DeskParts = (() => {
   function strip(f, today) {
     const p = S.profile(f);
     if (!p.topics.length) return '';
-    const w = span(p.topics, today), years = [];
+    const w = span(p.topics, today), years = [], ticket = p.kind === 'tickets', closed = ticket ? 'fine paid' : 'corrected', named = t => ticket && t.key === 'pest' ? 'Rodents and pests' : t.label;
     for (let y = +w.from.slice(0, 4) + 1; y <= +w.to.slice(0, 4); y++) years.push([y, x(y + '-01-01', w)]);
     const grid = years.map(([, at]) => '<u style="left:' + at.toFixed(2) + '%"></u>').join('');
-    const said = t => t.label + ': ' + t.dates.map(d => S.say(d.date) + (d.corrected ? ', corrected' : '')).join('; ');
-    const lane = t => '<div class="fdLane ' + (t.count > 1 ? 'hot' : '') + '"><span class="fdLaneName">' + e(t.label) + '</span><span class="fdLaneTrack">' + grid + (t.count > 1 ? '<b style="left:' + x(t.dates[0].date, w).toFixed(2) + '%;width:' + (x(t.last, w) - x(t.dates[0].date, w)).toFixed(2) + '%"></b>' : '') +
-      t.dates.map(d => '<button type="button" class="fdDot ' + (d.corrected ? 'ok' : '') + '" data-fd="jump" data-n="' + d.date + '" style="left:' + x(d.date, w).toFixed(2) + '%" title="' + e(S.say(d.date) + (d.corrected ? ', corrected' : ', no correction on this record')) + '" aria-label="' + e(t.label + ', ' + S.say(d.date) + (d.corrected ? ', corrected' : '')) + '"><i></i></button>').join('') + '</span><span class="fdLaneCount">' + t.count + (t.count === 1 ? ' date' : ' dates') + '</span></div>';
+    const said = t => named(t) + ': ' + t.dates.map(d => S.say(d.date) + (d.corrected ? ', ' + closed : '')).join('; ');
+    const lane = t => '<div class="fdLane ' + (t.count > 1 ? 'hot' : '') + '"><span class="fdLaneName">' + e(named(t)) + '</span><span class="fdLaneTrack">' + grid + (t.count > 1 ? '<b style="left:' + x(t.dates[0].date, w).toFixed(2) + '%;width:' + (x(t.last, w) - x(t.dates[0].date, w)).toFixed(2) + '%"></b>' : '') +
+      t.dates.map(d => '<button type="button" class="fdDot ' + (d.corrected ? 'ok' : '') + '" data-fd="jump" data-n="' + d.date + '" style="left:' + x(d.date, w).toFixed(2) + '%" title="' + e(S.say(d.date) + (d.corrected ? ', ' + closed : ticket ? ', not settled' : ', no correction on this record')) + '" aria-label="' + e(named(t) + ', ' + S.say(d.date) + (d.corrected ? ', ' + closed : '')) + '"><i></i></button>').join('') + '</span><span class="fdLaneCount">' + t.count + (t.count === 1 ? ' date' : ' dates') + '</span></div>';
     return '<section class="fdPanel fdStrip" id="fdStrip" role="group" aria-label="' + e('Report dates by topic. ' + p.topics.map(said).join('. ')) + '"><div class="fdPanelHead">' + cap('Report dates by topic') + '<small>Last ' + (w.years === 1 ? '12 months' : w.years + ' years') + '</small></div>' + p.topics.map(lane).join('') +
       '<div class="fdAxis"><span></span><span class="fdAxisTrack">' + years.map(([y, at]) => at > 4 && at < 93 ? '<small style="left:' + at.toFixed(2) + '%">' + y + '</small>' : '').join('') + '<small class="end">Today</small></span><span></span></div>' +
-      '<div class="fdKey"><span><i class="k"></i>No correction on record</span><span><i class="k ok"></i>Corrected</span>' + (p.repeat ? '<span><i class="k line"></i>Same topic again</span>' : '') + '</div></section>';
+      '<div class="fdKey"><span><i class="k"></i>' + (ticket ? 'Not settled' : 'No correction on record') + '</span><span><i class="k ok"></i>' + (ticket ? 'Fine paid' : 'Corrected') + '</span>' + (p.repeat ? '<span><i class="k line"></i>Same topic again</span>' : '') + '</div></section>';
+  }
+
+  /** A federal score on its scale of 100. The mark at 60 is what it takes to pass. */
+  function score(n, small = false) {
+    const low = n < 60;
+    if (small) return '<span class="fdSize' + (low ? ' low' : '') + '"><b class="num">' + n + '</b><small>of 100</small></span>';
+    return '<div class="fdGauge' + (low ? ' low' : '') + '" role="img" aria-label="' + n + ' of 100 points. 60 passes."><b class="num">' + n + '</b><div><span><i style="width:' + n + '%"></i><u></u></span><small><em>0</em><em class="pass">60 passes</em><em>100</em></small></div></div>';
   }
 
   /* ---------- order of review ---------- */
@@ -53,8 +60,8 @@ window.DeskParts = (() => {
   function whyOrder(r, name) {
     return (name ? '<p class="fdLead"><b>' + e(name) + '</b></p>' : '') +
       (r ? '<div class="fdWhy">' + Object.entries(names).map(([k, [label, max]]) => '<div><div class="fdWhyTop"><b>' + label + '</b><span class="num">' + r[k].level + ' of ' + max + '</span></div><span class="fdLevel wide" aria-hidden="true">' + Array.from({ length: max }, (_, i) => '<i class="' + (i < r[k].level ? 'on' : '') + '"></i>').join('') + '</span><p>' + e(r[k].text) + '</p></div>').join('') + '<div class="apart"><div class="fdWhyTop"><b>Source</b><span>Beside the order</span></div><p>' + e(r.source.text) + '</p></div></div>' : '') +
-      '<h3>How the list is sorted</h3><ol class="fdPlain"><li>An open solicitation with a confirmed deadline stands first, the nearest deadline on top.</li><li>Then fit, counted three times: sanitation and pest program codes, more when the same topic was cited on two dates.</li><li>Timing, counted twice: how recent the report is. A corrected or old finding loses urgency.</li><li>Size on record, counted twice: beds or rooms a source states. Residents per day don\u2019t count.</li></ol>' +
-      '<p class="fdNote">The source is shown apart: it says how sure the record is, not how good the lead is. Fines, patient numbers and guesses play no part. This is an order for looking, never a chance of winning.</p>';
+      '<h3>How the list is sorted</h3><ol class="fdPlain"><li>An open solicitation with a confirmed deadline stands first, the nearest deadline on top.</li><li>Then fit, which counts twice as much as the other two. Sanitation leads, also without any pest code. The same sanitation topic on two dates counts most. A pest program code alone counts less, because it can be about paperwork. Next to a sanitation topic it adds one point.</li><li>Timing: how recent the report is. A corrected, paid or old finding loses urgency.</li><li>Size on record: beds, rooms, apartments or floor area that a source states. Residents per day don\u2019t count.</li></ol>' +
+      '<p class="fdNote">The source stands apart: it says how sure the record is, not how good the lead is. Fines, patient numbers and guesses play no part. This is an order for looking, never a chance of winning.</p>';
   }
 
   /* ---------- deadlines and contracts ---------- */
@@ -88,5 +95,5 @@ window.DeskParts = (() => {
       (x.loose !== undefined ? '<p>The record gives this amount without saying which stage it is. Open the order before you mention it.</p>' : '') + '</article>').join('') +
       '<p class="fdNote">The cause is unconfirmed here. A fine belongs to the facility, not to a report on this page, even when the dates match.</p></section>';
   }
-  return { act, icon, cap, link, tag, mark, marks, state, kinds, short, mini, strip, bars, whyOrder, days, track, facts, row, changes, fines, safeUrl };
+  return { score, act, icon, cap, link, tag, mark, marks, state, kinds, short, mini, strip, bars, whyOrder, days, track, facts, row, changes, fines, safeUrl };
 })();
