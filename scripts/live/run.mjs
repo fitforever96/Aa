@@ -19,6 +19,7 @@ import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, chec
 import { ACCOUNTS } from "./accounts.mjs";
 import { DESK } from "./desk.mjs";
 import { DEAL } from "./deal.mjs";
+import { FIELD } from "./field.mjs";
 import { INTEL } from "./intel.mjs";
 import { MAPS } from "./maps.mjs";
 import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
@@ -157,7 +158,7 @@ async function recordCall(s, r) {
     // All of it, rules and settings included, to prove what is not in it.
     Object.defineProperty(call, "raw", { value: r.request().postData() ?? "", enumerable: false });
     const has = Object.keys((sent.output_config ?? sent.text)?.format?.schema?.properties ?? {});
-    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document", map: "draws a map", pins: "adds devices to a map" }).find(([k]) => has.includes(k))?.[1] ?? "other";
+    call.task = Object.entries({ pictures: "looks at pictures", samePrice: "reads a customer's message", replies: "writes replies", prices: "reads the request", blocks: "writes", orientation: "designs the pages", sentences: "learns a style", serviceScope: "reads a document", map: "draws a map", pins: "adds devices to a map", opportunities: "sorts leads", identityRefs: "sorts a site brief" }).find(([k]) => has.includes(k))?.[1] ?? "other";
     call.memory = JSON.stringify(sent.system ?? [sent.instructions, (sent.input ?? []).filter?.((m) => m.role === "developer")]).includes(JSON.stringify(SAMPLE_MEMORY).slice(1, -1));
   } catch { /* not JSON */ }
   try {
@@ -172,6 +173,10 @@ async function recordCall(s, r) {
     call.stop = [...body.matchAll(/"stop_reason":\s*"([^"]+)"/g)].at(-1)?.[1] ?? body.match(/"type":\s*"response\.(completed|incomplete|failed)"/)?.[1] ?? null;
     call.inputTokens = num("input_tokens") + num("cache_read_input_tokens") + num("cache_creation_input_tokens");
     call.outputTokens = num("output_tokens");
+    call.cachedTokens = Math.max(num("cache_read_input_tokens"), num("cached_tokens"));
+    call.writtenTokens = num("cache_creation_input_tokens");
+    // Claude counts its searches. OpenAI lists each one in its finished answer.
+    call.searches = num("web_search_requests") || (body.split('"type":"response.completed"').at(-1).match(/"action":\s*\{[^{}]*?"type":\s*"search"/g) ?? []).length;
     // Fictional test customers only. Kept next to the report, to compare what Claude wrote with what was printed.
     Object.defineProperty(call, "answer", { value: clean(answerIn(body)), enumerable: false });
     if (call.status >= 400) call.error = clean(body.match(/"message":\s*"([^"]+)"/)?.[1] ?? "").slice(0, 200);
@@ -485,7 +490,7 @@ async function getPdf(s, name) {
 
 const pass = (id, label, ok, detail = "") => ({ id, label, status: ok ? "pass" : "fail", detail: clean(detail).slice(0, 400) });
 /** What the steps in the other files need from here. */
-const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude, ai: AI.name, model: AI.model };
+const kit = { pass, jobOf, table, shot, go, settled, settleLocked, reply, picture, OUT, WAIT, usesClaude, live: LIVE, ai: AI.name, model: AI.model };
 
 async function doTurn(s, sc, turn, memo) {
   const { page } = s;
@@ -591,6 +596,10 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(...(await MAPS[turn.map](s, name, memo, turn, kit)));
       if (!memo.job) return r;
       memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
+    } else if (turn.field) {
+      r.checks.push(...(await FIELD[turn.field](s, name, memo, turn, kit)));
+      if (!memo.job) return r;
+      memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
     } else if (turn.deal) {
       r.checks.push(...(await DEAL[turn.deal](s, name, memo, turn, kit)));
       memo.job = await jobOf(page);
@@ -662,12 +671,13 @@ async function doTurn(s, sc, turn, memo) {
   } finally {
     await Promise.allSettled(s.pending);
     r.calls = s.calls.slice(from);
-    r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
+    // Answers about real places can name people, so they aren't kept. Everything else is made up.
+    if (!turn.field) r.calls.forEach((c, i) => c.answer && writeFileSync(join(OUT, `${name}.answer${i + 1}.json`), c.answer));
     if ((turn.say || turn.notes || turn.asksClaude || turn.style || turn.import || turn.ask || turn.file || turn.who) && usesClaude) {
       const good = r.calls.filter((c) => c.status === 200 && (ENGINE === "simulated" || c.requestId));
       r.checks.push(pass("live_call", ENGINE === "simulated" ? "A simulated reply was used" : `${AI.name} answered: HTTP 200 with a request ID`, good.length > 0, good.map((c) => `${c.requestId} ${c.model}`).join(", ") || r.calls.map((c) => `${c.status} ${c.error ?? ""}`).join(", ") || "no calls"));
     }
-    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message|learns a style|reads a document|a map/.test(c.task ?? "") && c.task !== "other");
+    const wrote = r.calls.filter((c) => c.status === 200 && !/pictures|customer's message|learns a style|reads a document|a map|^sorts/.test(c.task ?? "") && c.task !== "other");
     if (wrote.length) r.checks.push(pass("memory_sent", sc.memory ? "Every request that reads notes, designs or writes carried the master memory" : "Without a master memory the general writing rules were used", wrote.every((c) => c.memory === !!sc.memory), wrote.map((c) => `${c.task}: ${c.memory ? "with" : "without"}`).join(", ")));
     if (!usesClaude) r.checks.push(pass("no_calls", "Nothing was sent to Claude", r.calls.length === 0 && !s.pings.length, `${r.calls.length} calls`));
   }
