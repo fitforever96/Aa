@@ -66,6 +66,16 @@ test('Missing geometry, failed queries, and retired records never become made-up
  assert.deepEqual(r.site.footprints,[]);assert.deepEqual(r.site.parcel,[]);
  assert.equal(r.site.fields.building.status,'unknown');assert.equal(r.site.fields.boundary.status,'unknown');assert.ok(r.warnings.length);
 });
+test('No answer is told apart from no match, and the dot of a parcel number stays out of sentences',async()=>{
+ stub({parcels:{error:{code:503}},buildings:{error:{code:503}},checks:{error:{code:503}}});
+ const silent=await lookup({address});
+ assert.equal(silent.site,null);assert.equal(silent.failed,true);assert.doesNotMatch(silent.warnings.join(' '),/No exact/);
+ stub({parcels:[],buildings:[],checks:[]});
+ const none=await lookup({address});
+ assert.equal(none.site,null);assert.equal(none.failed,undefined);assert.match(none.warnings.join(' '),/No exact Detroit parcel match/);
+ stub();const {site}=await lookup({address});
+ assert.equal(site.parcelId,parcel);assert.match(site.strategy[0].detail,/Review parcel 16000234 with/);assert.match(site.fields.boundary.text,/^Parcel 16000234 • /);
+});
 test('Parcel keys isolate adjacent records in a batch and do not silently override street discrepancies',async()=>{
  stub({parcels:[prop,unrelated]});
  const r=await batch([{address,parcelId:parcel,lat,lon},{parcelId:'10005873.002L',lat,lon},{parcelId:'10005873.002L',address,lat,lon}]);

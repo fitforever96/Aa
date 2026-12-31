@@ -173,7 +173,7 @@ test('What can\u2019t wait, what is ours, and only the purchasing channel', () =
   assert.match(B.steps(c('2027-08-01', { incumbent: 'Orkin' }), today).join(' '), /service record/); assert.match(B.steps(c('2027-01-19', { successor: { number: 'N9' } }), today)[0], /N9/);
   assert.equal(B.holder({ level: 'federal', agency: 'Department of Veterans Affairs', site: '515-BATTLE CREEK', office: '250-NETWORK CONTRACT OFFICE 10 (36C250)' }).name, 'Veterans Affairs, Battle Creek');
   assert.equal(B.scope('PEST CONTROL SERVICES FOR THE CDS BUILDING'), 'Pest control services for the CDS building'); assert.equal(B.scope('100% Fund-AMEND 2- 90- day extension GSD -To provide pest control services in the city.'), 'Pest control services in the city');
-  assert.equal(B.stretch({ scope: 'AMEND 2- 90- day extension' }), 'It was extended by 90 days.'); assert.equal(B.stretch({ scope: 'x' }), 'It was extended.'); assert.equal(B.title('LAKES VA CENTER, LLC'), 'Lakes VA Center, LLC');
+  assert.equal(B.stretch({ scope: 'AMEND 2- 90- day extension' }), 'It was extended by 90 days.'); assert.equal(B.stretch({ scope: 'x' }), 'It was extended.'); assert.equal(B.title('LAKES VA CENTER, LLC'), 'Lakes VA Center, LLC'); assert.equal(B.title('8711 2Nd Ave'), '8711 2nd Ave'); assert.equal(B.title('19 WEST 10TH ST'), '19 West 10th St');
 });
 
 test('Filters: topics add up, the other groups narrow, and corrected histories leave with one switch', () => {
@@ -221,6 +221,11 @@ test('The walkthrough covers search, filters, evidence, plan and deadlines, and 
   assert.equal(T.steps.length, 5); same([...new Set(T.steps.map(s => s.mode))], ['local', 'bids']);
   const code = readFileSync(new URL('../src/desk-tour.js', import.meta.url), 'utf8'); assert.doesNotMatch(code, /IntelBridge|fetch\(|request\(/);
   for (const s of T.steps) assert(s.title && s.text.length < 230);
+});
+
+test('A repeat is told as a topic on several dates, never as the same finding', () => {
+  // 132 places had the same topic twice, only some of them the same code. The desk has to say the first and not the second.
+  for (const f of ['field', 'signals', 'desk-parts', 'desk-rank', 'desk-tour']) assert.doesNotMatch(readFileSync(new URL('../src/' + f + '.js', import.meta.url), 'utf8'), /(?:same|identical)(?: \w+)? (?:finding|violation|citation|code)s? (?:again|twice)|finding again/i, f);
 });
 
 test('Nothing of a proposal, a price or an account name is part of the desk', () => {

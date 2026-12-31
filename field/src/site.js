@@ -2,7 +2,7 @@
    for, how to reach them, how large it is, what to inspect first, what still needs checking. */
 window.Site=w=>{
  'use strict';
- const {esc,ic,btn,ico,fmt,sourceList,fieldI,state:sign,radar:dish}=V,{titles,stamp,today,group,assemble}=Domain;
+ const {esc,tidy,ic,btn,ico,fmt,sourceList,fieldI,state:sign,radar:dish}=V,{titles,stamp,today,group,assemble}=Domain;
  const $=q=>document.querySelector(q),NAME='Autonomous Site Intelligence';
  const s={focus:null,lead:null,tab:'facts',mode:'orbit',notes:[],query:'',when:'',scroll:0,choices:[],look:{type:'',found:null,error:'',busy:false}};
  const cache=new Map();let stage=null,job=null,doing=null,asking=null;
@@ -83,21 +83,28 @@ window.Site=w=>{
   const here=refresh&&s.focus&&s.focus.address===address,known=here?[]:occupants(address);
   if(!here&&!bare&&known.length>1)return choose(known);
   const found=here||bare?null:known[0],l=here?s.lead:found?.lead||null;
-  if(!here&&!bare&&!refresh&&found){if(found.lead&&(cache.has(l.id)||Cadastre[l.id]||Insight.entry(l)))return openLead(l,section);if(!found.lead)return openPlace(found.place.f,w.radar.when(),section)}
+  if(!here&&!bare&&!refresh&&found){if(found.lead)return openLead(l,section);return openPlace(found.place.f,w.radar.when(),section)}
   if(!here&&!/^\d+[A-Za-z-]*\s+\S/.test(address))return w.problem('Start with the street number and name, then the city and state. For example: 1000 Example Avenue, Detroit, MI.');
   if(!free(address))return w.problem('Outside Detroit the lookup needs Proposal Studio around it. Open Field Intelligence there.');
   job?.abort();const mine=job=new AbortController(),{signal}=mine,det=inDetroit(address),full=l?.address||(det&&!address.includes(',')?address+', Detroit, MI':address);
   step('Asking '+(det?'Detroit’s property records':'the Census, the county and the national building map')+' about '+address.split(',')[0]+'…');
   if(w.view!=='site')w.go('site',true);else busy();
-  const notes=[];let rec=null;
+  const notes=[],who=det?'The city’s records':'The public address records';let rec=null,silent=false;
   try{
    const r=det?await(w.cap.public?IntelBridge.request('public',{action:'detroit',input:{address,city:'Detroit',parcelId:l?.parcelId,lat:l?.lat,lon:l?.lon}},signal):SiteData.lookup({address,city:'Detroit',parcelId:l?.parcelId,lat:l?.lat,lon:l?.lon,signal})):await IntelBridge.request('us',{address},signal,step);
    signal.throwIfAborted();rec=r?.site||null;notes.push(...(r?.warnings||[]));
-  }catch(e){if(signal.aborted){if(job===mine){job=null;busy()}return}notes.push(e?.message||'The public records did not answer.')}
+   // An answer that didn't come says nothing about the address.
+   silent=!rec&&(r?.failed===true||/unavailable|unreachable|timed out|did not answer/i.test(notes.join(' ')));
+  }catch(e){if(signal.aborted){if(job===mine){job=null;busy()}return}silent=true;notes.push(e?.message||'')}
   if(job!==mine)return;job=null;busy();
+  if(!rec&&here){
+   const day=/([A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.when)?.[1],stays=who+(silent?' did not answer.':' have no exact match for this address today.')+(day?' The record of '+day+' stays.':' What was here before stays.');
+   s.notes=[...new Set([stays,...s.notes])];if(w.view==='site')facts({keep:true});if(!quiet)w.toast(stays);return;
+  }
+  if(!rec&&silent&&!l&&!quiet)return w.box('No answer','<p>'+who+' did not answer. Try again in a minute.</p>'+btn('lookAddress','Try again','RefreshCcw','primary',address)+(w.cap.configured?'<p>'+esc(w.cap.ai)+' can look for this address on the web instead.</p>'+btn('researchAddress','Research this address','WandSparkles','',address)+cost():''));
   const made=combine({l,rec,web:null,notes,address:full});
   if(!made){
-   if(quiet){if(s.focus&&here){s.notes=[...new Set([...s.notes,...notes])];if(w.view==='site')facts()}return}
+   if(quiet)return;
    return w.box('No confirmed match','<p>'+esc(notes.join(' ')||'The public records have no confirmed match. Check the number, the street, the city and the state.')+'</p>'+(w.cap.configured?'<p>'+esc(w.cap.ai)+' can look for this address on the web instead.</p>'+btn('researchAddress','Research this address','WandSparkles','primary',address)+cost():'')+btn('close','Back',''));
   }
   // The rep may have gone on to another site while this one was looked up.
@@ -113,7 +120,7 @@ window.Site=w=>{
   if(!rec&&prior?.publicResult){rec=prior.publicResult;notes.push('The property record is the earlier one.')}
   if(!rec&&l&&Cadastre[l.id]){rec=Cadastre[l.id];notes.push('The parcel record is the one captured '+fmt(stamp,true)+'.')}
   if(rec&&l?.parcelId&&rec.parcelId&&l.parcelId!==rec.parcelId){w.problem('The records point to different parcels. Verify the street address before you rely on either.');return null}
-  const retained=prior?.webResult||paid(l,address);
+  const retained=prior?.webResult||paid(l,address)||rec?.address&&paid(l,rec.address);
   if(!web&&retained){web=retained;notes.push('Web research is from '+fmt(retained.researched,true)+'. Check the source dates before you call.')}
   if(l?.category==='facility'&&prior?.fieldRecord){
    const pub=Signals.site(prior.fieldRecord);
@@ -256,7 +263,7 @@ window.Site=w=>{
   return ContactUI.overview(p,{site:x,lead:s.lead,cap:w.cap,done:visit().done,open:by('unknown').map(k=>[k,titles[k],x.fields[k].text])})+
    (history?'<button type="button" class="agencyLine" data-a="agency">'+Marks.tag('report',26)+'<span><b>Agency history</b><small>'+esc(Signals.facts(history.f))+'</small></span>'+ic('ChevronRight')+'</button>':'')+
    '<div class="recordsHead"><h3>All ten records</h3><small>'+by('documented').length+' on record, '+by('inferred').length+' inferred, '+by('unknown').length+' to verify</small></div>'+
-   order.map(k=>{const f=x.fields[k];return '<details id="field-'+k+'"><summary><span class="sectionTitle">'+ic(fieldI[k],17)+esc(titles[k])+'</span><span class="row slim">'+sign(f.status)+ic('ChevronDown',15)+'</span></summary><div class="expandText"><p>'+esc(f.text)+'</p>'+(f.sources?.length?btn('field',f.sources.length+' source'+(f.sources.length===1?'':'s'),'ArrowUpRight','miniLink',k):'')+'</div></details>'}).join('');
+   order.map(k=>{const f=x.fields[k];return '<details id="field-'+k+'"><summary><span class="sectionTitle">'+ic(fieldI[k],17)+esc(titles[k])+'</span><span class="row slim">'+sign(f.status)+ic('ChevronDown',15)+'</span></summary><div class="expandText"><p>'+esc(tidy(f.text))+'</p>'+(f.sources?.length?btn('field',f.sources.length+' source'+(f.sources.length===1?'':'s'),'ArrowUpRight','miniLink',k):'')+'</div></details>'}).join('');
  }
  function tabWalk(x){
   const v=visit();
@@ -341,7 +348,7 @@ window.Site=w=>{
    case 'contacts':return openLead(w.radar.find(v)||s.lead,'contacts');
    case 'refresh':return void lookup(x.address,{refresh:true});
    case 'checks':return void surroundings();
-   case 'field':return w.box(titles[v],'<p>'+esc(x.fields[v].text)+'</p>'+sourceList(x.fields[v].sources));
+   case 'field':return w.box(titles[v],'<p>'+esc(tidy(x.fields[v].text))+'</p>'+sourceList(x.fields[v].sources));
    case 'areas':return w.box('Square footage',ContactUI.sizes(Insight.profile(x,s.lead),x));
    case 'research':return askResearch(x.address);
    case 'researchAddress':return askResearch(v||x.address);

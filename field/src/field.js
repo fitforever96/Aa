@@ -176,7 +176,7 @@ window.FieldDesk = (() => {
     let fields = '', note = '', label = 'Search';
     if (mode === 'food') {
       fields = input('Name, street or ZIP', 'query', x.query, 'Blank looks across Detroit', 120, 'data-wide') + select('Look for', 'signal', { repeat: 'Repeated sanitation', sanitation: 'Latest sanitation and waste', prevention: 'Latest storage, plumbing, entry', pest: 'Latest pest codes' }, x.signal) + select('Reports from the last', 'days', backs, x.days);
-      note = 'Reads the public records of the Detroit Health Department. Repeated means the same topic on two or more days.'; label = 'Check inspections';
+      note = 'Reads the public records of the Detroit Health Department. Repeated means the same topic on two or more dates. The single findings can differ.'; label = 'Check inspections';
     } else if (mode === 'health') {
       fields = select('Facilities', 'kind', healthKinds, x.kind) + where + input('Name or chain', 'name', x.name, 'Any') + input('ZIP', 'zip', x.zip, 'Any', 5, 'inputmode="numeric"') + (x.kind === 'nursing' ? select('Survey history', 'mode', { all: 'Any', sanitation: 'Food sanitation (F812)', pest: 'Pest program (F925)' }, x.mode) : '');
       note = x.kind === 'assisted' ? 'Reads the dated copy of Michigan\u2019s license list. Homes for 13 people and more.' : caps().copies?.health ? 'Reads the CMS copy from ' + S.say(caps().copies.health.date) + '.' : 'Reads the public CMS records.'; label = 'Find facilities';
@@ -220,9 +220,9 @@ window.FieldDesk = (() => {
     const cell = (name, key_, value, tone, text, title) => '<button type="button" data-fd="' + name + '" data-n="' + key_ + '" title="' + e(title) + '"><b class="num ' + (value ? tone : '') + '">' + value + '</b><small>' + text + '</small></button>';
     const at = m => states[m].place && states[m].place !== 'MI' ? ', ' + states[m].place : '';
     const wait = (m, text) => '<span class="fdCell' + (jobs.has(m) || !states[m].err ? ' is-wait' : '') + '"><b class="num">\u2013</b><small>' + text + '</small></span>';
-    const lead = r ? '<div class="fdLeadLine"><b class="num">' + r.all.toLocaleString('en-US') + '</b><p>places in Detroit had the same sanitation finding again.<small>' + r.clean + ' of the ' + r.shown + ' with the most dates have no pest code. Last 12 months.</small></p>' + ((!live || states.city.next) && !DeskTour.running() ? act('live', live ? 'Show the newest' : 'Show them', '', 'sm') : '') + '</div>'
+    const lead = r ? '<div class="fdLeadLine"><b class="num">' + r.all.toLocaleString('en-US') + '</b><p>places in Detroit were cited for the same sanitation topic on two or more dates.<small>' + r.clean + ' of the ' + r.shown + ' with the most dates have no pest code. Last 12 months.</small></p>' + ((!live || states.city.next) && !DeskTour.running() ? act('live', live ? 'Show the newest' : 'Show them', '', 'sm') : '') + '</div>'
       : can.city() && !states.city.err ? '<div class="fdLeadLine is-wait"><b class="num">\u2013</b><p>Looking across Detroit for repeated sanitation<small>Until then you see the dated records of ' + S.say(captured) + '.</small></p></div>'
-      : '<div class="fdLeadLine"><b class="num">' + datedRepeats() + '</b><p>of ' + FieldCapture.length + ' dated places had the same sanitation finding again.<small>' + (states.city.err ? 'Detroit\u2019s records didn\u2019t answer. ' : '') + 'Records of ' + S.say(captured) + '.</small></p>' + (states.city.err ? act('again', 'Try again', 'RefreshCcw', 'sm') : '') + '</div>';
+      : '<div class="fdLeadLine"><b class="num">' + datedRepeats() + '</b><p>of ' + FieldCapture.length + ' dated places were cited for the same sanitation topic on two or more dates.<small>' + (states.city.err ? 'Detroit\u2019s records didn\u2019t answer. ' : '') + 'Records of ' + S.say(captured) + '.</small></p>' + (states.city.err ? act('again', 'Try again', 'RefreshCcw', 'sm') : '') + '</div>';
     const bids = !can.bids() && !can.renewals() ? '' : '<div class="fdCells" role="group" aria-label="Purchasing window, ' + e(st) + '">' + (can.bids() ? n ? cell('mode', 'bids', open.length, 'hot', (open.length === 1 ? 'open notice' : 'open notices') + at('bids'), 'Federal notices with a confirmed deadline') : wait('bids', 'open notices') : '') + (can.renewals() ? c ? cell('bidview', 'renewals', ends.length, 'warm', (ends.length === 1 ? 'contract ends in 180 days' : 'contracts end in 180 days') + at('renewals'), 'Pest control contracts in ' + st) : wait('renewals', 'contracts end in 180 days') : '') + (mine.length ? cell('ours', '', mine.length, '', mine.length === 1 ? 'is ours to defend' : 'are ours to defend', 'Contracts Orkin holds today') : '') + '</div>';
     return '<section class="fdToday" aria-label="Today">' + lead + bids + '</section>';
   }
@@ -423,7 +423,7 @@ window.FieldDesk = (() => {
     return '<div class="fdLinks"><small>Official pages to open yourself. The desk doesn\u2019t read them.</small>' + Object.entries(portals).map(([title, list], i) => '<details ' + (index === i ? 'open' : '') + '><summary>' + title + ic('ChevronDown', 15) + '</summary>' + list.map(([t, u, d, reg]) => '<a href="' + e(u) + '" target="_blank" rel="noreferrer noopener"><span><b>' + e(t) + '</b><small>' + e(d) + (reg ? ' ' + e(reg) + '.' : '') + '</small></span>' + ic('ArrowUpRight', 15) + '</a>').join('') + '</details>').join('') + '</div>';
   }
   const launch = {
-    food: ['Look across Detroit, or at one place', 'Leave the name blank to see where the same sanitation topic came up again. A name or a street shows the whole history of that place.'],
+    food: ['Look across Detroit, or at one place', 'Leave the name blank to see the places cited for the same sanitation topic on two or more dates. A name or a street shows the whole history of that place.'],
     health: ['Find a facility, then load its history', 'Nursing facilities with surveys and fines, assisted living with licensed capacity, hospitals with beds. Every number says what it counts.'],
     property: ['Apartments and buildings with a record', 'Apartment communities with their federal inspection score and the company that runs them, or Detroit buildings with a city ticket for waste or rodent harborage.'],
     bids: ['Federal pest control notices by state', 'Open means a confirmed deadline with its time zone. Early signals and unclear ones are listed apart.'],
@@ -473,6 +473,8 @@ window.FieldDesk = (() => {
     if (!box) return;
     const list = shown();
     if (!list.some(i => i.key === a.key) || mode === 'local' && !touched) { a.key = (mode === 'local' && a.view !== 'deadline' && list.find(i => i.type === 'site') || list[0])?.key || ''; keepDetail = false; }
+    // Nothing came back at all: one wide answer instead of an empty half.
+    wrap.classList.toggle('fdEmpty', !items().length);
     $('#fdFilters').innerHTML = chips();
     const more = $('#fdMoreBtn'), n = R.active(a.narrow);
     if (more) { more.innerHTML = ic('SlidersHorizontal', 16) + '<span>More filters</span>' + (n ? '<b class="num">' + n + '</b>' : ''); more.setAttribute('aria-label', 'More filters' + (n ? ', ' + n + ' active' : '')); more.classList.toggle('on', n > 0); }

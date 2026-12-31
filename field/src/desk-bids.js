@@ -164,7 +164,8 @@ window.DeskBids = (() => {
   const abbreviated = new Set('ST RD DR LN CT PL SQ FT MT JR SR MR MRS BLVD PKWY HWY MKT CTR SVCS SVC MFG BLDG'.split(' '));
   /** Readable case for names that a register keeps in capitals. Mixed case stays as it is. */
   const cased = (s, soft) => /[a-z]{2}/.test(String(s || '')) ? String(s) : String(s || '').replace(/,(?=\S)/g, ', ').replace(/[^\s\-/(),]+/g, (w, i) => { const l = w.toLowerCase(), bare = w.replace(/[.,']/g, ''); return upper.has(bare) || /\d/.test(w) || bare.length > 1 && !/[AEIOUY]/.test(bare) && !abbreviated.has(bare) ? w : i && (small.has(l) || soft && plainWords.has(l)) ? l : l.charAt(0).toUpperCase() + l.slice(1); });
-  const title = s => cased(s, false);
+  // "2nd" is no word: registers and readers turn it into "2Nd" or "2ND".
+  const title = s => cased(s, false).replace(/\b(\d+)(ST|ND|RD|TH)\b/gi, (_, n, end) => n + end.toLowerCase());
   /** What an agency describes: a sentence, so the usual words stay small. */
   const scope = s => {
     // The city writes the fund, the amendment and the department first. The work starts at "To provide".
