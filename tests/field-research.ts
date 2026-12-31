@@ -52,16 +52,29 @@ export interface Sent {
   signal?: AbortSignal | null;
 }
 export let sent: Sent[] = [];
-/** The next requests get these answers, one after the other. A search or its evidence can be given as plain data. */
-export function answers(ai: AIName, ...list: (Search | { sort: unknown } | (() => Response | Promise<Response>))[]) {
+/**
+ * The next requests get these answers, one after the other. A search or its evidence can be given as plain data.
+ * A second look at one address is answered by `more`. Without one it finds nothing, and `looks` counts it.
+ */
+export let looks = 0;
+export function answers(ai: AIName, ...list: (Search | { sort: unknown } | { more: Search | (() => Response | Promise<Response>) } | (() => Response | Promise<Response>))[]) {
   sent = [];
+  looks = 0;
   const mine = sent;
+  let at = 0;
   vi.stubGlobal("fetch", async (u: RequestInfo | URL, init?: RequestInit) => {
     const headers = Object.fromEntries(new Headers(init?.headers));
-    mine.push({ url: String(u instanceof Request ? u.url : u), key: headers["x-api-key"] ?? headers.authorization ?? "", headers, body: String(init?.body), signal: init?.signal });
-    const next = list[mine.length - 1];
+    const request = { url: String(u instanceof Request ? u.url : u), key: headers["x-api-key"] ?? headers.authorization ?? "", headers, body: String(init?.body), signal: init?.signal };
+    const next = list[at];
+    if (request.body.includes("FIND what is still missing")) {
+      looks++;
+      if (!next || typeof next === "function" || !("more" in next)) return searched[ai]({ queries: ["nothing more"] });
+    }
+    mine.push(request);
+    at++;
     if (!next) throw new Error(`Request ${mine.length} was not expected.`);
     if (typeof next === "function") return next();
+    if ("more" in next) return typeof next.more === "function" ? next.more() : searched[ai](next.more);
     return "sort" in next ? sorted[ai](next.sort) : searched[ai](next);
   });
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AREAS, CATEGORIES, CHANNELS, FITS, LIMITS, ROLES, SCALES, SCOPES, SITE_FIELDS, TOPICS, briefResult, day, documentsResult, hostOf, publicText, rowsFrom, scanResult, type Category, type Row, type Topic } from "../../field/evidence";
+import { AREAS, CATEGORIES, CHANNELS, FITS, LIMITS, ROLES, SCALES, SCOPES, SITE_FIELDS, TOPICS, briefResult, day, documentsResult, hostOf, lacking, pagesFrom, publicText, rowsFrom, scanResult, websiteIn, type Category, type Findings, type Lack, type Row, type Topic } from "../../field/evidence";
 import { callJSON, type AICtx } from "../engine";
 import type { AIName } from "../who";
 import { classify } from "../classify";
@@ -35,7 +35,7 @@ ALWAYS
 - No diagnosis, treatment, price or promise, and never the word infestation. An old or corrected finding is a question about upkeep, not a problem of today.`;
 
 const NOBODY = "Name no people at all, only businesses, agencies and jobs.";
-const DECIDERS = "Name people only where step 4 asks for them, and nobody else on the staff.";
+const DECIDERS = "Name people only where you are asked who runs the site or who decides there, and nobody else on the staff.";
 
 /** The two services show their evidence differently, so each is told how to leave it where it can be checked. */
 const WRITE = (ai: AIName, line: string) => `WRITE
@@ -63,15 +63,26 @@ const FIND = {
   scan: (q: { firstDay: string; today: string; categories: Category[] }) => `FIND up to 10 different businesses or agencies in the territory of the request, each with a public event dated from ${q.firstDay} to ${q.today}, in these categories:
 ${q.categories.map((c) => `- ${c}: ${EVENTS[c]}`).join("\n")}
 Search wide first, then check the best ones on their official page. Skip whatever has no exact date, is only an idea, lies outside the territory or concerns homes. A correction or closing belongs to the event.`,
-  brief: () => `RESEARCH the one commercial address of the request, in this order, until the searches are used:
+  brief: (ai: AIName) => `RESEARCH the one commercial address of the request, in this order, until the searches are used:
 1. Who operates there now: the operator's own page with this street address, its published office phone, its shared mailbox and its contact page. If several businesses share the address, name each one and keep their facts apart.
 2. How big it is: square feet, and of what: the whole building, a tenant space, the footprint or the parcel. For places with beds, guest rooms, units or seats, the number, whether it is licensed, certified or reported, and its date.
 3. Upkeep: the latest official inspections, state surveys, audits and penalties of this operator at this address. Sanitation, waste, drains, storage and entry points first. Say which subject came up on more than one date and what was corrected.
-4. Who decides: people whose published job here covers facilities, operations, environmental services, food safety, sanitation, property management or purchasing, from the operator's own staff or leadership page, with name and title exactly as written there. How the organization buys, when it has a purchasing page, and when a public contract for pest control there ends. A title is no proof that someone may sign.
+4. Who runs the site and who decides: the general manager, administrator, plant manager, principal or owner, and people whose published job here covers facilities, operations, environmental services, food safety, sanitation, maintenance, property management or purchasing. Look at the operator's own staff or leadership page and at its news, where an appointment or an event names the person. Name and title exactly as written there, both in the page's own words. How the organization buys, when it has a purchasing page, and when a public contract for pest control there ends. A title is no proof that someone may sign.
 5. The site: loading docks, waste area, water nearby, neighbors, and other places with the same owner or operator.
-At least one line names the operator together with the full street address, city and state. The office phone, the size of the whole building and each person get a line of their own, from the page that shows them in its own words. For a size, say what was measured.`,
+${ai === "claude" ? "The business's own website is searched for phone, people and size right after this. Note them when a page shows them, but spend the searches on points 1, 3 and 5 and on how it buys.\n" : ""}At least one line names the operator together with the full street address, city and state. The office phone, the size of the whole building and each person get a line of their own, from the page that shows them in its own words. For a size, say what was measured.
+After the facts comes one line without a citation in this form: Own website: name of the business | its web domain. For example: Own website: Birch Hall Foods | birchhallfoods.example.com. Write none as the domain when it has no website of its own.`,
+  /** The second look at one address: only what is still missing, and only on the business's own website when it has one. */
+  own: (lacks: Lack[], site?: string) => `${site ? `This search sees only ${site}, the website of the business in the request.` : "The website of the business in the request wasn't found."} FIND what is still missing, with one search for each point:
+${lacks.map((l) => `- ${MISSING[l]}`).join("\n")}
+One line for each fact, from the page that shows it in its own words. The business may have other sites: say to which address or place a fact belongs.`,
   documents: (q: { topic: Topic }) => `LOOK FOR ${TOPIC[q.topic]}
 Give the documents that fit the place and the words of the request: the official page or file itself, not a page about it. Name corrections, follow-ups, appeals and cancellations. Never link a penalty to a finding unless the document does, and never say that a bid is open or a contract is free.`,
+};
+
+const MISSING: Record<Lack, string> = {
+  phone: "The published office phone, the shared mailbox and the street address, from the contact page.",
+  people: "The person who runs the site (general manager, administrator, plant manager, principal or owner) and those who look after facilities, operations, environmental services, food safety, sanitation, maintenance or purchasing. Look at the team or leadership page and at the news: a press release about an appointment or an event names them. Name and title exactly as written.",
+  size: "The size of the whole building in square feet, from the page about the place, its facts or its press releases. For a place with beds, guest rooms, units or seats also their number.",
 };
 
 const TOPIC: Record<Topic, string> = {
@@ -130,8 +141,8 @@ A BRIEF on exactly the address of the request, with its suite if it has one:
 - others: the other businesses at this address, otherwise empty.
 - fields, at most one per key and only with proof: building (size or dimensions, and of what), boundary (the parcel), environment (neighbors), water (nearby), docks, waste, operations (what is done there, with beds, rooms, units or seats and which kind of count), history (inspections, surveys, audits and penalties: date, subject, what was corrected, sanitation first, and whether a subject came up on more than one date), locations (other sites of the same owner or operator, how it buys, and when a public contract for pest control ends). No entry for people. status is documented when the evidence says it, and inferred only for operations and environment, worded as a possibility.
 - strategy: 3 to 5 steps for the first visit to this very site. Each is a question or something to look at with permission. No claims about its condition.
-- contacts: the office phone and the shared mailbox of this business, value exactly as the entry writes it. scope is site for this address and organization for the head office.
-- decisionMakers: up to 4 people of this business with name and title exactly as one entry writes them, nobody who has left. title is the job alone, without the company.
+- contacts: the office phone and the shared mailbox of this business, value exactly as the entry writes it, from its own website when an entry of it has one. scope is site for this address and organization for the head office.
+- decisionMakers: up to 4 people of this business, first the one who runs the site, with name and title exactly as one entry writes them, nobody who has left. title is the job alone, without the company.
 - areas: square feet of this property today as a whole number (1.8 million is 1800000), each with its kind: the whole building, a tenant space, the footprint or the parcel. A hall, a ballroom or a parking deck is none of these.
 - suggestedRoles: up to 3 jobs to ask for, the most useful first.
 Give contacts, people and areas also when only the claim names them. The app compares each one with the page's own words, and shows the rep the page to check when they don't have it.`,
@@ -176,13 +187,9 @@ async function research(given: AICtx, body: z.infer<typeof Body>) {
   const ctx = { ...given, client: given.client.withOptions({ maxRetries: 0 }) } as AICtx;
   const today = localDay();
   const warnings: string[] = [];
-  // Fewer signals need fewer searches, and cost less.
-  const searches = body.task === "scan" ? Math.min(LIMITS.scan.searches, 3 + new Set(body.categories).size) : LIMITS[body.task].searches;
-  const look = async (find: string, query: object) => {
-    const system = [RULES(searches, body.task === "brief" ? DECIDERS : NOBODY), find, WRITE(ctx.ai ?? "claude", LINE[body.task])].join("\n\n");
-    const found = await search(ctx, { system, said: JSON.stringify(query), searches }, warnings);
-    return rowsFrom(found, today, warnings);
-  };
+  const ai = ctx.ai ?? "claude";
+  const look = (find: string, query: object, searches: number, site?: string) => search(ctx, { system: [RULES(searches, body.task === "brief" ? DECIDERS : NOBODY), find, WRITE(ai, LINE[body.task])].join("\n\n"), said: JSON.stringify(query), searches, site }, warnings);
+  const rowsOf = (found: Findings) => rowsFrom(found, today, warnings);
   /** The second step. It sees the evidence and has no web access, so it can't add anything. */
   const sort = async <T>(system: string, schema: z.ZodType<T>, query: object, rows: Row[]): Promise<T> => {
     ctx.onStep?.("Checking every detail against its source");
@@ -198,14 +205,32 @@ async function research(given: AICtx, body: z.infer<typeof Body>) {
 
   if (body.task === "documents") {
     const query = { topic: body.topic, where: publicText(body.where, 95), query: publicText(body.query, 150) };
-    return documentsResult(await look(FIND.documents(query), { today, ...query }), query, warnings, Date.now());
+    return documentsResult(rowsOf(await look(FIND.documents(query), { today, ...query }, LIMITS.documents.searches)), query, warnings, Date.now());
   }
   if (body.task === "brief") {
     const query = { today, address: publicText(body.address, 240) };
-    const rows = await look(FIND.brief(), query);
-    return briefResult(rows.length ? await sort(SORTED.brief, BriefWire, query, rows) : null, query, rows, warnings);
+    const began = Date.now();
+    // Claude sees only what a search shows and opens no page, so it leaves one search more for the business's own website.
+    const first = await look(FIND.brief(ai), query, LIMITS.brief.searches - (ai === "claude" ? 1 : 0));
+    let found: Findings = first;
+    const own = websiteIn(first.text, first);
+    const lacks = lacking(first, own?.host);
+    if (first.cited.length && lacks.length && Date.now() - began < LIMITS.brief.ms / 2)
+      try {
+        ctx.onStep?.(own ? `Looking on ${own.host}` : "Looking for a phone, people and the size");
+        const more = await look(FIND.own(lacks, own?.host), { ...query, ...(own ? { business: own.name, website: own.host } : {}) }, Math.min(lacks.length, own ? LIMITS.brief.more : 2), own?.host);
+        // The business's own words come first, so that none of them falls behind the limit.
+        found = { pages: [...more.pages, ...first.pages], cited: [...more.cited, ...first.cited] };
+      } catch (e) {
+        // What the first look found stays, whatever happened to the second one. A stop is a stop.
+        if (ctx.signal?.aborted) throw e;
+        warnings.push(`${own ? `The website ${own.host}` : "A second look"} couldn’t be searched for ${lacks.map((l) => ({ phone: "a phone number", people: "names", size: "the size" })[l]).join(", ")}. Look there yourself, or research the address again.`);
+      }
+    const rows = rowsOf(found);
+    return briefResult(rows.length ? await sort(SORTED.brief, BriefWire, query, rows) : null, query, rows, warnings, pagesFrom(found), own?.host);
   }
   const query = { today, firstDay: day(Date.parse(today) - (body.days - 1) * 86_400_000), territory: publicText(body.territory, 160), categories: [...new Set(body.categories)] };
-  const rows = await look(FIND.scan(query), query);
+  // Fewer signals need fewer searches, and cost less.
+  const rows = rowsOf(await look(FIND.scan(query), query, Math.min(LIMITS.scan.searches, 3 + query.categories.length)));
   return scanResult(rows.length ? await sort(SORTED.scan, ScanWire, query, rows) : null, query, rows, warnings);
 }

@@ -20,6 +20,8 @@ export interface SearchAsk {
   /** The public query fields, and nothing else. */
   said: string;
   searches: number;
+  /** Only pages of this website and what belongs to it. */
+  site?: string;
 }
 
 /** Room for the thinking and the answer. Only a ceiling. */
@@ -30,18 +32,20 @@ export function refuse(ctx: AICtx, kind: FaultKind, message: string, action: str
   throw Object.assign(new AIHttpError(502, message, kind), { fault: { kind, message, action, requestId: ctx.calls?.at(-1)?.requestId ?? null } satisfies Fault });
 }
 
-export async function search(ctx: AICtx, ask: SearchAsk, warnings: string[]): Promise<Findings> {
-  const { found, good, failed } = ctx.ai === "openai" ? await withOpenAI(ctx, ask) : await withClaude(ctx, ask, warnings);
+export async function search(ctx: AICtx, ask: SearchAsk, warnings: string[]): Promise<Findings & { text: string }> {
+  const { found, text, good, failed } = ctx.ai === "openai" ? await withOpenAI(ctx, ask) : await withClaude(ctx, ask, warnings);
   if (!good) {
     const { name, console } = AIS[ctx.ai ?? "claude"];
     refuse(ctx, "other", failed ? `${name} couldn’t search the web just now.` : `${name} answered without searching the web, so there is nothing to show.`, failed ? `Retry in a minute. If it happens again, check that web search is allowed in the ${console}.` : "Retry with a more exact name, address or place.");
   }
   if (failed) warnings.push("Some searches failed or reached the limit, so this covers only part.");
-  return found;
+  return { ...found, text };
 }
 
 interface Searched {
   found: Findings;
+  /** The whole answer, for the line that names the business's own website. */
+  text: string;
   good: number;
   failed: number;
 }
@@ -50,7 +54,7 @@ interface Searched {
 
 async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk, warnings: string[]): Promise<Searched> {
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: "user", content: ask.said }];
-  const out: Searched = { found: { pages: [], cited: [] }, good: 0, failed: 0 };
+  const out: Searched = { found: { pages: [], cited: [] }, text: "", good: 0, failed: 0 };
   // The service may pause a long search once. It goes on where it stopped, within the same number of searches.
   for (let part = 1; part <= 2; part++) {
     const started = Date.now();
@@ -62,7 +66,7 @@ async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk,
         system: [{ type: "text", text: ask.system, cache_control: { type: "ephemeral" } }],
         messages,
         // This version puts every result in front of the model itself, so each citation carries its excerpt.
-        tools: [{ type: "web_search_20250305", name: "web_search", max_uses: ask.searches, user_location: { type: "approximate", country: "US" } }],
+        tools: [{ type: "web_search_20250305", name: "web_search", max_uses: ask.searches, user_location: { type: "approximate", country: "US" }, ...(ask.site ? { allowed_domains: [ask.site] } : {}) }],
         output_config: { effort: "medium" },
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
@@ -91,6 +95,7 @@ async function withClaude(ctx: Exclude<AICtx, { ai: "openai" }>, ask: SearchAsk,
       if (b.type === "text") marks.push({ from: text.length, b });
       text += b.type === "text" ? b.text : "\n";
     }
+    out.text += `${text}\n`;
     // One line often comes in pieces, and only the piece with the citation is backed by it.
     for (const { from, b } of marks) {
       const behind = text.indexOf("\n", from + b.text.trimEnd().length);
@@ -118,7 +123,7 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
           stream: true,
           instructions: ask.system,
           input: ask.said,
-          tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" } }],
+          tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" }, ...(ask.site ? { filters: { allowed_domains: [ask.site] } } : {}) }],
           // Opening a page counts too. Only the searches themselves have a price of their own.
           max_tool_calls: ask.searches * 2,
           include,
@@ -171,16 +176,27 @@ async function withOpenAI(ctx: Extract<AICtx, { ai: "openai" }>, ask: SearchAsk)
     for (const r of c.results ?? []) {
       const url = r.type === "text_result" ? webUrl(r.url) : undefined;
       if (r.type !== "text_result" || !url) continue;
-      pages.push({ url, title: r.title });
-      if (r.snippet) own.set(pageKey(url), `${own.get(pageKey(url)) ?? ""}\n${r.snippet.replace(/\s+/g, " ")}`.trim());
+      const words = native(r.snippet ?? "");
+      pages.push({ url, title: r.title, words });
+      if (words) own.set(pageKey(url), `${own.get(pageKey(url)) ?? ""}\n${words}`.trim());
     }
   }
   return {
     found: { pages, cited: said.flatMap((c) => (c.type === "output_text" ? citations(c, own, opened) : [])) },
+    text: said.map((c) => (c.type === "output_text" ? c.text : "")).join("\n"),
     good: searches.filter((c) => c.status !== "failed").length,
     failed: searches.filter((c) => c.status === "failed").length,
   };
 }
+
+/** A page's own words, without the service's notes in front of them. What it left out stays visible as "…". */
+const native = (s: string) =>
+  s
+    .replace(/\ue200[^\ue201]*\ue201/g, " ")
+    .replace(/^\s*(?:\[wordlim: \d+\]\s*|(?:Published|Updated|Crawled): [^;\n]{1,40};\s*|is_stale_for_shopping=\w+;\s*)+/i, "")
+    .replace(/\s*\.\.\.(?=\s|$)/g, " … ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /** What happens right now, from the search itself. */
 function doing({ action }: Partial<Pick<ResponseFunctionWebSearch, "action">>): string {

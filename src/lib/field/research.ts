@@ -20,14 +20,15 @@ export interface ResearchCtx {
 }
 
 /**
- * The line next to each paid action, for both AIs. Measured in the first real run on 2026-12-31, by the services' own
- * count of tokens and their prices of that day: a territory with four signals 49 cents with Claude and 42 with
- * OpenAI, one address 48 and 43, documents 29 to 32 and 18 to 25. The limits above end a run at about one dollar.
- * scripts/live/field.mjs reports the cost of every real run, so these lines can follow it.
+ * The line next to each paid action, for both AIs. Measured in two real runs with each on 2026-12-31, by the services'
+ * own count of tokens and their prices of that day: a territory with four signals 42 to 62 cents, one address 43 to 55,
+ * documents 17 to 35. An address now has a second look on the business's own website when something is missing, about
+ * 5 cents for each of its searches. The limits above end a run at about one dollar. scripts/live/field.mjs reports the
+ * cost of every real run, so these lines can follow it.
  */
 export const COST = {
-  scan: "Usually 40 to 60 cents on your own account.",
-  brief: "Usually 40 to 60 cents on your own account.",
+  scan: "Usually 40 to 65 cents on your own account.",
+  brief: "Usually 40 to 70 cents on your own account.",
   documents: "Usually 15 to 35 cents on your own account.",
 } as const;
 

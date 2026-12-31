@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureSeeded, setDB, StudioDB } from "@/lib/db";
 import type { BriefDraft } from "@/lib/field/evidence";
 import { siteBrief } from "@/lib/field/research";
-import { answers, using, type Finding } from "./field-research";
+import { answers, looks, sent, using, type Finding, type Search } from "./field-research";
 
 /**
  * The first real run looked up a public convention center, and the rules of that day threw away its phone
@@ -153,6 +153,127 @@ describe("A real convention center", () => {
     expect(await areas("The building has 84,000 square feet.")).toEqual([1, []]);
     expect(await areas("The building in Dayton has 84,000 square feet.")).toEqual([0, ["84,000 sq ft stands on birchhallfoods.example.com, not clearly for this address. Check the page."]]);
     expect(await areas("The plant at 9 Other Street, Dayton, OH has 84,000 square feet.")).toEqual([0, []]);
+    // Two plants in one city: the page about the company doesn't say which one it means.
+    answers("claude", { findings: [home, { ...home, url: "https://birchhallfoods.example.com/second", said: "The second plant.", words: "Birch Hall Foods, 9 Other Street, Toledo, OH 43604." }, page("The building has 84,000 square feet.")] }, { sort: draft({ name: "Birch Hall Foods", areas: [{ sqft: 84_000, kind: "building", refs: [3] }] }) });
+    const two = (await siteBrief({ address: "1200 Birch Hall Road, Toledo, OH 43604" }, { settings: using("claude") })).site;
+    expect([two.areas, two.toCheck.map((x) => x.text)]).toEqual([[], ["84,000 sq ft stands on birchhallfoods.example.com, not clearly for this address. Check the page."]]);
+  });
+
+  describe("the second look, only on the business's own website", () => {
+    const LAST = `Own website: ${NAME} | columbusconventions.com\nNot found: inspection results.`;
+    const GUIDE_PDF = `${SITE}/uploads/planning-guide.pdf`;
+    /** The second real run with Claude: the bureau's page, an encyclopedia and planning papers, and no contact page. */
+    const WIDE: Search = {
+      findings: [
+        { url: BUREAU, title: NAME, said: `${NAME}, 400 North High Street, Columbus, OH 43215: (614) 827-2500.`, words: "**400 North High Street Columbus, OH 43215** · (614) 827-2500 · Conveniently located within one day’s drive" },
+        { url: "https://encyclopedia.example.org/wiki/center", title: NAME, said: "The facility has 1.8 million square feet.", words: "oversees day-to-day operations of the 1.8-million-square-foot facility" },
+        { url: GUIDE_PDF, title: `${NAME} Event Planning Guide`, said: "Operations handles housekeeping.", words: "Our Operations Department is responsible for housekeeping and room setups." },
+      ],
+      last: LAST,
+    };
+    const OWN: Search = { findings: [CLAUDE.findings[0], CLAUDE.findings[1], CLAUDE.findings[3], CLAUDE.findings[4]] };
+    const DRAFTED = draft({ identityRefs: [1], contacts: [{ kind: "phone", scope: "site", value: "(614) 827-2500", refs: [5] }], decisionMakers: [{ name: "Jordan Sample", role: "General Manager", scope: "site", refs: [3] }], areas: [{ sqft: 1_800_000, kind: "building", refs: [6] }] });
+    const body = (i: number) => JSON.parse(sent[i].body);
+
+    it("confirms what the first look had only from others, within the same limits", async () => {
+      for (const ai of ["claude", "openai"] as const) {
+        const steps: string[] = [];
+        answers(ai, WIDE, { more: OWN }, { sort: DRAFTED });
+        const { site } = await siteBrief({ address: ADDRESS }, { settings: using(ai), onStep: (t) => void steps.push(t) });
+        expect(site.contacts.map((c) => [c.kind, c.value, c.scope]), ai).toEqual([["phone", "(614) 827-2500", "site"], ["website", CONTACT, "site"]]);
+        expect(site.decisionMakers.map((p) => [p.name, p.role])).toEqual([["Jordan Sample", "General Manager"]]);
+        expect(site.areas.map((a) => a.sqft)).toEqual([1_800_000]);
+        expect([site.toCheck, looks, sent.length]).toEqual([[], 1, 3]);
+        expect(steps).toContain("Looking on columbusconventions.com");
+        // Only the public address goes out, with the name and the website the first look found.
+        const said = ai === "claude" ? body(1).messages[0].content : body(1).input;
+        expect(JSON.parse(said)).toEqual({ today: expect.any(String), address: ADDRESS, business: NAME, website: "columbusconventions.com" });
+        if (ai === "claude") expect([body(0).tools[0].max_uses, body(1).tools[0]]).toEqual([4, expect.objectContaining({ type: "web_search_20250305", max_uses: 3, allowed_domains: ["columbusconventions.com"] })]);
+        else expect([body(0).max_tool_calls, body(1).max_tool_calls, body(1).tools[0]]).toEqual([10, 6, expect.objectContaining({ type: "web_search", filters: { allowed_domains: ["columbusconventions.com"] } })]);
+      }
+    });
+
+    it("a nursing home on its operator's website counts, when the AI names that website and its page shows name and address", async () => {
+      const [home, at, op] = ["Juniper Bend Rehabilitation", "7 Juniper Lane, Ember, MI 48000", "https://exampleseniorliving.example.com"];
+      const record: Finding = { url: "https://licenses.example.gov/juniper-bend", title: "License", said: `${home}, ${at}, 90 licensed beds.`, words: `${home}, ${at}. Licensed beds: 90.` };
+      const page = { url: `${op}/locations/juniper-bend`, title: `${home} | Example Senior Living`, said: `${home} is at ${at}, phone 313-555-0190. Robin Example is Administrator.`, words: `${home} ${at} Phone 313-555-0190 Administrator: Robin Example, LNHA` };
+      const wanted = { sort: draft({ name: home, identityRefs: [1], contacts: [{ kind: "phone", scope: "site", value: "313-555-0190", refs: [1] }], decisionMakers: [{ name: "Robin Example", role: "Administrator", scope: "site", refs: [1] }] }) };
+      for (const ai of ["claude", "openai"] as const) {
+        answers(ai, { findings: [record], others: [`${op}/`], last: `Own website: ${home} | exampleseniorliving.example.com` }, { more: { findings: [page] } }, wanted);
+        const { site } = await siteBrief({ address: at }, { settings: using(ai) });
+        expect([site.contacts.map((c) => `${c.kind} ${c.scope}`), site.decisionMakers.map((p) => `${p.name}, ${p.role}, ${p.scope}`), site.toCheck], ai).toEqual([["phone site", "website site"], ["Robin Example, Administrator, site"], []]);
+        // Without that word of the AI it could be anybody's page.
+        answers(ai, { findings: [record], last: "Own website: none" }, { more: { findings: [page] } }, wanted);
+        const { site: open } = await siteBrief({ address: at }, { settings: using(ai) });
+        expect([open.contacts, open.decisionMakers, open.toCheck.map((x) => x.value)]).toEqual([[], [], ["(313) 555-0190", "Robin Example, Administrator"]]);
+      }
+    });
+
+    it("asks only for what is missing, and not at all when nothing is", async () => {
+      for (const ai of ["claude", "openai"] as const) {
+        answers(ai, { findings: [CLAUDE.findings[0], CLAUDE.findings[1], CLAUDE.findings[4]], last: LAST }, { more: { findings: [CLAUDE.findings[3]] } }, { sort: draft({}) });
+        await siteBrief({ address: ADDRESS }, { settings: using(ai) });
+        const asked = ai === "claude" ? body(1).system[0].text : body(1).instructions;
+        expect(asked).toMatch(/The person who runs the site/);
+        expect(asked).not.toMatch(/The published office phone, the shared mailbox and|The size of the whole building in square feet, from/);
+        expect(ai === "claude" ? body(1).tools[0].max_uses : body(1).max_tool_calls).toBe(ai === "claude" ? 1 : 2);
+        answers(ai, { findings: ai === "claude" ? [...CLAUDE.findings.slice(0, 2), CLAUDE.findings[4], { ...CLAUDE.findings[3], words: "Jordan Sample, General Manager" }] : OPENAI.findings, last: LAST }, { sort: draft({}) });
+        await siteBrief({ address: ADDRESS }, { settings: using(ai) });
+        expect([looks, sent.length]).toEqual([0, 2]);
+      }
+    });
+
+    it("when it fails, the first look still counts and the rep is told. A stop is a stop", async () => {
+      for (const ai of ["claude", "openai"] as const) {
+        answers(ai, WIDE, { more: () => new Response(JSON.stringify({ type: "error", error: { type: "api_error", message: "Internal" } }), { status: 500, headers: { "content-type": "application/json" } }) }, { sort: draft({ contacts: [{ kind: "phone", scope: "site", value: "(614) 827-2500", refs: [1] }], areas: [{ sqft: 1_800_000, kind: "building", refs: [2] }] }) });
+        const { site, warnings } = await siteBrief({ address: ADDRESS }, { settings: using(ai) });
+        expect([site.name, looks, sent.length]).toEqual([NAME, 1, 3]);
+        expect(site.toCheck.map((x) => x.text)).toEqual(["(614) 827-2500 stands on visitcolumbus.example.com, which doesn’t look like the business’s own website. Check the page.", "1,800,000 sq ft stands on encyclopedia.example.org, not clearly for this address. Check the page."]);
+        expect(warnings.join(" ")).toMatch(/The website columbusconventions\.com couldn’t be searched for a phone number, names, the size\. Look there yourself/);
+
+        const stop = new AbortController();
+        answers(ai, WIDE, { more: () => (stop.abort(), Promise.reject(new DOMException("Stopped", "AbortError"))) });
+        await expect(siteBrief({ address: ADDRESS }, { settings: using(ai), signal: stop.signal })).rejects.toThrow(/^The search was stopped/);
+        expect(sent).toHaveLength(2);
+      }
+    });
+
+    it("goes only to a website the search really found, never to a directory", async () => {
+      for (const last of ["Own website: Somebody | invented.example.com", "Own website: Somebody | yelp.com", "Own website: Somebody | none", "**Own website:** none"]) {
+        answers("claude", { ...WIDE, last }, { more: OWN }, { sort: draft({}) });
+        await siteBrief({ address: ADDRESS }, { settings: using("claude") });
+        expect(body(1).tools[0], last).not.toHaveProperty("allowed_domains");
+        // The bureau's page has a phone and the encyclopedia a size, so only the people are missing.
+        expect([body(1).tools[0].max_uses, JSON.parse(body(1).messages[0].content).website]).toEqual([1, undefined]);
+      }
+      answers("claude", { ...WIDE, last: `**Own website:** ${NAME} | https://www.columbusconventions.com/` }, { more: OWN }, { sort: draft({}) });
+      await siteBrief({ address: ADDRESS }, { settings: using("claude") });
+      expect(body(1).tools[0].allowed_domains).toEqual(["columbusconventions.com"]);
+    });
+  });
+
+  it("openai: the page as the service sends it confirms what the AI quoted too short", async () => {
+    // The second real run: the quotes were "400 North High Street", a name alone and a bare number.
+    const contact = `If you are inquiring about holding an event at the ${NAME}, please complete an RFP. ...\nPlease put “email subscriber” in the subject of the form.\n\nMailing Address: ...\n400 North High Street\nColumbus, OH 43215\n\n# Contact\n\nFor questions relating to the ${NAME}, you may call us at 614.827.2500.`;
+    const about = `Welcome to the award-winning ${NAME}, one of the busiest convention centers in North America. ...\nLocated in the 14^{th} largest city in the United States ...\n  * 1.8 million square feet\n  * 373,000 square feet of contiguous exhibit space and 447,000 square feet overall`;
+    const owner = `**Our staff** ...\n### Robin Example\nOperations Manager\n### Jamie Placeholder\nCapital Projects Director ...\nWe own and develop public buildings downtown.`;
+    const findings: Finding[] = [
+      { url: CONTACT, title: `Contact - ${NAME}`, said: `${NAME}, 400 North High Street, Columbus, OH 43215.`, words: "400 North High Street", page: contact, how: "result" },
+      { url: CONTACT, title: `Contact - ${NAME}`, said: `The main office of the ${NAME} is 614.827.2500.`, words: "you may call us at 614.827.2500.", page: contact, how: "result" },
+      { url: ABOUT, title: `About - ${NAME}`, said: `${NAME} reports 1.8 million square feet for the overall facility.`, words: "1.8 million square feet", page: about, how: "result" },
+      { url: "https://authority.example.org/about-us/", title: "About us | Facilities Authority", said: `The owner of the ${NAME} lists Robin Example as Operations Manager.`, words: "Robin Example", page: owner, how: "result" },
+      { url: `${SITE}/directions/`, title: `Directions - ${NAME}`, said: `The loading dock of the ${NAME} is at 500 N. 3rd St.`, words: "500 N. 3rd St.", page: "The official address for the loading dock is: 500 N. 3rd St., Columbus, Ohio 43215", how: "result" },
+      { url: `${SITE}/news/`, title: `News - ${NAME}`, said: `Jordan Sample is general manager of the ${NAME}.`, words: "general manager of the", page: `said Jordan Sample, general manager of the ${NAME}. ... Director of Sales wanted ...\nDana Sample ...\nPlant Manager`, how: "result" },
+    ];
+    answers("openai", { findings }, { sort: draft({ contacts: [{ kind: "phone", scope: "site", value: "614.827.2500", refs: [2] }], decisionMakers: [{ name: "Jordan Sample", role: "General Manager", scope: "site", refs: [6] }, { name: "Robin Example", role: "Operations Manager", scope: "organization", refs: [4] }, { name: "Dana Sample", role: "Plant Manager", scope: "site", refs: [6] }], areas: [{ sqft: 1_800_000, kind: "building", refs: [3] }] }) });
+    const { site, warnings } = await siteBrief({ address: ADDRESS }, { settings: using("openai") });
+    expect(site.contacts.map((c) => [c.kind, c.value, c.scope])).toEqual([["phone", "(614) 827-2500", "site"], ["website", CONTACT, "site"]]);
+    expect(site.areas.map((a) => [a.sqft, a.kind])).toEqual([[1_800_000, "building"]]);
+    expect(site.decisionMakers.map((p) => p.name)).toEqual(["Jordan Sample"]);
+    // The owner's operations manager is worth a look. A name and a job from two places of a page make no person.
+    expect(site.toCheck.map((x) => x.text)).toEqual(["Robin Example, Operations Manager, is named on authority.example.org, but the page doesn’t name the business. Check the page.", "A name for the job “Plant Manager” was found on columbusconventions.com and isn’t confirmed in its text. Check the page."]);
+    expect(JSON.stringify(site) + warnings.join()).not.toMatch(/wordlim|is_stale|Crawled|\ue200/);
+    expect(looks).toBe(0);
   });
 
   describe("the same rule at other places, all made up", () => {

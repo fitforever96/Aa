@@ -357,7 +357,7 @@ function mapFor(text: string, more: boolean): z.infer<typeof DraftWire> | z.infe
 // ───────────────────────── Field Intelligence ─────────────────────────
 
 const isoDay = (shift: number) => new Date(Date.now() + shift * 86_400_000).toISOString().slice(0, 10);
-interface FieldQuery { territory?: string; address?: string; topic?: string; where?: string; query?: string }
+interface FieldQuery { territory?: string; address?: string; website?: string; topic?: string; where?: string; query?: string }
 /** A few made-up businesses in whatever place is asked for, each with a page that says it. */
 function townOf(q: FieldQuery) {
   const place = (q.territory ?? q.where ?? "").split(",").map((p) => p.trim()), state = place.at(-1)!, city = place.length > 1 ? place[0] : "Fairmont";
@@ -375,50 +375,63 @@ function townOf(q: FieldQuery) {
     ],
   };
 }
-function siteOf(address: string): { findings: Finding[]; draft: BriefDraft } {
+/** One address: what the wide search finds, what the business's own website adds, and both sorted. */
+function siteOf(address: string): { wide: Search; own: Search; draft: (refs: (words: string) => number[]) => BriefDraft } {
   const home = "https://birchhallcenter.example.com", name = "Birch Hall Center";
   const page = (path: string, title: string, words: string, said = words): Finding => ({ url: `${home}${path}`, title, said, words });
   return {
-    // As a real center writes it: the name only in the title, a bare size, and one name that only the AI's own sentence has.
-    findings: [
-      page("/contact", `Contact - ${name}`, `${address} (614) 555-0142`, `${name} is at ${address}.`),
-      page("/about", `About - ${name}`, "1.8 million square feet", `${name} covers 1.8 million square feet.`),
-      page("/dana-sample-new-general-manager", `${name} Appoints Dana Sample as New General Manager`, `${name} announced the appointment today.`, `Dana Sample is General Manager of ${name}.`),
-      page("/services", `Services - ${name}`, "Our operations team is there for every event.", `Jamie Placeholder is Director of Operations at ${name}.`),
-      { url: "https://health.example.gov/reports/birch-hall-center", title: `Inspection reports: ${name}`, said: `${name}, ${address}: food debris in the main kitchen on ${isoDay(-200)} and on ${isoDay(-60)}, corrected.`, words: `${name}, ${address}. Food debris, main kitchen: ${isoDay(-200)}, ${isoDay(-60)}. Corrected.` },
-    ],
-    draft: {
+    // As in the real runs: the number and the size stand only on pages of others, and the last line names the own website.
+    wide: {
+      queries: [`${address} business`, `${address} inspection`],
+      findings: [
+        { url: "https://visitors.example.org/birch-hall-center", title: name, said: `${name} is at ${address}, phone (614) 555-0142.`, words: `${address} · (614) 555-0142 · Open all year` },
+        { url: "https://encyclopedia.example.org/birch-hall-center", title: name, said: `${name} has 1.8 million square feet.`, words: "runs the 1.8-million-square-foot facility" },
+        { url: "https://health.example.gov/reports/birch-hall-center", title: `Inspection reports: ${name}`, said: `${name}, ${address}: food debris in the main kitchen on ${isoDay(-200)} and on ${isoDay(-60)}, corrected.`, words: `${name}, ${address}. Food debris, main kitchen: ${isoDay(-200)}, ${isoDay(-60)}. Corrected.` },
+        page("/services", `Services - ${name}`, "Our operations team is there for every event.", `Jamie Placeholder is Director of Operations at ${name}.`),
+      ],
+      last: `Own website: ${name} | birchhallcenter.example.com\nNot found: a contract for pest control.`,
+    },
+    // As a real center writes it: the name only in the title, a bare size, and the manager only in a headline.
+    own: {
+      queries: [`${name} contact`, `${name} general manager`],
+      findings: [
+        page("/contact", `Contact - ${name}`, `${address} (614) 555-0142`, `The office phone of ${name} is (614) 555-0142.`),
+        page("/about", `About - ${name}`, "1.8 million square feet", `${name} covers 1.8 million square feet.`),
+        page("/dana-sample-new-general-manager", `${name} Appoints Dana Sample as New General Manager`, `${name} announced the appointment today.`, `Dana Sample is General Manager of ${name}.`),
+      ],
+    },
+    draft: (refs) => ({
       name,
       others: [],
-      identityRefs: [1],
+      identityRefs: refs(`is at ${address}`),
       fields: [
-        { key: "operations", status: "documented", text: "A convention center with kitchens.", refs: [1, 5] },
-        { key: "building", status: "documented", text: "The center covers 1.8 million square feet.", refs: [2] },
-        { key: "history", status: "documented", text: `Food debris in the main kitchen was recorded on two dates, ${isoDay(-200)} and ${isoDay(-60)}, and corrected.`, refs: [5] },
+        { key: "operations", status: "documented", text: "A convention center with kitchens.", refs: refs("main kitchen") },
+        { key: "building", status: "documented", text: "The center covers 1.8 million square feet.", refs: refs("covers 1.8 million") },
+        { key: "history", status: "documented", text: `Food debris in the main kitchen was recorded on two dates, ${isoDay(-200)} and ${isoDay(-60)}, and corrected.`, refs: refs("main kitchen") },
         // The evidence doesn't say this. It has to stay a question.
-        { key: "docks", status: "documented", text: "There are 14 loading docks.", refs: [1] },
+        { key: "docks", status: "documented", text: "There are 14 loading docks.", refs: refs(`is at ${address}`) },
       ],
       strategy: [{ title: "Start in the main kitchen", detail: "Ask how the floor and the drains are checked after an event." }, { title: "Walk the loading area", detail: "With permission, look at how waste leaves the building." }],
-      contacts: [{ kind: "phone", scope: "site", value: "(614) 555-0142", refs: [1] }],
-      decisionMakers: [{ name: "Dana Sample", role: "General Manager", scope: "organization", refs: [3] }, { name: "Jamie Placeholder", role: "Director of Operations", scope: "organization", refs: [4] }],
-      areas: [{ sqft: 1_800_000, kind: "building", refs: [2] }],
+      contacts: [{ kind: "phone", scope: "site", value: "(614) 555-0142", refs: refs(`is at ${address}`) }],
+      decisionMakers: [{ name: "Dana Sample", role: "General Manager", scope: "organization", refs: refs("Dana Sample") }, { name: "Jamie Placeholder", role: "Director of Operations", scope: "organization", refs: refs("Jamie Placeholder") }],
+      areas: [{ sqft: 1_800_000, kind: "building", refs: refs("has 1.8 million") }],
       suggestedRoles: ["Facilities manager", "Food safety manager"],
-    },
+    }),
   };
 }
-/** The answer to a search: the first request of each of the three researches. */
+/** The answer to a search. One address can have a second one, on the business's own website. */
 function fieldSearch(q: FieldQuery): Search {
-  if (q.address) return { queries: [`${q.address} business`, `${q.address} inspection`], findings: siteOf(q.address).findings };
+  if (q.address) return siteOf(q.address)[q.website ? "own" : "wide"];
   const { city, state, leads } = townOf(q);
   if (q.territory) return { queries: [`${q.territory} new restaurants and plants ${isoDay(0).slice(0, 4)}`, `${q.territory} health inspections`], findings: leads.map((l) => ({ url: l.url, title: l.title, said: l.words, words: l.words })) };
   const what = q.topic === "tender" ? `Request for proposals 27-014, pest control services, ${city}, ${state}. Responses are due ${isoDay(30)}.` : q.topic === "awards" ? `Award of contract 26-118, pest control services, ${city}, ${state}. Term ends ${isoDay(170)}, with one extension.` : `Survey of Birch Hall Care, ${city}, ${state}: refuse area and floor drains, ${isoDay(-80)}. Corrected ${isoDay(-60)}.`;
   const page = (url: string, title: string, words: string): Finding => ({ url, title, said: words, words });
   return { queries: [`${q.query} ${q.where}`], findings: [page("https://purchasing.example.gov/documents/1", "Official document", what), page("https://www.example.org/news/2", "A page about it", `More about ${q.query} in ${city}, ${state}.`), page("https://www.example.org/elsewhere", "Another place", "Pest control in Nevada.")] };
 }
-/** The second request: the evidence, sorted the way the app expects it. */
+/** The last request: the evidence, sorted the way the app expects it. */
 function fieldSort(text: string): ScanDraft | BriefDraft {
   const { request, evidence } = JSON.parse(text) as { request: FieldQuery & { categories?: string[] }; evidence: { id: number; claim: string }[] };
-  if (request.address) return siteOf(request.address).draft;
+  if (request.address) return siteOf(request.address).draft((words) => evidence.filter((e) => e.claim.includes(words)).map((e) => e.id));
   const { city, leads } = townOf(request);
   return {
     opportunities: leads

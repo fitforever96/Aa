@@ -175,10 +175,12 @@ describe("What leaves the device", () => {
 
   it("each search is bounded, and nothing is kept at OpenAI", async () => {
     // Two signals need fewer searches than eight.
-    for (const [kind, most] of [["scan", 5], ["brief", 6], ["documents", 5]] as const) {
+    for (const [kind, most] of [["scan", 5], ["brief", 5], ["documents", 5]] as const) {
+      // Claude keeps one search of a brief for the second look, on the business's own website.
+      const wide = kind === "brief" ? 4 : most;
       answers("claude", ...all("claude", kind));
       await RUNS[kind].go({ settings: using("claude") });
-      expect(JSON.parse(sent[0].body)).toMatchObject({ tools: [{ type: "web_search_20250305", max_uses: most }], system: [{ text: expect.stringContaining(`at most ${most} searches`), cache_control: { type: "ephemeral" } }] });
+      expect(JSON.parse(sent[0].body)).toMatchObject({ tools: [{ type: "web_search_20250305", max_uses: wide }], system: [{ text: expect.stringContaining(`at most ${wide} searches`), cache_control: { type: "ephemeral" } }] });
       answers("openai", ...all("openai", kind));
       await RUNS[kind].go({ settings: using("openai") });
       expect(JSON.parse(sent[0].body)).toMatchObject({ store: false, max_tool_calls: 2 * most, tools: [{ type: "web_search" }], include: ["web_search_call.action.sources", "web_search_call.results"], instructions: expect.stringContaining(`at most ${most} searches`) });
