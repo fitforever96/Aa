@@ -94,7 +94,7 @@ export default async function run(t, { profile }) {
   // ── What was sold keeps its maps
   await at("diner", 7);
   await page.getByRole("button", { name: "Prepare handoff" }).click();
-  await until(() => page.getByRole("button", { name: "Record sale" }).first().isEnabled(), Boolean, 20_000);
+  await until(() => page.getByRole("button", { name: "Record sale" }).first().isEnabled({ timeout: 3000 }), Boolean, 60_000);
   await page.getByRole("button", { name: "Record sale" }).first().click();
   await page.getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "Record sale" }).last().click();

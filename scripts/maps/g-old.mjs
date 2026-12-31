@@ -20,7 +20,16 @@ async function still(page) {
     if (now === last && / 0$/.test(now)) break;
     last = now;
   }
-  return page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" });
+  // A row that is still gliding into place changes nothing of the above, only the picture.
+  const look = () => page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" });
+  let shot = await look();
+  for (let n = 0; n < 20; n++) {
+    await sleep(150);
+    const now = await look();
+    if (now.equals(shot)) break;
+    shot = now;
+  }
+  return shot;
 }
 
 export default async function run(t, { profileAt }) {
@@ -54,7 +63,7 @@ export default async function run(t, { profileAt }) {
       for (const x of two) {
         await x.page.goto(`${x.s.base}/${path}`);
         if (x.on) await x.page.addStyleTag({ content: ADDED });
-        if (name === "Review") await until(() => x.page.getByRole("button", { name: "Download PDF" }).first().isEnabled(), Boolean, 40_000);
+        if (name === "Review") await until(() => x.page.getByRole("button", { name: "Download PDF" }).first().isEnabled({ timeout: 3000 }), Boolean, 60_000);
       }
       // One of the two may be a moment behind, so what differs is looked at again after a while.
       let shots = [], far = "?";

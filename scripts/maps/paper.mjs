@@ -10,7 +10,8 @@ import { flat, OUT, sleep } from "./stage.mjs";
 export async function download(page, name, { button = "Download PDF", ms = 60_000 } = {}) {
   const b = page.getByRole("button", { name: button }).first();
   await b.waitFor({ timeout: 20_000 });
-  for (const end = Date.now() + ms; Date.now() < end && !(await b.isEnabled()); ) await sleep(150);
+  // While the file is still being made the page may be too busy to answer. That only means: not yet.
+  for (const end = Date.now() + ms; Date.now() < end && !(await b.isEnabled({ timeout: 3000 }).catch(() => false)); ) await sleep(150);
   const [d] = await Promise.all([page.waitForEvent("download", { timeout: ms }), b.click()]);
   const file = join(OUT, `${name}.pdf`);
   await d.saveAs(file);
