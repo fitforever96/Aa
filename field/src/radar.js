@@ -93,14 +93,14 @@ window.Radar=w=>{
  function scope(){
   const t=$('#scope');document.querySelector('.statusBtn .conn')?.classList.toggle('stale',captured());if(!t)return;
   const reports=s.tab==='reports'&&(ages(s.shown.length?s.shown:covered()?places():[])||{long:'No reports here',short:''});
-  t.textContent=s.area+' · '+(reports?reports.long:when());$('#scopeShort').textContent=reports?reports.short?'Reports '+reports.short:reports.long:when().replace(/^Records c/,'C').split(' · ')[0];
+  t.textContent=s.area+' · '+(reports?reports.long:when());$('#scopeShort').textContent=reports?reports.short?'Reports '+reports.short.replace('captured ',''):reports.long:when().replace(/^Records c/,'C').split(' · ')[0];
  }
  function legend(){
   const el=$('#legend');if(!el)return;
   const on=s.layer&&covered(),age=(on||s.tab==='reports')&&ages(covered()?places():[]);
   el.innerHTML='<div class="keyNames" aria-label="Map key">'+[['hot','85 to 100'],['warm','70 to 84'],['cool','Below 70']].map(([k,t])=>'<span>'+Marks.tag(k,24)+t+'</span>').join('')+'</div>'+
    '<button type="button" data-a="key" class="keyBtn">Key</button>'+
-   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+on+'" title="'+esc(age?age.long:(on?'Hide':'Show')+' places with agency reports')+'">'+Marks.tag('report',24)+'<span>Reports'+(age?' <small>'+esc(age.short)+'</small>':'')+'</span></button>';
+   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+on+'" title="'+esc(age?age.long:(on?'Hide':'Show')+' places with agency reports')+'">'+Marks.tag('report',24)+'<span>Reports'+(age?' <small>'+esc(age.short).replace('captured ','<em>captured </em>')+'</small>':'')+'</span></button>';
   Marks.show(el);
  }
  function pads(){
