@@ -134,7 +134,10 @@ export default async function run(t, { engine, profile }) {
   await t.reads("Back on the Radar it is still chosen, with its filter", async () => `${(await state()).card} ${(await count()) >= 15} ${await w.$("#chips [data-v=repeatSanitation]").getAttribute("aria-pressed")}`, `${place.name} true true`);
   // What the desk has found today is on the map as well.
   await w.tab("field");
-  await until(() => w.text("#fdFrom"), (x) => /Detroit as of/.test(x), 15_000);
+  // Whoever came to the desk with one place in mind keeps the dated list until they ask for the new one.
+  await until(async () => /Detroit as of/.test(await w.text("#fdFrom")) || (await w.$("[data-fd=live]").count()), Boolean, 15_000);
+  if (await w.$("[data-fd=live]").count()) await press("[data-fd=live]");
+  await until(() => w.text("#fdFrom"), (x) => /Detroit as of/.test(x), 8000);
   await w.tab("radar");
   await press("#tabs [data-v=reports]");
   if (await w.$("#chips [data-v=all]").count()) await press("#chips [data-v=all]");
@@ -169,7 +172,7 @@ export default async function run(t, { engine, profile }) {
   await press("#tabs [data-v=reports]");
   await until(() => w.$("#leads .lead.place").count());
   const where = `${await w.text(".head")} ${await w.text("#chips")} ${await w.text("#detail")} ${await w.text("#foot")}`;
-  await t.ok("Reports from the captured day aren't shown under the time of a scan", !/Scanned/.test(where) || /captured|Dec 31, 2026|copy/i.test(where), where);
+  await t.ok("Reports from the captured day aren't shown under the time of a scan", !/Scanned/.test(where) || /captured Dec 31, 2026|records of Dec 31, 2026|CMS copy/i.test(where), where);
 
   // ── Another place: nothing of Detroit stands under its name
   await press("#tabs [data-v=all]");
