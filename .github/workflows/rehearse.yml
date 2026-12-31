@@ -30,6 +30,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:residential
+      - run: npm run test:field
       - run: bash scripts/build-pages.sh
       - uses: actions/upload-artifact@v4
         with:
