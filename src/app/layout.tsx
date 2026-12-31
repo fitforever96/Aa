@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/shell/AppShell";
 import { withBase } from "@/lib/base";
+import { PREVIEW } from "@/lib/preview";
 
 export const metadata: Metadata = {
   title: "Orkin Proposal Studio",
@@ -12,6 +13,8 @@ export const metadata: Metadata = {
   icons: { icon: withBase("/icons/icon-192.png"), apple: withBase("/icons/apple-touch-icon.png") },
   manifest: withBase("/manifest.webmanifest"),
   robots: { index: false, follow: false },
+  // On a home screen or in a list of tabs a preview is never taken for the app.
+  ...(PREVIEW ? { title: "Preview of Proposal Studio", applicationName: "Studio preview", appleWebApp: { title: "Studio preview" } } : {}),
 };
 
 export const viewport: Viewport = {
