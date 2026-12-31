@@ -30,6 +30,7 @@ const PAGES: Finding[] = [
 ];
 const DRAFT = {
   name: "Birch Hall Foods",
+  others: [],
   identityRefs: [1],
   fields: [
     { key: "building", status: "documented", text: "The plant has 84,000 square feet of floor area.", refs: [2] },
@@ -181,7 +182,7 @@ describe("What leaves the device", () => {
       answers("openai", ...all("openai", kind));
       await RUNS[kind].go({ settings: using("openai") });
       expect(JSON.parse(sent[0].body)).toMatchObject({ store: false, max_tool_calls: 2 * most, tools: [{ type: "web_search" }], include: ["web_search_call.action.sources", "web_search_call.results"], instructions: expect.stringContaining(`at most ${most} searches`) });
-      expect(COST[kind]).toMatch(/^Usually \d+ (?:to \d+ cents|cents to a dollar) on your own account\.$/);
+      expect(COST[kind]).toMatch(/^Usually \d+ to \d+ cents on your own account\.$/);
     }
     answers("claude", { findings: [] });
     await radarScan({ ...SCAN, categories: ["construction", "opening", "inspection", "acquisition", "expansion", "bid", "management", "distribution", "bid"] }, { settings: using("claude") });
@@ -364,6 +365,23 @@ describe("One tap, one request", () => {
 
 describe("Positions on the map", () => {
   const at = { lat: 41.65, lon: -83.53 };
+  it("are looked up three at a time, and a slow register doesn't keep the leads back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const streets = Array.from({ length: 7 }, (_, i) => `${100 + i} Birch Hall Road, Toledo, OH`);
+      const day = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+      const words = streets.map((s, i) => `Birch Hall Foods ${i} opened at ${s} on ${day}.`);
+      answers("claude", { findings: words.map((w, i) => ({ url: `https://news.example.org/${i}`, title: "News", said: w, words: w })) }, { sort: { opportunities: streets.map((address, i) => ({ ...LEADS.opportunities[0], name: `Birch Hall Foods ${i}`, address, date: day, event: "It opened.", refs: [i + 1] })) } });
+      let [asked, together, most] = [0, 0, 0];
+      const { opportunities, warnings } = await radarScan({ ...SCAN, geocode: true }, { settings: using("claude"), locate: async () => { asked++; most = Math.max(most, ++together); await waits(1); together--; vi.setSystemTime(Date.now() + 9_000); return at; } });
+      expect([opportunities.length, most]).toEqual([7, 3]);
+      expect(opportunities.filter((o) => o.lat).length).toBe(asked);
+      expect(asked).toBeLessThan(7);
+      expect(warnings.join(" ")).toMatch(/they have no pin/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("come only when they are asked for, and a lookup that fails never costs the result", async () => {
     for (const ai of NAMES) {
       const asked: string[] = [];
@@ -371,7 +389,9 @@ describe("Positions on the map", () => {
       answers(ai, ...all(ai, "brief"), ...all(ai, "brief"), ...all(ai, "brief"));
       expect((await siteBrief({ address: ADDRESS }, { settings: using(ai), locate })).site.lat).toBeUndefined();
       expect(asked).toEqual([]);
-      const r = await siteBrief({ address: ADDRESS, geocode: true }, { settings: using(ai), locate });
+      const heard: string[] = [];
+      const r = await siteBrief({ address: ADDRESS, geocode: true }, { settings: using(ai), locate, onStep: (t) => heard.push(t) });
+      expect(heard.at(-1)).toBe("Finding the address on the map");
       expect([r.site.lat, r.site.lon, asked]).toEqual([at.lat, at.lon, [ADDRESS]]);
       expect(r.warnings.join(" ")).toMatch(/approximate/);
       const lost = await siteBrief({ address: ADDRESS, geocode: true }, { settings: using(ai), locate: async () => { throw new Error("The register is down."); } });

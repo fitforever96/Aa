@@ -27,7 +27,6 @@ window.DeskTour = (() => {
     run.i = i; run.show(steps[i]);
     const target = run.wrap.querySelector(steps[i].at) || run.wrap.querySelector('.fdHead');
     target.classList.add('fdLit'); target.scrollIntoView({ block: innerWidth > 900 ? 'nearest' : 'start', behavior: 'instant' });
-    if (innerWidth <= 900) scrollBy(0, -76);
     run.card.innerHTML = card(i); place(); requestAnimationFrame(place);
     run.card.querySelector('.primary').focus({ preventScroll: true });
   }

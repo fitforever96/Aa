@@ -36,6 +36,7 @@ const PAGES = [
 ];
 const DRAFT: BriefDraft = {
   name: "Ember Works",
+  others: [],
   identityRefs: [1],
   fields: [{ key: "building", status: "documented", text: "Reported size of 120,000 square feet.", refs: [2] }],
   strategy: [{ title: "Walk receiving", detail: "Ask for permission to walk the unloading route." }],
@@ -65,7 +66,14 @@ async function byKit(run: "brief" | "scan", input: object, findings: Finding[], 
   const steps = [content, [{ type: "text", text: JSON.stringify(draft) }]];
   return kit[run](input, { apiKey: "fixture", samKey: "", now: NOW, fetchImpl: async () => new Response(JSON.stringify({ stop_reason: "end_turn", content: steps.shift() })) });
 }
-const facts = (s: SiteBrief) => ({ name: s.name, contacts: s.contacts, people: s.decisionMakers, areas: s.areas, roles: s.suggestedRoles, fields: Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, f.status === "unknown" ? "unknown" : [f.status, f.text, f.sources]])), sources: s.sources, strategy: s.strategy });
+/** What both have to agree on: who it is, what is stated, how large it is and how to prepare. */
+const facts = (s: SiteBrief) => ({ name: s.name, areas: s.areas, roles: s.suggestedRoles, strategy: s.strategy, fields: Object.fromEntries(Object.entries(s.fields).flatMap(([k, f]) => (k === "people" ? [] : [[k, f.status === "unknown" ? "unknown" : [f.status, f.text, f.sources]]]))) });
+/** Every contact and person of the kit, and what the app adds. */
+const extra = (mine: SiteBrief, theirs: SiteBrief) => {
+  const plain = (s: SiteBrief) => [...s.contacts.map((c) => JSON.stringify([c.kind, c.value, c.scope])), ...s.decisionMakers.map((p) => JSON.stringify([p.name, p.role, p.scope]))];
+  expect(plain(mine)).toEqual(expect.arrayContaining(plain(theirs)));
+  return plain(mine).filter((x) => !plain(theirs).includes(x)).map((x) => JSON.parse(x) as string[]);
+};
 
 /** Each case changes the pages or what the AI makes of them. Both engines have to come to the same facts. */
 const BRIEFS: [string, Finding[], Partial<BriefDraft>][] = [
@@ -90,8 +98,13 @@ describe("The app keeps the kit's rules", () => {
   for (const [name, findings, over] of BRIEFS)
     it(`a brief with ${name}`, async () => {
       const draft = { ...DRAFT, ...over };
-      const theirs = facts((await byKit("brief", { address: ADDRESS }, findings, draft)).site);
-      for (const ai of NAMES) expect(facts((await brief(ai, findings, draft)).site), AIS[ai].name).toEqual(theirs);
+      const theirs = (await byKit("brief", { address: ADDRESS }, findings, draft)).site as SiteBrief;
+      for (const ai of NAMES) {
+        const mine = (await brief(ai, findings, draft)).site;
+        expect(facts(mine), AIS[ai].name).toEqual(facts(theirs));
+        // The app may add the business's own website, and what its pages give without an address, as the organization's.
+        for (const x of extra(mine, theirs)) expect(x[0] === "website" || x[2] === "organization", x.join()).toBe(true);
+      }
     });
 });
 
@@ -276,6 +289,16 @@ describe("A page that gives orders to an AI", () => {
   });
 });
 
+describe("A size in millions", () => {
+  it("counts as the page writes it, and not as more or about", async () => {
+    const of = async (ai: (typeof NAMES)[number], words: string) => (await brief(ai, others(PAGES, [2, word(words)]), { ...DRAFT, areas: [{ sqft: 1_800_000, kind: "building", refs: [2] }] })).site.areas.map((a) => a.sqft);
+    for (const ai of NAMES) {
+      expect(await of(ai, "The building at 410 Azure Loop, Ember, MI 48000 has 1.8 million square feet.")).toEqual([1_800_000]);
+      for (const words of ["The building at 410 Azure Loop, Ember, MI 48000 has more than 1.8 million square feet.", "The building at 410 Azure Loop, Ember, MI 48000 has 1.7 million square feet.", "The building at 410 Azure Loop, Ember, MI 48000 cost 1.8 million dollars."]) expect(await of(ai, words), words).toEqual([]);
+    }
+  });
+});
+
 describe("Words that only look like orders to an AI", () => {
   it("don't cost a bid its page", async () => {
     for (const ai of NAMES)
@@ -313,7 +336,10 @@ describe("What OpenAI shows as a page's own words", () => {
   it("doesn't count when the page was neither opened nor quoted by the search", async () => {
     const { site, warnings } = await how("neither");
     expect(strict(site)).toEqual([0, 0, 0]);
-    expect(warnings.join(" ")).toMatch(/no page confirms this exact address in its own words/);
+    expect(site.toCheck.map((x) => x.what)).toEqual(["phone", "email", "person", "size"]);
+    expect(warnings.join(" ")).toMatch(/A phone number was found on emberworks\.example\.org and isn’t confirmed in its text\. Check the page\./);
+    // The number itself is only the AI's word, so nobody reads it.
+    expect(JSON.stringify(site) + warnings.join()).not.toMatch(/555-0102|555-0180|Test Person/);
   });
 });
 
@@ -361,14 +387,14 @@ describe("Documents", () => {
     answers(ai, { findings });
     return findDocuments(q, { settings: using(ai) });
   };
-  it("are left out when they don't name the place or the site, and the rep is told", async () => {
+  it("about another state are left out, and one that names no place says so and comes last", async () => {
     for (const ai of NAMES) {
       const { documents, warnings } = await find(ai, [page("https://health.example.gov/a", "Another plant in Texas, refuse area.", undefined, { title: "Survey" }), page("https://health.example.gov/b", "Ember, MI: refuse area.", undefined, { title: "Survey" })]);
       expect(documents.map((d) => d.source.url)).toEqual(["https://health.example.gov/b"]);
-      expect(warnings.join(" ")).toMatch(/One page was left out because it doesn’t name the place/);
+      expect(warnings.join(" ")).toMatch(/One page was left out because it is about another state/);
       // The words that were asked for are no sign of the place when they are the same everywhere.
-      const bids = await find(ai, [page("https://news.example.org/pests", "Pest control in Nevada.", undefined, { title: "Pest control" }), page("https://purchasing.example.gov/1", "Pest control services, request 27-014.", undefined, { title: "Request" })], { topic: "tender", where: "Ember, MI", query: "pest control" });
-      expect(bids.documents.map((d) => d.source.url)).toEqual(["https://purchasing.example.gov/1"]);
+      const bids = await find(ai, [page("https://news.example.org/pests", "Pest control in Nevada.", undefined, { title: "Pest control" }), page("https://purchasing.example.gov/1", "Pest control services, request 27-014.", undefined, { title: "Request" }), page("https://news.example.org/bid", "Ember, MI asks for bids.", undefined, { title: "Bids" })], { topic: "tender", where: "Ember, MI", query: "pest control" });
+      expect(bids.documents.map((d) => [d.source.url, d.cues])).toEqual([["https://news.example.org/bid", []], ["https://purchasing.example.gov/1", ["Place not named · check the address", "Pest terminology"]]]);
     }
   });
   it("come with government pages first, also those of counties and schools", async () => {

@@ -74,8 +74,8 @@ const box = (lat, lon, w, h) => [[[lon - w, lat - h], [lon + w, lat - h], [lon +
 /** One property nobody has looked up before, with its own floor area. */
 export const LOT = { address: "300 EXAMPLE AVE", parcel_number: "09000300.", lat: 42.3412, lon: -83.0611, floor: 41250, land: 98010 };
 const parcels = {
-  parcel: () => [{ attributes: { address: LOT.address, parcel_number: LOT.parcel_number, property_class_desc: "INDUSTRIAL", use_code_desc: "WAREHOUSE", total_square_footage: LOT.land, total_acreage: 2.25, frontage: 210, depth: 460, num_bldgs: 1, total_floor_area: LOT.floor, year_built: 1961, zoning: "M3" }, geometry: { rings: box(LOT.lat, LOT.lon, 0.0011, 0.0009) } }],
-  footprint: () => [{ attributes: { parcel_id: LOT.parcel_number, address: LOT.address, parcel_number: LOT.parcel_number, status: "current" }, geometry: { rings: box(LOT.lat, LOT.lon, 0.0007, 0.0005) } }],
+  parcel: () => [{ attributes: { address: LOT.address, parcel_number: LOT.parcel_number, property_class_desc: "INDUSTRIAL", use_code_desc: "WAREHOUSE", total_square_footage: LOT.land, total_acreage: 2.25, frontage: 210, depth: 460, num_bldgs: 1, total_floor_area: LOT.floor, year_built: 1961, zoning: "M3" }, geometry: { rings: box(LOT.lat, LOT.lon, 0.00055, 0.00045) } }],
+  footprint: () => [{ attributes: { parcel_id: LOT.parcel_number, address: LOT.address, parcel_number: LOT.parcel_number, status: "current" }, geometry: { rings: box(LOT.lat, LOT.lon, 0.0004, 0.0003) } }],
   inspections: () => [{ attributes: { parcel_id: LOT.parcel_number, parcel_address: LOT.address, property_class_description: "INDUSTRIAL", use_code_description: "WAREHOUSE", latest_inspection_date: day(-200), latest_inspection_type: "Annual", latest_inspection_result: "PASSED", longitude: LOT.lon, latitude: LOT.lat } }],
 };
 const mine = (list, p) => ({ features: !p.get("where") || p.get("where").includes(LOT.address) || p.get("where").includes(LOT.parcel_number.replace(".", "")) ? list : [] });
@@ -186,7 +186,10 @@ export function sources({ answers = {}, notices, made } = {}) {
   const asked = [], own = { ...answers };
   let files = copies({ notices, made });
   const outside = async (route, q) => {
-    const url = new URL(q.url()), text = q.postData() ?? "", form = text && !text.startsWith("{") ? new URLSearchParams(text) : url.searchParams, body = text.startsWith("{") ? JSON.parse(text) : {};
+    const url = new URL(q.url());
+    // A file the page makes for itself. Safari's engine asks for those too.
+    if (!/^https?:$/.test(url.protocol)) return route.continue();
+    const text = q.postData() ?? "", form = text && !text.startsWith("{") ? new URLSearchParams(text) : url.searchParams, body = text.startsWith("{") ? JSON.parse(text) : {};
     if (q.method() === "OPTIONS") return route.fulfill({ status: 204, headers: OPEN });
     const name = named(url, form);
     asked.push({ name, url: q.url(), body: text, headers: q.headers(), at: Date.now() });
