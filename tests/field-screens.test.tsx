@@ -85,7 +85,7 @@ const open = async (to = "/field?view=radar") => {
 };
 const BIRCH = "120 Birch St, Detroit, MI 48201";
 const note = { action: "handoff", id: "n1", input: { address: BIRCH, site: "Birch Street Diner", notes: "Door gap at the dock." } };
-const SHEET = "Add your notes to a proposal", LEAVE = "Leave without your notes?";
+const SHEET = "Add your notes to a proposal", LEAVE = "Your notes aren’t in a proposal yet";
 const site = async (name: string, line1: string, over: Partial<Proposal> = {}) => {
   const p = proposalWith(deviceProgram(6, 12));
   p.customer.name = p.property.name = name;
@@ -299,12 +299,12 @@ describe("leaving with notes that are in no proposal", () => {
     await typed();
     const { a, gone } = link();
     await act(async () => a.click());
-    expect(text()).toContain(`What you wrote about ${BIRCH} isn’t in a proposal yet.`);
+    expect(text()).toContain(`Stay to add what you wrote about ${BIRCH} to a proposal, or to copy it.`);
     expect(gone).not.toHaveBeenCalled();
     await press("Stay", dialog(LEAVE)!);
     expect(dialog(LEAVE)).toBeNull();
     await act(async () => a.click());
-    await press("Leave without them", dialog(LEAVE)!);
+    await press("Leave", dialog(LEAVE)!);
     expect(gone).toHaveBeenCalledTimes(1);
   });
 
@@ -352,7 +352,7 @@ describe("leaving with notes that are in no proposal", () => {
     await says({ action: "close" });
     expect(dialog(LEAVE)).toBeTruthy();
     expect(frame()).toBeTruthy();
-    await press("Leave without them", dialog(LEAVE)!);
+    await press("Leave", dialog(LEAVE)!);
     expect(pushed).toHaveBeenCalledWith("/");
   });
 });

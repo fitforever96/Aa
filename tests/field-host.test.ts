@@ -323,9 +323,10 @@ describe("moving", () => {
     expect(h.received[0]).toMatchObject({ action: "configure", view: "field" });
     expect(h.received[0]).not.toHaveProperty("address");
     await h.send({ channel: "intel:1", action: "state", view: "site", address: " 120 Birch St, Detroit, MI ", unsaved: true });
+    await h.send({ channel: "intel:1", action: "state", view: "site", address: "x", unsaved: true, kept: true });
     await h.send({ channel: "intel:1", action: "state", view: "settings", address: "", unsaved: false });
     await h.send({ channel: "intel:1", action: "state", view: "radar", address: 7, unsaved: "yes" });
-    expect(state.mock.calls.map(([x]) => x)).toEqual([{ view: "site", address: "120 Birch St, Detroit, MI", unsaved: true }, { view: "radar", address: "", unsaved: false }]);
+    expect(state.mock.calls.map(([x]) => x)).toEqual([{ view: "site", address: "120 Birch St, Detroit, MI", unsaved: true }, { view: "site", address: "x", unsaved: false }, { view: "radar", address: "", unsaved: false }]);
     frame.show("site", "9 Harbor Rd, Romulus, MI");
     expect(h.received.at(-1)).toEqual({ channel: "intel:1", action: "show", view: "site", address: "9 Harbor Rd, Romulus, MI" });
     frame();

@@ -60,7 +60,7 @@ export interface FieldHandlers {
 export interface FieldState {
   view: FieldView;
   address: string;
-  /** Observations that went into no proposal yet. */
+  /** Observations that went into no proposal yet and aren't kept on this device either. */
   unsaved: boolean;
 }
 
@@ -294,7 +294,7 @@ export function openField(host: FieldHost): FieldFrame {
 
   async function receive(e: MessageEvent) {
     if (gone || e.origin !== origin || !e.source || e.source !== frame.contentWindow || !object(e.data) || e.data.channel !== CHANNEL) return;
-    const { id, action, input, view, address: where, unsaved } = e.data;
+    const { id, action, input, view, address: where, unsaved, kept } = e.data;
     if (action === "ready") {
       heard = true;
       clearTimeout(timer);
@@ -311,7 +311,7 @@ export function openField(host: FieldHost): FieldFrame {
     if (action === "state") {
       if (!VIEWS.includes(view as FieldView)) return;
       at = { view: view as FieldView, address: typeof where === "string" ? where.trim().slice(0, 240) : "" };
-      return state?.({ view: at.view, address: at.address ?? "", unsaved: unsaved === true });
+      return state?.({ view: at.view, address: at.address ?? "", unsaved: unsaved === true && kept !== true });
     }
     if (typeof id !== "string" || !id || id.length > 80) return;
     if (action === "cancel") {
