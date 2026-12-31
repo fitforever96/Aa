@@ -276,6 +276,16 @@ describe("A page that gives orders to an AI", () => {
   });
 });
 
+describe("A size in millions", () => {
+  it("counts as the page writes it, and not as more or about", async () => {
+    const of = async (ai: (typeof NAMES)[number], words: string) => (await brief(ai, others(PAGES, [2, word(words)]), { ...DRAFT, areas: [{ sqft: 1_800_000, kind: "building", refs: [2] }] })).site.areas.map((a) => a.sqft);
+    for (const ai of NAMES) {
+      expect(await of(ai, "The building at 410 Azure Loop, Ember, MI 48000 has 1.8 million square feet.")).toEqual([1_800_000]);
+      for (const words of ["The building at 410 Azure Loop, Ember, MI 48000 has more than 1.8 million square feet.", "The building at 410 Azure Loop, Ember, MI 48000 has 1.7 million square feet.", "The building at 410 Azure Loop, Ember, MI 48000 cost 1.8 million dollars."]) expect(await of(ai, words), words).toEqual([]);
+    }
+  });
+});
+
 describe("Words that only look like orders to an AI", () => {
   it("don't cost a bid its page", async () => {
     for (const ai of NAMES)

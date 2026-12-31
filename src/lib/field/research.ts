@@ -86,7 +86,7 @@ function ask<T extends Result>(task: Task, query: Query, ctx: ResearchCtx, place
       say(`Asking ${AIS[ai].name}`);
       const { data } = await aiCall<T>("/api/ai/field", { task, ...query }, settings, stop.signal, (words) => words && say(words));
       clearTimeout(timer);
-      if (locate) await pin(places(data), locate, stop.signal, data.warnings);
+      if (locate) await pin(places(data), locate, stop.signal, data.warnings, say);
       return data;
     } catch (e) {
       throw new AIError(aboutResearch(late ? fault("timeout", "", null, ai) : asFault(e), ai, task));
@@ -96,12 +96,17 @@ function ask<T extends Result>(task: Task, query: Query, ctx: ResearchCtx, place
   });
 }
 
+/** Nobody waits longer than this for pins. The research is done by then, and what has no position is still in the list. */
+const PINS_MS = 25_000;
 /** Looks up the first twelve addresses. The research is paid for by then, so a failed lookup never costs the result. */
-async function pin(all: Place[], locate: NonNullable<ResearchCtx["locate"]>, signal: AbortSignal, warnings: string[]) {
+async function pin(all: Place[], locate: NonNullable<ResearchCtx["locate"]>, signal: AbortSignal, warnings: string[], say: (words: string) => void) {
   const open = all.filter((p) => p.address);
   const some = open.slice(0, 12);
+  if (!some.length) return;
+  say(`Finding ${some.length === 1 ? "the address" : `${some.length} addresses`} on the map`);
+  const end = Date.now() + PINS_MS;
   let found = 0;
-  for (let i = 0; i < some.length && !signal.aborted; i += 3)
+  for (let i = 0; i < some.length && !signal.aborted && Date.now() < end; i += 3)
     await Promise.all(
       some.slice(i, i + 3).map(async (p) => {
         const at = await locate(p.address, signal).catch(() => null);
