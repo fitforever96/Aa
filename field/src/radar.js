@@ -53,7 +53,7 @@ window.Radar=w=>{
    btn('settings','<span class="place"><b>'+esc(s.area)+'</b><small id="scopeShort"></small></span>'+ic('ChevronDown',14),'MapPin','region')+btn('scan','Scan territory','Radar','primary')+'</div></div>';
  }
  function draw(){
-  w.app.innerHTML='<div class="radar'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
+  w.app.innerHTML='<div class="radarPage'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
    '<div class="overMap"><div id="scan" class="scanBox" role="status" hidden></div><div id="legend" class="mapKey"></div></div><div id="detail" class="detail"></div></section>'+
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
    '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
@@ -82,7 +82,7 @@ window.Radar=w=>{
   if(!map)return;
   const pane=$('.mapPane'),over=!inline.matches&&card?.offsetHeight?card.offsetHeight+58:16,hid=sheeted.matches?pane.clientHeight-sheetTop():0;
   const top=($('.head')?.offsetHeight||0)+26;
-  map.pad({t:top,r:16,b:Math.max(over,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0});
+  map.pad({t:top,r:16,b:Math.max(over,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0,foot:!inline.matches&&card?.offsetHeight&&pane.clientWidth<760?card.offsetHeight+10:0});
   $('#radar')?.style.setProperty('--card',Math.max(over-46,hid)+'px');
  }
 
@@ -339,8 +339,8 @@ window.Radar=w=>{
   const {cap}=w,line=(name,text,ok)=>'<li><span class="conn '+(ok?'':'stale')+'"></span><div><b>'+esc(name)+'</b><small>'+esc(text)+'</small></div></li>';
   const own=Object.entries(s.runs).map(([k,r])=>line(Scan.names[k]||k,plural(r.items.length,'record')+(r.at?' · Scanned '+clock(r.at):' · Captured '+fmt(r.day,true)),!!r.at)).join('');
   const notes=[...new Set(Object.values(s.runs).flatMap(r=>r.warnings||[]))],bad=s.problems||[];
-  w.box('Data sources','<h3>In this list</h3><ul class="status">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
-   '<h3>What can be asked</h3><ul class="status">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
+  w.box('Data sources','<h3>In this list</h3><ul class="statusList">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
+   '<h3>What can be asked</h3><ul class="statusList">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
    line('Federal bids',cap.sam?cap.companion?'Straight from SAM.gov.':'From the public SAM.gov file'+(cap.copies?.bids?.date?' of '+fmt(cap.copies.bids.date,true):'')+'.':'Not connected. The Bid desk links to SAM.gov.',cap.sam)+
    line('Web research',cap.ai?'With your '+cap.ai+' account, only when you ask'+(cap.research==='auto'?' or open a brief':'')+'.':'Connect your AI in the app’s Settings.',!!cap.ai)+'</ul>'+
    (notes.length?'<details class="notes"><summary>Limits of these records '+ic('ChevronDown',15)+'</summary><ul>'+notes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+

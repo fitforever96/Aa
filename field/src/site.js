@@ -39,11 +39,12 @@ window.Site=w=>{
  // ───────── Opening ─────────
  function siteFor(l){
   const known=cache.get(l.id)?.site;if(known&&addr(known.address)===addr(l.address))return known;
-  const kept=paid(l.id,l.address),site=assemble(l,Cadastre[l.id],kept);
+  const kept=paid(l,l.address),site=assemble(l,Cadastre[l.id],kept);
   if(kept)site.webResult=kept;if(Cadastre[l.id])site.publicResult=Cadastre[l.id];
   return Insight.decorate(site,l);
  }
- const paid=(id,address)=>Shelf.saved?.briefs.find(b=>b.id===id||matches(b.address,address)&&b.id.startsWith('lookup:'))?.web;
+ /** Research from before, for this very lead, or for the address if it was looked up without one. Never for a neighbor. */
+ const paid=(l,address)=>Shelf.saved?.briefs.find(b=>(b.lead||'')===(l?.id||'')&&(l?.id||matches(b.address,address)))?.web;
  function openLead(l,section='facts'){
   w.close();
   if(!l?.address)return w.problem('This record has no street address. Confirm the location from its source, then enter the street address under Site Intelligence.');
@@ -55,7 +56,7 @@ window.Site=w=>{
  }
  function openPlace(f,when,section='facts'){
   const rec=Signals.site(f),plan=Signals.profile(f),l={name:f.name,address:f.address,id:rec.id,category:'facility',event:Signals.facts(f),role:plan.role,opener:plan.question,reason:plan.question,sources:rec.sources,date:plan.topics[0]?.last||''};
-  const known=cache.get(l.id),kept=paid(l.id,f.address),site=known?.site.fieldRecord===f?known.site:assemble(l,rec,kept);
+  const known=cache.get(l.id),kept=paid(l,f.address),site=known?.site.fieldRecord===f?known.site:assemble(l,rec,kept);
   site.publicResult??=rec;site.fieldRecord=f;if(kept)site.webResult=kept;Insight.decorate(site,l);
   const notes=known?.notes||f.scopeNotes||[];cache.set(l.id,{site,notes,when});show(l,site,notes,when,section);automatic();
  }
@@ -70,7 +71,7 @@ window.Site=w=>{
  const inDetroit=a=>/,\s*Detroit(?:\s*,?\s*(?:MI|Michigan)(?:\s+\d{5}(?:-\d{4})?)?)?$/i.test(a)||!a.includes(','),abroad=()=>w.cap.us||w.cap.local,free=a=>inDetroit(a)||abroad();
 
  // ───────── The free lookup ─────────
- const step=text=>{doing=text;const el=$('#doing');if(el){el.querySelector('p').textContent=text}};
+ const step=text=>{doing=text;const el=$('#doing p');if(el)el.textContent=text};
  function busy(){
   const el=$('#doing');if(!el)return;el.hidden=!job;
   if(job)el.innerHTML='<div class="bar"></div><p>'+esc(doing||'')+'</p>'+btn('stopLookup','Cancel','','miniLink');
@@ -112,7 +113,7 @@ window.Site=w=>{
   if(!rec&&prior?.publicResult){rec=prior.publicResult;notes.push('The property record is the earlier one.')}
   if(!rec&&l&&Cadastre[l.id]){rec=Cadastre[l.id];notes.push('The parcel record is the one captured '+fmt(stamp,true)+'.')}
   if(rec&&l?.parcelId&&rec.parcelId&&l.parcelId!==rec.parcelId){w.problem('The records point to different parcels. Verify the street address before you rely on either.');return null}
-  const retained=prior?.webResult||paid(l?.id||prior?.id||'lookup:'+addr(address),address);
+  const retained=prior?.webResult||paid(l,address);
   if(!web&&retained){web=retained;notes.push('Web research is from '+fmt(retained.researched,true)+'. Check the source dates before you call.')}
   if(l?.category==='facility'&&prior?.fieldRecord){
    const pub=Signals.site(prior.fieldRecord);
@@ -150,15 +151,17 @@ window.Site=w=>{
    if(!Insight.matchesCompany(l,found.name)||!matches(full,found.address))notes.push('The web shows a different operator at this address. Confirm who is there before you use those results.');
    else web={...found,researched:today()};
   }
-  const still=s.focus&&matches(full,s.focus.address)?s.focus:null,seen=still?.webResult||paid(l?.id||'',full);
+  const still=s.focus&&matches(full,s.focus.address)?s.focus:null,seen=still?.webResult||paid(l,full);
   if(!web)notes.push('The web research confirmed nothing new.'+(seen?' What was found on '+fmt(seen.researched,true)+' stays.':''));
   const made=combine({l,rec:still?.publicResult||null,web,notes,address:full});
   if(!made){w.toast('The research confirmed nothing for this address.');return}
-  if(web){const list=Shelf.saved.briefs.filter(b=>b.id!==made.id);list.push({id:made.id,address:full,web});Shelf.saved.briefs=list.slice(-40);Shelf.save('saved')}
+  if(web){const id=(l?.id||'address')+'|'+addr(full),list=Shelf.saved.briefs.filter(b=>b.id!==id);list.push({id,lead:l?.id||'',address:full,web});Shelf.saved.briefs=list.slice(-40);Shelf.save('saved')}
   const c=cache.get(made.id);c.notes=[...new Set([...(s.focus?.id===made.id?s.notes:[]),...notes])];
-  const got=[web?.contacts?.length&&web.contacts.length+' contact'+(web.contacts.length>1?'s':''),web?.decisionMakers?.length&&web.decisionMakers.length+' name'+(web.decisionMakers.length>1?'s':''),web?.areas?.length&&'a size'].filter(Boolean).join(', ');
+  // Only what is shown is counted: without a confirmed operator no contact counts as one of this site.
+  const p=Insight.profile(made,l),of=list=>list.filter(x=>x.origin==='Web research').length,many=(n,one)=>n&&n+' '+one+(n>1?'s':'');
+  const got=[many(of(p.contacts),'contact'),many(of(p.people),'name'),of(p.areas)&&'a size'].filter(Boolean).join(', ');
   if(w.view==='site'&&(!s.focus||still)){show(l,made,c.notes,'Researched '+fmt(today(),true),web?'contacts':'sources')}
-  w.toast(web?'Research on '+made.name+': '+(got||'context for the visit')+'.':'Research finished. Nothing new could be confirmed. See Sources.');
+  w.toast(web?'Research on '+made.name+': '+(got||'context for the visit, no confirmed contact')+'.':'Research finished. Nothing new could be confirmed. See Sources.');
  }
  /** Only if the rep turned it on in Settings, once for a site, never for a bid. */
  function automatic(){
@@ -199,10 +202,10 @@ window.Site=w=>{
  }
  function draw(){
   const x=s.focus,m=x?modes(x):{};
-  w.app.innerHTML='<div class="site'+(x?'':' bare')+'"><section class="stagePane"><div class="siteStage map" id="stage"></div><div class="siteHead"><div class="headText"><h1>'+NAME+'</h1><small id="siteScope">'+(abroad()?'U.S. commercial addresses, from public records':'Detroit public records')+'</small></div>'+searchBar()+'<div id="doing" class="doing" role="status" hidden></div></div>'+
+  w.app.innerHTML='<div class="sitePage'+(x?'':' bare')+'"><section class="stagePane"><div class="siteStage map" id="stage"></div><div class="siteHead"><div class="headText"><h1>'+NAME+'</h1><small id="siteScope">'+(abroad()?'U.S. commercial addresses, from public records':'Detroit public records')+'</small></div>'+searchBar()+'<div id="doing" class="doing" role="status" hidden></div></div>'+
    (Object.keys(m).length>1?'<div class="switch" role="group" aria-label="How the site is shown">'+Object.entries(m).map(([k,t])=>'<button type="button" data-a="scene" data-v="'+k+'" aria-pressed="'+(k===s.mode)+'"'+(k==='plan'?' title="North up"':'')+'>'+t+'</button>').join('')+'</div>':'')+
    (x?'<div class="summary" id="summary"></div>':'')+'</section>'+
-   (x?'<aside class="brief" aria-label="Site brief"><div class="siteOverview" id="overview"></div><div class="tabs siteTabs" id="siteTabs"></div><div class="facts" id="facts"></div></aside>':'')+'</div>';
+   (x?'<aside class="siteBrief" aria-label="Site brief"><div class="siteOverview" id="overview"></div><div class="tabs siteTabs" id="siteTabs"></div><div class="facts" id="facts"></div></aside>':'')+'</div>';
   busy();
   if(!x){$('#stage').innerHTML=empty();return leave}
   overview();summary();picture();facts({keep:true});
@@ -265,7 +268,7 @@ window.Site=w=>{
  function tabSources(x){
   const j=w.jobs.has(jobKey(x.address));
   return '<section class="stack">'+(s.notes.length?'<div class="warn"><b>About these records</b><ul>'+s.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></div>':'')+
-   '<p>'+esc(s.when)+'. Check the date of a source before you rely on it. Mapped outlines are approximate.</p>'+(s.lead?'<div class="fact"><span class="caps">The record behind this lead</span><p>'+esc(s.lead.event)+'</p></div>':'')+sourceList(x.sources)+
+   '<p>'+esc(s.when)+'. Check the date of a source before you rely on it. Mapped outlines are approximate.</p>'+(s.lead?'<div class="factBox"><span class="caps">The record behind this lead</span><p>'+esc(s.lead.event)+'</p></div>':'')+sourceList(x.sources)+
    '<div class="way"><div><b>Refresh the public records</b><small>Free. Parcel, buildings and city records as they are today.</small></div>'+btn('refresh','Refresh','RefreshCcw')+'</div>'+
    (w.cap.configured?'<div class="way"><div><b>'+esc('Research contacts & size')+'</b>'+cost()+'</div>'+btn('research','Research','WandSparkles',j?'waiting':'')+'</div>':'')+'</section>';
  }
@@ -294,8 +297,8 @@ window.Site=w=>{
  }
  const typed=()=>w.view==='site'?$('#address')?.value||'':$('#filter')?.value||'';
  function again(){if(w.view==='site')hits();else{const el=$('#further');if(el)el.innerHTML=offers(typed(),{leads:false,places:w.radar.state.tab!=='reports'&&!w.radar.state.layer})}}
- function hits(){
-  const el=$('#hits'),field=$('#address');if(!el)return;const text=field.value.trim(),open=document.activeElement&&$('#addressForm').contains(document.activeElement)&&text.length>1&&!(s.focus&&text===s.focus.address);
+ function hits(away=false){
+  const el=$('#hits'),field=$('#address');if(!el)return;const text=field.value.trim(),open=!away&&document.activeElement&&$('#addressForm').contains(document.activeElement)&&text.length>1&&!(s.focus&&text===s.focus.address);
   el.hidden=!open;field.setAttribute('aria-expanded',!!open);el.innerHTML=open?offers(text):'';
  }
  let looking=null;
@@ -368,5 +371,7 @@ window.Site=w=>{
   catch(e){w.problem(e.message)}finally{asking=null;if(b)b.disabled=false}
  }
  return {state:s,cache,draw,facts,act,change,input,lookup,openLead,openPlace,siteFor,matches,offers,hits,visit,noteKey,unsaved,historyOf,occupants,pads,repaint:()=>{if(w.view==='site'){overview();summary();facts({keep:true})}},stage:()=>stage,
+  /** Whether the open brief shows this research itself. */
+  shows:key=>w.view==='site'&&!!s.focus&&key===jobKey(s.focus.address),
   paintJob(j){const el=document.querySelector('.working[data-job="'+CSS.escape(j.key)+'"] p');if(el)el.textContent=j.text;else if(w.view==='site'&&s.focus&&j.key===jobKey(s.focus.address))facts({keep:true})}};
 };
