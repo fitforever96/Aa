@@ -293,12 +293,17 @@ describe("the checks of the maps", () => {
   it("a price or your own costs on a map stop it, already before the PDF is made", () => {
     const at = (over: Partial<PlacementMap>) => quote([receiving(over)]);
     const where = (text: string) => ({ pins: receiving().pins.map((x, i) => (i ? x : { ...x, where: text })) });
-    for (const [over, found] of [[where("Receiving door, $45 each"), "$45"], [{ scope: "Planned at the labor rate of the branch." }, "labor rate"], [{ objects: [shape({ label: "2 min per station" })] }, "2 min per station"], [{ area: "Dock, 300 dollars" }, "300 dollars"]] as [Partial<PlacementMap>, string][]) {
+    for (const [over, found] of [[where("Receiving door, $45 each"), "$45"], [{ scope: "Planned at the labor rate of the branch." }, "labor rate"], [where("Dock 2, target margin 45%"), "target margin"], [{ objects: [shape({ label: "2 min per station" })] }, "2 min per station"], [{ area: "Dock, 300 dollars" }, "300 dollars"]] as [Partial<PlacementMap>, string][]) {
       const c = of(at(over), "map_private")!;
       expect([c.status, c.detail], found).toEqual(["fail", expect.stringContaining(`says “${found}”`)]);
       expect(() => refuseConflicts(at(over)), found).toThrow(/Settle this first/);
     }
     expect(() => refuseConflicts(at({}))).not.toThrow();
+    // Places, and nothing about money or time.
+    for (const over of [where("Two per door, inside"), where("Along the south margin of the lot"), { scope: "One monitor per door. The commissioned freezer is left out. Station 5, 20 ft from the gate." }]) {
+      expect(of(at(over), "map_private")!.status).toBe("pass");
+      expect(() => refuseConflicts(at(over))).not.toThrow();
+    }
     // It isn't printed, so it holds nothing back.
     expect(() => refuseConflicts(at({ ...where("Receiving door, $45 each"), leftOut: true }))).not.toThrow();
   });

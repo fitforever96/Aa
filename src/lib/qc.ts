@@ -13,7 +13,7 @@ import { onDesktop } from "./desktop/scope";
 import { frequencyLabel } from "./engine/frequency";
 import { doorsOf } from "./engine/labor";
 import { compared, workedOut } from "./quote/labor";
-import { mapChecks, OWN_COSTS } from "./maps/check";
+import { mapChecks } from "./maps/check";
 import { printedMaps } from "./maps/read";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
@@ -68,12 +68,13 @@ const SECTION_TEXT = (p: Proposal) => {
   const sections = p.document.sections
     .filter((s) => s.enabled && (classic || FEEDS_STORY.includes(s.type) || s.source !== "template"))
     .map((s) => ({ s, text: [s.eyebrow, s.headline, s.headlineAccent, s.body, s.callout, ...s.items.flatMap((i) => [i.title, i.body])].join("\n") }));
-  // What a map says about the work is read like the rest. Its locations are names of places and make no claims.
-  const maps = printedMaps(p).filter((m) => m.scope).map((m) => ({ s: { id: m.id, type: "custom", eyebrow: "", headline: `Placement map, ${m.area}`, headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: "manual", sourceRefs: [], updatedAt: m.savedAt ?? p.updatedAt } as ProposalSection, text: m.scope }));
-  if (classic) return [...sections, ...maps];
+  if (classic) return sections;
   const story = storyOf(p);
-  return [...sections, ...maps, { s: { id: "story", type: "custom", eyebrow: "Story", headline: "Proposal text", headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: story.source === "ai" ? "ai" : "template", sourceRefs: [], updatedAt: story.updatedAt } as ProposalSection, text: storyText(story) }];
+  return [...sections, { s: { id: "story", type: "custom", eyebrow: "Story", headline: "Proposal text", headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: story.source === "ai" ? "ai" : "template", sourceRefs: [], updatedAt: story.updatedAt } as ProposalSection, text: storyText(story) }];
 };
+
+/** What the maps say about the work. Their locations are names of places and make no claims. */
+const MAP_TEXT = (p: Proposal) => printedMaps(p).filter((m) => m.scope).map((m) => ({ s: { id: m.id, type: "custom", eyebrow: "", headline: `Placement map, ${m.area}`, headlineAccent: "", body: "", items: [], callout: "", enabled: true, contractual: false, source: "manual", sourceRefs: [], updatedAt: m.savedAt ?? p.updatedAt } as ProposalSection, text: m.scope }));
 
 /**
  * Automated quality control. Every check listed here is actually executed against
@@ -85,7 +86,9 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   const add = (c: QCCheck) => out.push(c);
   const results = priceProposal(p);
   const prices = customerPriceMap(p);
-  const texts = SECTION_TEXT(p);
+  const written = SECTION_TEXT(p);
+  // Maps are read for claims and promises like the rest. Prices and own costs on a map have a check of their own.
+  const texts = [...written, ...MAP_TEXT(p)];
   const all = texts.map((x) => x.text).join("\n");
   const classic = (p.document.options.layout ?? "story") === "classic";
 
@@ -142,7 +145,7 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
   // An amount the rep gave for comparison ("discounted from $188") may appear; anything else must be on the quote.
   const allowed = new Set([...Object.values(prices), ...chargesOf(p).flatMap((c) => (c.each == null ? [] : [c.each])), ...mentionedAmounts(p)]);
   const strays: string[] = [];
-  for (const { s, text } of texts) {
+  for (const { s, text } of written) {
     for (const m of text.matchAll(/\$\s?([\d,]+(?:\.\d{2})?)/g)) {
       const cents = Math.round(Number(m[1].replace(/,/g, "")) * 100);
       if (!allowed.has(cents)) strays.push(`${m[0]} in “${s.headline || s.type}”`);
@@ -152,7 +155,8 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
 
   // ───── Internal-information leakage ─────
   const leaks: string[] = [];
-  for (const { s, text } of texts) if (OWN_COSTS.test(text)) leaks.push(s.headline || s.type);
+  const leakRe = /(\$\s?\d[\d,]*(?:\.\d\d)?\s*(?:\/|per|an)\s*(?:hour|hr)\b)|technician[-\s]minutes?|per[-\s]technician[-\s]minute|labor rate|hourly yield|per[-\s]door|\bmargin\b|\d+\s*min(ute)?s?\s*(per|\/)\s*(tin cat|station|device)/i;
+  for (const { s, text } of written) if (leakRe.test(text)) leaks.push(s.headline || s.type);
   add({ id: "doc_internal_leak", group: "document", label: "Your own costs stay out of the customer’s copy", status: leaks.length ? "fail" : "pass", detail: leaks.length ? `Your own labor or rate details are in: ${leaks.join(", ")}` : "Labor rate, device minutes, per-door math and yield are excluded." });
 
   // ───── Operational ─────

@@ -114,8 +114,8 @@ function complete(maps: PlacementMap[], pages: string[]): QCCheck[] {
 // ───────────────────────── What the customer must not read ─────────────────────────
 
 const PRICE = /[$€£]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:dollars|bucks|usd)\b/i;
-/** Labor, rates and margins, wherever a customer could read them. */
-export const OWN_COSTS = /(\$\s?\d[\d,]*(?:\.\d\d)?\s*(?:\/|per|an)\s*(?:hour|hr)\b)|technician[-\s]minutes?|per[-\s]technician[-\s]minute|labor rate|hourly yield|per[-\s]door|\bmargin\b|\d+\s*min(ute)?s?\s*(per|\/)\s*(tin cat|station|device)/i;
+/** Labor, rates and margins. Not "two per door" or "along the south margin": on a map those are places. */
+const OWN_COSTS = /technician[-\s]minutes?|\blabor (?:rate|cost|time)\b|\bhourly (?:rate|yield)\b|\b(?:profit|gross|net|target|our) margins?\b|\bmargin of \d|\bcommission\b|\d+\s*min(?:ute)?s?\s*(?:per|\/|for each|each)\s*(?:tin cat|station|device|trap|monitor|point)s?\b/i;
 
 /** The words that are on the map pages of any proposal (maps/src/pdf.js). A short note may happen to say the same. */
 export const PRINTED = "Orkin Commercial. Placement plan. Service area. Perspective. Overhead plan. Reverse view. Overview. Views. Placements. Placement index. Placement notes. Placement details. Overhead details, 1 of 2. Detail, points. Point. From 0 to 100 ft. Map. Appendix. See appendix. ID. Type. Location. Other types. Layout only. Site plan. Service point. Location marked on plan. No service points have been placed on this map. This drawing illustrates the layout. No locations have been marked. Match each numbered point to its location in the placement index. Match each marker to the same number in the following index. See the placement notes that follow for the full scope. Highlighted area on the full plan. Numbers match the placement index. Numbers match the index. Small dots belong to another detail. Conceptual layout. Sizes and final device positions are confirmed on site. Conceptual layout, to be confirmed on site, not to scale. Reviewed, not to scale. Fictional example.";
