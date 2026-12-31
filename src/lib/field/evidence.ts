@@ -455,7 +455,8 @@ function channel(c: BriefDraft["contacts"][number], snippet: string): string | "
   return snippet.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)?.includes(mail) ? mail : undefined;
 }
 
-const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii".split(" ");
+/** Words that may stand between a name and its job, and the letters some people have behind their name. */
+const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii rn msn bsn lnha nha mba mha mph phd edd md do cpa pe cfm cec fache".split(" ");
 /** The page puts this name and this job side by side: "Jordan Sample, General Manager" or "… as General Manager of the Center: Jordan Sample". */
 function pairs(text: string, name: string, role: string, business: string): boolean {
   const words = norm(text).split(" ");
@@ -466,6 +467,9 @@ function pairs(text: string, name: string, role: string, business: string): bool
     spots(r).some((j) => {
       const [from, to] = i < j ? [i + n.length, j] : [j + r.length, i];
       if (to < from || to - from > 12 || !words.slice(from, to).every((w) => between.has(w))) return false;
+      // "… General Manager Birch Hall Dana Sample Director of Sales": her own job follows, the one before is somebody else's.
+      const next = words.slice(i + n.length, i + n.length + 3);
+      if (j < i && to > from && !SMALL.includes(next[0]) && RELEVANT.test(next.join(" "))) return false;
       // Somebody who had the job before isn't the one to ask for.
       return !FORMER.test(words.slice(Math.max(0, Math.min(i, j) - 3), Math.max(i + n.length, j + r.length) + 2).join(" "));
     }),
