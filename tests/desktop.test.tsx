@@ -59,7 +59,8 @@ describe("the new styles stay where they belong", () => {
     // Commas inside brackets don't separate selectors.
     const selectors = [...css.slice(open + 1, end).matchAll(/([^{}]+)\{/g)]
       .map((m) => m[1].trim())
-      .filter((x) => !x.startsWith("@"))
+      // The steps of an animation ("from", "14%") aren't selectors.
+      .filter((x) => !x.startsWith("@") && !/^(?:from|to|[\d.]+%)(?:\s*,\s*(?:from|to|[\d.]+%))*$/.test(x))
       .flatMap((x) => x.split(/,(?![^(]*\))/))
       .map((x) => x.trim());
     expect(selectors.length).toBeGreaterThan(150);

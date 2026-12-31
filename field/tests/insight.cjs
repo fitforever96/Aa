@@ -143,6 +143,7 @@ test('Web-only institutional contacts, candidates and measurements use their evi
   assert.match(text(panel),/Sam Shapiro/);
   // The cost line names the AI the app has sent, and no other one.
   assert.match(text(panel),/Uses your own Example AI account/);
+  assert.match(text(panel),/Only the public address is sent/);
   assert.doesNotMatch(text(panel),/Claude|OpenAI/);
   assert.match(text(printed),/Suggested roles/);
   assert.doesNotMatch(text(panel),/Public directory/);

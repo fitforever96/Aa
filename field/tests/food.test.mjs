@@ -113,7 +113,8 @@ test('repeated sanitation is found across the city by topic and day, and correct
    [[site,other],[first,second],[{...cite,violation_code:'6-501.12',inspection_violation_id:'a'},{...cite,...second,violation_code:'4-601.11',inspection_violation_id:'b',is_corrected:'False',corrected_date:null}]][i];
   return {ok:true,json:async()=>({features:data.map(attributes=>({attributes})),exceededTransferLimit:!!stat&&u.searchParams.get('resultOffset')==='0'})};
  }};
- const {facilities,warnings}=await food({query:'',days:365,signal:'repeat'},opts);
+ const {facilities,warnings,found,of}=await food({query:'',days:365,signal:'repeat'},opts);
+ assert.deepEqual([found,of],[1,2]);
  // Two topics on two days are no repetition, and an opening is upkeep.
  assert.deepEqual(facilities.map(f=>[f.establishmentId,f.repeated]),[['20',{topic:'cleaning',days:2,last:'2026-02-10'}]]);
  assert.match(warnings.join(' '),/1 of 2 locations with a sanitation finding had the same topic on two or more days within 365 days/);
