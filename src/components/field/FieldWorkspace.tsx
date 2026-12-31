@@ -9,18 +9,13 @@ import { useWakeLock } from "@/components/chat/keepGoing";
 import { Sheet, Spinner } from "@/components/ui";
 import { withBase } from "@/lib/base";
 import { useEngine, useSettings } from "@/lib/client";
-import { openField, type Ask, type FieldFrame, type FieldHandlers, type FieldState, type FieldView } from "@/lib/field/host";
-import * as records from "@/lib/field/records";
-import type { NationalAnswer, ReadOptions } from "@/lib/field/records";
-import { findDocuments, radarScan, siteBrief } from "@/lib/field/research";
-import { askCompanion, companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
-import { shelf } from "@/lib/field/store";
-import type { FieldSearch } from "@/lib/field/types";
+import { fieldHandlers } from "@/lib/field/handlers";
+import { openField, type FieldFrame, type FieldNote, type FieldState, type FieldView } from "@/lib/field/host";
+import { copies as readCopies } from "@/lib/field/records";
+import { companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
+import { NotesDialog } from "./NotesDialog";
 import { FIELD_TOOLS, fieldHref } from "./tools";
 import { useStay } from "./useStay";
-
-/** The reader for addresses in the whole country. The workspace is told when there is none. */
-const national = (records as { national?: (x: { address: string }, o: ReadOptions) => Promise<NationalAnswer> }).national;
 
 /** What happens while the workspace opens, for each tool. */
 const OPENING: Record<FieldView, string> = {
@@ -46,6 +41,8 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   const [round, setRound] = useState(0);
   const [asking, setAsking] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
+  /** Notes the rep wants in a proposal, and who waits for the answer. */
+  const [review, setReview] = useState<{ note: FieldNote; done: (saved: boolean) => void } | null>(null);
   const stay = useStay(unsaved);
   useWakeLock(asking > 0);
 
@@ -54,8 +51,10 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   const now = useRef({ engine, settings, view, address, stay });
   now.current = { engine, settings, view, address, stay };
 
-  // It is told once which AI answers, so this waits until the app knows it.
-  const { known } = engine;
+  // It is told once which AI answers, so this waits until the app knows it. From then on nothing closes it but the rep.
+  const seen = useRef(false);
+  seen.current ||= engine.known;
+  const known = seen.current;
   useEffect(() => {
     if (!known || !slot.current) return;
     const { view, address } = now.current;
@@ -67,45 +66,30 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
 
     const setup = (async () => {
       const mine = fieldOwn();
-      const [own, copies] = await Promise.all([mine, soon(records.copies(), {}), mine.then(async ({ companion: c }) => void (server = c && (await soon(companionStatus(c), null))))]);
+      const [own, copies] = await Promise.all([mine, soon(readCopies(), {}), mine.then(async ({ companion: c }) => void (server = c && (await soon(companionStatus(c), null))))]);
       const { engine: ai, settings: s } = now.current;
       const connected = (!ai.blocked || ai.blocked === "offline") && s?.ai.researchEnabled !== false;
       return fieldSetup({ view, ai: connected ? ai.ai.name : "", own, copies, server });
     })();
 
-    /** Paid work: the screen stays on while it runs. */
-    const paid = async <T,>({ signal, onStep }: Ask, run: (ctx: { settings: typeof settings; signal: AbortSignal; onStep: (t: string) => void }) => Promise<T>) => {
-      setAsking((n) => n + 1);
-      try {
-        return await run({ settings: now.current.settings, signal, onStep });
-      } finally {
-        setAsking((n) => n - 1);
-      }
-    };
-    const search = (x: FieldSearch, ask: Ask): Promise<unknown> => {
-      const { signal } = ask;
-      if (x.action === "discover") return paid(ask, (ctx) => findDocuments(x.input, ctx));
-      // The companion server asks the agencies directly. What it can't do comes from the readers in the app.
-      if ((x.action === "bids" && server?.sam) || (x.action === "health" && server?.field)) return askCompanion(x, signal);
-      if (x.action === "food") return records.food(x.input, { signal });
-      if (x.action === "health") return records.health(x.input, { signal });
-      if (x.action === "bids") return records.bids(x.input, { signal });
-      return records.renewals(x.input, { signal });
-    };
-    const handlers: FieldHandlers = {
-      field: search,
-      us: national && ((x, { signal }) => national(x, { signal })),
-      radar: (x, ask) => paid(ask, (ctx) => radarScan(x, ctx)),
-      site: (x, ask) => paid(ask, (ctx) => siteBrief(x, ctx)),
-      store: (x) => shelf(x),
-    };
     try {
       frame.current = openField({
         container: slot.current,
         view,
         address,
         setup,
-        handlers,
+        handlers: fieldHandlers({ settings: () => now.current.settings, server: () => server, working: (on) => setAsking((n) => n + (on ? 1 : -1)) }),
+        // The dialog stays open even when the workspace stops waiting. What the rep has written there is not thrown away.
+        reviewDraft: (note) =>
+          new Promise((resolve) =>
+            setReview({
+              note,
+              done: (saved) => {
+                setReview(null);
+                resolve(saved);
+              },
+            }),
+          ),
         ready: () => setState("open"),
         late: () => setState({ failed: navigator.onLine === false ? OFFLINE : FAILED }),
         state: follow,
@@ -128,9 +112,13 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
     setUnsaved(s.unsaved);
     const was = at.current;
     const site = s.view === "site" ? s.address : "";
+    const answers = was.asked && s.view === was.view;
+    // It is still looking for the address it was sent to.
+    if (answers && was.address && !site) return;
     at.current = { view: s.view, address: site, asked: false };
     if (s.view === now.current.view && site === now.current.address) return;
-    const step = !was.asked && (s.view !== was.view || (!!was.address && site !== was.address));
+    const step = !answers && (s.view !== was.view || (!!was.address && site !== was.address));
+    Object.assign(now.current, { view: s.view, address: site });
     window.history[step ? "pushState" : "replaceState"](null, "", withBase(fieldHref(s.view, site)));
   }
 
@@ -182,6 +170,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           )}
         </div>
       )}
+      {review && <NotesDialog note={review.note} onDone={review.done} />}
       <Sheet
         open={stay.asking}
         onClose={stay.stay}

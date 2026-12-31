@@ -17,6 +17,7 @@ import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
 import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
 import { PRIVATE_PREFIXES, RESEARCH_PREFIXES } from "./private";
+import { withNotesOf } from "./field/noteText";
 import { SHELF_PREFIX, shelvesFrom } from "./field/shelves";
 import { STARTING_RATE } from "./engine/labor";
 
@@ -192,11 +193,17 @@ export async function restoreVersion(versionId: string, d: StudioDB = db(), opts
   return restored;
 }
 
-/** The proposal with the maps another copy of it has. The same object when they are the same, or when there is no other copy. */
+/**
+ * The proposal with what another copy of it got from elsewhere in the app: its maps, and field notes added to the internal
+ * notes. The same object when there is nothing new, or when there is no other copy.
+ */
 export function withMapsOf(p: Proposal, other: Proposal | undefined): Proposal {
-  if (!other || JSON.stringify(p.placementMaps) === JSON.stringify(other.placementMaps)) return p;
+  if (!other) return p;
+  const internalNotes = withNotesOf(p.internalNotes ?? "", other.internalNotes ?? "");
+  const same = JSON.stringify(p.placementMaps) === JSON.stringify(other.placementMaps);
+  if (same) return internalNotes === (p.internalNotes ?? "") ? p : { ...p, internalNotes };
   const { placementMaps: _, ...rest } = p;
-  return other.placementMaps ? { ...rest, placementMaps: other.placementMaps } : rest;
+  return { ...rest, internalNotes, ...(other.placementMaps ? { placementMaps: other.placementMaps } : {}) };
 }
 
 // ───── Backup & restore ─────

@@ -115,6 +115,7 @@ const SEARCHES: Record<FieldSearch["action"], readonly string[]> = {
   health: ["kind", "state", "city", "name", "zip", "ccn", "pestOnly", "sanitationOnly"],
   bids: ["state", "city", "days"],
   renewals: ["state", "city", "within"],
+  property: ["kind", "state", "city", "name", "zip", "days"],
   discover: ["topic", "query", "where"],
 };
 const READS: Record<PublicRead["action"], readonly string[]> = {
@@ -142,7 +143,7 @@ function jobOf(action: unknown, input: unknown, can: FieldSetup, { handlers: to,
       const { action: what, input: raw } = input;
       check(to.field && typeof what === "string" && Object.hasOwn(SEARCHES, what) && object(raw));
       const search = what as FieldSearch["action"];
-      check({ food: can.field, health: can.field, bids: can.sam, renewals: can.renewals, discover: can.configured }[search]);
+      check({ food: can.field, health: can.field, bids: can.sam, renewals: can.renewals, property: can.field, discover: can.configured }[search]);
       const values = Object.entries(raw);
       check(values.every(([k, v]) => SEARCHES[search].includes(k) && (text(v, 160) || typeof v === "boolean" || numeric(v))));
       const x = { action: search, input: Object.fromEntries(values) } as unknown as FieldSearch;
@@ -310,7 +311,12 @@ export function openField(host: FieldHost): FieldFrame {
       return state?.({ view: at.view, address: at.address ?? "", unsaved: unsaved === true });
     }
     if (typeof id !== "string" || !id || id.length > 80) return;
-    if (action === "cancel") return calls.get(id)?.stop.abort();
+    if (action === "cancel") {
+      // The place is free at once. Whoever cancels and taps again doesn't have to wait until everything has let go.
+      const call = calls.get(id);
+      calls.delete(id);
+      return call?.stop.abort();
+    }
     if (!can || calls.has(id)) return;
 
     const answer = (data: Loose) => tell({ action: "result", id, ...data });

@@ -39,7 +39,7 @@ export default async function run(t, { profile }) {
   const calls = () => s.sent.length, last = () => asked(s.sent.at(-1)?.body);
   /** What a question of the editor says went wrong, and what it says in passing at the edge. */
   const error = (e) => e.f.locator("dialog[open] [role=alert]:visible").first().innerText({ timeout: 8000 }).then(flat).catch(() => "");
-  const passing = (e) => e.f.locator("#toast:visible").innerText({ timeout: 800 }).then(flat).catch(() => "");
+  const passing = (e) => e.f.locator("#toast:visible, #note:visible").first().innerText({ timeout: 800 }).then(flat).catch(() => "");
   const set = async (how) => (await quiet(page, s.base), connect(page, how));
   const tab = (e, v) => e.act("tab", v).click();
   const edit = async () => {
