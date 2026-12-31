@@ -101,3 +101,25 @@ test('prevention discovery joins exact codes to their field topics and counts ea
    assert.equal((await food({query:'',days:90,signal:'prevention'},opts)).facilities.length,0);
  }
 });
+test('repeated sanitation is found across the city by topic and day, and corrected items stay marked',async()=>{
+ const rows=[[20,'6-501.12','2026-02-10'],[20,'4-601.11','2026-01-20'],[20,'5-501.113','2026-01-20'],[21,'6-501.12','2026-02-01'],[21,'5-501.113','2026-01-05'],[22,'6-202.15','2026-02-01'],[22,'6-202.15','2026-01-01']];
+ const urls=[];
+ const other={...site,establishment_id:21};
+ const first={...visit},second={...visit,inspection_id:41,inspection_date:'2026-01-20'};
+ const opts={now,fetchImpl:async url=>{
+  const u=new URL(url);urls.push(u);
+  const i=Number(u.pathname.split('/').at(-2)),stat=u.searchParams.get('groupByFieldsForStatistics');
+  const data=stat?(u.searchParams.get('resultOffset')==='0'?rows.slice(0,4):rows.slice(4)).map(([establishment_id,violation_code,inspection_date])=>({establishment_id,violation_code,inspection_date,n:1})):
+   [[site,other],[first,second],[{...cite,violation_code:'6-501.12',inspection_violation_id:'a'},{...cite,...second,violation_code:'4-601.11',inspection_violation_id:'b',is_corrected:'False',corrected_date:null}]][i];
+  return {ok:true,json:async()=>({features:data.map(attributes=>({attributes})),exceededTransferLimit:!!stat&&u.searchParams.get('resultOffset')==='0'})};
+ }};
+ const {facilities,warnings}=await food({query:'',days:365,signal:'repeat'},opts);
+ // Two topics on two days are no repetition, and an opening is upkeep.
+ assert.deepEqual(facilities.map(f=>[f.establishmentId,f.repeated]),[['20',{topic:'cleaning',days:2,last:'2026-02-10'}]]);
+ assert.match(warnings.join(' '),/1 of 2 locations with a sanitation finding had the same topic on two or more days within 365 days/);
+ assert.doesNotMatch(warnings.join(' '),/Partial/);
+ assert.equal(urls.filter(u=>u.searchParams.has('groupByFieldsForStatistics')).length,2);
+ assert.match(urls.find(u=>u.pathname.includes('/0/query')).searchParams.get('where'),/IN \(20\)/);
+ const status=Object.fromEntries(facilities[0].records.filter(r=>r.code).map(r=>[r.date,r.status]));
+ assert.match(status['2026-02-10'],/^Corrected/);assert.match(status['2026-01-20'],/^No correction/);
+});

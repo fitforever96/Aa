@@ -58,6 +58,18 @@ test('Outside Michigan an address range alone is insufficient to choose a footpr
  const {site:exact}=await national({address:other},stub(geo,arc(shape)));
  assert.equal(exact.footprints.length,1);
 });
+test('Two spellings of one mile road are one address, and a township is a township',async()=>{
+ const hit=(road,x=-83.4)=>({matchedAddress:'100 '+road+', EXAMPLE TOWNSHIP, OH, 44101',coordinates:{x,y:42.39}});
+ const ask=(road,...hits)=>national({address:'100 '+road+', Example Twp, OH 44101'},stub(census(...hits),{features:[]}));
+ for(const [typed,...found] of [['Five Mile Rd','FIVE MILE RD','5 MILE RD'],['Twenty-Three Mile Road','23 MILE RD'],['W Thirty Mile Rd','W 30 MILE RD'],['Milestone Dr','MILESTONE DR']]){
+  const {site,warnings}=await ask(typed,...found.map(r=>hit(r)));
+  assert.ok(site,typed);assert.match(site.address,/EXAMPLE TOWNSHIP/);
+  // An empty list of buildings is no failure of the source.
+  assert.match(warnings.join(' '),/No single verified building/);assert.doesNotMatch(warnings.join(' '),/unavailable/);
+ }
+ assert.equal((await ask('Five Mile Rd',hit('FIVE MILE RD'),hit('5 MILE RD',-83.1))).site,null);
+ assert.equal((await ask('Five Mile Rd',hit('6 MILE RD'))).site,null);
+});
 test('A failed lookup is explicit and abort is propagated',async()=>{
  assert.equal((await national({address},stub(new Error('failure')))).site,null);
  await assert.rejects(national({address},{signal:AbortSignal.abort()}),{name:'AbortError'});

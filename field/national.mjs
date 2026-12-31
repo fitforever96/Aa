@@ -6,14 +6,18 @@ const oakland='https://gisservices.oakgov.com/arcgis/rest/services/Enterprise/En
 const structures='https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0/query';
 const words={NORTH:'N',SOUTH:'S',WEST:'W',EAST:'E',STREET:'ST',AVENUE:'AVE',ROAD:'RD',ROADWAY:'RDWY',DRIVE:'DR',BOULEVARD:'BLVD',PLACE:'PL',HIGHWAY:'HWY',LANE:'LN',COURT:'CT',PARKWAY:'PKWY',CIRCLE:'CIR',TERRACE:'TER',FREEWAY:'FWY'};
 const clean=s=>String(s??'').toUpperCase().replaceAll('.','').replace(/\s+/g,' ').trim();
-const street=s=>clean(s).split(' ').map(x=>words[x]||x).join(' ');
+// Around Detroit half the main roads are called after their mile. Registers write FIVE MILE, 5 MILE and TWENTY-THREE MILE.
+const units='ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN TWELVE THIRTEEN FOURTEEN FIFTEEN SIXTEEN SEVENTEEN EIGHTEEN NINETEEN'.split(' ');
+const mile=s=>s.replace(new RegExp('\\b(?:(TWENTY|THIRTY)[ -]?)?('+units.join('|')+')?(?= MILE\\b)'),(all,tens,unit)=>all?String((tens==='TWENTY'?20:tens?30:0)+(unit?units.indexOf(unit)+1:0)):all);
+const street=s=>mile(clean(s)).split(' ').map(x=>words[x]||x).join(' ');
+const town=s=>clean(s).replace(/\bTWP$/,'TOWNSHIP').replace(/^ST /,'SAINT ').replace(/^MT /,'MOUNT ').replace(/^FT /,'FORT ');
 const base=(u,p)=>u+'?'+new URLSearchParams(p);
 const record=(text,...sources)=>({text,sources,status:'documented'});
 const parse=a=>{
  if(typeof a!=='string'||a.length>160||/[\x00-\x1f]/.test(a))return;
  const m=/^(\d{1,7} [A-Z0-9]['A-Z0-9& -]{0,74}), *([A-Z]['A-Z -]{0,44}), *([A-Z]{2})(?:,? (\d{5})(?:-\d{4})?)?$/.exec(clean(a));
  if(!m||/\b(?:APT|SUITE|STE|UNIT|FLOOR)\b/.test(m[1]))return;
- return {street:street(m[1]),city:clean(m[2]),state:m[3],zip:m[4],num:m[1].split(' ')[0]};
+ return {street:street(m[1]),city:town(m[2]),state:m[3],zip:m[4],num:m[1].split(' ')[0]};
 };
 const match=(a,b)=>a&&b&&a.street===b.street&&a.city===b.city&&a.state===b.state&&!!b.zip&&(!a.zip||a.zip===b.zip);
 const geoParams={outSR:'4326',returnGeometry:'true',f:'json'};
@@ -32,9 +36,12 @@ function inside([x,y],rings){
  }
  return yes;
 }
+/** Two spellings of one road at one point are one address. The same line twice is not understood and stays ambiguous. */
+const onePlace=hits=>hits.length===1||hits.length>1&&new Set(hits.map(h=>h?.matchedAddress)).size===hits.length&&new Set(hits.map(h=>JSON.stringify([parse(h?.matchedAddress),h?.coordinates?.x,h?.coordinates?.y]))).size===1;
 async function features(read,url){
  const d=await read(url);
- if(d?.error||!Array.isArray(d?.features)||d.exceededTransferLimit||d.spatialReference?.wkid!==4326)throw Error('Unusable geometry response');
+ // Without a match some of these services leave the projection out. That is an empty answer, no failure.
+ if(d?.error||!Array.isArray(d?.features)||d.exceededTransferLimit||d.features.length&&d.spatialReference?.wkid!==4326)throw Error('Unusable geometry response');
  return d.features;
 }
 export async function national({address}={}, {signal,fetchImpl=globalThis.fetch}={}){
@@ -52,7 +59,7 @@ export async function national({address}={}, {signal,fetchImpl=globalThis.fetch}
  let d;
  try{d=await read(geourl)}catch{signal?.throwIfAborted();return none('US Census geocoding is unavailable. Please retry.')}
  const hits=d?.result?.addressMatches;
- if(!Array.isArray(hits)||hits.length!==1)return none('No unique Census match. Check spelling, city, state and ZIP.');
+ if(!Array.isArray(hits)||!onePlace(hits))return none('No unique Census match. Check spelling, city, state and ZIP.');
  const hit=hits[0],matched=parse(hit?.matchedAddress),{x,y}=hit?.coordinates||{};
  if(!match(input,matched)||!valid(x,y))return none('Census did not confirm the full street, city, state and ZIP together. Check the address.');
  const site={id:'us-'+matched.zip+'-'+matched.street.replace(/[^A-Z0-9]+/g,'-'),address:matched.street+', '+matched.city+', '+matched.state+' '+matched.zip,

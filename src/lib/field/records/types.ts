@@ -58,6 +58,8 @@ export interface Facility {
   lat?: number;
   lon?: number;
   citationDays?: Record<"pest" | "sanitation" | "prevention" | "exclusion", number>;
+  /** From the search for repeated sanitation: the topic found on the most days. */
+  repeated?: { topic: "cleaning" | "waste" | "storage" | "moisture"; days: number; last: string };
   /** Nursing homes and hospitals of CMS, assisted living with a state license, assisted apartments of HUD, buildings with a city ticket. */
   kind?: "nursing" | "hospital" | "assisted" | "housing" | "tickets";
   ccn?: string;
@@ -161,7 +163,8 @@ export interface Contract extends Renewal {
   notes: string[];
 }
 
-export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" };
+/** "repeat": the same sanitation topic on two or more days, across the city. */
+export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" | "repeat" };
 export type HealthInput = { kind: "nursing" | "hospital" | "assisted"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean };
 export type BidsInput = { state: string; city?: string; days: number };
 export type PropertyInput = { kind: "housing" | "tickets"; state: string; city?: string; name?: string; zip?: string; days?: number };
