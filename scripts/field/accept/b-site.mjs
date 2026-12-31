@@ -162,6 +162,6 @@ export default async function run(t, { engine, profile }) {
   await w.$("#addressForm button[type=submit]").click();
   await t.reads("The Census not answering is said as such, not as no match", () => w.text("#modal"), /isn.t answering right now\. Nothing was found or ruled out/, 20_000);
 
-  await t.ok("No errors on the page", !v.errors.length, v.errors.join(" | "));
+  await t.ok("No errors on the page", !v.faults().length, v.faults().join(" | "));
   await v.end();
 }

@@ -31,7 +31,9 @@ export async function visit(profile, { answers, notices, made, real = false, at,
   await setClock(s.ctx, at);
   if (!real) await s.ctx.route((u) => u.pathname.includes("/field-data/"), src.file);
   const page = await s.page();
-  return { ...s, page, more: s.page, src, end: () => s.ctx.close() };
+  // The browser is told to have no service worker, and says so in a frame that couldn't have one anyway: the Census's.
+  const faults = () => s.errors.filter((e) => !/serviceWorker.*(?:sandboxed|insecure)/.test(e));
+  return { ...s, page, more: s.page, src, faults, end: () => s.ctx.close() };
 }
 
 /** Opens one of the three tools and waits until it can be used. */
