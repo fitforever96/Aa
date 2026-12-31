@@ -158,7 +158,7 @@ export default async function run(t, { profileAt }) {
   await w.ctx.close();
 
   // ── From the release that is out now
-  if (!LIVE) return;
+  if (!LIVE) return console.log("  Not looked at: the update from the release that is out now. It needs its files in --live=FOLDER.");
   const live = await serve(LIVE), c = await profileAt(live, { worker: true }), p = await c.page();
   t.watch(p);
   await seed(p, c.base, rows);
