@@ -4,15 +4,14 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
-const {chromium}=require('playwright');
+const {launch}=require('./support.cjs');
 const project=path.resolve(__dirname,'..');
 const out=process.env.PDF_TEST_OUT||fs.mkdtempSync(path.join(os.tmpdir(),'map-pdf-'));
 fs.mkdirSync(out,{recursive:true});
 const save=(name,b64)=>{const file=path.join(out,name+'.pdf');fs.writeFileSync(file,Buffer.from(b64,'base64'));return file;};
 const extract=file=>execFileSync('pdftotext',['-layout',file,'-'],{encoding:'utf8'});
 (async()=>{
- const executablePath=process.env.CHROMIUM_BIN||(['/usr/bin/chromium','/usr/bin/chromium-browser'].find(fs.existsSync));
- const browser=await chromium.launch({executablePath});
+ const browser=await launch();
  try{
    const page=await browser.newPage();
    page.on('pageerror',e=>console.error(e));

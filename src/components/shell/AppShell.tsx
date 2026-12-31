@@ -49,7 +49,7 @@ function active(path: string, href: string) {
 }
 
 /** Commercial pages without a desktop frame of their own. Residential isn't one of them. */
-const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick)(?:\/|$)/;
+const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick|maps)(?:\/|$)/;
 
 /** One entry of the side navigation. */
 const sideLink = (n: (typeof NAV)[number], path: string) => (

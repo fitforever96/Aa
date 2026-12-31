@@ -9,6 +9,7 @@
   class ReadError extends Error {}
   let modulePromise;
   async function loadPDF() {
+    if(!root.PlanPDFModules&&root.loadPart)await root.loadPart('plan.js','PlanPDFModules');
     if(!root.PlanPDFModules || !root.DecompressionStream) {
       throw new ReadError('This browser or build cannot read PDFs. Use a recent desktop browser with the complete app or choose a PNG.');
     }

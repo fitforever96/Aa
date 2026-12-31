@@ -11,3 +11,6 @@ coverage
 /tmp-qa
 tmp-qa
 .pages-tmp
+# Built from maps/ by maps/build.mjs
+/public/map-editor
+/maps/dist

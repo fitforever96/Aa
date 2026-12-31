@@ -1,13 +1,8 @@
 // End-to-end creation and edits using keyboard only, then touch-only corrections on a laptop-sized viewport.
-const assert=require('node:assert/strict'),{chromium}=require('playwright'),path=require('node:path'),{pathToFileURL}=require('node:url'),os=require('node:os'),fs=require('node:fs');
-(async()=>{
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'typed-map-'));
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||undefined});
-try{
- const page=await browser.newPage({viewport:{width:1440,height:900},hasTouch:true,deviceScaleFactor:1.5});
- page.setDefaultTimeout(3500);
- const errors=[];page.on('pageerror',err=>{errors.push(err);console.error(err.message.slice(0,100))});
- await page.goto(pathToFileURL(path.join(__dirname,'../dist/index.html')).href);
+const assert=require('node:assert/strict'),path=require('node:path'),{suite,standalone,pictures:dir}=require('./support.cjs');
+suite('keyboard-only drawing by typed commands, then touch on a laptop',async({page:open})=>{
+ const page=await open({viewport:{width:1440,height:900},hasTouch:true,deviceScaleFactor:1.5});
+ await page.goto(standalone());
  const key=k=>page.keyboard.press(k),text=t=>page.keyboard.insertText(t),ctrl=()=>key('Control+Enter');
  const state=()=>page.evaluate(()=>{const all=JSON.parse(localStorage.getItem('ps3d.v1'));return all.all.find(o=>o.id===all.current)});
  const snap=id=>page.screenshot({path:path.join(dir,id+'.png'),scale:'css'});
@@ -37,7 +32,5 @@ try{
   assert.deepEqual(overflow,[],width+' px overflow in '+overflow);
  }
  await key('n');await page.locator('#brief').focus();await text('Blank 60 by 40 ft\noutline 1,1 59,1 59,39 1,39\nrow of 4 monitors from 5,3 to 40,3');await ctrl();await page.locator('#modal').waitFor({state:'hidden'});assert.equal((await state()).width,60);assert.equal((await state()).objects.length,4);assert.equal((await state()).pins.length,4);
- assert.deepEqual(errors,[]);console.log('PASS keyboard-only blank site, concave polygon, objects, custom sensors, move and label, undo, invalid edit, attach by keyboard, touch laptop, viewport checks',dir);
-}catch(e){for(const page of browser.contexts().flatMap(c=>c.pages()))console.log((await page.locator('body').innerText()).slice(-650));throw e}
-finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1})
+ return 'blank site, concave polygon, objects, custom sensors, move and label, undo, invalid edit, attach by keyboard, touch laptop, viewport checks';
+});
