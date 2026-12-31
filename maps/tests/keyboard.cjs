@@ -19,10 +19,10 @@ suite('keyboard-only drawing by typed commands, then touch on a laptop',async({p
  await key('3');await page.waitForTimeout(570);await snap('3d');await key('d');await page.locator('#destination').waitFor();
  // Reach an earlier proposal with Tab, select it and attach.
  const tabTo=async sel=>{for(let i=0;i<18;i++){if(await page.evaluate(css=>document.activeElement.matches(css),sel))return;await key('Tab')}throw Error('Keyboard could not reach '+sel)};
- await tabTo('[name=destination]');await key('ArrowDown');await tabTo('[data-a=attach]');await key('Enter');
+ await tabTo('#destination');await key('ArrowDown');await tabTo('[data-a=attach]');await key('Enter');
  await page.locator('#modal [data-a=bundle]').waitFor();await key('Escape');
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ps3d.v1')).proposals[0].title),'Meridian Works');
- await page.locator('[data-a=pickPin]').nth(2).tap();await page.locator('[data-a=relocate]').tap();await page.waitForTimeout(600);
+ await page.locator('[data-a=pickPin]').nth(2).tap();await page.locator('[data-a=relocate]').tap();await page.waitForTimeout(200);
  const b=await page.locator('#view').boundingBox();await page.touchscreen.tap(b.x+b.width*.51,b.y+b.height*.53);
  assert.ok((await state()).pins[2].x>40);assert.equal((await state()).pins.length,6);await snap('touch');
  await page.locator('[data-a=clear]').tap();await page.locator('[data-a=textEdit]').tap();await page.locator('#directions').fill('move device 6 right 2 feet');await page.locator('[data-a=previewEdit]').tap();await page.locator('[data-a=applyEdit]').tap();assert.equal((await state()).pins[5].x,62);
