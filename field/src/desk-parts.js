@@ -1,7 +1,7 @@
 /* The drawn pieces of Reports & bids: report strips, the contract line, countdowns, tags and small panels. Every text is escaped here. */
 window.DeskParts = (() => {
   'use strict';
-  const { esc: e, ic } = V, S = Signals, B = DeskBids, R = DeskRank;
+  const { esc: e, ic } = V, S = Signals, B = DeskBids;
   const DAY = 86400000;
   const kinds = { nursing: 'Nursing facility', hospital: 'Hospital', food: 'Food service', lodging: 'Hotel' };
   const short = day => S.isDay(day) ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
