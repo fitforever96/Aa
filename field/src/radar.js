@@ -54,7 +54,7 @@ window.Radar=w=>{
  // ───────── The page ─────────
  function head(){
   return '<div class="head"><div class="headText"><h1>Opportunity Radar</h1><small id="scope"></small></div><div class="actions">'+
-   btn('settings','<span class="place"><b>'+esc(s.area)+'</b><small id="scopeShort"></small></span>'+ic('ChevronDown',14),'MapPin','region')+btn('scan','Scan territory','Radar','primary')+'</div></div>';
+   btn('settings','<span class="place"><b>'+esc(s.area)+'</b><small id="scopeShort"></small></span>'+ic('ChevronDown',14),'MapPin','region')+btn('scan','<span>Scan<em> territory</em></span>','Radar','primary')+'</div></div>';
  }
  function draw(){
   w.app.innerHTML='<div class="radarPage'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+

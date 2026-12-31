@@ -12,7 +12,7 @@ window.Stage=(()=>{
 .psiCad canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;outline-offset:-3px}.psiCad canvas:focus-visible{outline:2px solid #fff}.psiCad.held canvas{cursor:grabbing}
 .pcKeys{position:absolute;z-index:1;left:16px;display:flex;flex-wrap:wrap;gap:4px 14px;pointer-events:none;text-shadow:0 1px 4px #000;max-width:calc(100% - 32px)}
 .pcKeys span{display:flex;align-items:center;gap:7px}.pcKeys i{width:16px;height:0;border-top:2.5px solid #ff6a45}.pcKeys .b i{height:9px;border:1.5px solid #8fe3ff;background:repeating-linear-gradient(135deg,#8fe3ff66 0 1px,#1b3d4d 1px 4px)}.pcKeys .p i{width:10px;height:10px;border:1.5px dashed #fff;border-radius:50%}
-.pcTip{position:absolute;z-index:1;left:16px;pointer-events:none;color:#c1ccd8;font-size:11px;line-height:1.3;text-shadow:0 1px 3px #000}@media(max-width:519px){.pcTip{font-size:10.5px;white-space:nowrap;letter-spacing:-.01em}}.pcTip a{pointer-events:auto;color:inherit}
+.pcTip{position:absolute;z-index:1;left:16px;pointer-events:none;color:#c1ccd8;font-size:11px;line-height:1.3;text-shadow:0 1px 3px #000}@media(max-width:519px){.pcTip{font-size:10.5px;letter-spacing:-.01em}}@media(min-width:372px) and (max-width:519px){.pcTip{white-space:nowrap}}@media(max-width:371px){.pcTip{font-size:9.5px}}.pcTip a{pointer-events:auto;color:inherit}
 .psiCad .psm-light{z-index:0}`;
 
  /** Feet east and south of the first corner. WGS84 at this latitude, exact enough for the size of a parcel. */
