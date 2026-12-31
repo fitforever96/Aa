@@ -45,7 +45,7 @@ window.Tiles=(()=>{
  function later(job){jobs.push(job);if(!working)working=requestAnimationFrame(work)}
 
  function fetchTile(kind,z,row,col){
-  const {service,here}=kinds[kind],key=z+'/'+row+'/'+col,tile={state:'loading',picture:null,at:0};
+  const {service,here}=kinds[kind],key=z+'/'+row+'/'+col,own=here()?.[key],tile={state:'loading',picture:null,at:0,own:!!own,asked:performance.now()};
   const image=new Image();image.decoding='async';image.referrerPolicy='no-referrer';image.crossOrigin='anonymous';
   const ready=()=>later(()=>{
    try{tile.picture=kind==='topo'?night(image):image;tile.state='ok';tile.at=performance.now()}catch{tile.state='error';tile.failed=performance.now()}
@@ -53,7 +53,7 @@ window.Tiles=(()=>{
   // Unpacked beside the page's own work first. Otherwise the first copy of it would stop a moving map.
   image.onload=()=>image.decode().then(ready,ready);
   image.onerror=()=>{tile.state='error';tile.failed=performance.now();changed()};
-  image.src=here()?.[key]||base+service+'/MapServer/tile/'+key+'?blankTile=false';
+  image.src=own||base+service+'/MapServer/tile/'+key+'?blankTile=false';
   return tile;
  }
  /** The tile, or its place while it is on its way. Asking again keeps it from being forgotten. */
@@ -69,13 +69,13 @@ window.Tiles=(()=>{
   return tile;
  }
  const has=(kind,z,row,col)=>shelf.get(kind+z+'/'+row+'/'+col);
- /** The nearest larger tile that is there, and which part of it stands in: {picture, x, y, size} in its own pixels. */
- function parent(kind,z,row,col){
+ /** The nearest larger tile that is there, and which part of it stands in: {picture, x, y, size} in its own pixels.
+     ask: the ones that came with the app are fetched for it. They need no connection. */
+ function parent(kind,z,row,col,ask){
   const {level,here}=kinds[kind];
   for(let up=1;up<=7&&z-up>=0;up++){
    const f=2**up,r=Math.floor(row/f),c=Math.floor(col/f),key=(z-up)+'/'+r+'/'+c;
-   // The ones that came with the app are always worth a look. They need no connection.
-   const tile=has(kind,z-up,r,c)||(z-up<=level&&here()?.[key]?get(kind,z-up,r,c):null);
+   const tile=has(kind,z-up,r,c)||(ask&&z-up<=level&&here()?.[key]?get(kind,z-up,r,c):null);
    if(tile?.state==='ok')return {picture:tile.picture,x:(col-c*f)*256/f,y:(row-r*f)*256/f,size:256/f,up};
   }
   return null;
@@ -84,7 +84,8 @@ window.Tiles=(()=>{
  function draw(kind,z,row,col,put,still){
   const tile=get(kind,z,row,col),ready=tile?.state==='ok',alpha=ready?still?1:Math.min(1,(performance.now()-tile.at)/FADE):0;
   let from=null;
-  if(alpha<1&&(from=parent(kind,z,row,col)))put(from.picture,from.x,from.y,from.size,1);
+  // One of our own is here in a moment. Only for what comes from afar, or doesn't come, is it worth to load another.
+  if(alpha<1&&(from=parent(kind,z,row,col,tile?.state==='error'||tile?.state==='loading'&&!tile.own)))put(from.picture,from.x,from.y,from.size,1);
   if(ready)put(tile.picture,0,0,256,alpha);
   return ready?alpha<1?'fading':'ok':tile?.state==='loading'?(from?'enlarged-loading':'loading'):from?'enlarged':'missing';
  }

@@ -59,7 +59,7 @@ window.FieldDesk = (() => {
   const make = (form, view = 'all') => ({ form, view, result: null, term: '', narrow: R.empty(), key: '', step: 'list', edit: false, err: '', scope: '', since: '', marks: new Map(), only: '', listY: 0, pageY: 0 });
   const states = {
     local: make({}), city: make({ query: '', days: '365', signal: 'repeat' }), care: make({ kind: 'nursing', state: 'MI', city: 'Detroit', mode: 'sanitation', name: '', zip: '' }),
-    food: make({ query: '', days: '365', signal: 'repeat' }), health: make({ kind: 'nursing', state: 'MI', city: 'Detroit', mode: 'all', name: '', zip: '' }), property: make({ kind: 'housing', state: 'MI', city: 'Detroit', name: '', zip: '', days: '90' }),
+    food: make({ query: '', days: '365', signal: 'repeat' }), health: make({ kind: 'nursing', state: 'MI', city: 'Detroit', mode: 'sanitation', name: '', zip: '' }), property: make({ kind: 'housing', state: 'MI', city: 'Detroit', name: '', zip: '', days: '90' }),
     bids: make({ state: 'MI', city: '', days: '90' }), renewals: make({ state: 'MI', city: '', within: '365' }), portals: make({ topic: 'tender', query: 'pest control', where: 'Detroit, MI' }),
     discover: make({ topic: 'surveys', query: '', where: 'Detroit, MI' }), watch: make({})
   };
@@ -142,6 +142,8 @@ window.FieldDesk = (() => {
       return list.sort((x, y) => st(x) - st(y) || (st(x) === 0 ? B.moment(x.r.deadline).at - B.moment(y.r.deadline).at : String(y.r.posted).localeCompare(String(x.r.posted))));
     }
     if (m === 'watch') return list.sort((x, y) => { const p = K.due(x.x, now()), q = K.due(y.x, now()); return q.now - p.now || String(p.next?.date || '9').localeCompare(String(q.next?.date || '9')); });
+    // Apartments have one number that says more than the points: the lowest federal score first, then the larger community.
+    if (m === 'property' && a.narrow.sort === 'review' && list[0]?.r.kind === 'housing') return list.sort((x, y) => (x.r.score ?? 101) - (y.r.score ?? 101) || (y.r.units || 0) - (x.r.units || 0));
     return R.order(list, now(), a.narrow.sort);
   }
   /** The groups of the contract list: what can't wait, the next half year, later, our own, and what just ended. */
@@ -216,17 +218,18 @@ window.FieldDesk = (() => {
     const n = states.bids.result, c = states.renewals.result, r = repeats(), st = usStates[states.bids.form.state] || states.bids.form.state;
     const open = openNotices().sort((x, y) => B.moment(x.r.deadline).at - B.moment(y.r.deadline).at), all = listOf(c), ends = all.filter(i => !B.ours(i.r) && inDays(i, 180)), mine = all.filter(i => B.ours(i.r) && daysTo(i.r.end) >= 0);
     const cell = (name, key_, value, tone, text, title) => '<button type="button" data-fd="' + name + '" data-n="' + key_ + '" title="' + e(title) + '"><b class="num ' + (value ? tone : '') + '">' + value + '</b><small>' + text + '</small></button>';
+    const at = m => states[m].place && states[m].place !== 'MI' ? ', ' + states[m].place : '';
     const wait = (m, text) => '<span class="fdCell' + (jobs.has(m) || !states[m].err ? ' is-wait' : '') + '"><b class="num">\u2013</b><small>' + text + '</small></span>';
-    const lead = r ? '<div class="fdLeadLine"><b class="num">' + r.all.toLocaleString('en-US') + '</b><p>places in Detroit had the same sanitation finding again.<small>' + r.clean + ' of the ' + r.shown + ' with the most dates have no pest code. Last 12 months.</small></p>' + (!live || states.city.next ? act('live', live ? 'Show the newest' : 'Show them', '', 'sm') : '') + '</div>'
+    const lead = r ? '<div class="fdLeadLine"><b class="num">' + r.all.toLocaleString('en-US') + '</b><p>places in Detroit had the same sanitation finding again.<small>' + r.clean + ' of the ' + r.shown + ' with the most dates have no pest code. Last 12 months.</small></p>' + ((!live || states.city.next) && !DeskTour.running() ? act('live', live ? 'Show the newest' : 'Show them', '', 'sm') : '') + '</div>'
       : can.city() && !states.city.err ? '<div class="fdLeadLine is-wait"><b class="num">\u2013</b><p>Looking across Detroit for repeated sanitation<small>Until then you see the dated records of ' + S.say(captured) + '.</small></p></div>'
       : '<div class="fdLeadLine"><b class="num">' + datedRepeats() + '</b><p>of ' + FieldCapture.length + ' dated places had the same sanitation finding again.<small>' + (states.city.err ? 'Detroit\u2019s records didn\u2019t answer. ' : '') + 'Records of ' + S.say(captured) + '.</small></p>' + (states.city.err ? act('again', 'Try again', 'RefreshCcw', 'sm') : '') + '</div>';
-    const bids = !can.bids() && !can.renewals() ? '' : '<div class="fdCells" role="group" aria-label="Purchasing window, ' + e(st) + '">' + (can.bids() ? n ? cell('mode', 'bids', open.length, 'hot', open.length === 1 ? 'open notice' : 'open notices', 'Federal notices with a confirmed deadline') : wait('bids', 'open notices') : '') + (can.renewals() ? c ? cell('bidview', 'renewals', ends.length, 'warm', ends.length === 1 ? 'contract ends in 180 days' : 'contracts end in 180 days', 'Pest control contracts in ' + st) : wait('renewals', 'contracts end in 180 days') : '') + (mine.length ? cell('ours', '', mine.length, '', mine.length === 1 ? 'is ours to defend' : 'are ours to defend', 'Contracts Orkin holds today') : '') + '</div>';
+    const bids = !can.bids() && !can.renewals() ? '' : '<div class="fdCells" role="group" aria-label="Purchasing window, ' + e(st) + '">' + (can.bids() ? n ? cell('mode', 'bids', open.length, 'hot', (open.length === 1 ? 'open notice' : 'open notices') + at('bids'), 'Federal notices with a confirmed deadline') : wait('bids', 'open notices') : '') + (can.renewals() ? c ? cell('bidview', 'renewals', ends.length, 'warm', (ends.length === 1 ? 'contract ends in 180 days' : 'contracts end in 180 days') + at('renewals'), 'Pest control contracts in ' + st) : wait('renewals', 'contracts end in 180 days') : '') + (mine.length ? cell('ours', '', mine.length, '', mine.length === 1 ? 'is ours to defend' : 'are ours to defend', 'Contracts Orkin holds today') : '') + '</div>';
     return '<section class="fdToday" aria-label="Today">' + lead + bids + '</section>';
   }
   const datedRepeats = () => listOf(states.local.result).filter(i => S.profile(i.r).repeatSanitation).length;
   const cityPortal = portals['City and county'][0][1], statePortal = portals['State of Michigan'][0][1];
   /** Where the next solicitation will show up. */
-  const portalFor = c => c.level === 'city' ? [cityPortal, 'Open city portal'] : c.level === 'state' ? [statePortal, 'Open state portal'] : null;
+  const portalFor = c => c.level === 'city' && /\bdetroit\b/i.test(c.agency) ? [cityPortal, 'Open city portal'] : c.level === 'state' && /\bmichigan\b/i.test(c.agency) ? [statePortal, 'Open state portal'] : ['city', 'state'].includes(c.level) && P.safeUrl(c.source?.url) ? [c.source.url, 'Open its list'] : null;
   /** A contract that ends in days comes before everything else on the desk. Its place is there from the start, so nothing moves when it arrives. */
   function urgentCard() {
     if (mode !== 'local' || !can.renewals()) return '';
@@ -256,7 +259,7 @@ window.FieldDesk = (() => {
   }
   function watchTag(x) {
     const d = K.due(x, now());
-    return '<span class="fdDoc' + (d.now ? ' is-due' : '') + '">' + e(d.control?.eligibility ? 'Walk missed' : !d.next ? 'No date ahead' : x.type !== 'contract' ? d.next.label : d.now ? 'Review now' : 'Review ' + P.short(d.next.date)) + '</span>';
+    return '<span class="fdDoc' + (d.now ? ' is-due' : '') + '">' + e(d.control?.eligibility ? 'Walk missed' : x.type === 'contract' ? d.now ? 'Review now' : d.next ? 'Review ' + P.short(d.next.date) : (d.left < 0 ? 'Ended ' : 'Ends ') + P.short(x.record.end) : d.next ? d.next.label : 'No date ahead') + '</span>';
   }
   function row(item, i, on) {
     const r = item.r, m = markOf(item);
@@ -350,7 +353,7 @@ window.FieldDesk = (() => {
     const mark = m => { const off = !x.marks.includes(m.days); return '<button type="button" data-fd="mark" data-n="' + m.days + '" class="is-' + (off ? 'skip' : m.state) + '" aria-pressed="' + !off + '" title="' + (off ? 'Turn this review date on' : 'Turn this review date off') + '"><b class="num">' + m.days + '</b><small>' + P.short(m.date) + '</small><em>' + (off ? 'Off' : m.state === 'done' ? 'Done' : m.state === 'due' ? 'Review now' : B.left(m.left)) + '</em></button>'; };
     return panel('fdWatch', 'On your watchlist', (x.call ? '<div class="fdCall ' + x.call + '"><b>' + callNames[x.call] + '</b><p>' + e([...x.why, x.note].filter(Boolean).join('. ')) + '</p></div>' : '') +
       (rows_.length ? '<div class="fdMarks">' + rows_.map(mark).join('') + '</div>' + (K.due(x, now()).now ? act('markdone', 'Reviewed today', 'Check', 'sm') : '') : '') +
-      '<p class="fdNote' + (old ? ' old' : '') + '">Last checked ' + S.say(x.checked.slice(0, 10)) + '. ' + (old ? 'That is over ' + K.STALE + ' days ago: check it again before you rely on it. ' : '') + 'The app shows these dates when it is open. It can\u2019t remind you while it is closed.</p>' +
+      '<p class="fdNote' + (old ? ' old' : '') + '">Last checked ' + S.say(x.checked.slice(0, 10)) + '. ' + (old ? 'That is over ' + K.STALE + ' days ago: check it again before you rely on it. ' : '') + 'The app shows these dates when it is open. It can\u2019t remind you while it is closed. A calendar file is a copy: it doesn\u2019t follow later changes.</p>' +
       '<div class="actions">' + act('recheck', jobs.has('recheck') ? 'Checking' : 'Check again', 'RefreshCcw', 'sm', '', jobs.has('recheck') ? 'disabled' : '') + act('ics', 'Calendar file', 'CalendarDays', 'sm') + act('unwatch', 'Remove', 'Trash2', 'sm quiet') + '</div>') + P.changes(diff, x.before ? S.say(String(x.before.at).slice(0, 10)) : '');
   }
   const watchButton = (item, label = 'Watch', cls = '') => K.watched(item.key) ? act('towatch', 'On your watchlist', 'Check', 'on') : act('watch', label, 'Eye', cls, '', K.ready('watch') ? '' : 'disabled');
@@ -428,12 +431,18 @@ window.FieldDesk = (() => {
     discover: ['Reports that no list carries', 'State surveys, correction plans, orders, audits and capacity pages. Every result is a page for you to check.'],
     watch: ['Nothing on your watchlist yet', 'Save a contract that ends or a notice from the Bid desk. You get review dates at 180, 120, 90 and 30 days before the end.']
   };
+  /** The next contracts to end, ready to be saved, for a watchlist that is still empty. */
+  function soonest() {
+    const list = listOf(states.renewals.result).filter(i => daysTo(i.r.end) >= 0).sort((x, y) => x.r.end.localeCompare(y.r.end)).slice(0, 6);
+    return list.length ? '<section class="fdSoon"><h3>These end soonest</h3>' + list.map(i => '<article>' + P.days(daysTo(i.r.end), B.urgent(i.r, today()) ? 'hot' : '') + '<span><b>' + e(B.holder(i.r).name) + '</b><small>' + e(B.title(i.r.incumbent) + ', until ' + S.say(i.r.end)) + '</small></span>' + act('save', 'Watch', 'Eye', 'sm', i.key, 'aria-label="Watch ' + e(B.holder(i.r).name) + '"' + (K.ready('watch') ? '' : ' disabled')) + '</article>').join('') + '</section>' : '';
+  }
   function split() {
     const a = fit();
     if (mode === 'watch' ? !items().length : !a.result) {
       if (mode === 'portals') return '';
+      if (jobs.has(mode) && !isDoc(mode)) return '<div class="fdSplit" aria-hidden="true"><section class="fdList fdGhost"><i></i><i></i><i></i><i></i></section><section class="fdDetail fdGhost"><i></i><i></i></section></div>';
       const [t, p] = launch[mode];
-      return '<div class="fdLaunch"><i class="tl"></i><i class="br"></i><h2>' + t + '</h2><p>' + p + '</p>' + (mode === 'watch' ? act('mode', 'Open the Bid desk', 'FileCheck2', 'primary', 'bids') : '') + '</div>';
+      return '<div class="fdLaunch"><i class="tl"></i><i class="br"></i><h2>' + t + '</h2><p>' + p + '</p>' + (mode === 'watch' ? act('mode', 'Open the Bid desk', 'FileCheck2', 'primary', 'bids') : '') + '</div>' + (mode === 'watch' ? soonest() : '');
     }
     return '<div class="fdSplit"><section class="fdList" aria-label="Results"><div class="fdListHead"><div><span id="fdCount" role="status"></span>' + (mode === 'local' ? '<small id="fdFrom"></small>' : '') + '</div>' + (isSite(mode) ? '<label class="fdSwitch"><input type="checkbox" id="fdNoCorrected"' + (a.narrow.noCorrected ? ' checked' : '') + '><i></i><span>Hide corrected</span></label>' : '') + '</div><div id="fdSince"></div><div id="fdActive"></div><div id="fdCue" role="status" hidden></div><div id="fdList"></div></section><section class="fdDetail" id="fdRight" aria-label="Selected record" tabindex="-1"></section></div>';
   }
@@ -479,7 +488,7 @@ window.FieldDesk = (() => {
   }
   /** Nothing open here: where pest control is asked for today. */
   function elsewhere() {
-    const near = (states.bids.result?.elsewhere || []).filter(x => x.open).slice(0, 7), st = usStates[states.bids.form.state] || 'this state';
+    const near = (states.bids.result?.elsewhere || []).filter(x => x.open && x.state !== states.bids.form.state).slice(0, 7), st = usStates[states.bids.form.state] || 'this state';
     return near.length ? '<b>None is open in ' + e(st) + ' today.</b> Open in other states:<span class="fdNear">' + near.map(x => '<button type="button" data-fd="state" data-n="' + e(x.state) + '">' + e(usStates[x.state] || x.state) + '<b class="num">' + x.open + '</b></button>').join('') + '</span>' : '';
   }
   function groups(list) {
@@ -492,6 +501,7 @@ window.FieldDesk = (() => {
     if (a.view === 'deadline' && !states.bids.result) return '<div class="fdNone"><b>Federal notices haven\u2019t been checked yet</b><p>' + (can.bids() ? 'It is free and takes a moment.' : 'They aren\u2019t connected here.') + '</p>' + (can.bids() ? act('again', 'Check now', 'Search', 'primary') : '') + '</div>';
     const filtered = a.term || a.view !== 'all' || a.only || R.active(a.narrow) || a.narrow.noCorrected;
     if (mode === 'bids' && !filtered) return '<div class="fdNone"><b>No pest control notice here right now</b><p>Look at a longer period or the state and local portals. Contracts that end soon show what may come next.</p></div>';
+    if (['food', 'health'].includes(mode) && !filtered && (a.form.query || a.form.name)) return '<div class="fdNone"><b>No record under this ' + (mode === 'food' ? 'name or address' : 'name') + '</b><p>That doesn\u2019t mean a clean history. ' + (mode === 'food' ? 'The city\u2019s list holds restaurants and shared kitchens only.' : 'The name can be written differently in the agency\u2019s list.') + '</p><div class="actions">' + (mode === 'food' ? act('tickets', 'Look for city tickets here', 'Search') : '') + act('papers', 'Find documents', 'FileText') + '</div></div>';
     return '<div class="fdNone"><b>Nothing matches</b><p>' + (filtered ? 'Take a filter away to see more.' : 'Missing records don\u2019t mean a clean history. Try a longer period or a wider area.') + '</p>' + (filtered ? act('clear', 'Clear all filters', 'RotateCcw') : '') + '</div>';
   }
   function detail() {
@@ -566,7 +576,7 @@ window.FieldDesk = (() => {
     const item = current();
     if (item?.type !== 'notice') return;
     const x = K.add(item, now()), r = item.r;
-    const dateField = (f, c) => '<div class="fdWhen2"><input type="datetime-local" name="at" value="' + e(c.at || '') + '" aria-label="' + e(f.label) + ', date and time"><span class="fdSelect"><select name="zone" aria-label="Time zone">' + Object.entries(B.zones).map(([k, t]) => '<option value="' + k + '"' + ((c.zone || zoneOf()) === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' + ic('ChevronDown', 14) + '</span></div>' + (f.key === 'walk' ? '<div class="fdTwo">' + [['mandatory', 'Attendance is mandatory'], ['attended', 'We attended']].map(([k, t]) => '<label class="fdSwitch"><input type="checkbox" name="' + k + '"' + (c[k] ? ' checked' : '') + '><i></i><span>' + t + '</span></label>').join('') + '</div>' : '');
+    const dateField = (f, c) => '<div class="fdWhen2"><label>Date and time<input type="datetime-local" name="at" value="' + e(c.at || '') + '" aria-label="' + e(f.label) + ', date and time"></label><label>Time zone<span class="fdSelect"><select name="zone" aria-label="Time zone">' + Object.entries(B.zones).map(([k, t]) => '<option value="' + k + '"' + ((c.zone || zoneOf()) === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' + ic('ChevronDown', 14) + '</span></label></div>' + (f.key === 'walk' ? '<div class="fdTwo">' + [['mandatory', 'Attendance is mandatory'], ['attended', 'We attended']].map(([k, t]) => '<label class="fdSwitch"><input type="checkbox" name="' + k + '"' + (c[k] ? ' checked' : '') + '><i></i><span>' + t + '</span></label>').join('') + '</div>' : '');
     const field = f => {
       const c = x.review[f.key] || {}, options = [['', 'Not stated'], ...(f.none ? [['none', f.none]] : []), ['set', f.date ? 'Date' : 'Stated']];
       return '<div class="fdAskRow" data-fact="' + f.key + '"><div class="fdAskTop"><b>' + e(f.label) + '</b><div class="fdSeg small" role="group" aria-label="' + e(f.label) + '">' + options.map(([k, t]) => '<button type="button" data-fd="fact" data-n="' + f.key + '|' + k + '" aria-pressed="' + ((c.state || '') === k) + '">' + e(t) + '</button>').join('') + '</div></div>' + (sentence(r, f.key) ? '<p class="fdQuote"><b>In the notice</b>' + e(sentence(r, f.key)) + '</p>' : '<small>' + e(f.ask) + '</small>') + (c.state !== 'set' ? '' : f.date ? dateField(f, c) : '<textarea name="text" rows="2" maxlength="600" aria-label="' + e(f.label) + '" placeholder="As the notice says it">' + e(c.text || '') + '</textarea>') + '</div>';
@@ -608,20 +618,30 @@ window.FieldDesk = (() => {
   }
   const busyText = { city: 'Looking across Detroit', care: 'Reading the CMS copy', food: 'Reading the Detroit inspection records', health: 'Reading the facility records', property: 'Reading the building records', bids: 'Reading the federal notices', renewals: 'Reading the federal contracts', discover: 'Searching public pages', portals: 'Searching public pages' };
   const listName = { food: 'facilities', health: 'facilities', property: 'facilities', bids: 'notices', renewals: 'contracts', discover: 'documents' };
-  // The app answers one of these at a time, so they line up here instead of failing there. A second tap joins the running one.
-  let line = Promise.resolve();
+  // Two of these at a time. If the app is busy with another tool's request, it says so and the question waits its turn. A second tap joins the running one.
+  let free = 2; const queue = [];
+  const turn = () => free > 0 ? (free--, Promise.resolve()) : new Promise(ok => queue.push(ok)), over = () => { const next = queue.shift(); if (next) next(); else free++; };
+  const pause = ms => new Promise(ok => setTimeout(ok, ms)), busyThere = err => /^Please wait for the previous request/.test(err?.message || '');
   function ask(id, action, input_, { quiet = false, text }) {
     if (jobs.has(id)) return jobs.get(id).promise;
     const controller = new AbortController(), job = { controller, text, quiet, late: false };
     const timer = setTimeout(() => { job.late = true; controller.abort(); }, action === 'discover' ? 300000 : 60000);
+    const once = () => IntelBridge.request('field', { action, input: input_ }, controller.signal, say => { job.text = String(say).slice(0, 160); status(); });
     const work = async () => {
-      controller.signal.throwIfAborted();
-      const r = await IntelBridge.request('field', { action, input: input_ }, controller.signal, say => { job.text = String(say).slice(0, 160); status(); });
-      controller.signal.throwIfAborted();
-      if (!Array.isArray(r?.[listName[action]])) throw Error('The records came back incomplete. Try again.');
-      return r;
+      await turn();
+      try {
+        for (;;) {
+          controller.signal.throwIfAborted();
+          try {
+            const r = await once();
+            controller.signal.throwIfAborted();
+            if (!Array.isArray(r?.[listName[action]])) throw Error('The records came back incomplete. Try again.');
+            return r;
+          } catch (err) { if (!busyThere(err) || controller.signal.aborted) throw err; await pause(250); }
+        }
+      } finally { over(); }
     };
-    job.promise = (line = line.catch(() => {}).then(work)).finally(() => { clearTimeout(timer); if (jobs.get(id) === job) jobs.delete(id); });
+    job.promise = work().finally(() => { clearTimeout(timer); if (jobs.get(id) === job) jobs.delete(id); });
     job.promise.catch(() => {});
     jobs.set(id, job);
     return job.promise;
@@ -638,10 +658,11 @@ window.FieldDesk = (() => {
       const r = await promise;
       if (kept_ && touched && mode === 'local' && m === 'city' && news(kept_, r)) { a.next = r; K.keepLast(m, q, r); K.save('seen'); return; }
       if (lasting.includes(m) && listOf(r).length && K.ready('seen')) K.keepLast(m, q, r);
-      Object.assign(a, { result: r, old: false, next: null, term: '', view: 'all', only: '', key: '', listY: 0, edit: false, step: 'list', scope: scopeText(m, q), marks: new Map(), since: '', narrow: { ...R.empty(), noCorrected: a.narrow.noCorrected } });
+      Object.assign(a, { result: r, old: false, next: null, term: '', view: 'all', only: '', key: '', listY: 0, edit: false, step: 'list', scope: scopeText(m, q), place: q.state || '', marks: new Map(), since: '', narrow: { ...R.empty(), noCorrected: a.narrow.noCorrected } });
       if (['bids', 'renewals'].includes(m)) { const list = listOf(r); if (K.refresh(list, r.checkedAt || new Date(now()).toISOString()).length || list.some(i => K.watched(i.key))) keep('watch'); }
       remember(m, q);
       if (m === 'city') arrived();
+      if (m === 'care' && !states.health.result && states.health.form.mode === 'sanitation') Object.assign(states.health, { result: r, scope: a.scope, place: a.place, marks: a.marks, since: a.since });
     } catch (err) { if (kept_) a.old = false; else if (!quiet || ['city', 'renewals', 'bids'].includes(m)) a.err = failed(job, err, a.result); }
     finally { behind(m) ? refresh() : m === mode || isBid(m) && isBid(mode) ? redraw() : status(); }
   }
@@ -650,7 +671,7 @@ window.FieldDesk = (() => {
   function recall() {
     for (const m of lasting) {
       const [, q] = questionFor(m), r = !states[m].result && can[m]() && K.last(m, q);
-      if (r) Object.assign(states[m], { result: r, scope: scopeText(m, q), old: now() - Date.parse(r.checkedAt) > FRESH });
+      if (r) Object.assign(states[m], { result: r, scope: scopeText(m, q), place: q.state || '', old: now() - Date.parse(r.checkedAt) > FRESH });
     }
     if (listOf(states.city.result).length) live = true;
   }
@@ -676,7 +697,7 @@ window.FieldDesk = (() => {
   function scopeText(m, q) {
     const st = usStates[q.state];
     if (m === 'food' || m === 'city') return (q.query || 'all of Detroit') + (q.signal === 'repeat' && !q.query ? ', repeated sanitation' : '') + ', last ' + backs[q.days];
-    if (m === 'health' || m === 'care') return [healthKinds[q.kind].toLowerCase(), q.name, q.city, st, q.zip].filter(Boolean).join(', ');
+    if (m === 'health' || m === 'care') return [healthKinds[q.kind].toLowerCase() + (q.sanitationOnly ? ' cited for food sanitation' : q.pestOnly ? ' cited for the pest program' : ''), q.name, q.city, st, q.zip].filter(Boolean).join(', ');
     if (m === 'property') return [propertyKinds[q.kind].toLowerCase(), q.name, q.city, q.kind === 'tickets' ? 'last ' + backs[q.days] : st, q.zip].filter(Boolean).join(', ');
     if (m === 'bids') return [q.city, st].filter(Boolean).join(', ') + ', posted in the last ' + backs[q.days];
     if (m === 'renewals') return 'pest control, ' + [q.city, st].filter(Boolean).join(', ') + ', ending within ' + withins[q.within];
@@ -709,7 +730,8 @@ window.FieldDesk = (() => {
   }
   /** Repeated sanitation in the city, notices and contracts: all free, so the desk asks for them when it opens, one after the other. */
   async function loadFree() {
-    for (const m of ['city', 'bids', 'care', 'renewals']) if (wrap && can[m]() && (!states[m].result || states[m].old) && !jobs.has(m)) await run(m, { quiet: true });
+    const go = async list => { for (const m of list) if (wrap && can[m]() && (!states[m].result || states[m].old) && !jobs.has(m)) await run(m, { quiet: true }); };
+    await Promise.all([go(['city', 'bids', 'care']), go(['renewals'])]);
   }
   /** One saved record again, from its own source and place. */
   async function recheck() {
@@ -734,7 +756,8 @@ window.FieldDesk = (() => {
     if (m === 'bids' && !isBid(mode)) m = bidView;
     if (isBid(m)) bidView = m;
     mode = m; fit().step = 'list'; paint(); scrollTo(0, 0);
-    if (['bids', 'renewals'].includes(m) && !fit().result && can[m]()) run(m);
+    // Free and quick: the list is there without a tap. Documents are a paid search and wait for one.
+    if (['food', 'health', 'property', 'bids', 'renewals'].includes(m) && !fit().result && !fit().err && can[m]()) run(m);
   }
   const press = key => { for (const b of $('#fdList').querySelectorAll('.fdItem')) b.setAttribute('aria-pressed', String(b.dataset.n === key)); };
   function choose(key, viaKeys = false) {
@@ -809,6 +832,9 @@ window.FieldDesk = (() => {
       case 'dismiss': a.err = ''; return status();
       case 'again': for (const m of ['city', 'bids', 'renewals']) states[m].err = ''; $('#fdTodayBox').innerHTML = todayBar(); return loadFree();
       case 'live': goLive(); touched = false; paint(); return $('#fdList')?.scrollTo(0, 0);
+      case 'tickets': { const street_ = String(a.form.query).split(',')[0]; Object.assign(states.property.form, { kind: 'tickets', name: street_, zip: '', days: '365' }); states.property.result = null; return change('property'); }
+      case 'papers': return research(mode === 'food' ? 'sanitation' : 'surveys', { name: a.form.query || a.form.name, address: [a.form.city || 'Detroit', a.form.state || 'MI'].join(', ') });
+      case 'save': { const i = listOf(states.renewals.result).find(x => x.key === n); if (i) { K.add(i, now()); keep('watch'); redraw(); } return; }
       case 'contract': change('renewals'); return openRecord(n);
       case 'ours': change('renewals'); fit().view = 'ours'; return updateList();
       case 'state': Object.assign(states.bids.form, { state: n, city: '' }); Object.assign(states.renewals.form, { state: n, city: '' }); states.renewals.result = null; paint(); return run('bids');
@@ -822,7 +848,7 @@ window.FieldDesk = (() => {
       case 'choose': return choose(n);
       case 'back': return goBack();
       case 'step': return stepBy(+n);
-      case 'order': return sheet('Why this order', P.whyOrder(item && item.type !== 'doc' ? R.rank(item, now()) : null, item ? B.title(r.name || r.title || '') : ''));
+      case 'order': return sheet('Why this order', (r?.kind === 'housing' && mode === 'property' ? '<p class="fdLead"><b>Apartment communities are listed by their federal score, the lowest first, then by size.</b></p>' : '') + P.whyOrder(item && item.type !== 'doc' ? R.rank(item, now()) : null, item ? B.title(r.name || r.title || '') : ''));
     }
     if (!item) return;
     switch (name) {
@@ -839,7 +865,7 @@ window.FieldDesk = (() => {
       case 'towatch': return $('#fdWatch')?.scrollIntoView({ block: 'center' });
       case 'unwatch': K.drop(item.key); keep('watch'); if (mode === 'watch') Object.assign(a, { key: '', step: 'list' }); return redraw();
       case 'mark': x.marks = x.marks.includes(+n) ? x.marks.filter(v => v !== +n) : [...x.marks, +n]; keep('watch'); return redraw();
-      case 'markdone': x.done = [...new Set([...x.done, ...B.reviewDates(x.record.end, today(), x.marks, x.done).filter(m => m.state === 'due').map(m => m.days)])]; keep('watch'); return redraw();
+      case 'markdone': x.done = [...new Set([...x.done, ...B.reviewDates(x.record.end, today(), x.marks, x.done).filter(m => m.state === 'due').map(m => m.days), ...(daysTo(x.record.end) <= 30 ? [0] : [])])]; keep('watch'); return redraw();
       case 'recheck': return recheck();
       case 'ics': return save('Review-dates.ics', calendarFile(x));
       case 'due': return save('SAM-response-deadline.ics', S.calendar(r, now()));
@@ -895,15 +921,19 @@ window.FieldDesk = (() => {
       mode = place;
       if (!shown().some(i => i.key === k)) Object.assign(fit(), { term: '', view: 'all', only: '', narrow: R.empty() });
       fit().key = k; if (small() && !again) fit().step = 'detail';
-      return;
+      return false;
     }
-    const address = String(seed.address || ''), line1 = address.split(',')[0], food = /\bDetroit, MI\b/i.test(address) && !/hospital|medical|nursing|health|care|rehab/i.test(named);
-    mode = food ? 'food' : 'discover';
-    Object.assign(fit(), { result: null, err: '', step: 'list', edit: true, form: food ? { query: line1, days: '365', signal: 'sanitation' } : { query: named || line1, topic: 'surveys', where: address.split(',').slice(1).join(',').trim() || 'MI' } });
+    const address = String(seed.address || ''), line1 = address.split(',')[0], [, city = '', state = ''] = /,\s*([^,]+),\s*([A-Z]{2})\b/.exec(address) || [];
+    const care = /hospital|medical center/i.test(named) ? 'hospital' : /assisted|senior living|\bmanor\b/i.test(named) ? 'assisted' : /nursing|rehab|care center|health ?care/i.test(named) ? 'nursing' : '', form = {};
+    if (care && state === 'MI') { mode = 'health'; Object.assign(form, { kind: care, state, city, name: named, zip: '', mode: 'all' }); }
+    else if (/^detroit$/i.test(city.trim())) { mode = 'food'; Object.assign(form, { query: line1, days: '365', signal: 'repeat' }); }
+    else { mode = 'discover'; Object.assign(form, { query: named || line1, topic: 'surveys', where: [city, state].filter(Boolean).join(', ') || 'MI' }); }
+    Object.assign(fit(), { result: null, err: '', step: 'list', edit: true, view: 'all', term: '', only: '', form });
+    return mode !== 'discover';
   }
   function render(root, callbacks, seed) {
     host = callbacks; touched ||= !!seed;
-    if (seed) seeded(seed);
+    const search = seed ? seeded(seed) : false;
     root.innerHTML = '<div class="fd"></div>'; wrap = root.firstElementChild;
     if (!small()) fit().step = 'list';
     if (!kept) { wrap.classList.add('fdHold'); setTimeout(() => wrap?.classList.remove('fdHold'), 450); }
@@ -920,6 +950,7 @@ window.FieldDesk = (() => {
       loadFree();
     });
     else loadFree();
+    if (search && can[mode]()) run(mode);
     listener = new AbortController(); const on = { signal: listener.signal };
     wrap.addEventListener('submit', ev => { ev.preventDefault(); ev.stopPropagation(); if (ev.target.id === 'fdForm') { store(); run(mode); } }, on);
     wrap.addEventListener('input', ev => { if (!['checkbox', 'radio'].includes(ev.target.type)) typed(ev.target); }, on);
@@ -943,18 +974,20 @@ window.FieldDesk = (() => {
       const all = [...$('#fdList').querySelectorAll('.fdItem')], i = all.indexOf(ev.target), to = all[ev.key === 'Home' ? 0 : ev.key === 'End' ? all.length - 1 : i + (ev.key === 'ArrowDown' ? 1 : -1)];
       if (to) { choose(to.dataset.n, true); to.focus(); }
     }, on);
-    document.addEventListener('click', ev => { if (ev.target.closest('#modal [data-fd=tour]')) startTour(); }, on);
     // A paid search keeps running when the rep looks at another tool. The free ones stop.
     return () => { store(); if (fit().step === 'list') fit().pageY = scrollY; DeskTour.stop(); for (const [m, j] of jobs) if (!isDoc(m)) j.controller.abort(); listener.abort(); wrap = null; };
   }
-  /** For the map: places with coordinates and what to show for them. The record goes back in as `fieldRecord`. */
+  /** "Take the short walkthrough" also stands in the guide of the other tools. Then the desk opens first. */
+  document.addEventListener('click', ev => {
+    if (!ev.target.closest?.('#modal [data-fd=tour]')) return;
+    const shut = document.querySelector('#modal [data-a=close]'); shut ? shut.click() : document.querySelector('#modal[open]')?.close();
+    if (!wrap) document.querySelector('[data-a=header][data-v=field]')?.click();
+    let tries = 0; const wait = setInterval(() => { if (wrap && $('.fdFind')) { clearInterval(wait); startTour(); } else if (++tries > 80) clearInterval(wait); }, 50);
+  });
+  /** For the map: the places of the review list and of the searches, each record once. A tap hands its record back as `fieldRecord`. */
   function layer() {
-    const out = new Map();
-    for (const i of ['city', 'food', 'care', 'health', 'property', 'local'].flatMap(m => listOf(states[m].result))) {
-      const { lat, lon } = i.r, p = S.profile(i.r);
-      if (Number.isFinite(lat) && Number.isFinite(lon) && !out.has(i.key)) out.set(i.key, { id: i.key, name: B.title(i.r.name), address: i.r.address, lat, lon, sanitation: p.sanitation > 0, repeat: p.repeatSanitation, pest: p.pest > 0, corrected: p.allCorrected, last: p.latest, text: S.why(i.r), record: i.r });
-    }
-    return [...out.values()];
+    const all = [...places(), ...['food', 'health', 'property'].flatMap(m => listOf(states[m].result))];
+    return { facilities: [...new Map(all.map(i => [i.key, i.r])).values()], live, checkedAt: live ? states.city.result.checkedAt : '' };
   }
   return { render, boxHelp, directory: index => directory(index ?? (isBid(mode) ? 2 : 0)), profiles: S.profile, layer, portals, topics };
 })();

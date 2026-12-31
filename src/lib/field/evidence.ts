@@ -447,8 +447,9 @@ function channel(c: BriefDraft["contacts"][number], row: Row): string | undefine
 function areaHolds(a: BriefDraft["areas"][number], excerpt: string): boolean {
   if (!Number.isSafeInteger(a.sqft) || a.sqft <= 0 || a.sqft > 500_000_000) return false;
   const low = excerpt.toLowerCase().replace(/(?<=\d),(?=\d)/g, "");
-  const hits = [...low.matchAll(/\b(\d+(?:\.\d+)?)\s*[-–]?\s*(?:sq\.?\s*(?:ft|feet)|square[ -](?:foot|feet)|sf\b|ft²)/gi)];
-  if (hits.length !== 1 || Number(hits[0][1]) !== a.sqft) return false;
+  // Large buildings are often given in millions. That is the page's own number, only written shorter.
+  const hits = [...low.matchAll(/\b(\d+(?:\.\d+)?)\s*(million|thousand)?\s*[-–]?\s*(?:sq\.?[\s-]*(?:ft|feet|foot)|square[ -](?:foot|feet)|sf\b|ft²)/gi)];
+  if (hits.length !== 1 || Math.round(Number(hits[0][1]) * ({ million: 1e6, thousand: 1e3 }[hits[0][2]] ?? 1)) !== a.sqft) return false;
   if (/\b(?:proposed|plans?|planned|future|project|construction|expansion|addition|redevelop\w*|estimated?|approximately|approx|about|up to|over|more than|nearly|former|demolition|renovation|portfolio|totaling|available)\b|[~±]/i.test(low)) return false;
   const kind = /\b(?:footprint|ground coverage)\b/.test(low) ? "footprint" : /\b(?:lot|parcel|land|site area)\b/.test(low) ? "parcel" : /\b(?:tenant|leased?|suite|occupied|leasable)\b/.test(low) ? "tenant" : /\b(?:building|floor area|facility|warehouse|plant|distribution center|gross area|gfa|structure)\b/.test(low) ? "building" : "";
   return a.kind === kind;
