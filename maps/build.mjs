@@ -16,7 +16,7 @@ const inline=text=>'<script>\n'+text.replace(/<\/script/gi,'<\\/script')+'\n</sc
 
 // The PDF writer and the PDF reader are large and seldom needed. The app's editor fetches them when they are.
 const later={'pdf.js':['vendor/pdf-lib.js','src/pdf.js'],'plan.js':['vendor/plan-vendor.js']};
-const own=['projection','trace','underlay','planner','scene','data','commands','camera','gestures','frame','keep',...(alone?['examples','standalone']:[]),'app'].map(n=>'src/'+n+'.js');
+const own=['projection','trace','underlay','planner','scene','atmosphere','data','commands','camera','gestures','frame','keep',...(alone?['examples','standalone']:[]),'app'].map(n=>'src/'+n+'.js');
 const scripts=[...(alone?Object.values(later).flat():[]),...own].map(p=>inline(code(p))).join('\n');
 
 const font=(file,family,weight)=>'@font-face{font-family:'+family+';font-style:normal;font-weight:'+weight+';font-display:swap;src:url("data:font/woff;base64,'

@@ -12,7 +12,10 @@ const rad=Math.PI/180,lim=(x,a,b)=>Math.max(a,Math.min(b,x)),pi=Math.PI;
 const ramp=(x,a,b)=>{const t=lim((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const hue=['#ff204d','#00c6ed','#ffad42','#54e0aa','#b992ff','#f98aba'];
 const kinds='wall door window room counter bar shelf rack table round chair desk sofa bed plant sink fridge crate column stairs parking tree machine conveyor car building'.split(' ');
-const colors=m=>Array.from(new Set(m.pins.map(p=>p.type))).reduce((a,k,i)=>a.set(k,hue[i%hue.length]),new Map());
+// The on-screen legend and light layer share these colours. Printed maps keep their original palette.
+const signal=['#ffbf76','#59f1cf','#85beff','#ff8f9d','#c2a6ff','#e3ef91'];
+const colors=(m,palette=hue)=>Array.from(new Set(m.pins.map(p=>p.type))).reduce((a,k,i)=>a.set(k,palette[i%palette.length]),new Map());
+const signals=m=>colors(m,signal);
 const B='#485e71',T='#8da5b7',D='#253849',E='#132433',R='#897966',L='#d9e7ee';
 const ink='#acc9dd88',detail='#cdeaff55',highlight='#d8ebf9c4';
 
@@ -222,9 +225,9 @@ function glow(q,live,X,Y,r,color,f){
  const g=q.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,color+Math.round(f*255).toString(16).padStart(2,'0'));g.addColorStop(1,color+'00');q.fillStyle=g;q.fillRect(X-r,Y-r,r*2,r*2);
 }
 /** The disc of a point with its number. */
-function disc(q,x,y,r,color,label,px,small=1){
- q.beginPath();q.arc(x,y,r,0,2*pi);q.fillStyle=dim(color,.83);q.fill();q.strokeStyle='#ffeef5';q.lineWidth=Math.max(.55,Math.min(r*.095,px*1.25));q.stroke();
- if(label){q.textBaseline='middle';q.textAlign='center';q.fillStyle='#ffffff';q.font='bold '+r*1.12*small+'px Inter, Arial, sans-serif';q.fillText(label,x,y+.03*r)}
+function disc(q,x,y,r,color,label,px,small=1,spatial=false){
+ q.beginPath();q.arc(x,y,r,0,2*pi);q.fillStyle=dim(color,spatial?.18:.83);q.fill();q.strokeStyle=spatial?color:'#ffeef5';q.lineWidth=Math.max(.55,Math.min(r*.095,px*1.25));q.stroke();
+ if(label){q.textBaseline='middle';q.textAlign='center';q.fillStyle=spatial?dim(color,1.23):'#ffffff';q.font='bold '+r*1.12*small+'px Inter, Arial, sans-serif';q.fillText(label,x,y+.03*r)}
 }
 const number=i=>String(i+1).padStart(2,'0');
 /** Many points: all discs on one sheet. A point that changes its colour or is new is painted again, the others stay. */
@@ -238,13 +241,13 @@ function sheetFor(n,r,px){
 if(typeof document!=='undefined')document.fonts?.ready.then(()=>{sheet=null});
 
 /** What lies behind the site: its light, a field of dots and a red glow below. On the screen it is a picture of its own that stays put. */
-function ground(q,W,H,px,cx=W/2,cy=H/2){
+function ground(q,W,H,px,cx=W/2,cy=H/2,spatial=false){
  const bg=q.createRadialGradient(W*.54,H*.39,0,W*.54,H*.44,W*.65);
- bg.addColorStop(0,'#192a38');bg.addColorStop(.65,'#0c141d');bg.addColorStop(1,'#090c11');
+ bg.addColorStop(0,spatial?'#112d38':'#192a38');bg.addColorStop(.65,spatial?'#08141f':'#0c141d');bg.addColorStop(1,spatial?'#05090f':'#090c11');
  q.fillStyle=bg;q.fillRect(0,0,W,H);
  const step=Math.max(24,60*px);q.fillStyle='#91c4ee24';
  for(let x=cx%step;x<W;x+=step)for(let y=cy%step;y<H;y+=step)q.fillRect(x,y,1.25*px,1.25*px);
- const g=q.createRadialGradient(W*.6,H*.93,0,W*.6,H*.93,W*.4);g.addColorStop(0,'#9d14231a');g.addColorStop(1,'#9d142300');
+ const g=q.createRadialGradient(W*.6,H*.93,0,W*.6,H*.93,W*.4);g.addColorStop(0,spatial?'#0e767a36':'#9d14231a');g.addColorStop(1,spatial?'#0e767a00':'#9d142300');
  q.fillStyle=g;q.fillRect(W*.2,H*.93-W*.4,W*.8,W*.8);
 }
 const lineScale=(W,H)=>lim(Math.min(W,H)/540,.7,6);
@@ -258,22 +261,23 @@ function draw(canvas,m,v={}){
  const cam=lens(m,W,H,v),px=lineScale(W,H),stage={W,H,px,unit:v.unit||px,live};
  q.setTransform(1,0,0,1,0,0);q.globalAlpha=1;q.lineJoin='round';q.lineCap='round';
  if(live)q.clearRect(0,0,W,H);else ground(q,W,H,px,cam.cx,cam.cy);
+ if(live&&v.spatial)v={...v,fixtures:v.moving?null:[]};
  const old=live&&v.keep?kept(v.keep,m,v,cam,stage):null;
  if(old)q.drawImage(old.canvas,old.x,old.y,old.canvas.width*old.k,old.canvas.height*old.k);else site(q,m,v,cam,stage);
- return {...cam,load:old?old.load:1,marks:v.geometryOnly?[]:pins(q,m,v,cam,stage)};
+ return {...cam,fixtures:old?old.fixtures:v.fixtures,load:old?old.load:1,marks:v.geometryOnly?[]:pins(q,m,v,cam,stage)};
 }
 
 /** A camera that moves or zooms shows the same site again, only elsewhere or larger. Then the site is painted once, with some room
     around it, and from then on its picture is moved. While the camera turns, every picture is a new one and nothing is kept.
     v.stretch: how far a picture may be stretched before it is painted anew. */
 function kept(keep,m,v,cam,{W,H,px,unit}){
- const {c,s,a,sc,cx,cy}=cam,view=[c,s,a].join(),key=[view,v.object,v.reference?v.alpha:'',v.lod,px,unit,W,H,m.width,m.depth].join();
+ const {c,s,a,sc,cx,cy}=cam,view=[c,s,a].join(),key=[view,!!v.spatial,v.object,v.reference?v.alpha:'',v.lod,px,unit,W,H,m.width,m.depth].join();
  const turning=v.moving&&keep.view!==view;
  if(turning||keep.key!==key||keep.objects!==m.objects||keep.reference!==v.reference)keep.at=null;
  Object.assign(keep,{view,key,objects:m.objects,reference:v.reference});
  if(turning)return null;
- const lies=load=>{const p=keep.at,k=sc/p.sc;return {canvas:keep.canvas,k,x:cx-p.cx*k,y:cy-p.cy*k,load}};
- if(keep.at){
+ const lies=load=>{const p=keep.at,k=sc/p.sc;return {canvas:keep.canvas,fixtures:keep.fixtures,k,x:cx-p.cx*k,y:cy-p.cy*k,load}};
+ if(keep.at&&(!v.fixtures||keep.fixtures)){
   const l=lies(0),p=keep.at,right=l.x+keep.canvas.width*l.k,bottom=l.y+keep.canvas.height*l.k;
   // Whatever of the site is on the stage has to be on the picture too.
   if(Math.abs(l.k-1)<=(v.stretch||0)+1e-9&&(l.x<=0||p.left>=0)&&(l.y<=0||p.top>=0)&&(right>=W||p.right<=keep.canvas.width)&&(bottom>=H||p.bottom<=keep.canvas.height))return l;
@@ -284,13 +288,25 @@ function kept(keep,m,v,cam,{W,H,px,unit}){
  keep.canvas??=canvasOf(w,h);if(keep.canvas.width!==w||keep.canvas.height!==h){keep.canvas.width=w;keep.canvas.height=h}
  const q=keep.canvas.getContext('2d');q.clearRect(0,0,w,h);q.lineJoin='round';q.lineCap='round';
  const there=lens(m,W,H,{...v,panX:(v.panX||0)+mx,panY:(v.panY||0)+my});site(q,m,v,there,{W:w,H:h,px,unit,live:true});
+ keep.fixtures=v.fixtures;
  keep.at={sc,cx:there.cx,cy:there.cy,...box(mx,my)};
  return lies(w*h/(W*H));
 }
 
+const tints=new Map();
+function tint(col){
+ if(tints.has(col))return tints.get(col);
+ const l=parseInt(col.slice(3,5),16)/255,channel=v=>Math.round(v).toString(16).padStart(2,'0');
+ const result='#'+channel(5+34*l)+channel(13+91*l)+channel(22+101*l)+col.slice(7);
+ tints.set(col,result);return result;
+}
+
 /** The floor and everything that stands on it. */
 function site(q,m,v,cam,{W,H,px,unit,live}){
- const {w,d,point,c,s,a,b,sc,cx,cy,plan,Z,tall}=cam;
+ const {w,d,point,c,s,a,b,sc,cx,cy,plan,Z,tall}=cam,spatial=live&&v.spatial;
+ // Keep the models and the painter's order intact. Use deeper translucent faces and fine lit edges on screen.
+ const face=col=>spatial&&col!=='#50d7ff28'?tint(col):col;
+ const edge=col=>!spatial?col:col===ink?'#7cd7dcaa':col===highlight?'#abefdff5':col===detail?'#6fc3c185':col;
  // How much of what stands up is left on the way to the plan, and how much of the plan is there already.
  const lift=plan?0:Math.min(1,b/.35),flat=plan?1:1-ramp(b,0,.17);
  function poly(P,fill,stroke,l=.7){
@@ -306,15 +322,15 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
  }else{q.shadowColor='#000000e6';q.shadowOffsetY=14*px;q.shadowBlur=25*px;poly(floorQuad,'#080e15');q.shadowColor='transparent';q.shadowBlur=0;q.shadowOffsetY=0}
  if(lift){
    const h=Math.min(12*px,.48*sc*Z)*lift;
-   for(let i=0;i<4;i++){const U=floorQuad[i],V=floorQuad[(i+1)%4];if(V[0]<U[0])poly([U,V,[V[0],V[1]+h],[U[0],U[1]+h]],'#101821','#61798d',.75)}
+   for(let i=0;i<4;i++){const U=floorQuad[i],V=floorQuad[(i+1)%4];if(V[0]<U[0])poly([U,V,[V[0],V[1]+h],[U[0],U[1]+h]],spatial?'#0a2331':'#101821',spatial?'#38738a':'#61798d',.75)}
  }
- const floorLight=q.createLinearGradient(...point(0,0),...point(w,d));floorLight.addColorStop(0,'#263b4a');floorLight.addColorStop(1,'#121d27');
- poly(floorQuad,floorLight,'#a8c0d5',1.1);
+ const floorLight=q.createLinearGradient(...point(0,0),...point(w,d));floorLight.addColorStop(0,spatial?'#112837':'#263b4a');floorLight.addColorStop(1,spatial?'#09141f':'#121d27');
+ poly(floorQuad,floorLight,spatial?'#83d7db':'#a8c0d5',1.1);
  const step=[.5,1,2,4,5,10,20,50,100,200,500].find(n=>n*sc>=22*px)||500;
  q.beginPath();
  for(let x=step;x<w;x+=step){q.moveTo(...point(x,0));q.lineTo(...point(x,d))}
  for(let y=step;y<d;y+=step){q.moveTo(...point(0,y));q.lineTo(...point(w,y))}
- q.strokeStyle='#bbd6f535';q.lineWidth=.68*px;q.stroke();
+ q.strokeStyle=spatial?'#8ddbe433':'#bbd6f535';q.lineWidth=.68*px;q.stroke();
  if(v.reference&&plan){q.save();q.globalAlpha=v.alpha??.56;q.drawImage(v.reference,...point(0,0),w*sc,d*sc);q.restore()}
 
  // What a shape needs to get from its own coordinates to the screen: two directions on the floor and one upwards.
@@ -353,7 +369,7 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
  /** How the light runs over a large face. */
  function sheenOn(p,j,e,{ox,oy,xx,xy,yx,yy}){
    const z=oy-p[j+2]*zz,X=i=>ox+p[j+i]*xx+p[j+i+1]*xy,Y=i=>z+p[j+i]*yx+p[j+i+1]*yy,g=q.createLinearGradient(X(0),Y(0),X(6),Y(6));
-   g.addColorStop(0,e.a);g.addColorStop(1,e.b);q.fillStyle=g;q.beginPath();q.moveTo(X(0),Y(0));for(const i of [3,6,9])q.lineTo(X(i),Y(i));q.fill();
+   g.addColorStop(0,face(e.a));g.addColorStop(1,face(e.b));q.fillStyle=g;q.beginPath();q.moveTo(X(0),Y(0));for(const i of [3,6,9])q.lineTo(X(i),Y(i));q.fill();
  }
  /** Paints equal shapes together, part by part: all.at is where each one stands, all.list what it is made of. */
  function paint(list,...at){paintAll(at.map(()=>list),at)}
@@ -369,18 +385,18 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
        if(!open){q.beginPath();open=true}
        trace(p,t===EDGE?e.n:4,at[k],t===EDGE&&e.n>2);
      }
-     if(open)if(t===EDGE){q.strokeStyle=e.c;q.lineWidth=e.wide?Math.max(e.l*px,sc*e.wide):e.l*px;q.stroke()}else{q.fillStyle=e.c;q.fill()}
+     if(open)if(t===EDGE){q.strokeStyle=edge(e.c);q.lineWidth=e.wide?Math.max(e.l*px,sc*e.wide):e.l*px;q.stroke()}else{q.fillStyle=face(e.c);q.fill()}
      if(t===TOP)for(let k=0;k<at.length;k++){const p=lists[k][i].p;if((Math.abs(p[3]-p[0])+Math.abs(p[7]-p[4]))*sc>sheen)for(let j=0;j<p.length;j+=12)sheenOn(p,j,e,at[k])}
    }
  }
  function tube(e,{ox,oy,xx,xy,yx,yy}){
    const X=ox+e.x*xx+e.y*xy,Y=oy+e.x*yx+e.y*yy-e.z*zz,rx=e.r*sc,ry=rx*a,dy=zz*e.h,y=Y-dy;
    if(dy>.15){
-     if(rx>round){const g=q.createLinearGradient(X-rx,y,X+rx,y);g.addColorStop(0,dim(e.c,.84));g.addColorStop(1,dim(e.c,.32));q.fillStyle=g}else q.fillStyle=dim(e.c,.58);
+     if(rx>round){const g=q.createLinearGradient(X-rx,y,X+rx,y);g.addColorStop(0,face(dim(e.c,.84)));g.addColorStop(1,face(dim(e.c,.32)));q.fillStyle=g}else q.fillStyle=face(dim(e.c,.58));
      q.beginPath();q.ellipse(X,Y,rx,ry,0,0,pi);q.lineTo(X-rx,y);q.lineTo(X+rx,y);q.fill();
-     if(rx>round/2){q.strokeStyle=e.e;q.lineWidth=.55*px;q.stroke()}
+     if(rx>round/2){q.strokeStyle=edge(e.e);q.lineWidth=.55*px;q.stroke()}
    }
-   q.beginPath();q.ellipse(X,y,rx,ry,0,0,2*pi);q.fillStyle=e.c;q.fill();q.strokeStyle=e.e;q.lineWidth=.65*px;q.stroke();
+   q.beginPath();q.ellipse(X,y,rx,ry,0,0,2*pi);q.fillStyle=face(e.c);q.fill();q.strokeStyle=edge(e.e);q.lineWidth=.65*px;q.stroke();
  }
  /** Walls and windows between the camera and the rooms are low. They sink and rise softly as the camera goes around. */
  function wall(at){
@@ -401,8 +417,9 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
    return describe(list,o.kind,true);
  }
  /** A door on the far side stands in its frame. One on the near side, and every door on the plan, shows how it opens. */
+ const doorRise=at=>plan?0:(1-ramp(at.dist/Math.max(w,d)*2,-.04,.04))*(1-flat);
  function door(at){
-   const {o,dist,u,vv}=at,X=o.w/2,W=o.w,h=Z,far=plan?0:(1-ramp(dist/Math.max(w,d)*2,-.04,.04))*(1-flat);
+   const {o,u,vv}=at,X=o.w/2,W=o.w,h=Z,far=doorRise(at);
    const local=(x,y)=>[at.ox+sc*(x*u-y*vv),at.oy+sc*a*(x*vv+y*u)];
    if(far<1){
      alpha(1-far);
@@ -442,6 +459,8 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
    const {o,ox,oy,xx,xy,yx,yy}=at,k=o.kind,right=at.vv>0,front=at.u>0;
    const simple=!!lod&&(pieces[k]?pieces[k](o):Math.min(o.w,o.d)*.45)*sc<lod,above=k==='rack'||k==='shelf'?flat:0;
    const list=k==='door'?doorway:k==='wall'||k==='window'?wall(at):model(o,Z,tall,right,front,simple,above===1);
+   // Picking uses the height actually painted, including walls that recede as the camera turns.
+   if(v.fixtures)v.fixtures.push({i:at.id,z:k==='door'&&!doorRise(at)?0:list.high});
    let by=k==='door'?()=>door(at):list.even?null:()=>paint(list,at);
    // On the way to the plan, shelves close to the plain blocks they are there.
    if(above&&above<1)by=()=>{paint(list,at);alpha(above);paint(model(o,Z,tall,right,front,simple,true),at);alpha(1)};
@@ -476,7 +495,7 @@ function site(q,m,v,cam,{W,H,px,unit,live}){
 
 /** The points, above everything else. Gives back where each one was drawn. */
 function pins(q,m,v,cam,{W,H,px,unit,live}){
- const {c,s,a,b,sc,cx,cy,w,d,tall}=cam,palette=colors(m),n=m.pins.length,marks=[],lift=cam.plan?0:Math.min(1,b/.35);
+ const {c,s,a,b,sc,cx,cy,w,d,tall}=cam,spatial=live&&v.spatial,palette=spatial?signals(m):colors(m),n=m.pins.length,marks=[],lift=cam.plan?0:Math.min(1,b/.35);
  const buildings=lift?m.objects.filter(o=>o.kind==='building').map(o=>({o,cc:Math.cos((o.angle||0)*rad),ss:Math.sin((o.angle||0)*rad)})):[];
  const line=(p,r,color,l)=>{q.beginPath();q.moveTo(p[0],p[1]);q.lineTo(r[0],r[1]);q.strokeStyle=color;q.lineWidth=l*px;q.stroke()};
  let size=Math.min(W,H)*.026;
@@ -523,13 +542,13 @@ function pins(q,m,v,cam,{W,H,px,unit,live}){
      line([x,anchorY],[x,y],'#ffd1dd',1.1);
    }
  }
- const sharp=live&&!v.moving,stamp=live&&many?sheetFor(n,Math.round(size*2)/2,px):null;
+ const sharp=live&&!v.moving&&!v.orbit,stamp=live&&many?sheetFor(n,Math.round(size*2)/2,px):null;
  // Whatever is missing on the sheet first. Painting on it in between would copy it for every single stamp.
  if(stamp){
   let k=null;const {cell,cols}=stamp;
   for(const {i,color} of shown)if(stamp.has[i]!==color){
    k??=stamp.canvas.getContext('2d');const X=i%cols*cell,Y=Math.floor(i/cols)*cell;
-   k.clearRect(X,Y,cell,cell);disc(k,X+cell/2,Y+cell/2,stamp.r,color,number(i),px,i>=99?.8:1);stamp.has[i]=color;
+   k.clearRect(X,Y,cell,cell);disc(k,X+cell/2,Y+cell/2,stamp.r,color,number(i),px,i>=99?.8:1,spatial);stamp.has[i]=color;
   }
  }
  for(const {i,x,y,r,phase,color} of shown){
@@ -544,7 +563,7 @@ function pins(q,m,v,cam,{W,H,px,unit,live}){
      // At rest on whole pixels, so the numbers are as sharp as text.
      const g=cell*f,left=x-g/2,top=y-g/2;
      q.drawImage(stamp.canvas,X,Y,cell,cell,sharp?Math.round(left):left,sharp?Math.round(top):top,g,g);
-   }else disc(q,x,y,r,color,n<180||r>=7*unit||active?number(i):'',px,i>=99?.8:1);
+   }else disc(q,x,y,r,color,n<180||r>=7*unit||active?number(i):'',px,i>=99?.8:1,spatial);
  }
  q.globalAlpha=1;
  return marks;
@@ -567,6 +586,6 @@ render.detail=function(map,width,height,frame){
  return canvas;
 };
 /** The ground for a canvas behind the live one. */
-const backdrop=canvas=>ground(canvas.getContext('2d',{alpha:false}),canvas.width,canvas.height,lineScale(canvas.width,canvas.height));
-root.MapScene={draw,lens,render,backdrop,colors,kinds};
+const backdrop=(canvas,spatial=false)=>ground(canvas.getContext('2d',{alpha:false}),canvas.width,canvas.height,lineScale(canvas.width,canvas.height),canvas.width/2,canvas.height/2,spatial);
+root.MapScene={draw,lens,render,backdrop,colors,signals,kinds};
 })(globalThis);
