@@ -32,11 +32,14 @@ vi.mock("next/navigation", () => ({
   usePathname: () => useSyncExternalStore(listen, () => window.location.pathname, () => "/"),
   useRouter: () => ({ push: (to: string) => (pushed(to), go("pushState")(to)), replace: go("replaceState"), back: () => window.history.back() }),
 }));
+/** The real router draws a new address a moment later, and two changes in that moment are drawn as one. */
+let lazy = false;
+const tellAll = () => void (lazy ? setTimeout(() => told.forEach((f) => f()), 30) : told.forEach((f) => f()));
 for (const how of ["pushState", "replaceState"] as const) {
   const real = window.history[how].bind(window.history);
-  window.history[how] = (...x) => (real(...x), told.forEach((f) => f()));
+  window.history[how] = (...x) => (real(...x), tellAll());
 }
-window.addEventListener("popstate", () => told.forEach((f) => f()));
+window.addEventListener("popstate", tellAll);
 // Newer browsers give back a promise here. An effect that hands it on to React brings the page down when it closes.
 Element.prototype.scrollIntoView = vi.fn(async () => {}) as never;
 window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
@@ -102,6 +105,7 @@ beforeEach(async () => {
   await ensureSeeded();
 });
 afterEach(async () => {
+  lazy = false;
   await act(async () => root?.unmount());
   root = null;
   document.body.innerHTML = "";
@@ -254,12 +258,15 @@ describe("moving", () => {
     await open();
     await state("radar");
     const f = frame()!;
+    lazy = true;
     await act(async () => {
       window.dispatchEvent(new MessageEvent("message", { data: { channel: "intel:1", action: "state", view: "site", address: BIRCH }, origin: window.location.origin, source: f.contentWindow }));
       const back = new Promise((r) => window.addEventListener("popstate", r, { once: true }));
       window.history.back();
       await back;
     });
+    await wait(60);
+    lazy = false;
     expect(at()).toBe("/field?view=radar");
     expect(shown()).toEqual([["radar", undefined]]);
   });
