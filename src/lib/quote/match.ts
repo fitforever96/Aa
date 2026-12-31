@@ -545,6 +545,8 @@ function roundOf(q: QuoteFacts, s: string): { wrong: Conflict | null; text: stri
     }
     for (const m of t.matchAll(HOME_COUNT)) {
       const n = Number(m[1].replace(/,/g, ""));
+      // "160 apartment services per month" counts the services of a month, not apartments.
+      if (/^\s+(?:services?|visits?|treatments?)\b/.test(t.slice(m.index + m[0].length))) continue;
       if (n > 4 && !fine.has(n)) return wrong("coverage", "Coverage doesn't match the quote");
     }
   }

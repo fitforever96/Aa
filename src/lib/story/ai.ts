@@ -75,7 +75,7 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
     }),
     optionalServices: p.specialtyItems.filter((s) => s.approved).map((s) => s.name),
     notIncluded: saleExclusions(p),
-    rotationMath: rot ? { apartments: rot.units, apartmentsPerVisit: rot.aptsPerVisit, visitsPerMonth: rot.visitsPerMonth, apartmentServicesPerMonth: rot.monthlyCapacity, monthsToReachEveryApartment: rot.cycleMonths } : null,
+    rotationMath: rot ? { apartments: rot.units, apartmentsPerVisit: rot.aptsPerVisit, visitsPerMonth: rot.visitsPerMonth, apartmentServicesPerMonth: rot.monthlyCapacity, ...(/month/.test(rot.time) ? { monthsToReachEveryApartment: rot.cycleMonths } : { timeToReachEveryApartment: rot.time }) } : null,
     research: p.research.filter((r) => r.status === "accepted").map((r) => ({ topic: r.topic, summary: r.summary })),
     approvedMethodWording: method ? prose(method.body)[0] : null,
   };
