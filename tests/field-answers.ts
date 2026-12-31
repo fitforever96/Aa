@@ -16,6 +16,8 @@ export interface Finding {
   said: string;
   /** The page's own words. Without them the citation comes without an excerpt. */
   words?: string;
+  /** Only OpenAI: the page's words stand behind the citation instead of before it. */
+  after?: boolean;
   /** Only OpenAI: the page's words come with the search result, the AI opened the page, or neither. */
   how?: "result" | "opened" | "neither";
   /** The page isn't among those the search found. */
@@ -70,11 +72,11 @@ function fromOpenAI({ queries = ["birch hall foods toledo"], findings = [], othe
   const pages = [...new Map(findings.filter((f) => !f.invented).map((f) => [f.url, f])).values()];
   let text = "";
   const annotations = findings.map((f) => {
-    text += `- ${f.before ?? ""}${f.said}${f.words ? ` "${f.words}"` : ""} `;
+    text += `- ${f.before ?? ""}${f.said}${f.words && !f.after ? ` "${f.words}"` : ""} `;
     const start_index = [...text].length;
     text += `([${host(f.url)}](${own(f.url)}))`;
     const end_index = [...text].length;
-    text += "\n";
+    text += f.words && f.after ? `: “${f.words}”\n` : "\n";
     return { type: "url_citation", start_index, end_index, url: own(f.url), title: f.title ?? "A page" };
   });
   const output = [

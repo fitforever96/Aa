@@ -41,7 +41,7 @@
   const {cap}=w,live=w.view!=='radar'||!radar.captured();
   bar.innerHTML='<div class="barInside">'+(cap.embedded?'':'<div class="brand"><span class="mark">ORKIN</span><b></b><span>Proposal Studio</span></div>')+
    '<nav class="nav" aria-label="Field Intelligence">'+Object.keys(names).map(k=>'<button type="button" data-a="header" data-v="'+k+'" class="'+(k===w.view?'active':'')+'" '+(k===w.view?'aria-current="page" ':'')+'aria-label="'+esc(names[k])+'" title="'+esc(names[k])+'">'+(icons[k]==='Radar'?dish(18):ic(icons[k],17))+'<span>'+short[k].map((t,i)=>i?'<em>'+esc(t)+'</em>':esc(t)).join(' ')+'</span></button>').join('')+'</nav>'+
-   '<div class="headerRight"><button type="button" data-a="guide" class="quiet guideBtn" title="Quick tour &amp; map key">'+ic('Info',17)+'<span>Guide</span></button>'+
+   '<div class="headerRight"><button type="button" data-a="guide" class="quiet guideBtn" title="'+esc('Quick tour & map key')+'">'+ic('Info',17)+'<span>Guide</span></button>'+
    '<button type="button" data-a="status" class="quiet statusBtn" aria-label="Data sources" title="Data sources"><span class="conn '+(live?'':'stale')+'"></span>'+ic('Layers',17)+'<span class="statusText">Data sources</span></button>'+ico('settings','Research settings','SlidersHorizontal','quiet')+'</div></div>';
  }
  function main(){

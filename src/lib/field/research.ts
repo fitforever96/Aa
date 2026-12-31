@@ -73,6 +73,7 @@ type Result = { warnings: string[] };
 function ask<T extends Result>(task: Task, query: Query, ctx: ResearchCtx, places?: (r: T) => Place[]): Promise<T> {
   const { settings } = ctx;
   const ai = picked(settings).id;
+  need(settings?.ai.researchEnabled !== false, `${AIS[ai].name} may not look things up on the web. Turn web lookups on in Settings first.`);
   const locate = places && ctx.locate;
   return shared<T>(JSON.stringify([ai, task, query, !!places]), ctx, async (stop, say) => {
     let late = false;

@@ -42,7 +42,8 @@ const {once}=require('node:events');
   await ui.locator('.summary [data-a=walk]').click();
   const obs='Confirm access with facilities.';
   await ui.locator('#observations').fill(obs);
-  for(const expected of ['No notes added.','Notes accepted in Proposal Studio.']){
+  // Turned down: the workspace says so. Accepted: the app has said it, and here only the note itself is marked.
+  for(const expected of ['No notes added.','Added to a proposal.']){
    await ui.locator('[data-a=handoff]').click();
    await ui.getByText(expected,{exact:true}).waitFor();
   }

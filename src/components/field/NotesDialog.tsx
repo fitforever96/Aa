@@ -50,7 +50,9 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
   };
   // A warning takes room at the bottom. The row it is about stays in sight.
   const picked = useRef<HTMLLabelElement>(null);
-  useEffect(() => picked.current?.scrollIntoView({ block: "nearest" }), [choice, problem]);
+  useEffect(() => {
+    picked.current?.scrollIntoView({ block: "nearest" });
+  }, [choice, problem]);
   // As tall as what was written, so the list below is seen on a phone too.
   const lines = Math.min(8, Math.max(2, text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0)));
   const save = async () => {
