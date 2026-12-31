@@ -4,7 +4,7 @@ import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
 import { planOf } from "../engine/labor";
-import { captionOf as unitsOf, chargesOf, includedOf, openOf, type Charge } from "../quote/charges";
+import { captionOf as unitsOf, chargesOf, includedOf, initialReplaces, openOf, type Charge } from "../quote/charges";
 import { OPEN_PRICE } from "../story/open";
 import { shownTotals } from "../quote/totals";
 import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
@@ -30,6 +30,8 @@ export interface PdfCharge {
   label: string;
   value: string;
   sub: string;
+  /** One service of a rotation whose services differ. There can be many of them, so a dense layout gives them more than one row. */
+  turn?: true;
 }
 
 export interface PdfProgram {
@@ -110,7 +112,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
   const card = (c: Charge, frequency: string): PdfCharge => {
     const base = { kind: c.phase, value: formatMoney(c.cents) };
     // The services of a rotation that differ carry their own name, so the customer can tell them apart.
-    if (c.step) return { ...base, label: c.label, sub: unitsOf(c).replace(/^./, (x) => x.toLowerCase()) };
+    if (c.step) return { ...base, label: c.label, sub: unitsOf(c).replace(/^./, (x) => x.toLowerCase()), turn: true };
     if (c.phase === "recurring") return c.unit === "month" ? { ...base, label: "Monthly service", sub: /^monthly$/i.test(frequency) ? "billed monthly" : `${frequency.toLowerCase()}, billed monthly` } : { ...base, label: planned(c.programId) ? "Per service" : "Per service visit", sub: frequency };
     if (c.phase === "initial") return c.unit === "project" ? { ...base, label: "Project total", sub: "one-time charge" } : { ...base, label: "Initial service", sub: "one-time, before recurring service" };
     return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : c.unit === "visit" ? `per ${each(c.programId)}` : EXTRA_SUB[c.unit] };
@@ -146,7 +148,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
           unit: !noPrices && e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents) : null,
           total: noPrices ? null : e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
         })),
-      contractTotal: r.contractTotal && !noTotals && !noPrices ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
+      contractTotal: r.contractTotal && !noTotals && !noPrices ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months${initialReplaces(pr, charges) && !billing?.fixedMonthlyCents ? ", after the initial service" : ""}` : null,
       terms: pr.billing.terms,
       services: pr.services,
     };
