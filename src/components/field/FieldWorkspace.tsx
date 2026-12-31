@@ -15,7 +15,7 @@ import { copies as readCopies } from "@/lib/field/records";
 import { COST } from "@/lib/field/research";
 import { companionStatus, fieldOwn, fieldSetup, soon, type CompanionStatus } from "@/lib/field/setup";
 import { NotesDialog } from "./NotesDialog";
-import { FIELD_TOOLS, fieldHref } from "./tools";
+import { FIELD_TOOLS, fieldHref, placeIn } from "./tools";
 import { useStay } from "./useStay";
 
 /** What happens while the workspace opens, for each tool. */
@@ -127,11 +127,19 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
   }
 
   // The rep chose another tool in the app's menu, or went back.
+  const lead = (to: { view: FieldView; address: string }) => {
+    if (at.current.view === to.view && at.current.address === to.address) return;
+    at.current = { ...to, asked: Date.now() };
+    frame.current?.show(to.view, to.address || undefined);
+  };
+  useEffect(() => lead({ view, address }), [view, address]);
+  // Back right after a step: the page never got to draw that step, so nothing above has changed. The address tells.
   useEffect(() => {
-    if (at.current.view === view && at.current.address === address) return;
-    at.current = { view, address, asked: Date.now() };
-    frame.current?.show(view, address || undefined);
-  }, [view, address]);
+    const { pathname } = window.location;
+    const back = () => window.location.pathname === pathname && lead(placeIn(new URLSearchParams(window.location.search)));
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
 
   // The cover fades once and is gone. It never comes back while the workspace is open.
   const open = state === "open";
