@@ -186,7 +186,7 @@ export function FieldWorkspace({ view, address }: { view: FieldView; address: st
           </div>
         }
       >
-        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay, and add it to one from the inspection plan, or copy it.</p>
+        <p className="text-[14.5px] leading-relaxed text-ink2">What you wrote{at.current.address ? ` about ${at.current.address}` : ""} isn’t in a proposal yet. Stay to add it to one, or to copy it.</p>
       </Sheet>
     </main>
   );

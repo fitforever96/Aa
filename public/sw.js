@@ -102,7 +102,8 @@ self.addEventListener("fetch", (e) => {
       caches
         .open(VERSION)
         .then((c) => c.match(key))
-        .then((hit) => hit || (FIXED.test(rel) ? last().then((old) => (old ? store(key, old) : load())) : load().catch(() => last().then((old) => old || (page ? new Response(NO_FIELD, { headers: { "Content-Type": "text/html" } }) : Response.error()))))),
+        .then((hit) => hit || (FIXED.test(rel) ? last().then((old) => (old ? store(key, old) : load())) : load().catch(() => last().then((old) => old || Promise.reject()))))
+        .catch(() => (page ? new Response(NO_FIELD, { headers: { "Content-Type": "text/html" } }) : Response.error())),
     );
     return;
   }

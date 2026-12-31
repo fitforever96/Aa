@@ -19,6 +19,7 @@ import { deviceProgram, proposalWith } from "./helpers";
 /** The app around Field Intelligence. The workspace itself is a stand-in here: the tests say what it would send. Every site is made up. */
 
 vi.mock("@/lib/field/records", () => ({ copies: async () => ({ health: { state: "MI", date: "2026-12-18" }, bids: { date: "2026-12-30" } }), food: vi.fn(), health: vi.fn(), bids: vi.fn(), renewals: vi.fn(), national: vi.fn(), property: vi.fn() }));
+vi.mock("@/lib/field/records/copies", () => ({ copy: async () => ({ made: "2026-12-31", files: { care: { date: "2026-12-18" }, notices: { date: "2026-12-30" } } }) }));
 // Like the app's router: the address changes, and whoever reads it is told.
 const told = new Set<() => void>();
 const go = (how: "pushState" | "replaceState") => (to: string) => window.history[how](null, "", to);
@@ -476,7 +477,8 @@ describe("Settings", () => {
   it("says of which day the agency copies are", async () => {
     await show(<SettingsPage />);
     await until(() => text().includes("Copy of Dec 30, 2026"));
-    expect(text()).toContain("Care facilities in MichiganCopy of Dec 18, 2026");
+    expect(text()).toContain("Nursing homes and hospitalsCopy of Dec 18, 2026");
+    expect(text()).not.toContain("Assisted living");
   });
 
   it("a companion server is kept only once it has answered, and can be tested and removed", async () => {

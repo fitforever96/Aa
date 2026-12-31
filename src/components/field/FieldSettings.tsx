@@ -5,9 +5,9 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Unplug } from "lucide-react";
 import { Card, More, Spinner, TextField, Toggle } from "@/components/ui";
 import { useEngine, useSettings } from "@/lib/client";
-import { copies as readCopies } from "@/lib/field/records";
+import { copy } from "@/lib/field/records/copies";
+import type { CopyIndex } from "@/lib/field/records/types";
 import { changeFieldOwn, companionAddress, companionStatus, fieldOwn, type Companion, type CompanionStatus } from "@/lib/field/setup";
-import type { FieldCopies } from "@/lib/field/types";
 
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -17,13 +17,21 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   </div>
 );
 
+/** What the copies hold, in the rep's words. The files and their dates come from the list the app publishes with them. */
+const COPIED: [keyof CopyIndex["files"], string][] = [
+  ["notices", "Federal bids"],
+  ["care", "Nursing homes and hospitals"],
+  ["homes", "Assisted living"],
+  ["contracts", "Contracts of the state"],
+];
+
 /** What the rep decides about Field Intelligence: when research may start, and where the records come from. */
 export function FieldSettings() {
   const engine = useEngine();
   const settings = useSettings();
   const own = useLiveQuery(() => fieldOwn(), []);
-  const [copies, setCopies] = useState<FieldCopies | null>(null);
-  useEffect(() => void readCopies().then(setCopies), []);
+  const [copies, setCopies] = useState<CopyIndex["files"] | null>(null);
+  useEffect(() => void copy("index").then((i) => setCopies(i.files), () => setCopies({})), []);
   if (!own) return null;
   const AI = engine.ai.name;
   const looksUp = settings?.ai.researchEnabled !== false;
@@ -52,11 +60,16 @@ export function FieldSettings() {
           )}
         </p>
         <dl className="border-t hairline pt-2">
-          <Fact name="Restaurants in Detroit, federal contracts">Asked live</Fact>
-          <Fact name={`Care facilities${copies?.health ? ` in ${copies.health.state === "MI" ? "Michigan" : copies.health.state}` : ""}`}>{copies?.health ? `Copy of ${day(copies.health.date)}` : copies ? "No copy yet" : "…"}</Fact>
-          <Fact name="Federal bids">{copies?.bids ? `Copy of ${day(copies.bids.date)}` : copies ? "No copy yet" : "…"}</Fact>
+          <Fact name="Restaurants, apartments, city tickets, federal contracts">Asked live</Fact>
+          {copies && COPIED.filter(([file]) => copies[file]).map(([file, name]) => (
+            <Fact key={file} name={name}>
+              Copy of {day(copies[file]!.date)}
+            </Fact>
+          ))}
         </dl>
-        <p className="text-[12.5px] leading-snug text-ink3">Some agencies don’t answer a browser. The app brings a copy of their files with each update and says its date wherever it shows one.</p>
+        <p className="text-[12.5px] leading-snug text-ink3">
+          {copies && !Object.keys(copies).length ? "The copies of the agency files couldn’t be opened. Connect to the internet and look again." : "Some agencies don’t answer a browser. The app brings a copy of their files with each update and says its date wherever it shows one."}
+        </p>
       </Card>
       <More label="Companion server" note={own.companion ? own.companion.url.replace(/^https?:\/\//, "") : "Optional, for bids that are never a day old"}>
         <Server own={own.companion} />
