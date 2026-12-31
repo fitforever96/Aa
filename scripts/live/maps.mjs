@@ -21,28 +21,33 @@ const opened = async (page) => {
   await part(page, "#view").waitFor({ timeout: 20_000 });
   await sleep(900);
 };
-/** Sends a request and waits for what the AI makes of it. Returns what went wrong, in the app's words, or an empty text. */
-async function ask(page, button, css, there, ms) {
-  const [good, bad] = [editor(page).locator(css).first(), editor(page).locator("#err:visible, #toast:visible").first()];
+/** What the editor says right now, in its question or in a short notice. */
+const said = async (page) => (await editor(page).locator("#err:visible, #toast:visible").first().innerText({ timeout: 300 }).catch(() => "")).trim();
+/**
+ * Sends a request and waits for what the AI makes of it: `result` is what the editor shows then, or null when the
+ * drawing itself is the answer. Returns what went wrong, in the app's words, or an empty text.
+ */
+async function ask(page, button, result, ms) {
   // A short notice from the step before would look like an answer.
-  await bad.waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
+  await editor(page).locator("#toast").waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
   await act(page, button);
+  const seen = (css) => editor(page).locator(css).first().isVisible().catch(() => false);
   for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
-    if ((await good.isVisible().catch(() => false)) === there) return "";
-    const said = await bad.innerText({ timeout: 200 }).catch(() => "");
-    if (said) return (await good.isVisible().catch(() => false)) === there ? "" : said;
+    if (await seen(".working")) continue;
+    if (result ? await seen(result) : !(await seen("dialog#modal[open]"))) return "";
+    const words = await said(page);
+    if (words) return words;
   }
   return "no answer in time";
 }
 /** Done, into the open proposal or the one that is picked. Returns what stood in the way, in the app's words, or an empty text. */
 async function attach(page, to) {
-  const said = async (otherwise) => (await editor(page).locator("#err:visible, #toast:visible").first().innerText({ timeout: 500 }).catch(() => "")) || otherwise;
   const happens = (wait) => wait.then(() => true, () => false);
   await act(page, "done");
-  if (!(await happens(part(page, "#destination").waitFor({ timeout: 8000 })))) return said("Done didn't open.");
-  if (to) await part(page, "#destination").selectOption(to);
+  if (!(await happens(part(page, "#destination").waitFor({ timeout: 8000 })))) return (await said(page)) || "Done didn't open.";
+  if (to) await editor(page).locator(`input[name="destination"][value="${to}"]`).check();
   await act(page, "attach");
-  return (await happens(page.getByRole("dialog", { name: "Placement map" }).waitFor({ state: "detached", timeout: 20_000 }))) ? "" : said("The map wasn't saved.");
+  return (await happens(page.getByRole("dialog", { name: "Placement map" }).waitFor({ state: "detached", timeout: 20_000 }))) ? "" : (await said(page)) || "The map wasn't saved.";
 }
 
 // ───────────────────────── Reading a drawing ─────────────────────────
@@ -118,7 +123,7 @@ export const MAPS = {
     await opened(page);
     await part(page, "#brief").fill(turn.brief);
     await h.shot(s, `${name}-brief`, false);
-    const wrong = await ask(page, "draftAI", "#brief", false, h.WAIT);
+    const wrong = await ask(page, "draftAI", null, h.WAIT);
     if (wrong) return [h.pass("drawn", `${h.ai} drew the site`, false, wrong)];
     await sleep(1200);
     await h.shot(s, `${name}-3d`, false);
@@ -158,12 +163,12 @@ export const MAPS = {
       await act(page, "pickPin", i);
       await part(page, "#note").fill(note);
       await act(page, "editSave");
-      await part(page, '[data-a="clear"]').click().catch(() => {});
+      await part(page, '[data-a="clear"]').click({ timeout: 2000 }).catch(() => {});
     }
     const [was] = await mapsIn(h, page, memo);
     await act(page, "textEdit");
     await part(page, "#directions").fill(turn.words);
-    const wrong = await ask(page, "previewEdit", "#afterEdit", true, h.WAIT);
+    const wrong = await ask(page, "previewEdit", "#afterEdit", h.WAIT);
     if (wrong) return [h.pass("changed", `${h.ai} changed the plan`, false, wrong)];
     await sleep(500);
     await h.shot(s, `${name}-preview`, false);
@@ -192,7 +197,7 @@ export const MAPS = {
     await card(page).getByRole("button", { name: "Edit map" }).click();
     await opened(page);
     await part(page, "#command").fill(turn.words);
-    const wrong = await ask(page, "locate", '[data-a="acceptPins"]', true, h.WAIT);
+    const wrong = await ask(page, "locate", '[data-a="acceptPins"]', h.WAIT);
     if (wrong) return [h.pass("added", `${h.ai} placed the devices`, false, wrong)];
     await sleep(400);
     await h.shot(s, `${name}-check`, false);
@@ -226,7 +231,7 @@ export const MAPS = {
     await chooser.setFiles(file);
     await part(page, ".thumb").waitFor({ timeout: 15_000 });
     await part(page, "#brief").fill(turn.brief);
-    const wrong = await ask(page, "draftAI", "#brief", false, h.WAIT);
+    const wrong = await ask(page, "draftAI", null, h.WAIT);
     if (wrong) return [h.pass("seen", `${h.ai} drew the room from the picture`, false, wrong)];
     await sleep(1200);
     await h.shot(s, `${name}-3d`, false);

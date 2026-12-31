@@ -199,6 +199,32 @@ describe.each(["claude", "openai"] as const)("Asked with %s", (ai) => {
     expect(sent).toHaveLength(1);
   });
 
+  it("pulls in a wall that reaches a little over the edge, moves nothing else, and refuses more than that", async () => {
+    const wall = (over: object) => ({ kind: "wall", label: "", x: 16, y: 0.3, w: 31.4, d: 0.4, angle: 0, ...over });
+    const drawing = async (...objects: object[]) => {
+      answers(ai, { map: { ...drawn, objects } });
+      return ((await ask(ai, { text: "A hall" })) as { map: { objects: { x: number; y: number; w: number; d: number; angle: number }[]; pins: object[] } }).map;
+    };
+    // On the very edge, a touch longer than the plan, along the right side, and a door in the same wall.
+    const m = await drawing(wall({ y: 0 }), wall({ w: 32.6 }), wall({ x: 32, y: 10, w: 20.4, angle: 90 }), { ...hall.objects[0], y: 0.1 }, hall.objects[1]);
+    expect(m.objects.map((o) => [o.x, o.y, o.w, o.d])).toEqual([[16, 0.2, 31.4, 0.4], [16, 0.3, 32, 0.4], [31.8, 10, 20, 0.4], [6, 0.2, 5, 0.4], [20, 10, 6, 3]]);
+    expect(m.pins).toEqual(drawn.pins);
+    // As the editor measures it, everything is inside now.
+    for (const o of m.objects) {
+      const [w, d] = o.angle === 90 ? [o.d, o.w] : [o.w, o.d];
+      expect(o.x - w / 2 >= -0.001 && o.x + w / 2 <= 32.001 && o.y - d / 2 >= -0.001 && o.y + d / 2 <= 20.001).toBe(true);
+    }
+    for (const far of [wall({ w: 34 }), { ...hall.objects[1], x: 31 }, { ...hall.objects[1], y: 0.5, d: 3 }]) {
+      answers(ai, { map: { ...drawn, objects: [far] } });
+      expect((await failure(ask(ai, { text: "A hall" }))).message).toContain("a shape reaches out of the plan");
+    }
+    // A change is held to the same, and what it didn't touch stays exactly as it was.
+    const own = { ...hall, objects: [{ ...hall.objects[0], y: 0.19 }, hall.objects[1]] };
+    answers(ai, { map: { width: 32, depth: 20, objects: [own.objects[0], { ...hall.objects[1], y: 18.8 }], pins: kept, assumptions: [] } });
+    const r = (await ask(ai, { mode: "revise", text: "Move the desk to the back wall", map: own })) as { map: { objects: { y: number }[] } };
+    expect(r.map.objects.map((o) => o.y)).toEqual([0.19, 18.5]);
+  });
+
   it("refuses devices that stand there already, none at all, and more than fit", async () => {
     const say = async (pins: unknown[], map: MapRequest["map"] = hall) => {
       answers(ai, { pins });

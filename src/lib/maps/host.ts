@@ -184,9 +184,10 @@ function answer(v: unknown, x: MapRequest): MapAnswer {
 
 // ───────────────────────── The conversation ─────────────────────────
 
-const MOVED = "This proposal changed after you opened the map, so the map wasn’t saved. Your drawing is still here.";
-const CLOSED = "This proposal can’t be changed any more, so the map wasn’t saved. Your drawing is still here. Choose another proposal for it.";
-const NOT_SAVED = "The map couldn’t be saved. Your drawing is still here. Try again.";
+// The editor adds where the drawing is and what to do next.
+const MOVED = "This proposal changed after you opened the map, so the map wasn’t saved.";
+const CLOSED = "This proposal can’t be changed any more, so the map wasn’t saved.";
+const NOT_SAVED = "The map couldn’t be saved.";
 const STOPPED = "Stopped before it was finished. Nothing was changed.";
 const NOT_ASKED = "The request didn’t work. Your drawing is as it was. Try again.";
 /** The words of this app's own errors are for the rep. Anything else says nothing about its inside. */
