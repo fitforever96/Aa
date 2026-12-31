@@ -8,7 +8,9 @@ import { fillPrice, replyIssues } from "@/lib/negotiation/reply";
 import { writeReplies } from "@/lib/negotiation/read";
 import { tasksOf } from "@/lib/ops/tasks";
 import { termsOf } from "@/lib/quote/ledger";
-import { quoteFacts, sentenceConflict, withShare } from "@/lib/quote/match";
+import { matchReport, quoteFacts, sentenceConflict, withShare } from "@/lib/quote/match";
+import { correct } from "@/lib/quote/understood";
+import { readinessOf } from "@/lib/desktop/readiness";
 import { readFacts } from "@/lib/quote/read";
 import { runQC } from "@/lib/qc";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT } from "@/lib/seed";
@@ -257,6 +259,32 @@ describe("phones and tablets keep what they had", () => {
     expect(titles(p, ["Exterior stations checked twice a month", "Both routes are reviewed together."])).toEqual(["ok", "ok"]);
     expect(termsOf(p).find((t) => t.kind === "concern")?.basis).toBe("reported");
     expect(lines(offers(p, 20).counter!.proposal)).toHaveLength(2);
+  });
+});
+
+describe("a frequency nobody gave", () => {
+  const NO_FREQUENCY = "Offer exterior rodent monitoring at $600 per service. There are 80 existing exterior stations. Inspect 40 per service. No initial charge.";
+  const guess = () => {
+    const r = applyFacts(facts({ programs: [program({ name: "Exterior Rodent Monitoring Program", services: ["rodent"], frequency: "twice_monthly", quote: "" })], devices: [stations({ status: "existing", quantity: 80, perVisit: 40, quote: "80 existing exterior stations", perVisitQuote: "Inspect 40 per service" })], prices: [price("per_visit", 600, "$600 per service")] }), null, deps, said(NO_FREQUENCY));
+    r.proposal.chat = [{ id: "u", role: "user", text: NO_FREQUENCY, at: "2026-12-31T00:00:00.000Z" }, { id: "a", role: "assistant", text: "Wrote it.", at: "2026-12-31T00:00:01.000Z", assumptions: r.assumptions }];
+    return r.proposal;
+  };
+  const note = (p: Proposal) => readinessOf({ current: true, error: null, report: matchReport(p), checks: runQC(p), blocking: [], pages: 2 }).notes.find((n) => n.id === "op_freq_given");
+  it("is pointed out in the review, until it is given or changed", () => {
+    const p = guess();
+    expect(p.chat![1].assumptions).toContain("No schedule was given. I used twice monthly service.");
+    expect(note(p)).toMatchObject({ title: "Service frequency isn’t given", text: "You didn’t say how often. The proposal says twice monthly. Tell the chat, or change it under Services.", step: 1 });
+    const told = guess();
+    correct(told, { programId: told.programs[0].id }, { edit: "cadence", frequency: { kind: "twice_monthly" } }, { origin: "manual", source: "" } as never);
+    expect(note(told)).toBeUndefined();
+    const byHand = guess();
+    byHand.programs[0].frequency = { kind: "monthly" };
+    expect(note(byHand)).toBeUndefined();
+    expect(note(job())).toBeUndefined();
+  });
+  it("on phones and tablets nothing is added", () => {
+    pretendDesktop(false);
+    expect(runQC(guess()).some((c) => c.id === "op_freq_given")).toBe(false);
   });
 });
 

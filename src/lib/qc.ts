@@ -10,6 +10,7 @@ import { termsOf } from "./quote/ledger";
 import { blockTexts, matchReport, mentionedAmounts, type Finding } from "./quote/match";
 import { storyOf } from "./story/resolve";
 import { onDesktop } from "./desktop/scope";
+import { frequencyLabel } from "./engine/frequency";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
 export type QCGroup = "financial" | "operational" | "legal" | "document" | "visual";
@@ -155,6 +156,12 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
     if (/\bweekly\b/.test(t) && !/bi-?weekly/.test(t) && !kinds.has("weekly") && !kinds.has("five_day_weekly") && s.type !== "portfolio_schedules") freqMismatch.push(`“${s.headline}” mentions weekly service`);
   }
   add({ id: "op_freq_text", group: "operational", label: "Frequencies in text match the program", status: freqMismatch.length ? "warn" : "pass", detail: freqMismatch.length ? freqMismatch.join("; ") : "Narrative frequencies are consistent with program data." });
+  // A schedule nobody gave is a guess, and the customer reads it as agreed. It is pointed out until it is given or changed.
+  if (onDesktop()) {
+    const said = (p.chat ?? []).flatMap((t) => t.assumptions ?? []).filter((a) => /^No schedule was given/.test(a));
+    const guessed = p.programs.filter((pr) => pr.frequency.kind !== "one_time" && !termsOf(p).some((t) => t.programId === pr.id && (t.kind === "cadence" || t.kind === "recurring_service") && t.state !== "excluded") && said.some((a) => a.endsWith(`I used ${frequencyLabel(pr.frequency).toLowerCase()} service.`) && (p.programs.length === 1 || a.includes(pr.name))));
+    if (guessed.length) add({ id: "op_freq_given", group: "operational", label: "Service frequency isn’t given", status: "warn", detail: `You didn’t say how often. The proposal says ${guessed.map((pr) => `${frequencyLabel(pr.frequency).toLowerCase()}${p.programs.length > 1 ? ` for ${pr.name}` : ""}`).join(" and ")}. Tell the chat, or change it under Services.` });
+  }
   const rotationClaims = texts.filter(({ text }) => /every apartment|each apartment|apartment rotation/i.test(text));
   const hasRotationData = p.programs.some((x) => x.apartmentsPerVisit) || p.portfolioSchedules.length > 0;
   add({ id: "op_rotation", group: "operational", label: "Rotation claims supported", status: rotationClaims.length && !hasRotationData ? "warn" : "pass", detail: rotationClaims.length && !hasRotationData ? "Text describes an apartment rotation but no apartments-per-visit or schedule is defined." : "Rotation statements are backed by program data or absent." });
@@ -257,7 +264,7 @@ export function refuseConflicts(p: Proposal) {
 /** The step where a point can be put right. */
 export function stepFor(c: QCCheck): number {
   if (/^(doc_customer)/.test(c.id)) return 0;
-  if (/^op_(rotation|rfp)/.test(c.id)) return 1;
+  if (/^op_(rotation|rfp|freq_given)/.test(c.id)) return 1;
   if (/^op_scope/.test(c.id)) return 2;
   if (/^(op_qty|fin_equip|fin_dup)/.test(c.id)) return 3;
   if (/^fin_/.test(c.id) && c.id !== "fin_text_prices") return 5;
