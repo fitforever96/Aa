@@ -1,6 +1,7 @@
-/* Pest control contracts of the City of Detroit, from the list its Office of Contracting and Procurement publishes and
+/* Pest control contracts outside the federal register. For the City of Detroit from the list its Office of Contracting and Procurement publishes and
    updates. Live, no key. The city has no column for options, set-asides or offers, so those stay unknown here.
-   What it does write down is often in the description: an amendment, an extension, the department. It is kept as written. */
+   What it does write down is often in the description: an amendment, an extension, the department. It is kept as written.
+   For the State of Michigan from a dated copy of the table its military department publishes (scripts/field/contracts.mjs). */
 export const DETROIT='https://services2.arcgis.com/qvkbeam7Wirps6zC/arcgis/rest/services/OCP_Procurement_Contracts/FeatureServer/0/query';
 const fields='number,supplier,description,status,start_date,end_date,amount,contract_link,po_type';
 const words=['PEST','RODENT','EXTERMINAT','VERMIN','INSECT','BED BUG','MOSQUITO','TERMITE','WILDLIFE','PIGEON','FUMIGAT'];
@@ -27,4 +28,12 @@ export async function detroit(read,from){
  const d=await read(DETROIT+'?'+new URLSearchParams({where:"po_type='CONTRACT' AND end_date >= DATE '"+from+"' AND ("+names+')',outFields:fields,orderByFields:'end_date ASC',resultRecordCount:'200',returnGeometry:'false',f:'json'}));
  if(d?.error||!Array.isArray(d?.features))throw Error('Unexpected answer');
  return d.features.map(f=>cityContract(f?.attributes)).filter(Boolean);
+}
+
+/** One row of the state department's table. It names neither the amount nor the place. */
+export function stateContract(r,copy){
+ const number=text(r?.number,20),scope=text(r?.scope),incumbent=text(r?.incumbent,160),end=/^\d{4}-\d\d-\d\d$/.test(r?.end)?r.end:'';
+ if(!number||!scope||!incumbent||!end)return;
+ return {id:'michigan-'+number,level:'state',number,agency:'Michigan Department of Military and Veterans Affairs',branch:'Michigan Department of Military and Veterans Affairs',office:'',incumbent,scope,start:r.start||'',end,
+  city:'',state:'MI',zip:'',named:true,mixed:false,match:'words',...(r.document?{paper:{title:'The contract (PDF)',url:r.document}}:{}),source:{title:copy.source.title+' · '+number,url:copy.source.url,date:copy.date}};
 }

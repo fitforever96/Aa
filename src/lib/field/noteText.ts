@@ -43,12 +43,14 @@ export function addressOf(text: string): Address {
 
 const SHORT: Record<string, string> = { north: "n", south: "s", east: "e", west: "w", northeast: "ne", northwest: "nw", southeast: "se", southwest: "sw", mount: "mt", saint: "st", fort: "ft" };
 const KIND = /^(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|hwy|highway|pl|place|cir|circle|ter|terrace|trl|trail|pike|sq|square)$/;
+const SIDE = /^(?:[nsew]|[ns][ew])$/;
 /** House number and street without what people write in different ways: "N. Birch Street, Suite 4" and "North Birch St". */
-function street(line: string): { number: string; name: string } {
+function street(line: string): { number: string; name: string; side: string } {
   const words = line.toLowerCase().replace(/(?:,|\b(?:suite|ste|unit|floor|fl|bldg|building|dock)\b|#).*$/, "").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).map((w) => SHORT[w] ?? w);
-  const [number = "", ...rest] = /^\d/.test(words[0] ?? "") ? words : ["", ...words];
-  while (rest.length > 1 && KIND.test(rest.at(-1)!)) rest.pop();
-  return { number, name: rest.join(" ") };
+  const number = /^\d/.test(words[0] ?? "") ? words.shift()! : "";
+  const side = words.length > 1 && SIDE.test(words[0]) ? words.shift()! : words.length > 1 && SIDE.test(words.at(-1)!) ? words.pop()! : "";
+  while (words.length > 1 && KIND.test(words.at(-1)!)) words.pop();
+  return { number, name: words.join(" "), side };
 }
 
 /** How the address of a site and that of a proposal compare. "none" when the proposal has no street yet. */
@@ -58,5 +60,6 @@ export function compareAddress(site: string, a: Address): "same" | "other" | "no
   const [x, y] = [street(a.line1), street(b.line1)];
   const city = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
   const near = (a.zip && b.zip ? a.zip.slice(0, 5) === b.zip.slice(0, 5) : false) || !a.city || !b.city || city(a.city) === city(b.city);
-  return x.number === y.number && x.name === y.name && near ? "same" : "other";
+  // North and south of a street are two places. A side that one of them leaves out isn't a difference.
+  return x.number === y.number && x.name === y.name && near && (!x.side || !y.side || x.side === y.side) ? "same" : "other";
 }

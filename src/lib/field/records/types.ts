@@ -35,7 +35,12 @@ export interface AgencyRecord {
   correctedDate?: string;
   correctionDate?: string;
   disputed?: boolean;
+  /** What has to be paid, with fees. `fine` is what the ticket itself asks for. */
   amount?: number;
+  fine?: number;
+  /** A city ticket that was dropped or is paid. Its status says so first. */
+  dismissed?: true;
+  paid?: true;
 }
 
 export interface Facility {
@@ -53,8 +58,8 @@ export interface Facility {
   lat?: number;
   lon?: number;
   citationDays?: Record<"pest" | "sanitation" | "prevention" | "exclusion", number>;
-  /** Nursing homes and hospitals of CMS. */
-  kind?: "nursing" | "hospital";
+  /** Nursing homes and hospitals of CMS, assisted living with a state license, assisted apartments of HUD, buildings with a city ticket. */
+  kind?: "nursing" | "hospital" | "assisted" | "housing" | "tickets";
   ccn?: string;
   street?: string;
   phone?: string;
@@ -67,6 +72,25 @@ export interface Facility {
   ownership?: string;
   legalName?: string;
   chain?: string;
+  /** Assisted living: how many people the license allows, how long it runs, and whether the state noted a violation in the last year. */
+  license?: string;
+  licensedCapacity?: number;
+  licenseFrom?: string;
+  licenseTo?: string;
+  ruleViolation?: boolean;
+  county?: string;
+  /** Short remarks to show with the facility. */
+  scopeNotes?: string[];
+  /** Apartments: how many, the last federal score of 100 and its day. 60 passes. */
+  units?: number;
+  score?: number;
+  scoreDate?: string;
+  /** The company that runs the property, and how many of the listed ones in this state it runs. */
+  manager?: { name: string; phone?: string; sites?: number };
+  /** Buildings: floor area in the assessor's records. Never the area to be serviced. */
+  parcelId?: string;
+  floorArea?: number;
+  buildings?: number;
 }
 
 export interface Notice {
@@ -140,10 +164,13 @@ export interface Contract extends Renewal {
 export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" };
 export type HealthInput = { kind: "nursing" | "hospital" | "assisted"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean };
 export type BidsInput = { state: string; city?: string; days: number };
+export type PropertyInput = { kind: "housing" | "tickets"; state: string; city?: string; name?: string; zip?: string; days?: number };
 export type RenewalsInput = { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 };
 
 export type FoodAnswer = Answer & { facilities: Facility[] };
 export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[] };
+/** `found`: how many there are. At most a hundred are shown. */
+export type PropertyAnswer = Answer & { facilities: Facility[]; found: number };
 export type BidsAnswer = Answer & { notices: Notice[]; unplaced?: Notice[]; elsewhere?: { state: string; open: number; watch: number }[] };
 /** `ended`: contracts that ran out in the last 120 days and have no visible successor, the latest first. */
 export type RenewalsAnswer = Answer & { contracts: Contract[]; ended: Contract[] };
@@ -184,7 +211,16 @@ export interface NoticesCopy extends Copy {
   newest: string;
   rows: Record<string, unknown>[];
 }
+export interface HomesCopy extends Copy {
+  state: string;
+  columns: string[];
+  rows: (string | number)[][];
+}
+export interface ContractsCopy extends Copy {
+  state: string;
+  rows: { number: string; scope: string; incumbent: string; start: string; end: string; document?: string }[];
+}
 export interface CopyIndex {
   made: string;
-  files: Partial<Record<"care" | "notices", Copy & { file: string; state?: string }>>;
+  files: Partial<Record<"care" | "notices" | "homes" | "contracts", Copy & { file: string; state?: string }>>;
 }
