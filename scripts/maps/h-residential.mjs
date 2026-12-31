@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONTACT, papers, WOOD } from "../live/residential-papers.mjs";
-import { OFF, ON, OUT, ROOT, sameNumber, serve, sleep } from "./stage.mjs";
+import { apart, OFF, ON, OUT, ROOT, sameNumber, serve, sleep } from "./stage.mjs";
 
 const NOW = new Date("2026-12-30T20:30:00.000Z");
 /** Words that only the map's own code has: the editor's dialog and frame, its pages in the PDF, the AI's task. And the store, which other pages share. */
@@ -75,8 +75,9 @@ export default async function run(t, { profileAt }) {
     const same = async (name, go) => {
       const shots = [];
       for (const x of two) (await go(x), shots.push(await picture(x.page)));
-      if (!shots[0].equals(shots[1])) shots.forEach((x, i) => writeFileSync(`${OUT}/h-${size}-${name.replace(/\W+/g, "-")}-${i ? "off" : "on"}.png`, x));
-      await t.ok(`${name} (${size}) is the same picture as without the maps`, shots[0].equals(shots[1]));
+      const far = await apart(b.page, ...shots);
+      if (far) shots.forEach((x, i) => writeFileSync(`${OUT}/h-${size}-${name.replace(/\W+/g, "-")}-${i ? "off" : "on"}.png`, x));
+      await t.ok(`${name} (${size}) is the same picture as without the maps`, !far, far);
     };
     a.page.on("response", (r) => got.push(new URL(r.url()).pathname));
     await same("The start", async ({ page, s }) => (await page.goto(`${s.base}/residential`), page.waitForLoadState("networkidle").catch(() => {})));

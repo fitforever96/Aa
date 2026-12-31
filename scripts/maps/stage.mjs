@@ -106,7 +106,8 @@ export async function profile(browser, site, { size = "desktop", worker = false,
   );
   const page = async () => {
     const p = await ctx.newPage();
-    p.on("pageerror", (e) => errors.push(e.message));
+    // Safari's engine calls it an access error when a page that was fetched ahead is cut off by going somewhere else.
+    p.on("pageerror", (e) => !(/due to access control checks/.test(e.message) && e.message.includes(`${host}/Aa/`)) && errors.push(e.message));
     p.on("dialog", (d) => void d.accept().catch(() => {}));
     return p;
   };
@@ -116,50 +117,34 @@ export async function profile(browser, site, { size = "desktop", worker = false,
 // ─────────────────────────── What is stored ───────────────────────────
 
 const STORE = "orkin-proposal-studio";
+/** One step in the storage of the page, closed again whatever happens. An open connection would keep the app waiting. */
+const inStore = (page, how) =>
+  page.evaluate(
+    ([name, { table, id, rows, gone }]) =>
+      new Promise((ok, no) => {
+        const r = indexedDB.open(name);
+        r.onerror = () => no(r.error);
+        r.onsuccess = () => {
+          const d = r.result, end = (f) => (v) => (d.close(), f(v));
+          try {
+            const t = d.transaction(table, rows || gone ? "readwrite" : "readonly"), s = t.objectStore(table);
+            t.onerror = () => end(no)(t.error);
+            if (gone) s.delete(gone);
+            rows?.forEach((x) => s.put(x));
+            if (rows || gone) return void (t.oncomplete = () => end(ok)(null));
+            const q = id ? s.get(id) : s.getAll();
+            q.onsuccess = () => end(ok)(q.result ?? null);
+          } catch (e) {
+            end(no)(e);
+          }
+        };
+      }),
+    [STORE, how],
+  );
 /** All records of a table, or the one with this id. Works on any page of the app, also on one without its code. */
-export const stored = (page, table, id) =>
-  page.evaluate(
-    ([name, table, id]) =>
-      new Promise((ok, no) => {
-        const r = indexedDB.open(name);
-        r.onerror = () => no(r.error);
-        r.onsuccess = () => {
-          const s = r.result.transaction(table).objectStore(table), q = id ? s.get(id) : s.getAll();
-          q.onsuccess = () => (r.result.close(), ok(q.result ?? null));
-          q.onerror = () => no(q.error);
-        };
-      }),
-    [STORE, table, id],
-  );
-export const put = (page, table, rows) =>
-  page.evaluate(
-    ([name, table, rows]) =>
-      new Promise((ok, no) => {
-        const r = indexedDB.open(name);
-        r.onerror = () => no(r.error);
-        r.onsuccess = () => {
-          const t = r.result.transaction(table, "readwrite");
-          rows.forEach((x) => t.objectStore(table).put(x));
-          t.oncomplete = () => (r.result.close(), ok());
-          t.onerror = () => no(t.error);
-        };
-      }),
-    [STORE, table, rows],
-  );
-export const remove = (page, table, id) =>
-  page.evaluate(
-    ([name, table, id]) =>
-      new Promise((ok, no) => {
-        const r = indexedDB.open(name);
-        r.onsuccess = () => {
-          const t = r.result.transaction(table, "readwrite");
-          t.objectStore(table).delete(id);
-          t.oncomplete = () => (r.result.close(), ok());
-          t.onerror = () => no(t.error);
-        };
-      }),
-    [STORE, table, id],
-  );
+export const stored = (page, table, id) => inStore(page, { table, id });
+export const put = (page, table, rows) => inStore(page, { table, rows });
+export const remove = (page, table, id) => inStore(page, { table, gone: id });
 /** A page of the app's own address without any of its code: nothing on it answers a change of the storage. */
 export const quiet = (page, base) => page.goto(`${base}/build.json`);
 
@@ -170,10 +155,32 @@ export const made = () => structuredClone((ready ??= JSON.parse(execFileSync(pro
 export async function seed(page, base, rows = made(), more = {}) {
   await page.goto(`${base}/`);
   await page.waitForFunction(() => document.querySelector("nav, aside"));
+  // Only once the app has made it. Whoever opens it first makes it, and an empty one would stop the app.
+  await page.waitForFunction(async (name) => (await indexedDB.databases()).some((d) => d.name === name && d.version > 1), STORE, { timeout: 30_000 });
   for (const end = Date.now() + 15_000; Date.now() < end && !(await stored(page, "settings").catch(() => [])).length; ) await sleep(100);
   await quiet(page, base);
   await put(page, "proposals", rows);
   for (const [table, list] of Object.entries(more)) await put(page, table, list);
+}
+
+/**
+ * How far two pictures of the same screen are apart. The browser paints soft edges in pieces, and now and then a few of their
+ * points come out one shade of 255 different. Nobody sees that, so up to two shades count as the same.
+ */
+export async function apart(page, one, two) {
+  if (one.equals(two)) return "";
+  const r = await page.evaluate(
+    async (list) => {
+      const [a, b] = await Promise.all(list.map(async (x) => createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob())));
+      if (a.width !== b.width || a.height !== b.height) return `${a.width} × ${a.height} and ${b.width} × ${b.height}`;
+      const [p, q] = [a, b].map((x) => { const c = new OffscreenCanvas(x.width, x.height).getContext("2d"); c.drawImage(x, 0, 0); return c.getImageData(0, 0, x.width, x.height).data; });
+      let n = 0, most = 0;
+      for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) (n++, (most = Math.max(most, Math.abs(p[i] - q[i]))));
+      return most > 2 ? `${n} values differ, by up to ${most} of 255` : "";
+    },
+    [one, two].map((x) => x.toString("base64")),
+  );
+  return r;
 }
 
 // ─────────────────────────── Checks ───────────────────────────
