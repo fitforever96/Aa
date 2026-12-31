@@ -8,11 +8,14 @@ import { CONFIRMED_DEVICE_IDS } from "../engine/catalogIds";
 import { allocationFromCatalog, kindForModel, newProgram, newProposal, suggestZones } from "../factories";
 import { STARTER_TEMPLATES, applyTemplate } from "../templates";
 import { applyDirections, assumeNoSetup, servicesAsked, termsOf } from "../quote/ledger";
+import { applyWorkText } from "../quote/labor";
+import { planOf } from "../engine/labor";
 import { autoProgramName, autoTitle } from "../quote/naming";
 import { factsOf, readFacts, splitEvidence } from "../quote/read";
 import { generateDocument } from "../writer/generate";
 import { scopeOf } from "../writer/scope";
 import { nowISO } from "../ids";
+import { priceProposal } from "../engine/pricing";
 
 /**
  * The offline engine's reading of a request: a few words or a full field note become a draft.
@@ -297,8 +300,9 @@ export function buildQuickProposal(plan: QuickPlan, deps: BuildDeps): QuickBuild
     prog.frequency = plan.frequency;
     prog.chargeType = plan.frequency.kind === "one_time" ? "one_time" : "recurring";
     prog.billing.method = plan.frequency.kind === "one_time" ? "one_time" : "per_visit";
+    // How many apartments one service covers sets the price, so it is asked for and never worked out from the building.
     if (plan.apartmentsPerVisit) prog.apartmentsPerVisit = plan.apartmentsPerVisit;
-    else if (plan.model === "multifamily" && plan.apartments) prog.apartmentsPerVisit = Math.max(1, Math.min(plan.apartments, Math.ceil(plan.apartments / 12)));
+    else if (!planOf(prog) && plan.model === "multifamily" && plan.apartments) prog.apartmentsPerVisit = Math.max(1, Math.min(plan.apartments, Math.ceil(plan.apartments / 12)));
     if (plan.equipmentBasis === "estimate")
       for (const [id, qty] of [[CONFIRMED_DEVICE_IDS.tinCat, plan.tinCats], [CONFIRMED_DEVICE_IDS.baitStation, plan.exteriorStations]] as const) {
         const item = qty > 0 && deps.catalog.find((c) => c.id === id);
@@ -311,6 +315,7 @@ export function buildQuickProposal(plan: QuickPlan, deps: BuildDeps): QuickBuild
   }
 
   const read = applyDirections(p, plan.brief, deps.catalog);
+  const wrong = applyWorkText(p, plan.brief, deps.version.assumptions.laborRateCentsPerHour);
   // A price the reader could not tie to a sentence still belongs to a single service, exactly as given.
   const only = p.programs.length === 1 ? p.programs[0] : null;
   if (only && plan.priceCents != null && !only.pricing.recurringOverride && !only.pricing.initialOverride && !read.questions.length && !termsOf(p).some((t) => t.kind === "price")) {
@@ -327,9 +332,10 @@ export function buildQuickProposal(plan: QuickPlan, deps: BuildDeps): QuickBuild
   const areas = plan.activityAreas.filter((a) => !termsOf(p).some((t) => t.kind === "concern" && t.text?.toLowerCase().includes(a)));
   if (areas.length && !termsOf(p).some((t) => t.kind === "concern")) p.property.conditions["activity_areas"] = `Reported activity: ${areas.join(", ")}.`;
 
-  const priced = p.programs.every((pr) => pr.pricing[pr.chargeType === "one_time" ? "initialOverride" : "recurringOverride"]);
-  const priceNote = priced || read.questions.length ? null : "No price stated: the proposal shows the calculated price at your labor rate. Tell me your price and I'll lock it.";
-  const assumptions = asks.length ? plan.assumptions.filter((a) => !a.startsWith("Frequency")) : plan.assumptions;
+  const results = priceProposal(p);
+  const priced = p.programs.every((pr, i) => (pr.chargeType === "one_time" ? results[i].initial : results[i].recurring)?.finalCents != null);
+  const priceNote = priced || read.questions.length ? null : p.programs.every((pr) => planOf(pr)) ? "No price yet: tell me how long one service takes, or your price." : "No price stated: the proposal shows the calculated price at your labor rate. Tell me your price and I'll lock it.";
+  const assumptions = [...(asks.length ? plan.assumptions.filter((a) => !a.startsWith("Frequency")) : plan.assumptions), ...wrong];
   p.recommendation = { confirmed: confirmedFacts(plan), assumptions, recommended: [], fieldVerification: plan.fieldVerification, generatedBy: "rules", createdAt: nowISO() };
   p.internalNotes = ["Built with the offline engine. Check anything marked as an estimate before sending.", priceNote].filter(Boolean).join("\n");
   p.wizardStep = 7;

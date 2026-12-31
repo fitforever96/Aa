@@ -3,7 +3,8 @@ import type { Asset, CoverStyle, DocLength, Proposal, ProposalSection } from "..
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
-import { chargesOf, includedOf, type Charge } from "../quote/charges";
+import { chargesOf, includedOf, openOf, type Charge } from "../quote/charges";
+import { OPEN_PRICE } from "../story/open";
 import { shownTotals } from "../quote/totals";
 import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
 import { plainLength } from "./condense";
@@ -107,6 +108,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
     return { ...base, label: c.label, sub: c.each != null ? `${formatMoney(c.each)} each, one-time` : EXTRA_SUB[c.unit] };
   };
   const free = noPrices ? [] : includedOf(p);
+  const open = noPrices ? [] : openOf(p, results);
   const a = p.property.address;
   const programs: PdfProgram[] = p.programs.map((pr, i) => {
     const r = results[i];
@@ -119,6 +121,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
       monthly,
       charges: [
         ...free.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: pr.chargeType === "one_time" ? "initial" : "recurring", value: "Included", label: x.label, sub: "no separate charge" })),
+        ...open.filter((x) => x.programId === pr.id).map((x): PdfCharge => ({ kind: x.unit === "project" ? "initial" : "recurring", value: OPEN_PRICE, label: x.unit === "project" ? "Project total" : "Per service visit", sub: x.unit === "project" ? "one-time charge" : frequencyLabel(pr.frequency) })),
         ...charges
           .filter((c) => c.programId === pr.id && !c.shared)
           .sort((a, b) => PHASE_ORDER.indexOf(a.phase) - PHASE_ORDER.indexOf(b.phase))

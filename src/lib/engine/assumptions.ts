@@ -1,9 +1,10 @@
 import type { EstimatingAssumptions, ModelProfile, PropertyModel, ServiceCategory } from "../types";
+import { STARTING_RATE } from "./labor";
 
 /**
  * Starting values for a new install.
  *
- * The hourly rate is a SAMPLE. Each user sets their own in Knowledge & Pricing; it is stored on
+ * The hourly sell rate is a starting value. Each user saves their own in Settings; it is stored on
  * the device, never in this code. A device that already has a rate keeps it.
  * The two device times were set by the app's owner and never change on their own:
  *   - Interior rodent trap: 1 minute per device per scheduled service
@@ -173,7 +174,7 @@ export const DEFAULT_MODEL_PROFILES: Record<PropertyModel, ModelProfile> = {
 };
 
 export const DEFAULT_ASSUMPTIONS: EstimatingAssumptions = {
-  laborRateCentsPerHour: 18000,
+  laborRateCentsPerHour: STARTING_RATE,
   sampleRate: true,
   tinCatServiceMinutes: 1,
   baitStationServiceMinutes: 2,

@@ -16,6 +16,7 @@ import { deviceIn, fits as mayMean } from "../quote/devices";
 import { correct, routesOf, type Route } from "../quote/understood";
 import { scopeOf, statedTerm, timingOf } from "../writer/scope";
 import { dealNow, dropOutdated } from "../quote/outdated";
+import { followsRegular, setStep } from "../quote/labor";
 
 /**
  * A negotiation is a list of moves on the current quote. Every option is the same quote with a
@@ -52,7 +53,9 @@ const num = (n: number) => n.toLocaleString("en-US");
 
 // ───────────────────────── Finding things on the quote ─────────────────────────
 
-export const pricesOf = (p: Proposal, programId: ID | null = null): Charge[] => chargesOf(p).filter((c) => adjustable(c) && c.cents > 0 && (programId == null || c.programId === programId));
+/** An initial service that is a multiple of the regular price isn't a price of its own: it follows. */
+const follower = (p: Proposal, c: Charge) => c.phase === "initial" && p.programs.some((x) => x.id === c.programId && followsRegular(x));
+export const pricesOf = (p: Proposal, programId: ID | null = null): Charge[] => chargesOf(p).filter((c) => adjustable(c) && c.cents > 0 && !follower(p, c) && (programId == null || c.programId === programId));
 /** The price a customer means by "the price" of a service. */
 export function mainPrice(p: Proposal, programId: ID | null = null): Charge | null {
   const all = pricesOf(p, programId);
@@ -353,7 +356,9 @@ export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[])
 function setPrice(p: Proposal, c: Charge, cents: Cents, by: { origin: "negotiation"; source: string }) {
   const note = { ...by, source: `Agreed price: ${priceText({ ...c, cents })}.` };
   const at = { programId: c.programId, refId: c.phase === "recurring" ? "recurring" : "initial" };
-  if (c.lineId) addTerm(p, { ...note, kind: "price", programId: c.programId, state: "confirmed", phase: "charge", cents, unit: c.unit, text: c.label, refId: c.lineId });
+  const own = c.step && p.programs.find((x) => x.id === c.programId);
+  if (own) setStep(p, own, c.step!.index, cents, note.source);
+  else if (c.lineId) addTerm(p, { ...note, kind: "price", programId: c.programId, state: "confirmed", phase: "charge", cents, unit: c.unit, text: c.label, refId: c.lineId });
   else if (c.phase === "recurring") correct(p, at, { edit: "money", cents, unit: c.unit === "month" ? "month" : "visit" }, note);
   else if (c.unit === "project") correct(p, at, { edit: "money", cents }, note);
   else correct(p, at, { edit: "setup", cents }, note);

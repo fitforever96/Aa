@@ -16,6 +16,7 @@ import { DEFAULT_ASSUMPTIONS, cloneAssumptions } from "./engine/assumptions";
 import { DEFAULT_EXCLUSIONS, EARLIER_CAPABILITY_TEXT, EARLIER_EXCLUSIONS, SEED_CAPABILITIES, SEED_EQUIPMENT, SEED_HISTORICAL, defaultSettings } from "./seed";
 import { nowISO, uid } from "./ids";
 import { PRIVATE_PREFIXES, RESEARCH_PREFIXES } from "./private";
+import { STARTING_RATE } from "./engine/labor";
 
 /**
  * Local persistence (IndexedDB via Dexie). Data stays on this device. It is not
@@ -66,7 +67,7 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
   const seeded = await d.meta.get("seeded_v1");
   if (seeded) return migrate(d);
   await d.transaction("rw", [d.equipment, d.historical, d.capabilities, d.assumptionVersions, d.settings, d.meta], async () => {
-    const version: AssumptionVersion = { id: uid("asv"), effectiveDate: nowISO().slice(0, 10), createdAt: nowISO(), note: "Starting values. The hourly rate is a sample: set your own before you rely on a calculated price.", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
+    const version: AssumptionVersion = { id: uid("asv"), effectiveDate: nowISO().slice(0, 10), createdAt: nowISO(), note: "Starting values. Save your own hourly sell rate in Settings.", assumptions: cloneAssumptions(DEFAULT_ASSUMPTIONS) };
     await d.assumptionVersions.add(version);
     if (!(await d.settings.get("settings"))) await d.settings.put(defaultSettings(version.id));
     await d.equipment.bulkPut(SEED_EQUIPMENT);
@@ -75,6 +76,7 @@ export async function ensureSeeded(d: StudioDB = db()): Promise<void> {
     await d.meta.put({ key: "seeded_v1", value: nowISO() });
     await d.meta.put({ key: "seeded_v2", value: nowISO() });
     await d.meta.put({ key: "seeded_v3", value: nowISO() });
+    await d.meta.put({ key: "seeded_v4", value: nowISO() });
   });
 }
 
@@ -96,6 +98,19 @@ async function migrate(d: StudioDB) {
       }
       await d.meta.put({ key: "seeded_v3", value: nowISO() });
     });
+  if (!(await d.meta.get("seeded_v4"))) await startingRate(d);
+}
+/**
+ * v4: the hourly sell rate starts at another amount. Only a device whose rep never saved one gets it, and only
+ * for new proposals: each proposal keeps the rate it was made with.
+ */
+async function startingRate(d: StudioDB) {
+  await d.transaction("rw", [d.settings, d.assumptionVersions, d.meta], async () => {
+    const s = await d.settings.get("settings");
+    const v = s && (await d.assumptionVersions.get(s.activeAssumptionsVersionId));
+    if (v?.assumptions.sampleRate) await d.assumptionVersions.put({ ...v, assumptions: { ...v.assumptions, laborRateCentsPerHour: STARTING_RATE } });
+    await d.meta.put({ key: "seeded_v4", value: nowISO() });
+  });
 }
 async function alignSeeds(d: StudioDB) {
   await d.transaction("rw", [d.historical, d.capabilities, d.meta], async () => {
@@ -240,5 +255,6 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
   await d.meta.put({ key: "seeded_v1", value: nowISO() });
   // A backup from an earlier version brings its earlier standard wording along.
   await d.meta.delete("seeded_v3");
+  await d.meta.delete("seeded_v4");
   return { counts };
 }

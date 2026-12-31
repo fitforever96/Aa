@@ -1,41 +1,44 @@
 "use client";
 
-import { onDesktop, perService } from "@/lib/desktop/scope";
+import { perService } from "@/lib/desktop/scope";
 import { Collapse, Rolling } from "@/components/motion";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { AlertTriangle, ChevronDown, Lock, Plus, Scale, Trash2, TrendingUp, Unlock } from "lucide-react";
 import clsx from "clsx";
 import { Badge, Callout, Card, MoneyField, More, NumberField, Row, SectionTitle, TextField, Toggle } from "@/components/ui";
-import { formatMoney, laborCents } from "@/lib/engine/money";
+import { formatMinutes, formatMoney, laborCents } from "@/lib/engine/money";
 import { explainPricing, relevantHistorical } from "@/lib/engine/explain";
 import { db } from "@/lib/db";
 import { newCharge, openQuestion } from "@/lib/quote/understood";
 import { nowISO } from "@/lib/ids";
 import type { PricePoint } from "@/lib/engine/pricing";
+import { workedOut } from "@/lib/quote/labor";
 import type { PriceOverride } from "@/lib/types";
 import { ProgramTabs } from "./ProgramTabs";
+import { InitialService, OPEN_WORDS, PriceChoice } from "./LaborCard";
 import { prog, type StepProps } from "./types";
 
 const RATE_FROM = { proposal_override: "Set for this proposal.", customer_override: "This customer has its own rate.", default: "Your usual rate." };
 
 /** One price: what the customer pays, a field to change it, and behind one tap how the app got there. */
-function PricePanel({ title, none, point, override, onOverride, rate }: { title: string; none: string; point: PricePoint; override: PriceOverride | null; onOverride: (o: PriceOverride | null) => void; rate: number }) {
+function PricePanel({ title, none, point, override, onOverride, rate, from, choice, onWork }: { title: string; none: string; point: PricePoint; override: PriceOverride | null; onOverride: (o: PriceOverride | null) => void; rate: number; /** Worked out from what the rep entered: "1 hr 30 min at $240.00 an hour". Absent on an older quote. */ from?: string; choice?: ReactNode; /** Opens the step where the time or the doors are entered. */ onWork?: () => void }) {
   const [open, setOpen] = useState(false);
   const locked = !!override?.locked;
   const monthly = override?.basis === "month";
   // A monthly price stays a monthly price: it is shown, typed and kept that way.
   const cents = monthly ? override.cents : point.finalCents;
-  const words = override?.included ? "Included" : cents === 0 ? none : null;
+  const planned = from != null;
+  const words = override?.included ? "Included" : cents == null ? OPEN_WORDS[point.needs ?? "price"] : cents === 0 ? none : null;
   return (
     <Card className={clsx("space-y-3", locked && "border-ok/30")}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="eyebrow">{title}</div>
-          <div className={clsx("mt-1 font-display font-bold", words ? "text-[26px] leading-[34px]" : "num text-[34px] leading-none")}>{words ?? <Rolling value={cents} format={(c) => formatMoney(c)} />}</div>
+          <div className={clsx("mt-1 font-display font-bold", words ? "text-[26px] leading-[34px]" : "num text-[34px] leading-none")}>{words ?? <Rolling value={cents!} format={(c) => formatMoney(c)} />}</div>
           <div className="mt-1 text-[12.5px] text-ink3">
-            {override?.included ? "Part of another price" : override ? "Your price" : "Suggested from the time on site"}
-            {monthly && !words && `, about ${formatMoney(point.finalCents)} a visit`}
+            {override?.included ? "Part of another price" : override ? "Your price" : planned ? (cents == null ? "It is entered in the Labor step, or type your price." : `From ${from}`) : "Suggested from the time on site"}
+            {monthly && !words && `, about ${formatMoney(point.finalCents)} a service`}
           </div>
         </div>
         {locked ? (
@@ -44,7 +47,7 @@ function PricePanel({ title, none, point, override, onOverride, rate }: { title:
           </Badge>
         ) : override ? (
           <Badge tone="warn">Yours</Badge>
-        ) : (
+        ) : planned ? null : (
           <Badge>Suggested</Badge>
         )}
       </div>
@@ -52,7 +55,7 @@ function PricePanel({ title, none, point, override, onOverride, rate }: { title:
         <MoneyField
           label={monthly ? "Your price a month" : "Your price"}
           cents={override?.included ? null : (override?.cents ?? null)}
-          placeholder={override?.included ? "Included" : (point.calculatedCents / 100).toFixed(2)}
+          placeholder={override?.included ? "Included" : point.finalCents == null ? "0.00" : (point.finalCents / 100).toFixed(2)}
           onChange={(c) => onOverride(c == null ? null : { cents: c, locked: false, lockedAt: null, note: override?.note ?? "", ...(monthly ? { basis: "month" as const } : {}) })}
         />
         {override && (
@@ -61,9 +64,15 @@ function PricePanel({ title, none, point, override, onOverride, rate }: { title:
           </button>
         )}
       </div>
-      <div className="-mb-1">
+      {choice}
+      {planned && onWork && (
+        <button type="button" className="btn-ghost btn-sm -ml-2" onClick={onWork}>
+          {cents == null ? "Enter the time or the doors" : "Change the time or the doors"}
+        </button>
+      )}
+      <div className={clsx("-mb-1", (planned || point.calculatedCents == null) && "hidden")}>
         <button className="flex min-h-[40px] w-full items-center justify-between gap-3 text-left text-[13.5px] font-medium text-ink2" aria-expanded={open} onClick={() => setOpen(!open)}>
-          How the app gets to {formatMoney(point.calculatedCents)}
+          {override ? "The earlier estimate" : `How the app gets to ${formatMoney(point.calculatedCents)}`}
           <ChevronDown size={16} className={clsx("chev shrink-0 text-ink3", open && "chev-open")} />
         </button>
         <Collapse open={open}>
@@ -96,7 +105,7 @@ function PricePanel({ title, none, point, override, onOverride, rate }: { title:
                 sub={`Your rate is ${formatMoney(rate)}/hr. ${(point.technicianMinutes / 60).toFixed(2)} technician hours.`}
               />
             </div>
-            {locked && <p className="text-[12.5px] text-ink3">A locked price never changes when the scope, the wording or a setting changes. The app keeps working out its own figure so you can compare.</p>}
+            {locked && <p className="text-[12.5px] text-ink3">A locked price never changes when the scope, the wording or a setting changes. This estimate is only there to look up.</p>}
           </div>
         </Collapse>
       </div>
@@ -114,6 +123,8 @@ export function StepPricing(props: StepProps) {
   const [whatIf, setWhatIf] = useState<number | null>(null);
   const hist = historical ? relevantHistorical(historical, p, pr) : [];
   const explanation = explainPricing(p, pr, r);
+  const change = (fn: (d: typeof p, x: typeof pr) => void) => update((d) => fn(d, d.programs[idx]));
+  const planned = r.plan ? { from: workedOut(p, pr), onWork: () => props.goStep(4), choice: <PriceChoice p={p} pr={pr} r={r} change={change} /> } : pr.labor ? { choice: <PriceChoice p={p} pr={pr} r={r} change={change} /> } : {};
   const extra = [...pr.pricing.additionalInitial.map((l, k) => ({ l, k, kind: "additionalInitial" as const })), ...pr.pricing.additionalRecurring.map((l, k) => ({ l, k, kind: "additionalRecurring" as const }))];
 
   return (
@@ -135,8 +146,23 @@ export function StepPricing(props: StepProps) {
         </Callout>
       ))}
       <div className="grid items-start gap-3 lg:grid-cols-2">
-        {r.recurring && <PricePanel title={`${onDesktop() ? "Price" : "Service,"} ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : perService()}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} />}
-        <PricePanel title={r.recurring ? "First visit" : "This job"} none={r.recurring ? "No initial charge" : "No charge"} point={r.initial} override={pr.pricing.initialOverride} onOverride={(o) => set((x) => void (x.pricing.initialOverride = o))} rate={r.rateCentsPerHour} />
+        {r.recurring?.steps && !pr.pricing.recurringOverride?.included ? (
+          <Card className="space-y-2">
+            <div className="eyebrow">Price {perService()}</div>
+            {r.recurring.steps.map((x, i) => (
+              <Row key={i} strong label={`Service ${i + 1} of ${r.recurring!.steps!.length}`} sub={`${x.doors.toLocaleString("en-US")} doors`} value={formatMoney(x.cents)} />
+            ))}
+            <p className="text-[12.5px] leading-snug text-ink3">From {workedOut(p, pr)}.</p>
+            <button type="button" className="btn-ghost btn-sm -ml-2" onClick={() => props.goStep(4)}>
+              Change the doors
+            </button>
+          </Card>
+        ) : r.recurring && <PricePanel title={`Price ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : perService()}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} {...planned} />}
+        {r.recurring && (r.plan || r.initial.basis === "times") ? (
+          <InitialService key={pr.id} p={p} pr={pr} r={r} change={change} />
+        ) : (
+          <PricePanel title={r.recurring ? "Initial service" : "Price for the job"} none={r.recurring ? "No initial charge" : "No charge"} point={r.initial} override={pr.pricing.initialOverride} onOverride={(o) => set((x) => void (x.pricing.initialOverride = o))} rate={r.rateCentsPerHour} {...(r.recurring ? {} : planned)} />
+        )}
       </div>
       <p className="!mt-3 text-[12.5px] leading-snug text-ink3">The customer sees only the prices. The way there, the hours and your rate stay with you.</p>
 
@@ -208,12 +234,12 @@ export function StepPricing(props: StepProps) {
 
       <More label="Rate, markup and discount" note={[`${formatMoney(r.rateCentsPerHour)}/hr`, pr.pricing.markupPct ? `${pr.pricing.markupPct}% markup` : "", pr.pricing.discountPct ? `${pr.pricing.discountPct}% discount` : "", pr.pricing.applyMinimumCharge && p.assumptions.minimumCharge.enabled ? "minimum charge on" : ""].filter(Boolean).join(", ")}>
         <div className="space-y-1">
-          <MoneyField label="Labor rate for this proposal" hint={`${RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={p.laborRateOverrideCents} onChange={(c) => update((d) => void (d.laborRateOverrideCents = c))} placeholder={(p.assumptions.laborRateCentsPerHour / 100).toFixed(2)} />
+          <MoneyField label={r.plan ? "Hourly sell rate for this proposal" : "Labor rate for this proposal"} hint={`${RATE_FROM[r.rateSource]} Leave blank to use your usual rate. A change in Settings never changes this proposal.`} cents={p.laborRateOverrideCents} onChange={(c) => update((d) => void (d.laborRateOverrideCents = c))} placeholder={(p.assumptions.laborRateCentsPerHour / 100).toFixed(2)} />
           <div className="grid grid-cols-2 gap-3 pt-2">
             <NumberField label="Markup" suffix="%" value={pr.pricing.markupPct} allowNull decimal onChange={(v) => set((x) => void (x.pricing.markupPct = v))} />
             <NumberField label="Discount" suffix="%" value={pr.pricing.discountPct} allowNull decimal onChange={(v) => set((x) => void (x.pricing.discountPct = v))} />
           </div>
-          <p className="pt-1 text-[12.5px] leading-snug text-ink3">These change the suggested price only. A price you typed stays as it is.</p>
+          <p className="pt-1 text-[12.5px] leading-snug text-ink3">These change the {r.plan ? "calculated" : "suggested"} price only. A price you typed stays as it is.</p>
           <div className="divide-hair pt-2">
             <Toggle checked={pr.pricing.applyMinimumCharge} disabled={!p.assumptions.minimumCharge.enabled} onChange={(v) => set((x) => void (x.pricing.applyMinimumCharge = v))} label="Use your minimum charge" description={p.assumptions.minimumCharge.enabled ? `At least ${formatMoney(p.assumptions.minimumCharge.cents)}` : "You have not set a minimum. You can under Knowledge, Assumptions."} />
             <Toggle checked={pr.pricing.billExternalTravel} disabled={!pr.externalTravelMinutesOneWay} onChange={(v) => set((x) => void (x.pricing.billExternalTravel = v))} label="Charge for the drive to the site" description={pr.externalTravelMinutesOneWay ? "Off unless you turn it on." : "Enter the drive time in the Labor step first."} />
@@ -242,8 +268,16 @@ export function StepPricing(props: StepProps) {
             <MoneyField className="w-36" label="Try another rate" cents={whatIf} onChange={setWhatIf} placeholder={(r.rateCentsPerHour / 100).toFixed(2)} />
             {whatIf != null && (
               <div className="num pb-2.5 text-[14px]">
-                {r.recurring && `Each visit ${formatMoney(laborCents(r.estimate.recurring.technicianMinutes, whatIf))}, first visit `}
-                {formatMoney(laborCents(r.estimate.initial.technicianMinutes, whatIf))} <span className="text-ink3">(labor only, nothing is saved)</span>
+                {r.plan ? (
+                  <>
+                    {r.plan.minutes == null ? "Enter a time first" : `${formatMoney(laborCents(r.plan.minutes, whatIf))} for ${formatMinutes(r.plan.minutes)}`} <span className="text-ink3">(nothing is saved)</span>
+                  </>
+                ) : (
+                  <>
+                    {r.recurring && `Each visit ${formatMoney(laborCents(r.estimate.recurring.technicianMinutes, whatIf))}, first visit `}
+                    {formatMoney(laborCents(r.estimate.initial.technicianMinutes, whatIf))} <span className="text-ink3">(labor only, nothing is saved)</span>
+                  </>
+                )}
               </div>
             )}
           </div>

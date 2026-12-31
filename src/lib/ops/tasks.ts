@@ -11,6 +11,8 @@ import { storyOf } from "../story/resolve";
 import type { Proposal, QuoteTerm, ServiceProgram } from "../types";
 import { asSentence, capital } from "../writer/text";
 import { scopeOf } from "../writer/scope";
+import { areasText, doorRound, doorsOf, planOf } from "../engine/labor";
+import { doorNoun } from "../quote/labor";
 import { handoffState } from "./store";
 
 /**
@@ -132,6 +134,24 @@ function routeTasks(pr: ServiceProgram, r: Route, names: string[] | null): Task[
   return groups.map((n, i) => ({ id: `${pr.id}:${r.key}:${i}`, title: names?.[i] ?? `${ORDINAL[i]} group`, when: label(i), action: `Inspect ${i && !twice ? (groups.length === 2 ? "the other " : "the next ") : ""}${num(n)} ${r.noun}.`, known: [] }));
 }
 
+/** The apartments that were sold for each service, and the common areas that belong to it. */
+function unitTasks(p: Proposal, pr: ServiceProgram): Task[] {
+  const plan = planOf(pr);
+  const doors = plan && pr.apartmentsPerVisit ? doorsOf(pr) : null;
+  const total = p.property.apartmentCount;
+  const noun = (n: number) => doorNoun(p, n);
+  const perMonth = visitsPerCalendarMonth(pr.frequency);
+  const out: Task[] = (doors ?? []).map((n, i, all) => ({
+    id: `${pr.id}:doors:${i}`,
+    title: capital(noun(2)),
+    when: all.length < 2 ? "Every service" : perMonth === all.length && i < ORDINAL.length ? `${ORDINAL[i]} service each month` : `Service ${i + 1} of ${all.length}`,
+    action: total && n >= total ? `Service all ${num(total)} ${noun(total)}.` : `Service ${num(n)}${total ? ` of the ${num(total)}` : ""} ${noun(2)}, the next ones in the rotation.`,
+    known: [],
+  }));
+  if (plan?.areas.list.length) out.push({ id: `${pr.id}:areas`, title: "Common areas", when: "Every service", action: `Service the ${areasText(plan.areas.list)}.`, known: [] });
+  return out;
+}
+
 // ───────────────────────── Promises ─────────────────────────
 
 /** Words that promise a report, a record or a message, and not work on site. */
@@ -205,7 +225,10 @@ export function tasksOf(p: Proposal): TaskPlan {
       if (!r.lines.every((e) => e.status)) once(`${r.key}:status`, "On site or new", `Confirm whether the ${num(r.total)} ${r.noun} are already on site.`);
       if (r.coverage.rotates) once(`${r.key}:groups`, "Site map", names ? `Write down which ${r.short} belong to ${names.length === 2 ? `${names[0]} and which to ${names[1]}` : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}.` : `Write down which ${r.short} belong to each group.`);
     }
-    if (!routes.length) tasks.push({ id: pr.id, title: pr.name, when: s.timing, action: work(p, pr), known: [] });
+    const units = unitTasks(p, pr);
+    tasks.push(...units);
+    if (units.some((t) => t.id.startsWith(`${pr.id}:doors`)) && (doorRound(pr, p.property.apartmentCount)?.services ?? 2) > 1) once(`${pr.id}:doors:order`, "Rotation list", `Write down the order in which the ${doorNoun(p)} take turns.`);
+    if (!routes.length && !units.length) tasks.push({ id: pr.id, title: pr.name, when: s.timing, action: work(p, pr), known: [] });
   }
   const commitments = termsOf(p)
     .filter((t): t is QuoteTerm & { text: string } => (t.kind === "record" || (t.kind === "instruction" && t.topic !== "access" && t.topic !== "timing")) && t.state !== "excluded" && !!t.text?.trim())

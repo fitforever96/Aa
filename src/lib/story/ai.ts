@@ -18,6 +18,8 @@ import { idleLabels, withoutBlocks } from "./flow";
 import { brandsIn } from "../quote/brands";
 import { heroFor, heroStats } from "./hero";
 import { onDesktop } from "../desktop/scope";
+import { doorRound, doorsOf, planOf } from "../engine/labor";
+import { doorNoun } from "../quote/labor";
 
 // ───────────────────────── What Claude is given ─────────────────────────
 
@@ -49,6 +51,8 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
     programs: p.programs.map((pr, i) => {
       const s = scopeOf(p, pr);
       const why = reasonFor(p, pr);
+      const plan = planOf(pr);
+      const doors = plan ? doorsOf(pr) : null;
       return {
         id: `p${i}`,
         name: pr.name,
@@ -63,6 +67,9 @@ export function storyFacts(p: Proposal, sections: ProposalSection[]) {
           // The visits come more often than each device is checked. Said here, or the text promises too much.
           ...(onDesktop() && !s.once && r.coverage.rotates ? { groupsThatTakeTurns: r.coverage.groups.length, coverageRule: `Each one is checked ${r.coverage.cycle}, not at every service. Never write that the ${r.short} are checked or serviced ${s.timing.toLowerCase()}.` } : {}),
         })),
+        // Apartments take turns. How long that takes and what each one costs is nobody else's business.
+        ...(doors ? { [`${doorNoun(p)}ServicedAtEachVisit`]: doors.length > 1 ? doors.join(", then ") : doors[0], ...(doorRound(pr, a.apartmentCount) ? { everyOneReached: doorRound(pr, a.apartmentCount)!.text } : {}) } : {}),
+        ...(plan?.areas.list.length ? { commonAreasServiced: plan.areas.list } : {}),
         ...(why ? { reasonForSchedule: [why.text, why.emphasis].filter(Boolean).join(" ") } : {}),
       };
     }),

@@ -1,6 +1,8 @@
 import { createProposal } from "../actions";
 import { db, saveProposal, type StudioDB } from "../db";
 import type { Commission, Costs, Crew } from "../engine/profit";
+import { hourly } from "../engine/labor";
+import { resolveRate } from "../engine/pricing";
 import { fmtNum } from "../engine/money";
 import { allocationFromCatalog, newProgram, newProposal } from "../factories";
 import { parseIntake } from "../commands/parse";
@@ -10,18 +12,23 @@ import type { AssumptionVersion, Cents, EquipmentItem, FrequencySpec, Proposal, 
 import { PER_LABEL, pct, usd } from "./format";
 import { loadSheet, updateSheet } from "./sheet";
 
-/** The estimate on the Estimates page: devices, a price and a schedule, before there is a proposal. */
+/** The estimate on the Estimates page: the time per service or a price, and a schedule, before there is a proposal. */
 export const QUICK = "quick-estimate";
 export interface Quick {
   tin: number;
   stations: number;
+  /** Billable time of one service, everyone together. Null = not entered. */
+  minutes?: number | null;
+  /** Another hourly sell rate than the rep's default. */
+  rateCents?: Cents | null;
+  /** The rep's own price. Null = the time at the hourly sell rate. */
   cents: Cents | null;
   unit: "visit" | "month";
   every: FrequencySpec["kind"];
   /** The devices are already on site, so none have to be bought. */
   existing: boolean;
 }
-export const NEW_QUICK: Quick = { tin: 40, stations: 30, cents: null, unit: "visit", every: "monthly", existing: true };
+export const NEW_QUICK: Quick = { tin: 0, stations: 0, minutes: null, rateCents: null, cents: null, unit: "visit", every: "monthly", existing: true };
 /** Kept with the worksheets: on this device only, and gone when everything is replaced from a backup. */
 const INPUTS = `${sheetKey(QUICK)}:inputs`;
 
@@ -32,6 +39,14 @@ const priceIt = (pr: ServiceProgram, q: Quick) => {
   const own = (cents: Cents) => ({ cents, locked: false, lockedAt: null, note: "" });
   pr.pricing.recurringOverride = q.cents == null ? null : { ...own(q.cents), ...(q.unit === "month" ? { basis: "month" as const } : {}) };
   pr.pricing.initialOverride = own(0);
+};
+
+/** The time and the rate go on the same record a proposal has, so the same code works out the price. A price typed next to them is a decision, not a question. */
+const timeIt = (p: Proposal, pr: ServiceProgram, q: Quick) => {
+  if (q.rateCents != null) p.laborRateOverrideCents = q.rateCents;
+  if (!pr.labor || q.minutes == null) return;
+  pr.labor.minutes = q.minutes;
+  if (q.cents != null) pr.labor.kept = hourly(q.minutes, resolveRate(p, pr).cents).cents;
 };
 
 /** The estimate as a job, so the same worksheet can work it out. The price covers the devices. It is never stored as a proposal. */
@@ -46,6 +61,7 @@ export function quickProposal(q: Quick, settings: Settings, version: AssumptionV
     const found = catalog.find((x) => x.id === item);
     if (found && n > 0) pr.equipment.push({ ...allocationFromCatalog(found, n), id: `${QUICK}-${item}`, status: q.existing ? "existing" : "new", billable: false });
   }
+  timeIt(p, pr, q);
   priceIt(pr, q);
   p.programs = [pr];
   return p;
@@ -118,12 +134,13 @@ export async function useCosts(to: Proposal, rows: CostRow[], items: EquipmentIt
   if (rows.length) await updateSheet(to, (s) => rows.forEach((r) => r.put(s.costs)), items, d);
 }
 
-/** A new proposal with the devices, schedule, price and costs of the estimate. */
+/** A new proposal with the time, price, schedule, devices and costs of the estimate. */
 export async function proposalFromQuick(q: Quick, from: Proposal, items: EquipmentItem[]): Promise<Proposal> {
   const before = await createProposal({ template: "office_rodent", intake: { ...parseIntake(`${q.tin} tin cats ${q.stations} exterior bait stations weekly rodent`), tinCats: q.tin, exteriorStations: q.stations }, title: "Quick estimate" });
   const p = structuredClone(before);
   const pr = p.programs[0];
   pr.frequency = { kind: q.every };
+  timeIt(p, pr, q);
   if (q.cents != null) {
     priceIt(pr, q);
     // The estimate says nothing about a setup fee, so the proposal keeps that open.

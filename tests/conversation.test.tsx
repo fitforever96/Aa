@@ -6,7 +6,7 @@ import type { FactsT } from "@/lib/ai/tasks/compose";
 import type { DesignWireT } from "@/lib/ai/tasks/design";
 import type { StoryOutput } from "@/lib/ai/tasks/story";
 import { fault, type AIMeta } from "@/lib/ai/meta";
-import { db, ensureSeeded, setDB, StudioDB } from "@/lib/db";
+import { db, ensureSeeded, saveProposal, setDB, StudioDB } from "@/lib/db";
 import { blockPages, design } from "@/lib/design";
 import { designFonts } from "@/lib/design/fonts";
 import { DesignedDocument } from "@/lib/pdf/DesignedDocument";
@@ -17,7 +17,8 @@ import { blockers, matchReport } from "@/lib/quote/match";
 import { coverageOf } from "@/lib/engine/coverage";
 import { commercialKey } from "@/lib/quote/key";
 import { totalsFor } from "@/lib/quote/totals";
-import { correct, openQuestion, understood } from "@/lib/quote/understood";
+import { confirmPrice, correct, openQuestion, understood } from "@/lib/quote/understood";
+import { priceProposal } from "@/lib/engine/pricing";
 import type { Proposal } from "@/lib/types";
 import { detail, facts, nothing, pagesFor, paragraph, price, program, stations, term, words } from "./claude";
 
@@ -63,8 +64,18 @@ const say = async (p: Proposal | null, request: string, ...answers: Answer[]) =>
   queue.push(...answers);
   const r = await composeTurn({ proposalId: p?.id ?? null, request, attachments: [], useAI: true, length: "auto" });
   expect(queue, `answers nobody asked for after: ${request}`).toEqual([]);
+  await noFirst(r.proposal);
   return r;
 };
+/**
+ * These conversations are about other things, so the rep answers the one question about the initial service
+ * with "No initial charge". What happens with the other answers is in labor.test.tsx.
+ */
+async function noFirst(p: Proposal) {
+  const open = priceProposal(p).filter((r) => r.recurring && r.initial.basis === "times" && !r.initial.confirmed);
+  for (const r of open) confirmPrice(r.programId, "initial", 0)(p);
+  if (open.length) await saveProposal(p);
+}
 const money = (p: Proposal) => chargesOf(p).map((c) => [c.cents, c.unit]);
 const heard = (p: Proposal) => understood(p).flatMap((g) => g.items);
 const BY = { origin: "editor" as const, source: "Corrected by you." };

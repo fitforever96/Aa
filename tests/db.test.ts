@@ -101,9 +101,11 @@ describe("Versioning", () => {
   });
   it("approval snapshots prices", async () => {
     const p = await makeProposal();
+    p.programs[0].labor!.minutes = 90;
     const a = withStatus(p, "approved");
     expect(a.approvedSnapshot).not.toBeNull();
-    expect(Object.keys(a.approvedSnapshot!.prices).length).toBeGreaterThan(0);
+    // 90 minutes at $210, and twice that for the initial service.
+    expect(Object.values(a.approvedSnapshot!.prices).sort((x, y) => x - y).slice(0, 2)).toEqual([31500, 63000]);
   });
 });
 

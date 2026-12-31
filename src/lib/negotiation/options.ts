@@ -6,6 +6,8 @@ import { pct, usd } from "../profit/format";
 import { chargesOf, UNIT_LABEL, type Charge, type ChargeUnit } from "../quote/charges";
 import { deviceNoun } from "../quote/ledger";
 import { routesOf, type Route } from "../quote/understood";
+import { followsRegular } from "../quote/labor";
+import { timesText } from "../engine/labor";
 import { applyMoves, costsWith, describe, isMoney, mainPrice, priceText, pricesOf, routeOf, type Move, type MoveOf } from "./moves";
 
 /**
@@ -30,6 +32,8 @@ export interface Plan {
   chargeId: string | null;
   /** Devices at each visit, or on a one-time job, in exchange for the customer's price. */
   devices: number | null;
+  /** The initial service keeps its amount, although it is a multiple of the price that changes. */
+  keepFirst?: boolean;
 }
 export const NO_PLAN: Plan = { mode: null, target: null, cents: null, pct: null, chargeId: null, devices: null };
 
@@ -106,6 +110,28 @@ export interface Input {
   plan?: Plan;
 }
 
+/** What a new regular price does to an initial service that is a multiple of it. */
+export interface FirstChange {
+  programId: ID;
+  name: string;
+  times: string;
+  from: Cents;
+  to: Cents;
+}
+export function firstChanges(p: Proposal, moves: Move[], items: EquipmentItem[]): FirstChange[] {
+  const linked = p.programs.filter(followsRegular);
+  if (!linked.length || !moves.length) return [];
+  const at = (q: Proposal) => new Map(chargesOf(q).filter((c) => c.phase === "initial").map((c) => [c.programId, c.cents]));
+  const [now, then] = [at(p), at(withMoves(p, moves.filter((m) => !m.id.startsWith(KEEP_FIRST)), items))];
+  return linked.flatMap((pr) => {
+    const [from, to] = [now.get(pr.id), then.get(pr.id)];
+    return from != null && to != null && from !== to ? [{ programId: pr.id, name: p.programs.length > 1 ? pr.name : "", times: timesText(pr.pricing.initialTimes!.times), from, to }] : [];
+  });
+}
+const KEEP_FIRST = "keep-first:";
+/** The same moves, with the initial service left at its amount. */
+const keepingFirst = (p: Proposal, moves: Move[], items: EquipmentItem[]): Move[] => [...moves, ...firstChanges(p, moves, items).map((x): Move => ({ id: `${KEEP_FIRST}${x.programId}`, programId: x.programId, words: "", kind: "price", chargeId: `${x.programId}:initial`, cents: x.from }))];
+
 /** A copy of the quote with the moves applied. */
 export function withMoves(p: Proposal, moves: Move[], items: EquipmentItem[]): Proposal {
   const next = structuredClone(p);
@@ -181,7 +207,8 @@ export function compare(input: Input): Comparison {
   const money = moves.filter(isMoney);
   const newTerm = moves.some((m) => m.kind === "term");
 
-  const path = (id: PathId, list: Move[]): Path => {
+  const path = (id: PathId, asked: Move[]): Path => {
+    const list = plan.keepFirst && asked.length ? keepingFirst(p, asked, items) : asked;
     const next = list.length ? withMoves(p, list, items) : p;
     const mine = costsWith(costs, list);
     const same = list.length && newTerm ? overTermOf(p, next) : next;

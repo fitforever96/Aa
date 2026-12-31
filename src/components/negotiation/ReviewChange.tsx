@@ -1,14 +1,15 @@
 "use client";
 
 import { AlertTriangle, FileText } from "lucide-react";
-import { Callout, Card, SectionTitle } from "@/components/ui";
+import { Callout, Card, SectionTitle, Segmented } from "@/components/ui";
 import { Comparison } from "@/components/chat/CompareSheet";
 import type { Preview } from "@/lib/negotiation/apply";
-import type { Path } from "@/lib/negotiation/options";
+import type { FirstChange, Path } from "@/lib/negotiation/options";
+import { formatMoney } from "@/lib/engine/money";
 import { hrs, hrsChange, pct, ptsChange, usd, usdChange } from "@/lib/profit/format";
 
 /** The exact change, side by side, before anything is saved. */
-export function ReviewChange({ v, x, keep, sure, onSure }: { v: Preview; x: Path; keep: Path; sure: boolean; onSure: (on: boolean) => void }) {
+export function ReviewChange({ v, x, keep, sure, onSure, linked = [], keepFirst = false, onKeepFirst }: { v: Preview; x: Path; keep: Path; sure: boolean; onSure: (on: boolean) => void; /** An initial service that is a multiple of the price that changes. */ linked?: FirstChange[]; keepFirst?: boolean; onKeepFirst?: (on: boolean) => void }) {
   const [a, b] = [keep.profit.sums.combined, x.profit.sums.combined];
   const rows = [
     ["Revenue", usd(a.revenue), usd(b.revenue), usdChange(x.change.revenue)],
@@ -19,6 +20,25 @@ export function ReviewChange({ v, x, keep, sure, onSure }: { v: Preview; x: Path
   return (
     <div className="space-y-5">
       <Comparison before={v.before} after={v.after} />
+      {linked.length > 0 && (
+        <Callout tone="warn" title="The initial service is tied to this price">
+          {linked.map((f) => (
+            <p key={f.programId} data-testid="linked-first">
+              {f.name && `${f.name}: `}
+              {f.times} the regular price goes from {formatMoney(f.from)} to {formatMoney(f.to)}. Equipment stays as it is.
+            </p>
+          ))}
+          <Segmented
+            className="mt-2.5 max-w-[460px]"
+            value={keepFirst ? "keep" : "follow"}
+            onChange={(v2) => onKeepFirst?.(v2 === "keep")}
+            options={[
+              { value: "follow", label: linked.length === 1 ? `Change to ${formatMoney(linked[0].to)}` : "Change them too" },
+              { value: "keep", label: linked.length === 1 ? `Keep ${formatMoney(linked[0].from)}` : "Keep them" },
+            ]}
+          />
+        </Callout>
+      )}
       <div>
         <div className="hud-section mb-2">Internal figures · {keep.profit.period}</div>
         <Card pad={false} className="overflow-hidden">

@@ -17,6 +17,7 @@ import { EngineTest } from "@/components/EngineTest";
 import { AIPicker } from "@/components/AIPicker";
 import { ClaudeKeySetup } from "@/components/ClaudeKeySetup";
 import { maySend, setAccess } from "@/lib/ai/who";
+import { SellRate } from "@/components/settings/SellRate";
 import { IntroSoundToggle } from "@/components/IntroSoundToggle";
 import { readBackup, RestoreSheet, type BackupFile } from "@/components/settings/RestoreSheet";
 import type { Settings } from "@/lib/types";
@@ -219,14 +220,16 @@ export default function SettingsPage() {
         </Card>
         <RestoreSheet file={file} onClose={() => setFile(null)} />
 
+        <Anchor id="rate" />
         <SectionTitle>Prices and time</SectionTitle>
         <div className="space-y-2.5">
+          {a && <SellRate key={a.laborRateCentsPerHour} assumptions={a} />}
           <Link href="/knowledge?tab=assumptions" className="card row-press flex items-center justify-between gap-3 p-4">
             <div>
-              <div className="text-[14.5px] font-semibold">Labor rate and time standards</div>
+              <div className="text-[14.5px] font-semibold">Time standards for planning</div>
               {a && (
                 <div className="text-[12.5px] leading-snug text-ink3">
-                  {formatMoney(a.laborRateCentsPerHour)} an hour, {a.tinCatServiceMinutes} min per Tin Cat, {a.baitStationServiceMinutes} min per exterior station
+                  {a.tinCatServiceMinutes} min per Tin Cat, {a.baitStationServiceMinutes} min per exterior station. They never change a price.
                 </div>
               )}
             </div>

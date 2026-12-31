@@ -109,7 +109,8 @@ describe("three services with separate billing (example C, fictional figures)", 
   it("asks for what is missing and holds back profit and margin until it is answered", async () => {
     const p = await quote(C);
     const f = profitOf(p, {});
-    expect(f.missing.map((m) => m.field)).toEqual(["wage", "supplies", "supplies", "supplies", "other", "sales", "production"]);
+    // The prices were given and the times weren't, so the worksheet asks how long each service takes instead of estimating it.
+    expect(f.missing.map((m) => m.field).sort()).toEqual(["other", "production", "sales", "supplies", "supplies", "supplies", "time", "time", "time", "wage"]);
     expect(total(f)).toMatchObject({ expenses: null, profit: null, margin: null });
     expect(targetPrice(p, {}, 50, chargesOf(p)[0].id)).toMatchObject({ ok: false });
   });

@@ -276,7 +276,7 @@ export default function Dashboard() {
               <div className="stagger card divide-hair overflow-hidden">
                 {proposals.slice(0, 6).map((p) => {
                   const r = priceProposal(p)[0];
-                  const price = r?.recurring?.finalCents ?? r?.initial.finalCents;
+                  const price = r?.recurring ? r.recurring.finalCents : r?.initial.finalCents;
                   return (
                     <Link
                       key={p.id}

@@ -4,10 +4,13 @@ import { frequencyLabel, visitsPerYear } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { profitOf } from "../engine/profit";
 import { brandOf, brandsAllowed, brandsIn, ownNames, unaskedName } from "./brands";
-import { chargesOf, includedOf, UNIT_LABEL, type Charge } from "./charges";
+import { chargesOf, includedOf, openOf, UNIT_LABEL, type Charge } from "./charges";
 import { displayLabel } from "./display";
 import { commercialKey, hashOf } from "./key";
 import { normalizeNumberWords } from "../commands/parse";
+import { planOf } from "../engine/labor";
+import { doorCoverage, doorNoun } from "./labor";
+import { isWritten } from "../engine/pricing";
 import { onDesktop, perService } from "../desktop/scope";
 import { deviceIn, deviceText, fits } from "./devices";
 import { coverageConflict, deviceNoun, isGeneralEquipment, leftOut, mentions, suppliedIn, termsOf, type LeftOut } from "./ledger";
@@ -182,6 +185,14 @@ function expectedFor(q: QuoteFacts, kind: string): string {
 }
 
 export const LEAK = /\b(?:profit(?:ability)?|margins?|commissions?|labou?r (?:cost|hours?|rate|minutes?)|loaded (?:cost|rate)|mark-?up|our cost|cost basis|internal (?:notes?|use only|costs?)|target price|floor price|walk-?away|technician[- ](?:hours?|min(?:ute)?s?)|minutes? per (?:station|device|unit|apartment)|per[- ]door|negotiat\w+|worksheet|hourly (?:rate|yield))\b|\$\s?[\d,.]+\s*(?:\/|per|an)\s*(?:hour|hr)\b/i;
+/**
+ * How long a service takes, what an apartment costs and how the first price came about are the rep's own
+ * figures. Quotes from before they were entered keep the check they had.
+ */
+const T = "(?:\\d+(?:\\.\\d+)?|half an?|an?|one|two|three|four|five|six|seven|eight|ten|fifteen|twenty|thirty|forty-five|sixty|ninety)[\\s-]*(?:(?:and a half)[\\s-]*)?(?:minutes?|mins?|hours?|hrs?)(?:[\\s-]+and[\\s-]+a[\\s-]+half)?";
+const WORK_LEAK = new RegExp([`\\b${T}[\\s-]+(?:(?:pest|rodent|service|site|regular|scheduled)\\s+)?(?:services?|visits?|appointments?)\\b(?!\\s+(?:window|notice))`, `\\b${T}\\s+(?:of\\s+(?:service|labor|work|time)\\s+)?(?:on[- ]?site\\s+)?(?:(?:at|for|during|on)\\s+)?(?:each|every|per)\\s+(?:scheduled\\s+)?(?:service|visit)\\b`, `\\b(?:services?|visits?)\\s+(?:takes?|lasts?|runs?|will take|is (?:scheduled|planned) for)\\s+(?:about\\s+|approximately\\s+|around\\s+)?${T}\\b`, "\\$\\s?\\d[\\d,.]*\\s*(?:\\/|per|an?|each|for each)\\s*(?:apartment|unit|door|home)\\b", "\\b(?:\\d(?:\\.\\d+)?\\s?(?:x|×)|twice|double|triple|(?:two|three|four) times)\\s+(?:the\\s+)?(?:regular|standard|normal|recurring|usual|per[- ]service|per[- ]visit)\\s+(?:service\\s+)?(?:price|rate|charge|cost)\\b"].join("|"), "i");
+/** The words that give something internal away, or null. */
+export const leakIn = (p: Proposal, s: string): string | null => LEAK.exec(s)?.[0] ?? (p.programs.some((pr) => planOf(pr)) ? (WORK_LEAK.exec(s)?.[0] ?? null) : null);
 const INTERIOR = /\b(?:interior|indoor)\s+(?:rodent\s+|pest\s+)?(?:service|devices?|traps?|trapping|monitor\w*|inspections?|treatments?|stations?)\b|\btin\s?cats?\b/i;
 const REPEATS = /\b(?:monthly|weekly|biweekly|quarterly|annual(?:ly)?|recurring|ongoing|(?:each|every|per|scheduled|follow[- ]?up|next|between)\s+(?:service\s+)?visits?|routine (?:service|visits?)|every (?:month|week|quarter)|each month)\b/i;
 const INSTALLS = /\b(?:install(?:s|ing|ation)?|will be installed|place new|new stations|add new)\b/i;
@@ -404,7 +415,7 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   const negative = NEG.test(s);
   const routes = q.programs.flatMap((x) => x.routes);
 
-  if (LEAK.test(s)) return { kind: "leak", title: "Internal information", source: "", consequence: "Costs, margins, labor time and negotiation notes stay inside the company.", fixes: ["wording"] };
+  if (leakIn(q.p, s)) return { kind: "leak", title: "Internal information", source: "", consequence: "Costs, margins, labor time and negotiation notes stay inside the company.", fixes: ["wording"] };
 
   const name = unaskedName(s, q);
   if (name?.kind === "brand") return { kind: "brand", title: `“${name.said}” is named, but nobody asked for it`, source: "", consequence: "It is a separate Orkin program with its own standard. The type of site or an audit doesn’t make a job one of them.", fixes: ["wording", "approve", "manual"] };
@@ -464,6 +475,39 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
     if (said && ![q.programs.length, new Set(q.programs.flatMap((x) => x.pr.services)).size, ...q.programs.map((x) => x.pr.services.length)].includes(said)) return { kind: "count", title: "Number of services doesn't match", source: "", consequence: `The quote has ${q.programs.length === 1 ? "one service" : `${countWord(q.programs.length)} services`}.`, fixes: ["wording", "manual"] };
   }
 
+  const homes = HOMES.test(s) && !deviceIn(normalizeNumberWords(s).toLowerCase()) ? apartmentsAsRoute(q) : null;
+  if (!homes) return dealConflict(q, s, scope);
+  const as = s.replace(ALL_HOMES, (w) => (/s$/i.test(w) ? "stations" : "station")).replace(/\beach (?=station\b)/gi, "every ").replace(/\b(?:treated|entered)\b/gi, "serviced");
+  const c = dealConflict(homes, as, scope, true);
+  const noun = doorNoun(q.p);
+  // "Expand the scope" adds devices, so it is no answer here.
+  return c && { ...c, title: c.title.replace(/^Device/, noun.replace(/s$/, "").replace(/^./, (x) => x.toUpperCase())), consequence: c.consequence.replace(/\bstations\b/g, noun).replace(/\bevery device\b/g, `every ${noun.replace(/s$/, "")}`), fixes: c.fixes.filter((f) => f !== "expand"), scope: undefined };
+}
+
+/** Homes of an apartment building, whatever they are called. */
+const HOMES = /\b(?:apartments?|units?|homes?|residences?|households?|suites?)\b/i;
+const ALL_HOMES = new RegExp(HOMES.source, "gi");
+/**
+ * Apartments take turns the way devices do, so their sentences are held to the quote by the same rules.
+ * Null when the quote says nothing about them that could be compared.
+ */
+function apartmentsAsRoute(q: QuoteFacts): QuoteFacts | null {
+  const noun = doorNoun(q.p);
+  const programs = q.programs.map((x) => {
+    const c = doorCoverage(q.p, x.pr);
+    return { ...x, routes: c ? [{ key: "station", noun, short: noun, location: "interior" as const, total: c.coverage.total, existing: c.coverage.total, added: 0, replaced: 0, coverage: c.coverage, lines: [] }] : [] };
+  });
+  return programs.some((x) => x.routes.length) ? { ...q, programs } : null;
+}
+
+/** Devices, how many at each visit, how often every one is reached, and the schedule. For apartments the count alone is no promise: "roaches were reported in 6 units". */
+function dealConflict(q: QuoteFacts, s: string, scope: "all" | "strict", homes = false): Conflict | null {
+  const negative = NEG.test(s);
+  const own = onDesktop();
+  const routes = q.programs.flatMap((x) => x.routes);
+  const facts = readFacts(s.replace(TURNED_DOWN, " "), "document");
+  const of = <K extends Fact["kind"]>(k: K) => facts.filter((f): f is FactOf<K> => f.kind === k);
+
   // How many devices at each visit.
   for (const f of of("coverage")) {
     // Only a number of groups: compared below, where it is told apart from groups of something else.
@@ -509,7 +553,7 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
 
   // How many devices.
   const counts = new Set(routes.flatMap((r) => [r.total, r.existing, r.added, r.replaced, Math.round(r.coverage.perVisit), ...r.coverage.groups]).filter((n) => n > 0));
-  for (const f of of("devices")) {
+  for (const f of homes ? [] : of("devices")) {
     const own = routes.filter((r) => r.key === f.device);
     if (own.length ? !own.some((r) => [r.total, r.existing, r.added, r.replaced, Math.round(r.coverage.perVisit), ...r.coverage.groups].includes(f.count)) : !negative && !counts.has(f.count)) {
       const have = (own.length ? own : routes).map((r) => `${num(r.total)} ${r.noun}`).join(" and ") || "no devices";
@@ -518,7 +562,7 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   }
 
   // Existing devices are serviced, not installed.
-  const known = routes.length > 0 && routes.every((r) => r.lines.every((e) => e.status));
+  const known = !homes && routes.length > 0 && routes.every((r) => r.lines.every((e) => e.status));
   if (known && !negative && routes.every((r) => !r.added && !r.replaced) && INSTALLS.test(s) && /\b(?:stations?|devices?|traps?|equipment)\b/i.test(s) && !/\binstalled\b/i.test(s)) return { kind: "install", title: "Installation is described", source: q.source("devices") || q.source("new_equipment"), consequence: "The devices are already on site. No purchase or installation is on the quote.", fixes: ["wording", "expand"], scope: {} };
 
   // The schedule, and when reports come.
@@ -956,8 +1000,11 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
 
   // A calculated price nobody confirmed is fine in a draft but can't go out. In a proposal built step
   // by step, the Pricing step is that confirmation.
-  const written = p.templateUsed === "quick_build" || p.templateUsed === "proposal_engine";
-  for (const c of written ? q.charges.filter((x) => !x.confirmed) : []) add({ severity: "fail", title: "A calculated price isn't confirmed", source: "", found: `${formatMoney(c.cents)} ${UNIT_LABEL[c.unit]}${p.programs.length > 1 ? ` for ${p.programs.find((x) => x.id === c.programId)?.name ?? c.label}` : ""}`, consequence: "It was worked out from time on site. Confirm it or set your own before the proposal goes out.", ...(desk ? { expected: "A price you have confirmed or typed yourself." } : {}), where: "estimate", fixes: ["answer"], programId: c.programId });
+  for (const x of openOf(p)) add({ severity: "fail", title: "A service has no price yet", source: "", found: `${p.programs[x.program].name}: no price`, consequence: "The document shows where it goes. Enter the time or your price before the proposal goes out.", ...(desk ? { expected: "The time per service, or your own price." } : {}), where: "estimate", fixes: ["answer"], programId: x.programId });
+  const written = isWritten(p);
+  const start = (c: Charge) => c.phase === "initial" && !p.programs.find((x) => x.id === c.programId)?.pricing.initialOverride && !!p.programs.find((x) => x.id === c.programId)?.pricing.initialTimes;
+  for (const c of written ? q.charges.filter((x) => !x.confirmed && start(x)) : []) add({ severity: "fail", title: "The initial service isn’t confirmed", source: "", found: `${formatMoney(c.cents)} one time${p.programs.length > 1 ? ` for ${p.programs.find((x) => x.id === c.programId)?.name ?? c.label}` : ""}`, consequence: "You didn’t mention an initial charge, so it starts at a multiple of the regular price. Confirm it, choose another or take it out.", ...(desk ? { expected: "An initial price you have confirmed, or none." } : {}), where: "estimate", fixes: ["answer"], programId: c.programId });
+  for (const c of written ? q.charges.filter((x) => !x.confirmed && !start(x)) : []) add({ severity: "fail", title: "A calculated price isn't confirmed", source: "", found: `${formatMoney(c.cents)} ${UNIT_LABEL[c.unit]}${p.programs.length > 1 ? ` for ${p.programs.find((x) => x.id === c.programId)?.name ?? c.label}` : ""}`, consequence: "It was worked out from time on site. Confirm it or set your own before the proposal goes out.", ...(desk ? { expected: "A price you have confirmed or typed yourself." } : {}), where: "estimate", fixes: ["answer"], programId: c.programId });
 
   const order = (f: Finding) => (f.severity === "fail" ? 0 : 1);
   findings.sort((a, b) => order(a) - order(b));

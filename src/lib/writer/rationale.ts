@@ -3,6 +3,7 @@ import { frequencyLabel } from "../engine/frequency";
 import { cadencePhrase } from "./scope";
 import { plannedVisitsPerMonth } from "../engine/rotation";
 import { deviceTag } from "../quote/ledger";
+import { doorsOf } from "../engine/labor";
 
 /**
  * Site-specific frequency rationale and validated rotation arithmetic
@@ -21,7 +22,8 @@ export interface RotationCheck {
 export function rotationCheck(property: PropertyInfo, program: ServiceProgram): RotationCheck | null {
   const units = property.apartmentCount ?? 0;
   const apv = program.apartmentsPerVisit ?? 0;
-  if (!units || !apv || program.chargeType !== "recurring") return null;
+  // Visits of different size have their own line in the scope.
+  if (!units || !apv || program.chargeType !== "recurring" || (doorsOf(program)?.length ?? 1) > 1) return null;
   const vpm = plannedVisitsPerMonth(program.frequency);
   const cap = apv * vpm;
   return { units, aptsPerVisit: apv, visitsPerMonth: vpm, monthlyCapacity: cap, cycleMonths: Math.ceil(units / cap) };

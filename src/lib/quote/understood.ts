@@ -2,12 +2,15 @@ import { eachService, inUnits, perService } from "../desktop/scope";
 import type { Cents, DeviceStatus, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceProgram, TermKind, TermOrigin, TermState } from "../types";
 import { coverageOf, deviceStatus, devicesPerVisit, setCoverage, setQuantity, type Coverage } from "../engine/coverage";
 import { frequencyLabel, termMonthsOf } from "../engine/frequency";
-import { formatMoney } from "../engine/money";
+import { formatMinutes, formatMoney } from "../engine/money";
 import { priceProposal, type ProgramPricingResult } from "../engine/pricing";
 import { nowISO, uid } from "../ids";
 import { deviceShort } from "./devices";
 import { displayLabel, writeDisplay } from "./display";
 import { chargesOf } from "./charges";
+import { areasNote, compared, doorNoun, doorsText, entered, keepPrice, minutesOption, rateOf, setTimes, takeCalculated, timesOption, workedOut } from "./labor";
+import { areaMinutes, areasText, doorRound, planOf, QUICK_MINUTES, setDoors, TIMES, timesText } from "../engine/labor";
+import { regularPrice, type PricePoint } from "../engine/pricing";
 import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, suppliedIn, termsForProgram, termsOf, workOf, writeTerms } from "./ledger";
 
 /** Where a device comes from, in the words used on every screen. */
@@ -57,12 +60,12 @@ export function routeNote(r: Route): string {
 
 // ───────────────────────── What I understood ─────────────────────────
 
-export type EditKind = "count" | "perVisit" | "status" | "cadence" | "months" | "money" | "setup" | "site" | "audience" | "drop" | "none";
+export type EditKind = "count" | "perVisit" | "status" | "cadence" | "months" | "money" | "setup" | "time" | "doors" | "site" | "audience" | "drop" | "none";
 
 export interface Understood {
   id: string;
   programId: ID | null;
-  kind: TermKind | "charge" | "site" | "audience" | "option";
+  kind: TermKind | "charge" | "site" | "audience" | "option" | "time" | "doors" | "areas" | "rate";
   /** Short form for the strip. */
   label: string;
   /** What it means, for the expanded list. */
@@ -79,6 +82,8 @@ export interface Understood {
   refId?: ID;
   /** The words that can be changed by hand, for the kind of site and the reader. */
   text?: string;
+  /** What one regular service costs, so the initial service can be chosen as a multiple of it. */
+  base?: Cents;
 }
 
 export interface UnderstoodGroup {
@@ -98,6 +103,9 @@ const cadenceShort = (f: FrequencySpec) => {
 };
 
 const money = (c: Cents) => (c % 100 === 0 ? formatMoney(c).replace(/\.00$/, "") : formatMoney(c));
+
+/** What is missing before a service has a price, in a few words. */
+const OPEN_PRICE: Record<NonNullable<PricePoint["needs"]>, string> = { time: "Time per service open", doors: "Doors per service open", areas: "Common area time open", price: "Price open", regular: "Price open", base: "Initial service open", initial: "Setup fee?" };
 
 /** The facts the quote is built on, each with where it came from. */
 export function understood(p: Proposal, prices: ProgramPricingResult[] = priceProposal(p)): UnderstoodGroup[] {
@@ -120,21 +128,41 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
       add({ kind: "devices", label: `${word} ${route.short}`, detail: `${route.noun.replace(/^./, (c) => c.toUpperCase())}${statusKnown ? "" : ". Already on site, or new for this job?"}`, edit: "count", value: route.total, status: statusKnown ? (route.lines.length === 1 ? route.lines[0].status : undefined) : undefined, refId: route.lines[0].id }, t);
       if (!once) add({ kind: "coverage", label: route.coverage.rotates ? `${route.coverage.groups.length && route.lines[0].groups ? route.coverage.groups.join(", then ") : Math.round(route.coverage.perVisit).toLocaleString()} ${perService()}` : eachService("All at every visit"), detail: route.coverage.rotates ? `${route.coverage.groups.length} rotating groups. Every ${route.short.replace(/s$/, "")} is reached ${route.coverage.cycle}.` : `Every ${route.short.replace(/s$/, "")} is inspected at each visit.`, edit: "perVisit", value: Math.round(route.coverage.perVisit), refId: route.lines[0].id }, cover, "estimated");
     }
+    const plan = planOf(pr);
+    const said = (k: keyof NonNullable<NonNullable<ServiceProgram["labor"]>["said"]>) => ({ source: plan?.said?.[k] ?? "", origin: plan?.said?.[k] ? ("request" as const) : null });
+    const doors = plan ? doorsText(p, pr) : "";
+    if (doors) {
+      const round = doorRound(pr, p.property.apartmentCount);
+      items.push({ id: `${pr.id}:doors`, programId: pr.id, kind: "doors", label: once ? doors : `${doors} ${perService()}`, detail: round && round.services > 1 ? `Every ${doorNoun(p, 1)} is reached ${round.text}. The price covers the ones that are serviced.` : "The price covers the ones that are serviced.", state: "confirmed", ...said("doors"), ...(pr.apartmentsPerVisit != null && !plan?.doors ? { edit: "doors" as const, value: pr.apartmentsPerVisit } : { edit: "none" as const }) });
+    }
+    if (plan?.areas.list.length) items.push({ id: `${pr.id}:areas`, programId: pr.id, kind: "areas", label: areasText(plan.areas.list).replace(/^./, (c) => c.toUpperCase()), detail: areasNote(plan), state: areaMinutes(plan.areas) == null ? "unknown" : "confirmed", ...said("areas"), edit: "none" });
+    if (plan && plan.minutes != null) items.push({ id: `${pr.id}:time`, programId: pr.id, kind: "time", label: `${formatMinutes(plan.minutes)} ${once ? "for the job" : perService()}`, detail: `Billable time at ${formatMoney(rateOf(p, pr).cents)} an hour. For you only: it is never in the document.`, state: "confirmed", ...said("time"), edit: "time", value: plan.minutes });
     add({ kind: "cadence", label: cadenceShort(pr.frequency), detail: once ? "One visit or project. Nothing repeats." : frequencyLabel(pr.frequency), edit: "cadence", frequency: pr.frequency }, get("cadence") ?? (once ? get("recurring_service") ?? install : undefined));
 
     if (!once) {
       const t = get("price", (x) => x.phase === "recurring");
       const ov = pr.pricing.recurringOverride;
       const monthly = r.billing?.fixedMonthlyCents;
-      const cents = monthly ?? r.recurring?.finalCents ?? 0;
+      const cents = monthly ?? r.recurring?.finalCents ?? null;
+      const point = r.recurring!;
+      const own = workedOut(p, pr);
       if (ov?.included) add({ kind: "price", label: "Included in the price", detail: "Another price covers this service, so it has no charge of its own.", edit: "money", value: 0, unit: "visit", refId: "recurring", state: "included" }, t);
-      else add({ kind: "price", label: `${money(cents)} ${monthly != null ? "per month" : perService()}`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "Recurring service price" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: cents, unit: monthly != null ? "month" : "visit", refId: "recurring", state: ov && !ov.assumed ? (cents === 0 ? "zero" : "confirmed") : "estimated" }, t);
+      else if (cents == null) add({ kind: "price", label: OPEN_PRICE[point.needs ?? "price"], detail: "There is no price for this service yet, so the proposal can’t go out.", edit: "money", value: null, unit: "visit", refId: "recurring", state: "unknown" }, t);
+      else add({ kind: "price", label: point.steps ? `${point.steps.map((x) => money(x.cents)).join(", then ")} ${perService()}` : `${money(cents)} ${monthly != null ? "per month" : perService()}`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "Recurring service price" : point.confirmed ? `Worked out from ${own}.` : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: cents, unit: monthly != null ? "month" : "visit", refId: "recurring", state: point.confirmed ? (cents === 0 ? "zero" : "confirmed") : "estimated" }, t);
     }
     const priceTerm = get("price", (x) => x.phase === "initial");
+    const regular = plan && !once ? regularPrice(pr, r.recurring) : null;
+    const base = regular ? { base: regular } : {};
     const setup = get("initial_fee");
     const ov = pr.pricing.initialOverride;
     if (once && ov?.included) add({ kind: "price", label: "Included in the price", detail: "Another price covers this work, so it has no charge of its own.", edit: "money", value: 0, refId: "initial", state: "included" }, priceTerm);
-    else if (once) add({ kind: "price", label: `${money(r.initial.finalCents)} total`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "One price for the whole job" : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: r.initial.finalCents, refId: "initial", state: ov && !ov.assumed ? "confirmed" : "estimated" }, priceTerm);
+    else if (once && r.initial.finalCents == null) add({ kind: "price", label: OPEN_PRICE[r.initial.needs ?? "price"].replace("per service ", ""), detail: "There is no price for this job yet, so the proposal can’t go out.", edit: "money", value: null, refId: "initial", state: "unknown" }, priceTerm);
+    else if (once) add({ kind: "price", label: `${money(r.initial.finalCents!)} total`, detail: ov?.assumed ? "Read from your attachment. Confirm it or set your own." : ov ? "One price for the whole job" : r.initial.confirmed ? `Worked out from ${workedOut(p, pr)}.` : "Worked out from time on site. Confirm it or set your own.", edit: "money", value: r.initial.finalCents, refId: "initial", state: r.initial.confirmed ? "confirmed" : "estimated" }, priceTerm);
+    else if (r.initial.basis === "times") {
+      const x = pr.pricing.initialTimes!;
+      add({ kind: "initial_fee", label: `${money(r.initial.finalCents!)} initial service`, detail: `${timesText(x.times)} the regular price, and the whole price of the first service.${x.by === "default" ? " You didn’t mention an initial charge, so this is where it starts." : ""}`, edit: "setup", value: r.initial.finalCents, state: r.initial.confirmed ? "confirmed" : "estimated", ...base }, undefined);
+    } else if (r.initial.needs === "regular") add({ kind: "initial_fee", label: `Initial service ${timesText(pr.pricing.initialTimes?.times ?? TIMES.usual)}`, detail: "Worked out as soon as the regular price is there.", edit: "setup", value: null, state: "estimated" }, undefined);
+    else if (r.initial.needs === "base") add({ kind: "initial_fee", label: OPEN_PRICE.base, detail: `${timesText(pr.pricing.initialTimes?.times ?? TIMES.usual)} needs the price of one regular service. Enter it in the Labor step, or enter the price of the initial service.`, edit: "setup", value: null, state: "unknown" }, undefined);
     else if (ov?.assumed && !setup && !priceTerm) {
       // Work that another price covers needs no word about a setup fee of its own.
       if (ov.cents || !pr.pricing.recurringOverride?.included)
@@ -142,8 +170,8 @@ export function understood(p: Proposal, prices: ProgramPricingResult[] = pricePr
     } else if (setup || ov) {
       const zero = r.initial.finalCents === 0;
       const state: TermState = zero ? (setup?.state ?? "zero") : "confirmed";
-      add({ kind: "initial_fee", label: zero ? (state === "waived" ? "Setup waived" : state === "included" ? "Setup included" : "No setup fee") : `${money(r.initial.finalCents)} initial service`, detail: zero ? "The customer is not charged to start service." : "Charged once, with the first service.", edit: "setup", value: r.initial.finalCents, state }, setup ?? priceTerm);
-    } else add({ kind: "initial_fee", label: r.initial.finalCents ? `${money(r.initial.finalCents)} initial service?` : "Setup fee?", detail: "No initial charge was mentioned. This figure is worked out from time on site.", edit: "setup", value: r.initial.finalCents, state: "unknown" }, undefined);
+      add({ kind: "initial_fee", label: zero ? (state === "waived" ? "Setup waived" : state === "included" ? "Setup included" : "No setup fee") : `${money(r.initial.finalCents ?? 0)} initial service`, detail: zero ? "The customer is not charged to start service." : "Charged once, with the first service.", edit: "setup", value: r.initial.finalCents, state, ...base }, setup ?? priceTerm);
+    } else add({ kind: "initial_fee", label: r.initial.finalCents ? `${money(r.initial.finalCents)} initial service?` : "Setup fee?", detail: r.initial.finalCents == null ? "No initial charge was mentioned. Enter one, or 0 for none." : "No initial charge was mentioned. This figure is worked out from time on site.", edit: "setup", value: r.initial.finalCents, state: "unknown", ...base }, undefined);
 
     for (const c of r.charges) {
       const t = terms.find((x) => x.refId === c.id);
@@ -200,7 +228,7 @@ export const stripFrame = (groups: UnderstoodGroup[]): Understood[] => groups.fi
 
 /** The one-line strip: only what identifies the deal, in the order a rep would say it. */
 export function understoodStrip(groups: UnderstoodGroup[]): Understood[] {
-  const main: Understood["kind"][] = ["devices", "coverage", "cadence", "price", "initial_fee", "charge"];
+  const main: Understood["kind"][] = ["devices", "coverage", "doors", "areas", "time", "cadence", "price", "initial_fee", "charge"];
   const items = groups.filter((g) => g.programId).flatMap((g) => g.items.filter((i) => main.includes(i.kind) && !(i.kind === "coverage" && i.label === eachService("All at every visit") && i.state !== "confirmed")));
   const once = items.some((i) => i.kind === "cadence" && i.frequency?.kind === "one_time");
   const silent = items.filter((i) => i.label === "Setup fee not mentioned").slice(1);
@@ -258,9 +286,30 @@ export function openQuestion(p: Proposal, prices: ProgramPricingResult[] = price
       const unit = phase === "initial" ? (pr.chargeType === "one_time" ? "for the job" : "to start") : ov.basis === "month" ? "per month" : perService();
       return { id: `photo:${phase}:${pr.id}`, text: `I read ${formatMoney(ov.cents)} ${unit}${name} from your attachment. Is that right?`, options: [{ label: `Yes, ${formatMoney(ov.cents)}`, apply: confirmPrice(pr.id, phase, ov.cents) }], blocking: true };
     }
-    if (pr.chargeType === "recurring" && !pr.pricing.recurringOverride && r.recurring)
+    // The rep decides how long it takes or what it costs. The app asks, and never puts a guess in its place.
+    const main = pr.chargeType === "one_time" ? r.initial : r.recurring!;
+    if (planOf(pr) && main.finalCents == null) return openWork(p, pr, main, name);
+    // The time or the scope changed after a price was set: the price stays, and the difference is shown once.
+    const other = compared(p, pr, r);
+    if (other && !other.kept)
+      return {
+        id: `compare:${pr.id}:${other.calculated}`,
+        text: `Your price${name} is ${formatMoney(other.own)}${other.per === "month" ? " per month" : other.per === "job" ? "" : ` ${perService()}`}. ${workedOut(p, pr).replace(/^./, (c) => c.toUpperCase())} comes to ${formatMoney(other.calculated)}, ${formatMoney(Math.abs(other.difference))} ${other.difference > 0 ? "more" : "less"}${other.per === "month" ? " than one service costs now" : ""}.`,
+        options: [
+          { label: "Keep my price", apply: onProgram(pr.id, keepPrice) },
+          { label: `Use ${formatMoney(other.calculated)}`, apply: onProgram(pr.id, takeCalculated) },
+        ],
+        blocking: false,
+      };
+    if (planOf(pr) && pr.chargeType === "recurring") {
+      const q = openFirst(p, pr, r, name);
+      if (q) return q;
+      continue;
+    }
+    if (planOf(pr)) continue;
+    if (pr.chargeType === "recurring" && !pr.pricing.recurringOverride && r.recurring?.finalCents != null)
       return { id: `price:${pr.id}`, text: `No price was given${name}. ${formatMoney(r.recurring.finalCents)} ${perService()} was worked out from time on site. Use it?`, options: [{ label: `Use ${formatMoney(r.recurring.finalCents)}`, apply: confirmPrice(pr.id, "recurring", r.recurring.finalCents) }], blocking: true };
-    if (!pr.pricing.initialOverride) {
+    if (!pr.pricing.initialOverride && r.initial.basis !== "times" && r.initial.finalCents != null) {
       const cents = r.initial.finalCents;
       if (pr.chargeType === "one_time") return { id: `price:${pr.id}`, text: `No price was given${name}. ${formatMoney(cents)} was worked out from time on site. Use it?`, options: [{ label: `Use ${formatMoney(cents)}`, apply: confirmPrice(pr.id, "initial", cents) }], blocking: true };
       return { id: `setup:${pr.id}`, text: `Is there an initial charge${name}? You didn't mention one${cents ? `; ${formatMoney(cents)} was worked out from time on site` : ""}.`, options: [{ label: "No initial charge", apply: confirmPrice(pr.id, "initial", 0) }, ...(cents ? [{ label: `Use ${formatMoney(cents)}`, apply: confirmPrice(pr.id, "initial", cents) }] : [])], blocking: true };
@@ -285,6 +334,41 @@ export function openQuestion(p: Proposal, prices: ProgramPricingResult[] = price
   return null;
 }
 
+const onProgram = (id: ID, change: (p: Proposal, pr: ServiceProgram) => unknown) => (p: Proposal) => {
+  const pr = p.programs.find((x) => x.id === id);
+  if (pr) change(p, pr);
+};
+
+/** What the price of a service still needs, with the usual answers and what they come to. */
+function openWork(p: Proposal, pr: ServiceProgram, point: PricePoint, name: string): FocusedQuestion {
+  const once = pr.chargeType === "one_time";
+  const rate = rateOf(p, pr).cents;
+  const id = `work:${point.needs}:${pr.id}`;
+  if (point.needs === "doors") return { id, text: `How many ${doorNoun(p)} are serviced at one service${name}?${p.property.apartmentCount ? ` There are ${p.property.apartmentCount.toLocaleString("en-US")} on site.` : ""}`, options: [], blocking: true };
+  if (point.needs === "areas") {
+    const { list } = pr.labor!.areas;
+    const set = (patch: Partial<NonNullable<ServiceProgram["labor"]>["areas"]>) => onProgram(pr.id, (_, x) => void (x.labor!.areas = { ...x.labor!.areas, ...patch }));
+    return { id, text: `How long do the ${areasText(list)} take together at one service${name}?`, options: [...[10, 15, 30].map((m) => ({ label: minutesOption(m, rate), apply: set({ by: "total", minutes: m, free: undefined }) })), { label: "Included in the door price", apply: set({ free: "included" }) }, { label: "No charge", apply: set({ free: "no_charge" }) }], blocking: true };
+  }
+  if (point.needs === "price") return { id, text: once ? `What is the price of the job${name}?` : `What is the price ${perService()}${name}?`, options: [], blocking: true };
+  return { id, text: once ? `How long does the job take${name}? Or tell me your price.` : `How long does one service take${name}? Or tell me your price.`, options: QUICK_MINUTES.map((m) => ({ label: minutesOption(m, rate), apply: onProgram(pr.id, (_, x) => void (x.labor!.minutes = m)) })), blocking: true };
+}
+
+/** The initial service of a new recurring service: a multiple of the regular price, an amount, or none. */
+function openFirst(p: Proposal, pr: ServiceProgram, r: ProgramPricingResult, name: string): FocusedQuestion | null {
+  const { initial } = r;
+  const none = { label: "No initial charge", apply: confirmPrice(pr.id, "initial", 0) };
+  const base = regularPrice(pr, r.recurring);
+  const pick = (from: number) => TIMES.quick.map((n) => ({ label: timesOption(n, from), apply: onProgram(pr.id, (x, y) => setTimes(x, y, n)) }));
+  if (initial.basis === "times" && !initial.confirmed && base != null) {
+    const x = pr.pricing.initialTimes!;
+    return { id: `first:${pr.id}`, text: `Initial service${name}: ${timesText(x.times)} the regular price is ${formatMoney(initial.finalCents!)}. Is that right?`, options: [...pick(base), none], blocking: true };
+  }
+  if (initial.needs === "base") return { id: `first:${pr.id}`, text: `What does one regular service cost${name}? ${timesText(pr.pricing.initialTimes!.times)} for the initial service is worked out from it. You can also give the initial price itself.`, options: [none], blocking: true };
+  if (initial.needs === "initial" && !pr.pricing.recurringOverride?.included) return { id: `first:${pr.id}`, text: `Is there an initial charge${name}? You didn't mention one.`, options: [none, ...(base != null ? pick(base) : [])], blocking: true };
+  return null;
+}
+
 /** Turn a worked-out price into an accepted one. */
 export const confirmPrice = (programId: ID, phase: "initial" | "recurring", cents: Cents) => (p: Proposal) => {
   const pr = p.programs.find((x) => x.id === programId);
@@ -305,6 +389,9 @@ export type Correction =
   | { edit: "money"; cents: Cents; unit?: "visit" | "month" }
   | { edit: "site" | "audience"; text: string }
   | { edit: "drop" }
+  | { edit: "time"; minutes: number }
+  | { edit: "doors"; value: number }
+  | { edit: "times"; times: number }
   | { edit: "setup"; cents: Cents; state?: "zero" | "waived" | "included" };
 
 /** Change one understood fact. The quote, the ledger and every view follow. */
@@ -361,6 +448,12 @@ export function correct(p: Proposal, item: Pick<Understood, "programId" | "refId
     pr.pricing[phase === "initial" ? "initialOverride" : "recurringOverride"] = { cents: c.cents, locked: true, lockedAt: nowISO(), note: by.source, ...(basis ? { basis } : {}) };
     if (phase === "recurring") pr.billing = { ...pr.billing, method: basis ? "fixed_monthly" : "per_visit", fixedMonthlyApproved: !!basis };
     addTerm(p, { ...by, kind: "price", programId: pr.id, state: "confirmed", cents: c.cents, phase, unit: phase === "initial" ? "project" : (c.unit ?? "visit") });
+  } else if (c.edit === "time") {
+    if (pr.labor) pr.labor.minutes = c.minutes;
+  } else if (c.edit === "doors") {
+    setDoors(pr, [c.value]);
+  } else if (c.edit === "times") {
+    setTimes(p, pr, c.times);
   } else if (c.edit === "setup") {
     pr.pricing.initialOverride = { cents: c.cents, locked: true, lockedAt: nowISO(), note: by.source };
     dropTerms(p, (t) => t.programId === pr.id && (t.kind === "initial_fee" || (t.kind === "price" && t.phase === "initial")));

@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Building2, ChevronRight, Factory, Hospital, PanelLeft, Warehouse, type LucideIcon } from "lucide-react";
 import { toggleFolded, useFolded } from "@/lib/desktop/view";
 import { usd } from "@/lib/profit/format";
-import { chargesOf, UNIT_LABEL } from "@/lib/quote/charges";
+import { chargesOf, openOf, UNIT_LABEL } from "@/lib/quote/charges";
 import type { Proposal, PropertyModel } from "@/lib/types";
 import warehouse from "./assets/warehouse.webp";
 import healthcare from "./assets/healthcare.webp";
@@ -25,6 +25,7 @@ export const siteOf = (p: Proposal) => (p.property.name && p.property.name !== n
 export const workOf = (p: Proposal) => (p.programs.length > 1 ? `${p.programs[0].name} and ${p.programs.length - 1} more` : p.programs[0]?.name);
 /** The price that leads the quote: "$600 per service". */
 export const mainPrice = (p: Proposal) => {
+  if (openOf(p).length === p.programs.length && p.programs.length) return "No price yet";
   const all = chargesOf(p).filter((c) => c.cents > 0),
     c = all.find((x) => x.phase === "recurring") ?? all[0];
   return c && `${usd(c.cents)} ${UNIT_LABEL[c.unit]}`;

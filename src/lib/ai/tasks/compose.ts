@@ -21,11 +21,13 @@ export const LENGTHS = ["auto", "one_page", "two_page", "short", "full"] as cons
 export const DEVICE_KINDS = ["tin_cat", "exterior_bait_station", "insect_light_trap", "insect_monitor", "other"] as const;
 export const PRICE_KINDS = ["per_visit", "per_month", "first_service", "whole_job", "equipment_once", "equipment_each", "extra_once", "extra_per_visit", "extra_per_month", "option"] as const;
 export const TERM_KINDS = ["agreement_months", "no_interior", "no_recurring_service", "no_monthly_charge", "no_new_equipment", "no_installation", "no_site_size", "equipment_included", "installation_included", "reporting", "access", "timing", "promise", "no_totals", "show_totals", "price_after_page_one", "no_prices", "no_photos", "agreement_last", "look", "picture_out", "picture_use", "picture_cover", "picture_mark"] as const;
+/** What the rep says about the work itself: entries of the same list. The price that follows from them is worked out by the app. */
+export const WORK_KINDS = ["minutes_per_service", "minutes_first_service", "hourly_rate", "price_per_door", "apartments_by_turn", "common_areas", "common_area_minutes", "common_areas_in_price", "common_areas_free", "no_common_areas", "initial_multiple"] as const;
 export const DETAILS = ["customer", "contact_name", "contact_title", "site_name", "street", "city", "state", "zip", "property_type", "square_feet", "buildings", "floors", "apartments", "activity_level", "audience"] as const;
 
 const Text = (d: string) => z.string().describe(d);
 const Count = (max: number, d: string) => z.number().int().min(0).max(max).describe(d);
-const Quote = z.string().describe('The rep\'s exact words for this value, copied character for character; "" when nobody said it');
+const Quote = z.string().describe('The rep\'s exact words; "" when nobody said it');
 
 const Program = z.object({
   id: Text('"p0", "p1" and so on, or the id from CURRENT PROPOSAL'),
@@ -34,7 +36,7 @@ const Program = z.object({
   frequency: z.enum(FREQS).describe("Exactly the schedule stated"),
   visits: Count(730, "Only with visits_per_month or visits_per_year; otherwise 0"),
   months: z.array(z.number().int().min(1).max(12)).max(12).describe("Active months, only when the service stops for part of the year"),
-  apartmentsPerVisit: Count(5000, "Multifamily rotation only; otherwise 0"),
+  apartmentsPerVisit: Count(5000, "Apartments or units serviced at one service; otherwise 0"),
   technicians: Count(20, "Only when the rep said how many; otherwise 0"),
   quote: Quote,
 });
@@ -53,9 +55,9 @@ const Device = z.object({
 const Price = z.object({
   id: Text('The id from CURRENT PROPOSAL; "" for a new price'),
   program: Text("Id of the program it belongs to"),
-  kind: z.enum(PRICE_KINDS),
-  amount: z.number().min(0).max(5_000_000).describe("Dollars exactly as stated; 0 when the rep said there is no such charge"),
-  label: Text('What an equipment or extra charge is for; "" for the others'),
+  kind: z.enum([...PRICE_KINDS, ...WORK_KINDS]),
+  amount: z.number().min(0).max(5_000_000).describe("Dollars, minutes or the multiple exactly as stated; 0 when the rep said there is no such charge"),
+  label: Text('What an equipment or extra charge is for, the common areas or the apartments by turn; "" for the others'),
   quote: Quote,
 });
 
@@ -67,7 +69,7 @@ export const Facts = z.object({
   findings: z.array(z.string()).max(30).describe("What was reported or seen, one sentence each"),
   programs: z.array(Program).max(12),
   devices: z.array(Device).max(40),
-  prices: z.array(Price).max(40),
+  prices: z.array(Price).max(60),
   terms: z.array(z.object({ kind: z.enum(TERM_KINDS), value: Count(120, "Months of the agreement or number of the picture; otherwise 0"), text: Text('As described for the kind; otherwise ""'), quote: Quote })).max(30),
   removed: z.array(z.object({ id: z.string(), quote: Quote })).max(30).describe("Ids from CURRENT PROPOSAL the rep asked to take out"),
   title: Text('New proposal: a title from the services sold. Otherwise ""'),
@@ -140,7 +142,17 @@ PRICES
 - option is for work the customer may add or leave: optional work, an add-on, an alternate in a bid. One entry for each, with its short name in "label" ("Door sweep for the back door", "Alternate 1: 12 interior traps") and amount 0 when it has no price yet. Its work, devices and schedule go in the label and nowhere else: not in programs, devices, terms or findings. When the customer takes an option, return it with its id, its amount, the kind it now has (extra_once, extra_per_visit or extra_per_month) and, as the quote, the words of this request that take it.
 - A service that is included in another price and has its own schedule is its own program with a per_visit price of 0, and the quote is the words that say so ("exterior once a month included").
 - Two visits a month and one bare amount ("two visits a month, $500") can mean a visit or the month. Pick the likelier kind and ask.
-- For "10% off" or "$25 less", list no price: the app works out the new one. An old price, a budget, something the customer offered and an hourly labor rate are not prices of this proposal.
+- For "10% off" or "$25 less", list no price: the app works out the new one. An old price, a budget and something the customer offered are not prices of this proposal.
+
+WORK (time, doors and common areas: entries in "prices" with kinds of their own)
+- "amount" is the minutes, the dollars or the multiple as stated, and 0 for a kind without a number. "label" is for common_areas (the areas as the rep named them, separated by commas) and apartments_by_turn (the numbers in order: "40, 40, 25"). Never list the same words as a price too.
+- The rep decides how long a service takes. The app turns the time into the price: never work out, suggest or mention a price that follows from it, and never estimate a time from devices, size or people.
+- minutes_per_service: the time for one service, in minutes: "an hour and a half" is 90. For a one-time job it is the time for the whole job. minutes_first_service only when the first service has a time of its own.
+- hourly_rate: dollars for one hour when the rep sells by the hour ("$240 an hour"). What an hour costs the company is not a fact of the sale. An hourly rate and a price per door are never a per_visit price.
+- Apartments and other units: apartmentsPerVisit is how many are serviced at one service, never the whole building unless the rep says so. price_per_door is what one of them sells for. When the numbers differ from service to service, use apartments_by_turn. Never derive units from beds, residents or square feet.
+- common_areas names the areas that belong to the service (lobby, laundry, trash rooms). common_area_minutes is their time together. common_areas_in_price, common_areas_free or no_common_areas only when the rep says so.
+- initial_multiple: the initial service as a multiple of the regular price ("initial at 3x", "double the first service"). An amount for the initial service is a first_service price instead.
+- When a new service has neither a price nor a time, list nothing for it. The app asks for the time.
 
 TERMS
 - agreement_months: the length of the agreement, when stated.

@@ -2,6 +2,8 @@ import type { ID, Proposal, QuoteTerm, ServiceProgram } from "../types";
 import { countWord, rotationText, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, termMonthsOf } from "../engine/frequency";
 import { SERVICE_LABELS } from "../engine/assumptions";
+import { areasText, doorsOf, planOf } from "../engine/labor";
+import { doorCoverage, doorNoun } from "../quote/labor";
 import { suppliedIn, termsForProgram, termsOf } from "../quote/ledger";
 import { routesOf, type Route } from "../quote/understood";
 import { asSentence, list, lower } from "./text";
@@ -12,7 +14,7 @@ import { asSentence, list, lower } from "./text";
  * engines and the negotiation replies take them from here, so they always say what the quote says.
  */
 export interface ScopeLine {
-  role: "devices" | "coverage" | "install" | "apartments" | "record" | "instruction";
+  role: "devices" | "coverage" | "install" | "apartments" | "areas" | "record" | "instruction";
   text: string;
 }
 export interface ProgramScope {
@@ -54,6 +56,23 @@ export function cadencePhrase(pr: ServiceProgram): string {
   return `${frequencyLabel(pr.frequency)} service`;
 }
 
+/** The apartments of each visit, exactly as they are billed, in the words that state a rotation of devices. */
+export function doorsLine(p: Proposal, pr: ServiceProgram): string {
+  const doors = doorsOf(pr);
+  if (!doors) return "";
+  const total = p.property.apartmentCount;
+  const noun = (n: number) => doorNoun(p, n);
+  if (pr.chargeType === "one_time") return `Service ${total === doors[0] ? `all ${num(doors[0])}` : num(doors[0])} ${noun(doors[0])}${total && total > doors[0] ? ` of the ${num(total)} on site` : ""}.`;
+  const c = doorCoverage(p, pr);
+  const each = visitsPerCalendarMonth(pr.frequency);
+  if (doors.length > 1 && !(c && each === doors.length)) {
+    const list = `${doors.slice(0, -1).map(num).join(", ")} and ${num(doors.at(-1)!)}`;
+    return `We will service ${list}${total ? ` of the ${num(total)}` : ""} ${noun(2)} in turn, one group at each visit${c ? `, so every one is reached ${c.coverage.cycle}` : ""}.`;
+  }
+  if (!c || !total) return `We will service ${num(doors[0])} ${noun(doors[0])} at each visit, in a set rotation.`;
+  return rotationText(pr, c.as, noun(2)).replace(/\binspect\b/, "service").replace("through the site", "through the property");
+}
+
 export function scopeOf(p: Proposal, pr: ServiceProgram): ProgramScope {
   const once = pr.chargeType === "one_time";
   const routes = routesOf(pr);
@@ -75,7 +94,10 @@ export function scopeOf(p: Proposal, pr: ServiceProgram): ProgramScope {
       lines.push({ role: "coverage", text: rotationText(pr, { ...r.lines[0], quantity: r.total, groups: r.lines.length === 1 ? r.lines[0].groups : undefined, perVisit: r.lines[0].groups ? null : Math.round(r.coverage.perVisit), servicedFraction: r.coverage.perVisit / r.total }, shortNoun(r)) });
     } else lines.push({ role: "coverage", text: `Inspect and service ${r.total === 1 ? `the ${word ? `${word} ` : ""}${r.noun}` : `all ${name(r.total, word)}`} at every visit.` });
   }
-  if (pr.apartmentsPerVisit) lines.push({ role: "apartments", text: `Service up to ${num(pr.apartmentsPerVisit)} apartments at each visit in a set rotation.` });
+  const plan = planOf(pr);
+  if (plan && pr.apartmentsPerVisit) lines.push({ role: "apartments", text: doorsLine(p, pr) });
+  else if (pr.apartmentsPerVisit) lines.push({ role: "apartments", text: `Service up to ${num(pr.apartmentsPerVisit)} apartments at each visit in a set rotation.` });
+  if (plan?.areas.list.length) lines.push({ role: "areas", text: `Service the ${areasText(plan.areas.list)}${once ? "" : " at every visit"}.` });
   const own = (t: QuoteTerm) => t.programId === pr.id || (t.programId == null && p.programs[0] === pr);
   for (const t of termsOf(p)) if (t.kind === "record" && t.text && own(t)) lines.push({ role: "record", text: asSentence(t.text) });
   for (const t of termsOf(p)) if (t.kind === "instruction" && t.text && own(t)) lines.push({ role: "instruction", text: asSentence(t.text) });

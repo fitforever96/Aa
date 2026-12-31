@@ -5,7 +5,9 @@ import { routesOf, type Route } from "../quote/understood";
 import { storyOf } from "../story/resolve";
 import { onDesktop } from "../desktop/scope";
 import { asSentence, capital, distinct } from "../writer/text";
-import { saleExclusions, scopeOf } from "../writer/scope";
+import { doorsLine, saleExclusions, scopeOf } from "../writer/scope";
+import { areasText, doorRound, doorsOf, planOf } from "../engine/labor";
+import { doorNoun } from "../quote/labor";
 import { scopeState, taskLine, tasksOf, type TaskPlan } from "./tasks";
 
 /**
@@ -78,9 +80,23 @@ function service(p: Proposal, pr: ServiceProgram): KickoffService {
     add("purchase", "New purchases", fresh.length ? fresh.flatMap((r) => [...(r.added ? [`${num(r.added)} ${r.noun}`] : []), ...(r.replaced ? [`${num(r.replaced)} replacement ${r.noun}`] : [])]) : unclear.length ? [`Not settled. The quote doesn’t say whether the ${unclear.map((r) => r.short).join(" and ")} are already on site.`] : ["None."]);
     add("install", "Installation", fresh.length ? fresh.flatMap((r) => [...(r.added ? [`Install ${num(r.added)} ${r.noun} at the ${at(r)}.`] : []), ...(r.replaced ? [`Replace ${num(r.replaced)} ${r.noun} at the ${at(r)}.`] : [])]) : unclear.length ? [] : ["None."]);
   }
-  add("recurring", "Recurring tasks", s.once ? ["None. This is a one-time job with no recurring route."] : [`${s.timing}.`, ...routes.map((r) => (r.coverage.rotates ? `Inspect and service the stations in that visit’s group.`.replace("stations", r.short) : `Inspect and service all ${nameList(r)}.`)), ...(pr.apartmentsPerVisit ? [`Up to ${num(pr.apartmentsPerVisit)} apartments at each visit.`] : [])]);
+  add("recurring", "Recurring tasks", s.once ? ["None. This is a one-time job with no recurring route."] : [`${s.timing}.`, ...routes.map((r) => (r.coverage.rotates ? `Inspect and service the stations in that visit’s group.`.replace("stations", r.short) : `Inspect and service all ${nameList(r)}.`)), ...(planOf(pr) && pr.apartmentsPerVisit ? [doorsLine(p, pr)] : pr.apartmentsPerVisit ? [`Up to ${num(pr.apartmentsPerVisit)} apartments at each visit.`] : []), ...commonAreas(pr)]);
   if (!s.once && routes.length) add("rotation", "Rotation", routes.flatMap((r) => (r.coverage.rotates ? [...groupsText(r), `All ${num(r.total)} ${r.short} are covered ${r.coverage.cycle}.`] : [routes.length > 1 ? `${capital(r.short)} have no groups. All ${num(r.total)} at every visit.` : `No groups. All ${nameList(r)} at every visit.`])));
+  if (!s.once && planOf(pr) && pr.apartmentsPerVisit && !lists.some((l) => l.key === "rotation")) add("rotation", "Rotation", doorTurns(p, pr));
   return { id: pr.id, name: card?.title || pr.name, timing: s.timing, lists };
+}
+
+/** "The lobby, laundry and trash rooms at every visit." */
+const commonAreas = (pr: ServiceProgram) => {
+  const list = planOf(pr)?.areas.list ?? [];
+  return list.length ? [`The ${areasText(list)}${pr.chargeType === "one_time" ? "" : " at every visit"}.`] : [];
+};
+/** The apartments of each visit in turn, and when every one was reached. */
+function doorTurns(p: Proposal, pr: ServiceProgram): string[] {
+  const doors = doorsOf(pr) ?? [];
+  const round = doorRound(pr, p.property.apartmentCount);
+  const each = doors.length > 1 ? doors.map((n, i) => `${i < ORDINAL.length ? `${ORDINAL[i]} visit` : `Visit ${i + 1}`}: ${num(n)} ${doorNoun(p, n)}${i ? ", a different group" : ""}.`) : [`${num(doors[0])} ${doorNoun(p, doors[0])} at each visit${round && round.services > 1 ? ", a different group each time" : ""}.`];
+  return [...each, ...(round && round.services > 1 ? [`All ${num(p.property.apartmentCount!)} are reached ${round.text}.`] : [])];
 }
 
 /** On a computer the sheet says how far the branch may rely on the scope. */
@@ -136,6 +152,7 @@ function questionsFor(p: Proposal): { id: string; text: string }[] {
       if (r.added || r.replaced) ask(`place:${pr.id}:${r.key}`, `Where do the ${num(r.added + r.replaced)} new ${r.short}${on} go? The quote says agreed ${r.location} locations only.`);
       if (r.coverage.rotates && !scopes[i].once) ask(`groups:${pr.id}:${r.key}`, `Which ${r.short}${on} are in each group? The quote gives the count only.`);
     }
+    if (planOf(pr) && !scopes[i].once && (doorRound(pr, p.property.apartmentCount)?.services ?? (pr.apartmentsPerVisit ? 2 : 1)) > 1) ask(`doors:${pr.id}`, `Which ${doorNoun(p)}${on} come first in the rotation? The quote gives the count only.`);
     if (uncounted(p, pr)) ask(`count:${pr.id}`, `How many devices are part of ${pr.name}? The quote gives no count.`);
     const billed = termsForProgram(p, pr).some((t) => t.kind === "price" && t.phase === "equipment" && t.state === "confirmed");
     if (billed && !scopes[i].routes.some((r) => r.added || r.replaced)) ask("equipment", "Which equipment did the customer buy? The quote has an equipment charge and no device list.");

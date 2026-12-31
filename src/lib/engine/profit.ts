@@ -7,7 +7,8 @@ import { deviceStatus, devicesPerVisit, purchasedQuantity } from "./coverage";
 import { deviceServiceMinutes, estimateProgram } from "./estimator";
 import { frequencyLabel, termMonthsOf, visitsInTerm } from "./frequency";
 import { applyPct, fmtNum, formatMoney, laborCents, roundCents } from "./money";
-import { priceProposal } from "./pricing";
+import { planOf } from "./labor";
+import { priceProgram, priceProposal, stepCount } from "./pricing";
 
 /**
  * Price & Profit. One calculation for the worksheet, "What if" and the Negotiation Assistant.
@@ -87,6 +88,8 @@ export interface Job {
   /** A first visit that is charged or scheduled on its own. */
   first: boolean;
   firstCounts: boolean;
+  /** The rep prices by their own time or by the door. What nobody entered is asked for, and never worked out from a price. */
+  planned?: { minutes: number | null; estimate: number };
   time: { people: number; fixed: number | null; each: Record<ID, number>; minutes: number | null; by: { people: Source; fixed: Source; each: Source } };
   once: (Crew & { minutes: number; by: Source; why: "job" | "first" | "install" }) | null;
   devices: { id: ID; name: string; tag: string; total: number; perVisit: number; status: "existing" | "new" | "replacement"; buy: number }[];
@@ -119,7 +122,7 @@ export interface CostLine {
   formula: string;
   by: Source;
 }
-export type Field = "quote" | "price" | "visits" | "months" | "time" | "work" | "wage" | "supplies" | "equipment" | "sales" | "production" | "other";
+export type Field = "quote" | "price" | "visits" | "months" | "time" | "first" | "work" | "wage" | "supplies" | "equipment" | "sales" | "production" | "other";
 export interface Missing {
   id: string;
   field: Field;
@@ -156,7 +159,7 @@ export interface Profit {
   months: number | null;
 }
 
-const ASKED: Field[] = ["quote", "price", "visits", "months", "time", "work", "wage", "equipment", "supplies", "other", "sales", "production"];
+const ASKED: Field[] = ["quote", "price", "visits", "months", "time", "first", "work", "wage", "equipment", "supplies", "other", "sales", "production"];
 const GROUPS: Group[] = ["labor", "equipment", "supplies", "commission", "other"];
 const add = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const total = (a: (Cents | null)[]): Cents | null => (a.some((x) => x == null) ? null : add(a as Cents[]));
@@ -183,6 +186,12 @@ function crewOf(minutes: number, people: number): Crew {
   return { people, hours: tidy(each / days), days };
 }
 
+/** The same without rounding the hours: the rep's own time stays what it is. */
+function exactCrew(minutes: number, people: number): Crew {
+  const days = Math.max(1, Math.ceil(minutes / people / 60 / 8 - 1e-9));
+  return { people, hours: minutes / people / 60 / days, days };
+}
+
 /** Everything about time and quantity, before any money. */
 function jobsOf(p: Proposal, costs: Costs, charges: Charge[]): Job[] {
   const usual = (id: string): Source => (costs.usual?.includes(id) ? "usual" : "you");
@@ -196,15 +205,21 @@ function jobsOf(p: Proposal, costs: Costs, charges: Charge[]): Job[] {
     const monthly = charge?.unit === "month";
     const waived = termsForProgram(p, pr).some((t) => t.kind === "initial_fee" && t.state === "waived");
     const first = recurring && (waived || charges.some((c) => c.programId === pr.id && c.phase === "initial"));
-    const firstCounts = first && !!costs.firstCounts?.[pr.id];
+    const plan = planOf(pr);
+    // An initial service that is a multiple of the regular one is the first of the scheduled services, and not one more.
+    const firstCounts = first && (costs.firstCounts?.[pr.id] ?? (!!plan && !pr.pricing.initialOverride));
 
     const own = costs.visit?.[pr.id] ?? {};
     const each: Record<ID, number> = {};
     for (const e of pr.equipment) each[e.id] = own.each?.[e.id] ?? deviceServiceMinutes(e, p.assumptions);
     const people = own.people ?? crew;
-    const fixed = own.fixed ?? Math.round(Math.max(0, est.recurring.technicianMinutes - est.deviceServicing.minutes) / crew);
+    // The time per service is the time of everyone together. The devices are inside it: their minutes only say how it changes with the scope.
+    const typedTime = plan && own.fixed == null && !own.each ? plan.minutes : null;
+    const inside = add(pr.equipment.map((e) => devicesPerVisit(e) * each[e.id]));
+    if (typedTime != null && inside > typedTime) for (const id of Object.keys(each)) each[id] = (each[id] * typedTime) / inside;
+    const fixed = own.fixed ?? (typedTime != null ? Math.max(0, typedTime - inside) / people : plan && !own.each ? null : Math.round(Math.max(0, est.recurring.technicianMinutes - est.deviceServicing.minutes) / crew));
     const drive = est.externalTravel ? est.externalTravel.roundTripMinutes * people : 0;
-    const minutes = people * fixed + drive + add(pr.equipment.map((e) => devicesPerVisit(e) * each[e.id]));
+    const minutes = fixed == null ? null : people * fixed + drive + add(pr.equipment.map((e) => devicesPerVisit(e) * each[e.id]));
 
     // Work done once: the whole job, a separate first visit, or devices to install. It costs labor even when the fee is waived.
     const why = !recurring ? "job" : first ? "first" : "install";
@@ -212,8 +227,10 @@ function jobsOf(p: Proposal, costs: Costs, charges: Charge[]): Job[] {
     const added = pr.equipment.some((e) => purchasedQuantity(e) > 0);
     const guess = why === "install" ? (added ? install : 0) : est.initial.technicianMinutes + (est.externalTravel?.technicianMinutes ?? 0);
     const typed = costs.once?.[pr.id];
-    const plan = typed ?? (guess > 0 ? crewOf(guess, crew) : null);
-    const once = plan && { ...plan, minutes: plan.people * plan.hours * plan.days * 60, by: typed ? usual(`once:${pr.id}`) : ("estimate" as const), why: why as "job" | "first" | "install" };
+    // The job, or a first service with a time of its own. A price says nothing about how long it takes.
+    const entered = !plan || typed ? null : why === "job" ? plan.minutes : why === "first" ? (plan.firstMinutes ?? null) : null;
+    const work = typed ?? (entered != null ? exactCrew(entered, crew) : plan && why !== "install" ? null : guess > 0 ? crewOf(guess, crew) : null);
+    const once = work && { ...work, minutes: entered ?? work.people * work.hours * work.days * 60, by: typed ? usual(`once:${pr.id}`) : entered != null ? ("quote" as const) : ("estimate" as const), why: why as "job" | "first" | "install" };
 
     return {
       id: pr.id,
@@ -229,7 +246,8 @@ function jobsOf(p: Proposal, costs: Costs, charges: Charge[]): Job[] {
       monthly,
       first,
       firstCounts,
-      time: { people, fixed, each, minutes, by: { people: own.people != null ? usual(`visit:${pr.id}`) : "estimate", fixed: own.fixed != null ? usual(`visit:${pr.id}`) : "estimate", each: own.each ? usual(`visit:${pr.id}`) : "estimate" } },
+      ...(plan ? { planned: { minutes: plan.minutes, estimate: Math.round(recurring && !(why === "job") ? est.recurring.technicianMinutes : est.initial.technicianMinutes) } } : {}),
+      time: { people, fixed, each, minutes, by: { people: own.people != null ? usual(`visit:${pr.id}`) : typedTime != null ? "quote" : "estimate", fixed: own.fixed != null ? usual(`visit:${pr.id}`) : typedTime != null ? "quote" : "estimate", each: own.each ? usual(`visit:${pr.id}`) : typedTime != null ? "quote" : "estimate" } },
       once,
       devices: pr.equipment.filter((e) => e.quantity > 0 || purchasedQuantity(e) > 0).map((e) => ({ id: e.id, name: capital(deviceNoun(deviceTag(e), Math.max(e.quantity, purchasedQuantity(e)))), tag: deviceTag(e), total: e.quantity, perVisit: devicesPerVisit(e), status: deviceStatus(e), buy: purchasedQuantity(e) })),
     };
@@ -270,7 +288,7 @@ export function profitOf(p: Proposal, costs: Costs = {}, items: Pick<EquipmentIt
     .filter((c) => c.phase !== "option")
     .map((c) => {
       const j = job(c.programId);
-      const units = c.unit === "visit" ? (j?.visits ?? null) : c.unit === "month" ? (c.phase === "recurring" ? (j?.billed ?? null) : (costs.months?.[c.programId!] ?? j?.months ?? null)) : 1;
+      const units = c.unit === "visit" && c.step ? (j?.visits == null ? null : stepCount(c.step.index, c.step.of, j.visits)) : c.unit === "visit" ? (j?.visits ?? null) : c.unit === "month" ? (c.phase === "recurring" ? (j?.billed ?? null) : (costs.months?.[c.programId!] ?? j?.months ?? null)) : 1;
       return { id: c.id, jobId: c.programId, site: j?.site ?? "", program: j?.name ?? "", label: c.label, phase: c.unit === "visit" || c.unit === "month" ? "recurring" : "initial", kind: c.phase === "equipment" ? "equipment" : "service", unitCents: c.cents, unit: c.unit, units, cents: units == null ? null : c.cents * units, confirmed: c.confirmed, adjustable: adjustable(c) } as RevenueLine;
     });
   for (const s of p.portfolioSchedules) {
@@ -295,13 +313,17 @@ export function profitOf(p: Proposal, costs: Costs = {}, items: Pick<EquipmentIt
   for (const j of jobs) {
     const pr = p.programs.find((x) => x.id === j.id);
     if (j.recurring) {
-      if (j.time.minutes == null) need("time", named(j, "how long is one visit?").replace(/^h/, "H"), "Average time at one site, for each person.", { jobId: j.id });
+      if (j.time.minutes == null) need("time", named(j, "how long is one visit?").replace(/^h/, "H"), j.planned ? `The price doesn’t say how long the work takes. For everyone together${j.planned.estimate ? `; the planning details estimate ${hoursText(j.planned.estimate)}` : ""}.` : "Average time at one site, for each person.", { jobId: j.id });
       const visits = j.visits == null ? null : j.visits * sitesOf(j);
       const devices = pr?.equipment.filter((e) => e.quantity > 0 && j.time.each[e.id] > 0) ?? [];
       const drive = (pr?.externalTravelMinutesOneWay ?? 0) * 2;
       const minutes = visits == null || j.time.fixed == null ? null : visits * j.time.people * (j.time.fixed + drive) + add(devices.map((e) => inspections(e, visits) * j.time.each[e.id]));
       const parts = [`${j.time.people > 1 ? `${j.time.people} people × ` : ""}${fmtNum(j.time.fixed, Number.isInteger(j.time.fixed) ? 0 : 1)} min`, ...(drive ? [`${j.time.people > 1 ? `${j.time.people} × ` : ""}${fmtNum(drive)} min driving`] : []), ...devices.map((e) => `${fmtNum(tidy(devicesPerVisit(e)), Number.isInteger(tidy(devicesPerVisit(e))) ? 0 : 1)} × ${tidy(j.time.each[e.id])} min`)];
-      lines.push({ id: `labor:${j.id}`, jobId: j.id, group: "labor", label: named(j, "Service visits"), phase: "recurring", minutes: minutes ?? undefined, cents: minutes == null || costs.wage == null ? (minutes === 0 ? 0 : null) : laborCents(minutes, costs.wage), formula: minutes == null ? "Time per visit is still open" : `${count(visits!, "visit")} × (${parts.join(" + ")}) = ${hoursText(minutes)}${costs.wage != null ? ` × ${usd(costs.wage)}` : ""}`, by: j.time.by.fixed === "estimate" && j.time.by.each === "estimate" ? "estimate" : j.time.by.fixed === "estimate" ? j.time.by.each : j.time.by.fixed });
+      lines.push({ id: `labor:${j.id}`, jobId: j.id, group: "labor", label: named(j, "Service visits"), phase: "recurring", minutes: minutes ?? undefined, cents: minutes == null || costs.wage == null ? (minutes === 0 ? 0 : null) : laborCents(minutes, costs.wage), formula: minutes == null ? "Time per visit is still open" : `${count(visits!, "visit")} × (${parts.join(" + ")}) = ${hoursText(minutes)}${costs.wage != null ? ` × ${usd(costs.wage)}` : ""}`, by: j.time.by.fixed === "quote" ? "quote" : j.time.by.fixed === "estimate" && j.time.by.each === "estimate" ? "estimate" : j.time.by.fixed === "estimate" ? j.time.by.each : j.time.by.fixed });
+    }
+    if (j.planned && !j.once && (j.first || !j.recurring)) {
+      need("first", named(j, j.recurring ? "how long does the first service take?" : "how long does the job take?").replace(/^h/, "H"), j.recurring ? "For everyone together. Its price is a price, and says nothing about the time." : "For everyone together.", { jobId: j.id });
+      lines.push({ id: `once:${j.id}`, jobId: j.id, group: "labor", label: named(j, j.recurring ? "First visit" : "Work on site"), phase: "initial", cents: null, formula: "Time still open", by: "you" });
     }
     if (j.once) {
       const { people, hours, days, minutes } = j.once;
@@ -375,7 +397,7 @@ export function profitOf(p: Proposal, costs: Costs = {}, items: Pick<EquipmentIt
     const c = lines.filter((l) => view === "combined" || l.phase === view);
     const blocked = missing.some((m) => m.field === "quote" || m.field === "price");
     const rev = blocked ? null : total(r.map((l) => l.cents));
-    const unknown = blocked || missing.some((m) => (m.field === "visits" || m.field === "time" || m.field === "months" || m.field === "work") && view !== "initial");
+    const unknown = blocked || missing.some((m) => (m.field === "visits" || m.field === "time" || m.field === "months" || m.field === "work") && view !== "initial") || missing.some((m) => m.field === "first" && view !== "recurring");
     const expenses = unknown ? null : total(c.map((l) => l.cents));
     const profit = rev == null || expenses == null ? null : rev - expenses;
     const minutes = c.filter((l) => l.group === "labor").map((l) => l.minutes);
@@ -439,6 +461,10 @@ export function withPrice(p: Proposal, chargeId: string, cents: Cents): Proposal
   if (c.lineId) {
     const line = [...pr.pricing.additionalInitial, ...pr.pricing.additionalRecurring].find((l) => l.id === c.lineId);
     if (line) line.amountCents = cents;
+  } else if (c.step) {
+    const now = priceProgram(next, pr).recurring?.steps?.map((x) => x.cents) ?? [];
+    now[c.step.index] = cents;
+    pr.pricing.recurringOverride = { ...price, cents: now[0], steps: now };
   } else if (c.phase === "recurring") pr.pricing.recurringOverride = { ...price, ...(c.unit === "month" ? { basis: "month" as const } : {}) };
   else pr.pricing.initialOverride = price;
   // An amount nobody has placed yet belongs to the old price, so it is no longer an open question here.
@@ -460,6 +486,11 @@ export function targetPrice(p: Proposal, costs: Costs, pct: number, chargeId: st
   if (!line || !line.adjustable || !line.units) return { ok: false, reason: "This price can't be changed here." };
   if (now.missing.length || revenue == null || expenses == null) return { ok: false, reason: "Answer the open cost questions first." };
   const m = pct / 100;
+  // An initial service that is a multiple of this price moves with it.
+  const rule = line.phase === "recurring" ? p.programs.find((x) => x.id === line.jobId && !x.pricing.initialOverride && x.pricing.initialTimes?.baseCents == null)?.pricing.initialTimes : undefined;
+  const first = rule ? now.revenue.find((l) => l.id === `${line.jobId}:initial`) : undefined;
+  const units = line.units + (first ? rule!.times : 0);
+  const moving = line.cents! + (first?.cents ?? 0);
   let fixed = expenses;
   let share = 0;
   let elsewhere = 0;
@@ -470,12 +501,12 @@ export function targetPrice(p: Proposal, costs: Costs, pct: number, chargeId: st
     const base = add(now.revenue.filter((l) => c.on === "all" || l.kind === "service").map((l) => l.cents ?? 0));
     const counted = c.on === "all" || line.kind === "service";
     if (counted) share += c.pct / 100;
-    elsewhere += (c.pct / 100) * (base - (counted ? line.cents! : 0));
+    elsewhere += (c.pct / 100) * (base - (counted ? moving : 0));
   }
   const left = 1 - m - share;
   if (left <= 1e-9) return { ok: false, reason: `A ${tidy(pct)}% margin and ${tidy(share * 100)}% commission leave nothing to cover the costs, so no price reaches this target.` };
-  const rest = revenue - line.cents!;
-  let cents = Math.max(0, Math.ceil((fixed + elsewhere - rest * (1 - m)) / (line.units * left) - 1e-6));
+  const rest = revenue - moving;
+  let cents = Math.max(0, Math.ceil((fixed + elsewhere - rest * (1 - m)) / (units * left) - 1e-6));
   if (!Number.isSafeInteger(cents) || cents > 100_000_000) return { ok: false, reason: "The price this needs is too high to be useful." };
   const at = (c: Cents) => profitOf(withPrice(p, chargeId, c), costs, items);
   const reaches = (x: Profit) => x.sums.combined.margin != null && x.sums.combined.margin >= pct - 1e-9;
@@ -518,7 +549,9 @@ export interface WhatIf {
 export function whatIf(p: Proposal, costs: Costs, w: WhatIf): { proposal: Proposal; costs: Costs } {
   let next = structuredClone(p);
   const mine = structuredClone(costs);
-  const charges = chargesOf(p).filter((c) => (w.chargeId ? c.id === w.chargeId : adjustable(c)));
+  // One that follows the regular price is discounted through it, once.
+  const follows = (c: Charge) => c.phase === "initial" && p.programs.some((x) => x.id === c.programId && !x.pricing.initialOverride && !!x.pricing.initialTimes && x.pricing.initialTimes.baseCents == null);
+  const charges = chargesOf(p).filter((c) => (w.chargeId ? c.id === w.chargeId : adjustable(c) && !follows(c)));
   if (w.cents != null && w.chargeId) next = withPrice(next, w.chargeId, w.cents);
   else if (w.discountPct) for (const c of charges) next = withPrice(next, c.id, Math.max(0, c.cents - applyPct(c.cents, w.discountPct)));
   if (w.allDevices) for (const pr of next.programs) if (pr.chargeType === "recurring") for (const e of pr.equipment) Object.assign(e, { perVisit: null, groups: undefined, servicedFraction: 1 });

@@ -72,7 +72,7 @@ function LibraryInner() {
         <div className="stagger card divide-hair overflow-hidden">
           {list.map((p) => {
             const r = priceProposal(p)[0];
-            const price = r?.recurring?.finalCents ?? r?.initial.finalCents;
+            const price = r?.recurring ? r.recurring.finalCents : r?.initial.finalCents;
             return (
               <div key={p.id} className="flex items-center gap-2 pr-2">
                 <Link

@@ -4,7 +4,7 @@ import { numbersIn } from "../composer/facts";
 import { fewer } from "../desktop/coverage";
 import { onDesktop, perService } from "../desktop/scope";
 import { chargesOf } from "../quote/charges";
-import { LEAK, quoteFacts, sentenceConflict } from "../quote/match";
+import { leakIn, quoteFacts, sentenceConflict } from "../quote/match";
 import { deviceNoun } from "../quote/ledger";
 import { splitSentences } from "../quote/read";
 import { routesOf } from "../quote/understood";
@@ -188,7 +188,7 @@ export function replyIssues(text: string, x: Path, keep: Path, message: string):
   // Less coverage is part of the offer, so the customer has to read it before they agree.
   const less = onDesktop() ? fewer(keep.proposal, x.proposal) : null;
   if (less && !new RegExp(`\\b${less.each}\\b`).test(normalizeNumberWords(text))) add(`It doesn’t say that only ${num(less.each)} of ${num(less.total)} would be checked at each service.`, `Say that ${num(less.each)} of the ${num(less.total)} are checked at each service, and how long it takes until every one was checked.`);
-  const inside = LEAK.exec(text)?.[0];
+  const inside = leakIn(x.proposal, text);
   if (inside) add(`“${inside}” is internal and shouldn’t go to the customer.`, `Leave out “${inside}”.`);
   const terms = [...customerTerms(x.proposal), ...customerTerms(keep.proposal)];
   const promise = PROMISE.exec(text)?.[0];

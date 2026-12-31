@@ -25,6 +25,8 @@ export function proposalFromExtraction(x: Extraction, mode: ImportMode, ctx: { s
   const model = detectModel(ctx.fullText.slice(0, 4000), null);
   if (model) p.property.model = model;
   const prog = p.programs[0];
+  // An imported document says what the first service costs, or nothing. No multiple is assumed for it.
+  prog.pricing.initialTimes = null;
   prog.services = (services.length ? services : ["general_pest"]) as ServiceCategory[];
   const f = x.frequencies.find((q) => q.confirmed);
   if (f) {
@@ -54,6 +56,7 @@ export function proposalFromExtraction(x: Extraction, mode: ImportMode, ctx: { s
     if (rec[0]) prog.pricing.recurringOverride = { cents: rec[0].value.cents!, locked: true, lockedAt: nowISO(), note: `Imported from ${ctx.fileName}: “${rec[0].evidence}”` };
     for (const extra of rec.slice(1)) {
       const np = newProgram(prog.services, prog.frequency, 1);
+      np.pricing.initialTimes = null;
       np.name = extra.value.label.slice(0, 60) || "Imported program";
       np.pricing.recurringOverride = { cents: extra.value.cents!, locked: true, lockedAt: nowISO(), note: `Imported: “${extra.evidence}”` };
       np.pricing.initialOverride = { cents: 0, locked: true, lockedAt: nowISO(), note: "No initial charge in source" };

@@ -4,6 +4,8 @@ import type { InternalModel } from "./internalModel";
 import { COMPONENT_LABELS } from "../engine/estimator";
 import { formatMinutes, formatMoney } from "../engine/money";
 import { frequencyLabel } from "../engine/frequency";
+import { doorsOf } from "../engine/labor";
+import { MODE_LABEL } from "../quote/labor";
 
 /** Internal estimate workbook. Contains labor minutes, rates, yields and assumptions — never for customers. */
 const C = { red: "#E4002B", ink: "#1E1E21", ink2: "#44444A", ink3: "#7A7A82", line: "#DADBDE", card: "#F3F4F6", warn: "#B26B00" };
@@ -40,23 +42,36 @@ export function InternalEstimateDocument({ m }: { m: InternalModel }) {
             <View key={pr.id}>
               <Text style={S.h}>{pr.name} — {frequencyLabel(pr.frequency)}</Text>
               <View style={{ flexDirection: "row", gap: 8 }} wrap={false}>
-                {[
+                {(r.plan ? [
+                  ["Priced", MODE_LABEL[r.plan.mode]],
+                  r.plan.mode === "doors" ? ["Doors serviced", `${doorsOf(pr)?.join(", ") ?? "open"}${p.property.apartmentCount ? ` of ${p.property.apartmentCount}` : ""}`] : [r.recurring ? "Time per service" : "Time for the job", r.plan.minutes == null ? "not entered" : formatMinutes(r.plan.minutes)],
+                  ["Hourly sell rate", `${formatMoney(r.rateCentsPerHour)} (${r.rateSource.replace("_", " ")})`],
+                  [r.recurring ? "Price per service" : "Price for the job", r.recurring?.steps ? r.recurring.steps.map((x) => formatMoney(x.cents)).join(", ") : formatMoney((r.recurring ?? r.initial).finalCents)],
+                  ...(r.recurring ? [["Initial service", r.initial.finalCents == null ? "open" : formatMoney(r.initial.finalCents)]] : []),
+                ] : [
                   ["Rate", `${formatMoney(r.rateCentsPerHour)}/hr (${r.rateSource.replace("_", " ")})`],
                   ["Device labor", formatMinutes(e.deviceServicing.minutes)],
                   ["Recurring tech time", `${formatMinutes(e.recurring.technicianMinutes)} (${(e.recurring.technicianMinutes / 60).toFixed(2)} h)`],
                   ["Elapsed", `${formatMinutes(e.recurring.elapsedMinutes)} · ${e.technicians} tech`],
                   ["Confidence", e.confidence.level.toUpperCase()],
-                ].map(([k, v]) => (
+                ]).map(([k, v]) => (
                   <View key={k} style={{ flex: 1, backgroundColor: C.card, padding: 8, borderRadius: 3 }}>
                     <Text style={{ fontSize: 7, color: C.ink3, textTransform: "uppercase" }}>{k}</Text>
                     <Text style={{ fontFamily: "RobotoCondensed", fontWeight: 700, fontSize: 11, color: C.ink, marginTop: 2 }}>{v}</Text>
                   </View>
                 ))}
               </View>
+              {/* What the rep entered, and what it comes to. The planning estimate is no part of the price and isn't listed. */}
+              {r.plan && [r.recurring, r.initial].flatMap((pt, k) => (pt?.components ?? []).map((c, i) => (
+                <View key={`${k}:${i}`} style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 3 }}>
+                  <Text style={S.mono}>{k ? "Initial service" : "Regular service"} · {c.label}: {c.formula}</Text>
+                  <Text style={{ fontSize: 8 }}>{formatMoney(c.cents)}</Text>
+                </View>
+              )))}
               {(["recurring", "initial"] as const).map((phase) => {
                 const ph = e[phase];
                 const pt = phase === "recurring" ? r.recurring : r.initial;
-                if (!pt || !ph.lines.length) return null;
+                if (r.plan || !pt || !ph.lines.length) return null;
                 return (
                   <View key={phase}>
                     <Text style={S.h2}>{phase} service — {formatMinutes(ph.technicianMinutes)} technician time</Text>
@@ -88,7 +103,7 @@ export function InternalEstimateDocument({ m }: { m: InternalModel }) {
                 <Text key={k} style={{ fontSize: 8.5, color: C.warn, marginTop: 3 }}>⚠ {a}</Text>
               ))}
               <Text style={S.h2}>Basis & explanation</Text>
-              {[...e.confidence.reasons, ...e.confidence.missing.map((x) => `Missing: ${x}`), ...m.explanations[i]].map((x, k) => (
+              {[...(r.plan ? [] : [...e.confidence.reasons, ...e.confidence.missing.map((x) => `Missing: ${x}`)]), ...m.explanations[i]].map((x, k) => (
                 <Text key={k} style={{ fontSize: 8.5, marginBottom: 2 }}>• {x}</Text>
               ))}
               {m.historical[i].length > 0 && (
@@ -104,7 +119,7 @@ export function InternalEstimateDocument({ m }: { m: InternalModel }) {
         })}
         <Text style={S.h}>Assumptions snapshot</Text>
         <Text style={{ fontSize: 8.5, lineHeight: 1.5 }}>
-          Labor {formatMoney(p.assumptions.laborRateCentsPerHour)}/hr (confirmed) · Tin Cat {p.assumptions.tinCatServiceMinutes} min (confirmed) · Exterior bait station {p.assumptions.baitStationServiceMinutes} min (confirmed) · Initial inspection ×{p.assumptions.initialInspectionMultiplier} · Floor transition {p.assumptions.perFloorTransitionMinutes} min · Access multipliers {JSON.stringify(p.assumptions.accessMultipliers)} · Activity multipliers {JSON.stringify(p.assumptions.activityMultipliers)} · Parallel fractions {JSON.stringify(p.assumptions.parallelFractions)}. All non-confirmed values are app-generated planning estimates.
+          Hourly rate {formatMoney(p.assumptions.laborRateCentsPerHour)} ({p.assumptions.sampleRate ? "starting rate" : "yours"}) · Tin Cat {p.assumptions.tinCatServiceMinutes} min (confirmed) · Exterior bait station {p.assumptions.baitStationServiceMinutes} min (confirmed) · Initial inspection ×{p.assumptions.initialInspectionMultiplier} · Floor transition {p.assumptions.perFloorTransitionMinutes} min · Access multipliers {JSON.stringify(p.assumptions.accessMultipliers)} · Activity multipliers {JSON.stringify(p.assumptions.activityMultipliers)} · Parallel fractions {JSON.stringify(p.assumptions.parallelFractions)}. All non-confirmed values are app-generated planning estimates.
         </Text>
         {(p.rfpRequirements?.length ?? 0) > 0 && (
           <>

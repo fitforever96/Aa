@@ -2,6 +2,7 @@ import { perService } from "../desktop/scope";
 import type { BillUnit, Cents, EquipmentAllocation, EquipmentItem, FrequencySpec, ID, LineItem, Proposal, QuoteTerm, ServiceCategory, ServiceProgram, SpecialtyItem, TermOrigin, TermState } from "../types";
 import { countWord, devicesPerVisit, setCoverage, setPerVisit, visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsPerYear } from "../engine/frequency";
+import { planOf } from "../engine/labor";
 import { formatMoney, roundCents } from "../engine/money";
 import { nowISO, uid } from "../ids";
 import { detectServices } from "../commands/parse";
@@ -420,7 +421,7 @@ function readMoney(p: Proposal, facts: Fact[], programOf: (f: Fact) => ServicePr
     else add(f, { kind: "extra_fees", state: "zero", cents: 0, programId: null });
   }
   const equipmentIncluded = fees.some((f) => f.fee === "equipment" && f.state !== "zero");
-  const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor", "option"].includes(f.role));
+  const accepted = factsOf(facts, "price").filter((f) => !["was", "ask", "discount", "labor", "door", "option"].includes(f.role));
   for (const f of factsOf(facts, "price")) if (f.role === "option" && !p.specialtyItems.some((s) => s.priceCents === f.cents)) addOption(p, { name: f.subject.replace(/^./, (c) => c.toUpperCase()) || "Optional work", cents: f.cents, unit: f.unit });
 
   const known = new Set(p.programs.flatMap((pr) => pr.equipment.map(deviceTag)));
@@ -611,6 +612,8 @@ function writeProgram(p: Proposal, pr: ServiceProgram, terms: QuoteTerm[], catal
   // Devices somebody added since then stay new; Matches your instructions points out the difference.
   if (get("new_equipment")) for (const e of pr.equipment) if (!terms.some((t) => t.kind === "devices" && t.status === e.status && (t.refId ? t.refId === e.id : t.device === deviceTag(e)))) e.status = "existing";
   if (get("installation")?.state === "excluded") for (const e of pr.equipment) if (!e.status) e.status = "existing";
+  // What is already there isn't sold again. Only a price the rep gave for it is.
+  if (planOf(pr)) for (const e of pr.equipment) if (e.status === "existing" && e.priceSource === "catalog_approved") e.billable = false;
   const fee = get("equipment_fee");
   if (fee) {
     for (const e of pr.equipment) e.billable = false;
@@ -701,9 +704,21 @@ function visitsIn(f: FrequencySpec, every: NonNullable<QuoteTerm["every"]>): num
  * A price for the service without a word about setup: no setup charge is added on anyone's behalf.
  * It is kept as an assumption, so it reads as open until someone confirms it.
  */
-export function assumeNoSetup(p: Proposal): void {
+export function assumeNoSetup(p: Proposal, before: Proposal | null = null): void {
+  // The rep named what the initial service of this deal costs. No second one is added for another service.
+  const named = p.programs.filter((x) => x.chargeType === "recurring" && (x.pricing.initialOverride ? !x.pricing.initialOverride.assumed && x.pricing.initialOverride.cents > 0 : x.pricing.initialTimes?.by === "you"));
   p.programs.forEach((pr, i) => {
     const each = pr.pricing.recurringOverride;
+    // Where one service has one clear price, the initial service is a multiple of it unless the rep says otherwise.
+    const uneven = !!pr.labor?.doors && !each;
+    const was = before?.programs.find((x) => x.id === pr.id)?.pricing;
+    const covered = named.some((x) => x !== pr) && !(was?.initialTimes && !was.initialOverride);
+    if (pr.chargeType === "recurring" && pr.pricing.initialTimes && (pr.pricing.initialTimes.by === "you" || !(each?.basis === "month" || each?.included || uneven || covered))) {
+      if (pr.pricing.initialOverride?.assumed && !pr.pricing.initialOverride.cents) pr.pricing.initialOverride = null;
+      return;
+    }
+    // A quote from before that already had its price keeps the initial service it showed, whatever this message is about.
+    if (!planOf(pr) && was && (was.recurringOverride || i > 0)) return;
     if (pr.chargeType === "recurring" && !pr.pricing.initialOverride && ((each && !each.assumed) || i > 0)) pr.pricing.initialOverride = { cents: 0, locked: false, lockedAt: null, note: "No initial charge was mentioned.", assumed: true };
   });
 }
