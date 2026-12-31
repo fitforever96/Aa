@@ -35,6 +35,8 @@ window.DeskRank = (() => {
     const scale = m ? { level: m[0] >= (floor ? 50000 : 150) ? 3 : m[0] >= (floor ? 10000 : 60) ? 2 : 1, text: floor ? m[0].toLocaleString('en-US') + ' sq ft in the assessor\u2019s records.' : m[0].toLocaleString('en-US') + ' ' + m[1].split(' · ')[0].toLowerCase() + '.' } : { level: 0, text: 'No size on record.' };
     const source = f.kind === 'lodging' ? { text: 'Stated by the operator. No agency record.' } : f.ccn || f.id || f.establishmentId ? { text: 'Agency record, matched by its own number and the address.' } : { text: 'A public record without an agency number. Check the address.' };
     const r = done(1, timing, fit, scale, source);
+    // Every further date of the same topic adds a point, a pest code next to it only one.
+    if (p.repeatSanitation) r.points += Math.min(6, Math.max(...p.topics.filter(t => t.key !== 'pest').map(t => t.count)) - 2);
     if (p.pest && p.sanitation) r.points += 1;
     return r;
   }

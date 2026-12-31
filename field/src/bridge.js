@@ -13,9 +13,11 @@ window.IntelBridge=(()=>{
  function send(data){parent.postMessage({channel:'intel:1',...data},location.origin)}
  function setup(m){
   const copies=m.copies&&typeof m.copies==='object'?m.copies:{};
+  // What a paid search costs, in the app's own words. They stand beside the button.
+  const cost=Object.fromEntries(['scan','brief','documents'].map(k=>[k,text(m.cost?.[k],300)]));
   return {embedded:true,view:view(m.view),address:text(m.address,240),field:m.field===true,configured:m.configured===true,ai:text(m.ai,40),
    research:m.research==='auto'?'auto':'ask',public:m.public===true,us:m.us===true,sam:m.sam===true,renewals:m.renewals===true,
-   handoff:m.handoff===true,companion:m.companion===true,copies};
+   handoff:m.handoff===true,companion:m.companion===true,copies,cost};
  }
  function receive(e){
   const m=e.data;

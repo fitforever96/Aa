@@ -42,7 +42,7 @@
 .fdRows small{display:block;font-weight:400}
 
 /* what can't wait: a contract that is about to end */
-.fdUrgent{display:flex;align-items:center;gap:20px;padding:12px 20px;border:1px solid #e4002b73;border-radius:15px;background:radial-gradient(75% 230% at 0 50%,#e4002b3d,transparent 72%),#130f13;position:relative;overflow:hidden}
+.fdUrgent{display:flex;align-items:center;gap:20px;padding:12px 20px;min-height:108px;border:1px solid #e4002b73;border-radius:15px;background:radial-gradient(75% 230% at 0 50%,#e4002b3d,transparent 72%),#130f13;position:relative;overflow:hidden}
 .fdUrgent .fdDays{width:62px}
 .fdUrgent .fdDays b{font-size:40px;line-height:1}
 .fdUrgent .fdDays small{color:var(--t2)}
@@ -90,19 +90,26 @@
 .fdPulse{width:8px;height:8px;border-radius:50%;background:var(--blu);animation:fdPulse 1.1s ease-in-out infinite alternate;flex:none}
 @keyframes fdPulse{from{opacity:.35;transform:scale(.8)}to{opacity:1;transform:scale(1.15)}}
 
-/* purchasing window: the third question, answered in one line */
-.fdWindow{display:flex;align-items:center;gap:4px 24px;flex-wrap:wrap;min-height:46px;padding:4px 14px;border:1px solid var(--l1);border-radius:12px;background:var(--s1);font-size:14px}
-.fdWindowName{display:flex;align-items:center;gap:8px}
-.fdWindowName .ic{color:var(--redt)}
-.fdWindowName b{font-weight:600}
-.fd .fdWindow>button:not(.sm):not(.miniLink){background:none;border:0;padding:0;min-height:36px;gap:8px;font-weight:400;color:var(--t2)}
-.fd .fdWindow>button:not(.sm):hover{color:#fff}
-.fdWindow button>small{display:none}
-.fdWindow button>b{font-size:19px;font-weight:600;letter-spacing:-.02em;color:var(--t1)}
-.fd .fdWindow button>b.hot{color:#fff;text-shadow:0 0 16px #e4002bcc}
-.fd .fdWindow button>b.warm{color:var(--amb)}
-.fdWindow .miniLink{margin-left:auto;flex-direction:row-reverse}
-.fdQuiet{color:var(--t3);font-size:13px;display:inline-flex;align-items:center;gap:9px}
+/* the first line of the desk: repeated sanitation, then the purchasing window */
+.fdToday{display:flex;align-items:stretch;border:1px solid var(--l1);border-radius:14px;background:var(--s1);overflow:hidden;min-height:66px}
+.fdLeadLine{flex:1 1 46%;display:flex;align-items:center;gap:16px;padding:9px 16px 9px 20px;min-width:0;background:linear-gradient(95deg,#ffb0201c,transparent 62%)}
+.fdLeadLine>b{font-size:34px;font-weight:600;letter-spacing:-.04em;line-height:1;color:#fff;text-shadow:0 0 22px #ffb02099}
+.fd .fdLeadLine p{flex:1;min-width:0;font-size:15px;line-height:1.35;color:var(--t1);font-weight:600;text-wrap:pretty}
+.fdLeadLine small{display:block;font-weight:400;margin-top:2px;color:var(--t2)}
+.fdLeadLine .sm{flex:none}
+.fdCells{display:flex;flex:0 1 auto}
+.fd .fdCells button,.fdCell{display:grid;justify-items:start;justify-content:start;align-content:center;gap:3px;background:none;border:0;border-left:1px solid var(--l1);border-radius:0;padding:8px 18px;text-align:left;min-width:118px;font-weight:400}
+.fd .fdCells button:hover{background:#ffffff0a}
+.fdCells b{font-size:22px;font-weight:600;line-height:1;letter-spacing:-.03em}
+.fd .fdCells b.hot{color:#fff;text-shadow:0 0 18px #e4002bcc}
+.fd .fdCells b.warm{color:var(--amb)}
+.fd .fdCells small{font-size:12.5px;color:var(--t2);white-space:nowrap}
+.wait>b,.wait>small{opacity:.55}
+.fdLeadLine.wait>b{animation:fdPulse 1.1s ease-in-out infinite alternate}
+.fdUrgent.calm{border-color:var(--l1);background:var(--s1)}
+.fdUrgent.calm h2{font-weight:600}
+.fdUrgent.calm .fdDays b{font-size:30px}
+#fdUrgentBox:empty,#fdTodayBox:empty{display:none}
 
 /* source, toolbar */
 .fdSource{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--t3)}
@@ -554,7 +561,7 @@
  .fdName{padding:17px 19px}.fdBody{padding:15px 19px 22px}
  .fd .fdFind{flex-basis:210px;min-width:150px}
 }
-@media(min-width:901px) and (max-width:1100px){.fdWindow .miniLink{display:none}.fdListHead .fdSwitch span{white-space:nowrap}.fd .fdListHead small{display:none}.fdSide .fdMini,.fdSide .fdTrack{width:70px}.fdPanel.fdPair{grid-template-columns:1fr}.fdPair>div+div{border-left:0;border-top:1px solid var(--l1)}.fdUrgent{flex-wrap:wrap;gap:12px 18px}}
+@media(min-width:901px) and (max-width:1100px){.fdLeadLine>b{font-size:28px}.fd .fdCells button,.fdCell{padding:8px 12px;min-width:96px}.fd .fdCells small{white-space:normal;line-height:1.2}.fdSide .fdMini,.fdSide .fdTrack{width:70px}.fdPanel.fdPair{grid-template-columns:1fr}.fdPair>div+div{border-left:0;border-top:1px solid var(--l1)}.fdUrgent{flex-wrap:wrap;gap:12px 18px}}
 
 /* tablet upright and phone: the list first, one record second */
 @media(max-width:900px){
@@ -600,7 +607,7 @@
  @keyframes fdUp{from{opacity:.4;transform:translateY(60px)}}
 }
 @media(max-width:620px){
- .fdUrgent{display:grid;grid-template-columns:auto 1fr;gap:12px 15px;padding:15px}
+ .fdUrgent{display:grid;grid-template-columns:auto 1fr;gap:12px 15px;padding:15px;min-height:155px;align-content:center}
  .fdUrgent .fdDays{width:52px;align-self:start}
  .fdUrgent .fdDays b{font-size:35px}
  .fdUrgentText h2{font-size:17px}
@@ -611,14 +618,15 @@
  .fd .fdBidSwitch button{min-height:58px;padding:8px 11px;align-content:center}
  .fdBidSwitch b{font-size:13.5px;line-height:1.25}
  .fdBidSwitch small{display:none}
- .fdWindow{gap:0;padding:0;overflow:hidden;flex-wrap:nowrap}
- .fdWindowName,.fdWindow .miniLink{display:none}
- .fdWindow>.fdQuiet,.fdWindow>.sm{margin:0 13px}
- .fd .fdWindow>button:not(.sm):not(.miniLink){flex:1 1 0;display:grid;justify-items:start;justify-content:start;align-content:center;gap:2px;min-height:62px;padding:0 13px;border-radius:0;text-align:left}
- .fdWindow>button:not(.sm)+button{border-left:1px solid var(--l1)!important}
- .fdWindow button>b{font-size:20px;line-height:1}
- .fdWindow button>span{display:none}
- .fd .fdWindow button>small{display:block;font-size:12px;line-height:1.2;color:var(--t2)}
+ .fdToday{display:grid}
+ .fdLeadLine{padding:11px 14px;gap:13px;min-height:92px}
+ .fdLeadLine>b{font-size:31px}
+ .fd .fdLeadLine p{font-size:14.5px}
+ .fdCells{border-top:1px solid var(--l1);display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+ .fd .fdCells button,.fdCell{padding:8px 12px;min-width:0;min-height:60px}
+ .fd .fdCells button:first-child,.fdCell:first-child{border-left:0}
+ .fdCells b{font-size:20px}
+ .fd .fdCells small{font-size:12px;line-height:1.2;white-space:normal}
  .fd .fdMoreBtn{padding:0 13px}
  .fdMoreBtn span{display:none}
  .fd .fdName h2{font-size:21px}
