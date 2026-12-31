@@ -108,6 +108,8 @@ export interface Notice {
 
 /** What the award itself adds to the contract's basic record. */
 export interface Contract extends Renewal {
+  /** Who buys. The city's list knows no options, set-aside or offers. */
+  level: "federal" | "state" | "city";
   /** The part of the agency, when it says more than the agency. */
   branch?: string;
   /** The office that pays. Often the hospital, park or base where the work is done. */
@@ -126,20 +128,25 @@ export interface Contract extends Renewal {
   match: "code" | "words";
   /** Office, options and offers were read. */
   complete: boolean;
+  /** How the city lists it, for example "Open". */
+  status?: string;
+  /** The contract itself, where it is published. */
+  document?: FieldSource;
   /** Another contract for the same place that starts when this one ends. */
   successor?: { number: string; incumbent: string; start: string; end: string; url: string };
   notes: string[];
 }
 
 export type FoodInput = { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" };
-export type HealthInput = { kind: "nursing" | "hospital"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean };
+export type HealthInput = { kind: "nursing" | "hospital" | "assisted"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean };
 export type BidsInput = { state: string; city?: string; days: number };
 export type RenewalsInput = { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 };
 
 export type FoodAnswer = Answer & { facilities: Facility[] };
 export type HealthAnswer = Answer & { facilities: Facility[]; records: AgencyRecord[] };
 export type BidsAnswer = Answer & { notices: Notice[]; unplaced?: Notice[]; elsewhere?: { state: string; open: number; watch: number }[] };
-export type RenewalsAnswer = Answer & { contracts: Contract[] };
+/** `ended`: contracts that ran out in the last 120 days and have no visible successor, the latest first. */
+export type RenewalsAnswer = Answer & { contracts: Contract[]; ended: Contract[] };
 
 /** A place in the kit's own shape. The map draws it, so only the parts the app reads are named. */
 export interface NationalSite {
