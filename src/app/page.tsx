@@ -24,10 +24,11 @@ import { MemoryStatus } from "@/components/MemoryStatus";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { playBuildStart, prepareBuildSounds } from "@/lib/chime";
 import { Hero, RecentRow } from "@/components/desktop/Dashboard";
-import { nameOf, Section, TextLink, TopBar } from "@/components/desktop/Frame";
+import { Section, TextLink, TopBar } from "@/components/desktop/Frame";
 import { useDesktopLook } from "@/components/desktop/useDesktopLook";
+import { inUnits } from "@/lib/desktop/scope";
 import { useFrame } from "@/lib/desktop/view";
-import { openQuestion } from "@/lib/quote/understood";
+import { useWorkspace } from "@/lib/desktop/workspace";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -42,11 +43,11 @@ export default function Dashboard() {
   const hour = now?.getHours() ?? 9;
   const greet = !now ? "Welcome back" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
-  // The desktop look leads with the proposal that was worked on last.
+  // The desktop look leads with the account the rep is working on in this tab.
   const desk = useDesktopLook("dashboard");
-  const latest = desk ? proposals?.find((p) => p.status !== "archived") : undefined;
-  const negotiable = !!latest && !openQuestion(latest)?.blocking;
-  useFrame(desk ? "dashboard" : null, latest ? { id: latest.id, name: nameOf(latest), negotiable } : null);
+  const current = useWorkspace(desk);
+  const recent = proposals?.filter((p) => p.id !== current?.id) ?? [];
+  useFrame(desk ? "dashboard" : null, null);
 
   const counts = {
     draft: proposals?.filter((p) => p.status === "draft" || p.status === "in_review").length ?? 0,
@@ -64,7 +65,7 @@ export default function Dashboard() {
   };
 
   const date = now ? now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "\u00a0";
-  const examples = EXAMPLES.map((x) => (
+  const examples = EXAMPLES.map((e) => ({ ...e, text: inUnits(e.text) })).map((x) => (
     <Link key={x.title} href={`/compose?q=${encodeURIComponent(x.text)}`} className="card press block p-3.5 text-left">
       <span className="block text-[14px] font-semibold">{x.title}</span>
       <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink3">{x.text}</span>
@@ -156,7 +157,7 @@ export default function Dashboard() {
         <GetReady className={desk ? "mb-[26px]" : "mt-4"} />
         {desk && (
           <>
-            {latest && <Hero p={latest} negotiable={negotiable} />}
+            {current && <Hero p={current} />}
             <div className="psx-section psx-spread">
               <h2 className="psx-title">Start a proposal</h2>
               <div className="psx-row !gap-5">
@@ -181,9 +182,9 @@ export default function Dashboard() {
                 <div className="grid grid-cols-2 gap-4">{examples}</div>
               </Section>
             )}
-            {!!proposals?.length && (
+            {!!recent.length && (
               <Section
-                title="Recent proposals"
+                title={current ? "Other recent proposals" : "Recent proposals"}
                 tools={
                   <>
                     {stats.map(([label, n, filter]) => (
@@ -198,7 +199,7 @@ export default function Dashboard() {
                 }
               >
                 <div className="psx-box psx-recent">
-                  {proposals.slice(0, 6).map((p) => (
+                  {recent.slice(0, 6).map((p) => (
                     <RecentRow key={p.id} p={p} />
                   ))}
                 </div>
@@ -369,9 +370,16 @@ function CommandBar({ desk }: { desk: boolean }) {
           </span>
         )}
         <textarea
-          rows={2}
+          rows={desk ? 1 : 2}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            // One line until there is more to read. Browsers that don't grow the box by themselves are told to.
+            if (desk && !CSS.supports("field-sizing", "content")) {
+              e.target.style.height = "auto";
+              e.target.style.height = `${e.target.scrollHeight}px`;
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
               e.preventDefault();

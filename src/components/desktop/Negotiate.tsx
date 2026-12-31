@@ -1,22 +1,25 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ArrowLeft, Calculator, ChartColumn, ChartNoAxesCombined, Check, Copy, LockKeyhole, RotateCcw, TrendingDown } from "lucide-react";
+import { ArrowLeft, Calculator, ChartColumn, ChartNoAxesCombined, Check, Copy, LockKeyhole, PencilLine, RotateCcw, TrendingDown } from "lucide-react";
 import type { Parts } from "@/components/negotiation/NegotiationSheet";
-import { Page, Segmented, Spinner } from "@/components/ui";
+import { Page, Spinner } from "@/components/ui";
 import type { SheetState } from "@/components/profit/useSheet";
-import { PathCards } from "@/components/negotiation/Options";
 import { ReviewChange } from "@/components/negotiation/ReviewChange";
 import { WhatChanged } from "@/components/negotiation/WhatChanged";
 import { pathOf, type Negotiation } from "@/components/negotiation/useNegotiation";
 import { frequencyLabel } from "@/lib/engine/frequency";
-import { describe, routeOf } from "@/lib/negotiation/moves";
+import { points } from "@/lib/desktop/margin";
+import { routeOf } from "@/lib/negotiation/moves";
 import type { Comparison, Path } from "@/lib/negotiation/options";
 import { hrsChange, usd, usdChange } from "@/lib/profit/format";
 import { UNIT_LABEL } from "@/lib/quote/charges";
 import type { Proposal } from "@/lib/types";
-import { Fact, Legend, MarginBar, StationGrid, toneOf } from "./Figures";
-import { Head, nameOf, Section } from "./Frame";
+import { Legend, MarginBar, StationGrid, toneOf } from "./Figures";
+import { Head, nameOf } from "./Frame";
+import { MarginFirst } from "./MarginFirst";
+import { Offers } from "./Offers";
+import { eachService } from "@/lib/desktop/scope";
 
 const cap = (s: string) => s.replace(/^./, (x) => x.toUpperCase());
 const YEAR = (period: string) => /^12 months$/.test(period);
@@ -52,6 +55,7 @@ export function DeskNegotiation({
   parts,
   stale,
   done,
+  loss,
 }: {
   p: Proposal;
   n: Negotiation;
@@ -72,6 +76,8 @@ export function DeskNegotiation({
   parts: Parts;
   stale: ReactNode;
   done: ReactNode;
+  /** What the customer would no longer get, repeated before the change is applied. */
+  loss: ReactNode;
 }) {
   const c = n.comparison;
   const x = c && pathOf(c, n.chosen);
@@ -83,13 +89,8 @@ export function DeskNegotiation({
   const today = sheet.profit.sums.combined;
   const now = (
     <section className="psx-box psx-pad" aria-label="As quoted today">
-      <div className="psx-kicker">As quoted today</div>
-      <div className="psx-major mt-5" data-tone={today.profit == null ? "none" : today.profit < 0 ? "loss" : "neutral"}>
-        {usd(today.profit)}
-      </div>
-      <p className="psx-sub !mt-1">{today.profit == null ? `${sheet.profit.missing.length} ${sheet.profit.missing.length === 1 ? "answer" : "answers"} to go on the worksheet` : `Estimated profit over ${sheet.profit.period}`}</p>
-      <hr className="psx-line" />
-      <MarginBar label="Profit margin" value={today.margin} tone="good" />
+      <div className="psx-kicker mb-4">As quoted today</div>
+      <MarginFirst sums={today} period={sheet.profit.period} left={sheet.profit.missing.length} narrow />
       <p className="psx-dim mt-5 text-[12.5px]">Original quote stays unchanged.</p>
     </section>
   );
@@ -152,35 +153,50 @@ export function DeskNegotiation({
             </div>
           ) : (
             <>
-              <div className="psx-columns">
+              <div className="psx-stack">
+                <Asked n={n} onEdit={() => onEditing(true)} />
+                {parts.question}
+                {parts.needed}
+                {c && x && (
+                  <section className="psx-box psx-pad" aria-label="Your three answers">
+                    <h2 className="psx-title">Original quote, request and counteroffer</h2>
+                    <p className="mb-4 mt-2 max-w-[900px] text-[14px] leading-relaxed text-ink2" aria-live="polite" data-testid="lead">
+                      {eachService(c.lead.join(" "))}
+                    </p>
+                    <Offers p={p} c={c} chosen={n.chosen} onChoose={n.choose} />
+                    <p className="psx-dim mt-3 text-[12.5px]">Every answer covers the same {/one-time/i.test(c.period) ? "job" : c.period}. Profit and hours are estimates from your worksheet and stay on this device.</p>
+                  </section>
+                )}
+              </div>
+              <div className="psx-columns mt-[18px]">
                 <div className="psx-stack">
-                  <Request p={p} n={n} c={c} x={x} />
-                  {parts.question}
+                  {parts.shape}
                   {parts.reply}
                   <WhatChanged p={p} r={n.talk!.reading!} by={n.talk!.by} asked="" fromCustomer={n.talk!.source === "customer"} c={c} onEdit={() => onEditing(true)} onRemove={(id) => n.update((t) => void (t.reading!.moves = t.reading!.moves.filter((m) => m.id !== id)))} />
                 </div>
                 <div className="psx-stack">
-                  {parts.needed}
-                  {c && x ? <Impact p={p} n={n} c={c} x={x} /> : sheet.ready ? now : <Spinner />}
+                  {c && x ? (
+                    <>
+                      <Impact n={n} c={c} x={x} />
+                      <Change p={p} n={n} c={c} x={x} />
+                    </>
+                  ) : sheet.ready ? (
+                    now
+                  ) : (
+                    <Spinner />
+                  )}
                   {worksheet}
                 </div>
               </div>
-              {c && (
-                <Section title="Your three options" className="mt-1">
-                  <p className="mb-4 max-w-[900px] text-[15px] leading-relaxed" aria-live="polite" data-testid="lead">
-                    {c.lead.join(" ")}
-                  </p>
-                  <PathCards c={c} chosen={n.chosen} onChoose={n.choose} />
-                  {parts.shape && <div className="mt-4">{parts.shape}</div>}
-                  <p className="psx-dim mt-3 text-[12.5px]">Every option covers the same {/one-time/i.test(c.period) ? "job" : c.period}. Profit and hours are estimates from your worksheet.</p>
-                </Section>
-              )}
             </>
           ))}
 
         {view === "review" && n.preview && x && (
           <div className="psx-columns">
-            <ReviewChange v={n.preview} x={x} keep={c!.keep} sure={sure} onSure={onSure} />
+            <div className="psx-stack">
+              {loss}
+              <ReviewChange v={n.preview} x={x} keep={c!.keep} sure={sure} onSure={onSure} />
+            </div>
             <section className="psx-box psx-pad sticky top-[86px]" aria-label="Apply">
               <div className="psx-kicker">Nothing is saved yet</div>
               <p className="psx-sub !mt-3">The version before the change stays in the history, so you can go back to it.</p>
@@ -218,74 +234,60 @@ export function DeskNegotiation({
   );
 }
 
-/** What was asked, in the customer's own words, with the switch between today and the request. */
-function Request({ p, n, c, x }: { p: Proposal; n: Negotiation; c: Comparison | null; x: Path | null | undefined }) {
+/** What was asked, in the customer's own words. */
+function Asked({ n, onEdit }: { n: Negotiation; onEdit: () => void }) {
   const t = n.talk!;
-  const moves = t.reading!.moves;
   const quoted = t.way !== "discount" && t.asked;
   // A long message shows the sentences that matter. All of it is one tap away under Edit request.
-  const cited = [...new Set(moves.map((m) => m.words).filter(Boolean))].join(" … ");
+  const cited = [...new Set(t.reading!.moves.map((m) => m.words).filter(Boolean))].join(" … ");
   const words = t.asked.length > 220 && cited ? cited : t.asked;
-  const r = c && x ? routeIn(p, c, x) : null;
-  const only = moves.length === 1 ? describe(p, moves[0]) : null;
-  const say = (q: NonNullable<typeof r>["was"]) => (q ? `${q.coverage.perVisit.toLocaleString("en-US")} · ${q.coverage.rotates ? "Rotating" : `All ${q.short}`}` : "None today");
-  const [a, b] = r ? [say(r.was), say(r.asked)] : [only?.from || "As quoted", only?.to || "As requested"];
-  // A counteroffer with the same work belongs to what they asked for. One with less work is neither.
-  const on = n.chosen === "keep" ? "keep" : n.chosen === "accept" || c?.counter?.mode !== "work" ? "accept" : "";
-  const [was, then, total] = r ? [r.was?.coverage.perVisit ?? 0, r.now.coverage.perVisit, Math.max(r.was?.total ?? 0, r.now.total, r.asked.total)] : [0, 0, 0];
-  const num = (v: number) => v.toLocaleString("en-US");
   return (
-    <section className="psx-box psx-pad" aria-label="The request">
-      <div className="psx-kicker">{t.source === "customer" ? "Customer request" : "Your request"}</div>
-      <h2 className="psx-question">{quoted ? `“${words}”` : words}</h2>
-      {c && x && (
+    <section className="psx-box px-[var(--psx-pad)] py-5" aria-label="The request">
+      <div className="psx-spread !items-start">
+        <div className="min-w-0">
+          <div className="psx-kicker">{t.source === "customer" ? "Customer request" : "Your request"}</div>
+          <h2 className="psx-question !mt-2.5">{quoted ? `“${words}”` : words}</h2>
+        </div>
+        <button type="button" className="btn-secondary btn-sm shrink-0" onClick={onEdit}>
+          <PencilLine size={15} aria-hidden /> Change it
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** What the chosen answer means on site: the devices at each service, and the price. */
+function Change({ p, n, c, x }: { p: Proposal; n: Negotiation; c: Comparison; x: Path }) {
+  const r = routeIn(p, c, x);
+  const num = (v: number) => v.toLocaleString("en-US");
+  const [was, then, total] = r ? [r.was?.coverage.perVisit ?? 0, r.now.coverage.perVisit, Math.max(r.was?.total ?? 0, r.now.total, r.asked.total)] : [0, 0, 0];
+  if (!r || total <= 0) return null;
+  return (
+    <section className="psx-box psx-pad" aria-label="On site">
+      <div className="psx-spread">
+        <h3 className="psx-small">{cap(r.short)} at each service</h3>
+        <span className="psx-dim text-[13px]">{r.timing}</span>
+      </div>
+      <StationGrid was={was} then={then} total={total} />
+      <div className="psx-spread mt-3">
+        <Legend tone="same">
+          {num(Math.min(was, then))} {then < was ? "kept" : "original"}
+        </Legend>
+        {then > was ? <Legend tone="extra">{num(then - was)} additional</Legend> : then < was ? <Legend tone="removed">{num(was - then)} fewer</Legend> : total > was ? <Legend tone="idle">{num(total - was)} at other services</Legend> : <span />}
+      </div>
+      {x.prices.length === 1 && (
         <>
           <hr className="psx-line" />
           <div className="psx-spread">
-            <b>{r ? `${cap(r.short)} at each visit` : (only?.label ?? "Terms")}</b>
-            <span className="psx-dim text-[13px]">{r ? r.timing : `Over ${c.period}`}</span>
-          </div>
-          <div role="group" aria-label="Compare" className="mt-3">
-            <Segmented
-              value={on}
-              onChange={(v) => v && n.choose(v)}
-              options={[
-                { value: "keep", label: a },
-                { value: "accept", label: b },
-              ]}
-            />
-          </div>
-          {r && total > 0 && (
-            <>
-              <StationGrid was={was} then={then} total={total} />
-              <div className="psx-spread mt-3">
-                <Legend tone="same">
-                  {num(Math.min(was, then))} {then < was ? "kept" : "original"}
-                </Legend>
-                {then > was ? <Legend tone="extra">{num(then - was)} additional</Legend> : then < was ? <Legend tone="removed">{num(was - then)} fewer</Legend> : total > was ? <Legend tone="idle">{num(total - was)} at other visits</Legend> : <span />}
-              </div>
-            </>
-          )}
-          <hr className="psx-line" />
-          {x.prices.length === 1 ? (
-            <div className="psx-spread">
-              <div>
-                <span className="psx-dim text-[13px]">{cap(`price ${UNIT_LABEL[x.prices[0].unit]}`)}</span>
-                <div className="psx-num">{usd(x.prices[0].cents)}</div>
-              </div>
-              <PriceTag was={c.keep.prices.find((q) => q.id === x.prices[0].id)?.cents} now={x.prices[0].cents} />
+            <div>
+              <span className="psx-dim text-[13px]">{cap(`price ${UNIT_LABEL[x.prices[0].unit]}`)}</span>
+              <div className="psx-num">{usd(x.prices[0].cents)}</div>
             </div>
-          ) : (
-            <dl>
-              {x.prices.map((q) => (
-                <Fact key={q.id} label={q.label}>
-                  <span className={q.changed ? "text-red" : undefined}>{q.text}</span>
-                </Fact>
-              ))}
-            </dl>
-          )}
+            <PriceTag was={c.keep.prices.find((q) => q.id === x.prices[0].id)?.cents} now={x.prices[0].cents} />
+          </div>
         </>
       )}
+      <p className="psx-dim mt-3 text-[12.5px]">{n.chosen === "keep" ? "As it stands today." : "Nothing changes until you review and apply it."}</p>
     </section>
   );
 }
@@ -309,9 +311,9 @@ function PriceTag({ was, now }: { was: number | undefined; now: number }) {
 }
 
 /** What the chosen answer does to the profit, next to the quote as it is. */
-function Impact({ n, c, x }: { p: Proposal; n: Negotiation; c: Comparison; x: Path }) {
+function Impact({ n, c, x }: { n: Negotiation; c: Comparison; x: Path }) {
   const [base, sums, d] = [c.keep.profit.sums.combined, x.profit.sums.combined, x.change];
-  const tone = toneOf(d.profit);
+  const tone = toneOf(d.margin && Math.round(d.margin * 100));
   const asked = c.accept.moves.find((m) => m.kind === "coverage" && m.perVisit == null);
   const all = asked && "device" in asked ? routeOf(c.accept.proposal, asked.programId, asked.device)?.total : undefined;
   const back = c.accept.prices.length === 1 ? `Return to ${c.accept.prices[0].text}` : "Return to the request";
@@ -322,26 +324,25 @@ function Impact({ n, c, x }: { p: Proposal; n: Negotiation; c: Comparison; x: Pa
         <ChartNoAxesCombined size={18} strokeWidth={1.8} aria-hidden />
       </div>
       <div role="status" aria-atomic="true">
-        <div className="psx-major mt-5" data-tone={d.profit == null ? "none" : tone}>
-          {d.profit == null ? "—" : d.profit === 0 ? usd(0) : usdChange(d.profit)}
+        <div className="psx-major mt-5" data-tone={d.margin == null ? "none" : tone}>
+          {d.margin == null ? "—" : points(d.margin)}
         </div>
-        <p className="psx-sub !mt-1">{d.profit == null ? "Answer what is missing first" : /one-time/i.test(c.period) ? "Change in profit on this job" : `Change in profit over ${c.period}`}</p>
+        <p className="psx-sub !mt-1">{d.margin == null ? "Answer what is missing first" : "Change in profit margin"}</p>
       </div>
-      <hr className="psx-line" />
-      <h3 className="psx-small mb-5">Profit margin</h3>
-      <div className="grid gap-5">
-        <MarginBar label="Original plan" value={base.margin} tone="neutral" />
-        <MarginBar label="Scenario" value={sums.margin} tone={tone === "neutral" ? "good" : tone} />
+      <div className="mt-5 grid gap-5">
+        <MarginBar label="Original quote" value={base.margin} tone="neutral" />
+        <MarginBar label={x.id === "keep" ? "This answer" : x.id === "accept" ? "Request" : "Counteroffer"} value={sums.margin} tone={tone === "neutral" ? "good" : tone} />
       </div>
       <hr className="psx-line" />
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <span className="psx-dim text-[13px]">{(d.hours ?? 0) < 0 ? "Less labor" : "Extra labor"}</span>
-          <div className="psx-num">{d.hours === 0 ? "0 h" : hrsChange(d.hours)}</div>
+          <span className="psx-dim text-[13px]">{YEAR(c.period) ? "Change in annual profit" : "Change in profit"}</span>
+          <div className="psx-num">{d.profit === 0 ? usd(0) : usdChange(d.profit)}</div>
+          <span className="psx-dim text-[12.5px]">{usd(sums.profit)} profit</span>
         </div>
         <div>
-          <span className="psx-dim text-[13px]">{YEAR(c.period) ? "Annual profit" : "Profit"}</span>
-          <div className="psx-num">{usd(sums.profit)}</div>
+          <span className="psx-dim text-[13px]">{(d.hours ?? 0) < 0 ? "Less labor" : "Extra labor"}</span>
+          <div className="psx-num">{d.hours === 0 ? "0 h" : hrsChange(d.hours)}</div>
         </div>
       </div>
       {c.counter && (

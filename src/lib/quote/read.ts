@@ -2,6 +2,9 @@ import { ANY_DEVICE, DEVICE_WORDS, deviceIn, type DeviceKey } from "./devices";
 import type { BillUnit, Cents, DeviceStatus, FrequencySpec, ServiceCategory } from "../types";
 import { detectServices, excludesInterior, normalizeNumberWords, parseFrequency } from "../commands/parse";
 import { dollarsToCents } from "../engine/money";
+import { onDesktop } from "../desktop/scope";
+import { periodsIn, serviceOnly } from "./periods";
+import { withoutResearch } from "./research";
 
 /**
  * Reads plain sentences into facts about the sale. The same reader is used for what the rep typed
@@ -16,7 +19,8 @@ type Body =
   /** Devices at each visit. `count` for equal groups, `groups` when the visits differ, `all` for every device. */
   | { kind: "coverage"; device?: DeviceKey; count?: number; of?: number; share?: number; groupCount?: number; groups?: number[]; all?: boolean; overlap?: true }
   | { kind: "cover_all"; count?: number; every: { n: number; unit: "visit" | "week" | "month" | "quarter" | "year" } }
-  | { kind: "cadence"; frequency: FrequencySpec }
+  /** `implied`: it stands only in what is said about every device, so any stated schedule beats it. */
+  | { kind: "cadence"; frequency: FrequencySpec; implied?: true }
   | { kind: "term"; months: number }
   | { kind: "fee"; fee: "initial" | "equipment" | "extra"; state: FeeState }
   | { kind: "exclude"; what: "interior" | "recurring" | "monthly_charge" | "new_equipment" | "site_size" | "installation" }
@@ -111,7 +115,9 @@ const COLON = new RegExp(`^(.*?(?:\\b${WHO}${ADV}\\s+${WROTE}${TAIL}|\\b${LETTER
  * Separate the rep's own directions from correspondence pasted into the message. A customer's
  * email is evidence: it can explain a request but never sets a price or a scope by itself.
  */
-export function splitEvidence(text: string): { directions: string; evidence: string } {
+export function splitEvidence(said: string): { directions: string; evidence: string } {
+  // What was marked as research on the desktop is neither: nobody saw it on site, sold it or asked for it.
+  const text = onDesktop() ? withoutResearch(said) : said;
   const keep: string[] = [];
   const quoted: string[] = [];
   const lines = text.replace(/\r/g, "").split("\n");
@@ -181,6 +187,17 @@ function readCoverage(r: Reader): Body[] {
   return out;
 }
 
+/**
+ * "Dock 4 at every service" is a place, and not four of anything. On the desktop a number behind the
+ * word for a place is never read as a count.
+ */
+const NUMBERED = "(?:bay|door|dock|room|building|bldg|suite|unit|floor|line|aisle|zone|area|gate|warehouse|level|wing|cooler|freezer|row|section|block|lot|hall|kitchen|office|restroom|lab|silo|tank|pad|site|store|apartment|apt|tower|plant|column|rack|hangar|garage|entrance|exit|corridor|platform|pier|field|pod|stall|booth|shed|barn|route|group)s?";
+const counted = () => (onDesktop() ? `(?:(?=\\d[\\d,]*\\s*(?:of\\s+(?:the\\s+)?\\d[\\d,]*\\s*)?(?:${ANY}))|(?<!\\b${NUMBERED}\\s+(?:no\\.?\\s*|number\\s+|#\\s*)?(?:\\d{1,4}[a-z]?\\s*(?:,\\s*(?:and\\s+)?|and\\s+|&\\s*|or\\s+|to\\s+|through\\s+|-\\s*))*))` : "");
+/** In a finished text "the dock 5 stations" stand at dock 5. In typed notes "dock 5 stations" can just as well be five of them. */
+const atPlace = (mode?: "directions" | "document") => (onDesktop() && mode === "document" ? `(?<!\\bthe\\s+(?:dock|door|bay|gate|aisle|line|zone|building|room|area)s?\\s+)` : "");
+/** "Check 12 doors at each visit": twelve of something that isn't a device. */
+const NOTHING_ELSE = "(?!\\s*(?!(?:of|and|or|at|on|per|each|every|in|so|then|with|while|to|a|the)\\b)[a-z]{2,})\\b";
+
 function readRoute(r: Reader): Body[] {
   const out: Body[] = [];
   const device = deviceOf(r.s);
@@ -207,10 +224,11 @@ function readRoute(r: Reader): Body[] {
   const all =
     r.take(new RegExp(`\\b(?:all|every|the full|the entire)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:of\\s+(?:the\\s+|them\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:each|every|both|per|all)\\s+(?:of the\\s+)?(?:\\d+\\s+)?${VISIT}\\b`)) ??
     r.take(new RegExp(`\\b(?:at|on|during)\\s+(?:each|every|both)\\s+${VISIT},?\\s+(?:we\\s+(?:will\\s+)?|inspect\\s+|check\\s+|service\\s+)*(?:all|every)\\s+(?:of\\s+)?(?:the\\s+)?(?:${N}\\s*)?(?:${ANY})?\\b`));
-  if (all) out.push({ kind: "coverage", all: true, count: all[1] ? int(all[1]) : undefined, device });
+  // "Every one checked at every visit": the one is no number of devices.
+  if (all) out.push({ kind: "coverage", all: true, count: all[1] && !(onDesktop() && /\bevery\s+1\b/.test(all[0])) ? int(all[1]) : undefined, device });
 
   // "60 stations on the first visit and the other 60 on the second", "40, 40 and 40"
-  const first = out.some((f) => f.kind === "coverage") ? null : r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s+)?)?(?:${ANY}\\s*)?(?:(?:on|at|during|in)\\s+)?(?:the\\s+|your\\s+)?(?:1st|first)\\s+${VISIT}(?:\\s+(?:each|every|per|of the|of each|of every)\\s+month)?\\b`));
+  const first = out.some((f) => f.kind === "coverage") ? null : r.take(new RegExp(`${counted()}(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s+)?)?(?:${ANY}\\s*)?(?:(?:on|at|during|in)\\s+)?(?:the\\s+|your\\s+)?(?:1st|first)\\s+${VISIT}(?:\\s+(?:each|every|per|of the|of each|of every)\\s+month)?\\b`));
   if (first) {
     const groups = [int(first[1])];
     let rest = false;
@@ -227,11 +245,11 @@ function readRoute(r: Reader): Body[] {
 
   // "60 per visit", "60 of the 120 stations at each visit"
   if (!first && !out.some((f) => f.kind === "coverage")) {
-    const per = r.take(new RegExp(`(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
+    const per = r.take(new RegExp(`${counted()}(?<![$\\d.,])\\b${N}\\s*(?:of\\s+(?:(?:the|those|these|your|our|its)\\s+)?(?:${N}\\s*)?)?(?:${ANY}\\s*)?(?:(?:is|are|get|will be|to be)\\s+)?${DONE}?\\s*(?:(?:on|at|during|in)\\s+)?(?:${EACH})\\s+${VISIT}\\b`));
     if (per && !/^\s*[12]\s*$/.test(per[1])) out.push({ kind: "coverage", count: int(per[1]), of: per[2] ? int(per[2]) : undefined, device });
     else if (!per) {
       // "at each visit, inspect 60 stations"
-      const lead = r.take(new RegExp(`\\b(?:at|on|during)?\\s*(?:each|every)\\s+${VISIT},?\\s+(?:we\\s+(?:will\\s+)?)?(?:inspect|check|service|cover)s?\\s+${N}\\s*(?:of\\s+(?:the\\s+)?(?:${N}\\s*)?)?(?:${ANY})?\\b`));
+      const lead = r.take(new RegExp(`\\b(?:at|on|during)?\\s*(?:each|every)\\s+${VISIT},?\\s+(?:we\\s+(?:will\\s+)?)?(?:inspect|check|service|cover)s?\\s+${N}\\s*(?:of\\s+(?:the\\s+)?(?:${N}\\s*)?)?${onDesktop() ? `(?:${ANY}\\b|${NOTHING_ELSE})` : `(?:${ANY})?\\b`}`));
       if (lead) out.push({ kind: "coverage", count: int(lead[1]), of: lead[2] ? int(lead[2]) : undefined, device });
     }
   }
@@ -241,7 +259,8 @@ function readRoute(r: Reader): Body[] {
     const g = r.take(/\b(\d+)\s+(?:rotating\s+|alternating\s+|equal\s+|even\s+)*groups?(?:\s+of\s+(\d[\d,]*))?\b/) ?? null;
     if (g && int(g[1]) > 1) out.push({ kind: "coverage", groupCount: int(g[1]), count: g[2] ? int(g[2]) : undefined, device });
     else {
-      const at = r.take(new RegExp(`\\b(?:rotat\\w+|alternat\\w+)\\s+(?:between\\s+|through\\s+)?${N}\\s*(?:${ANY}\\s*)?(?:at a time)?\\b`));
+      // "Alternate 1" is an item of a bid. A rotation names its devices, or says "at a time".
+      const at = r.take(new RegExp(`\\b(?:rotat\\w+|alternat\\w+)\\s+(?:between\\s+|through\\s+)?${N}\\s*${onDesktop() ? `(?:(?:${ANY})(?:\\s*at a time)?|at a time)` : `(?:${ANY}\\s*)?(?:at a time)?`}\\b`));
       if (at) out.push({ kind: "coverage", count: int(at[1]), device });
     }
   }
@@ -262,13 +281,14 @@ function statusOf(phrase: string, sentence: string): DeviceStatus | undefined {
   return undefined;
 }
 
-function readDevices(r: Reader, sentence: string): Body[] {
+function readDevices(r: Reader, sentence: string, mode?: "directions" | "document"): Body[] {
   const out: Body[] = [];
   const replaced = r.take(new RegExp(`\\breplac(?:e|ing|ement of)\\s+(?:the\\s+|any\\s+)?${N}\\s*(?:of\\s+(?:the\\s+)?)?(${ANY})?\\b`));
   if (replaced) out.push({ kind: "devices", device: deviceOf(replaced[0]) ?? "station", count: int(replaced[1]), status: "replacement" });
   for (const [device, re] of DEVICES) {
     for (let k = 0; k < 4; k++) {
-      const m = r.take(new RegExp(`(?<![$\\d.,-])\\b${N}\\s+((?:${re}))\\b(?!\\s*(?:minutes?|hours?))`));
+      // "4 station groups" are groups, and "2 station checks" are checks.
+      const m = r.take(new RegExp(`${atPlace(mode)}(?<![$\\d.,-])\\b${N}\\s+((?:${re}))\\b(?!\\s*(?:minutes?|hours?${onDesktop() ? "|groups?|routes?|sets?|sections?|rounds?|types?|kinds?|checks?|visits?|inspections?|services?" : ""}))`));
       if (!m) break;
       // A warehouse can mention interior stations; only exterior ones are the bait-station route.
       out.push({ kind: "devices", device, count: int(m[1]), status: statusOf(m[2], sentence) });
@@ -613,9 +633,16 @@ function readPrices(raw: string, normalized: string, blocked: string): Body[] {
 
 // ───────────────────────── Everything together ─────────────────────────
 
-/** Read every sentence. `index` is the sentence position, so the last word on a subject can win. */
-export function readFacts(text: string): Fact[] {
+/**
+ * Read every sentence. `index` is the sentence position, so the last word on a subject can win.
+ * In `directions`, "all 40 stations are checked monthly" is the schedule when no other one is given.
+ * In a finished `document` it only says how often every station is reached.
+ */
+export function readFacts(text: string, from: "directions" | "document" = "directions"): Fact[] {
   const out: Fact[] = [];
+  const own = onDesktop();
+  /** Schedules that stand only in what is said about every device. */
+  const implied: Fact[] = [];
   splitSentences(text).forEach((raw, index) => {
     const t = normalizeNumberWords(raw).toLowerCase();
     const push = (b: Body | null) => b && out.push({ ...b, quote: raw, index } as Fact);
@@ -630,15 +657,28 @@ export function readFacts(text: string): Fact[] {
     readExclusions(t).forEach(push);
     if (/\binstall(?:ation)?\s+only\b|\bonly\s+(?:the\s+)?install(?:ation)?\b/.test(t)) push({ kind: "installation", state: "only" });
     else if (/\binclud(?:es?|ing)\b[^.]{0,60}\binstall(?:ation)?\b|\binstall(?:ation)?(?:\s+labor)?\s+(?:is\s+)?included\b/.test(t)) push({ kind: "installation", state: "included" });
-    readDevices(r, t).forEach(push);
+    readDevices(r, t, from).forEach(push);
     // Coverage and prices are taken out first: "covered once per month" and "$500 per month" are not schedules.
-    const cadence = readCadence(rest.replace(/\$\s?[\d,.]+\s*(?:k\b)?\s*(?:\/|per|a|each|every)?\s*(?:visit|month|mo|service|week)?\b/g, " "));
-    if (cadence) push({ kind: "cadence", frequency: cadence });
+    const unpriced = rest.replace(/\$\s?[\d,.]+\s*(?:k\b)?\s*(?:\/|per|a|each|every)?\s*(?:visit|month|mo|service|week)?\b/g, " ");
+    if (own) {
+      const periods = periodsIn(unpriced);
+      for (const p of periods) if (p.role === "coverage" && p.times === 1) push({ kind: "cover_all", every: p.every, ...(p.count ? { count: p.count } : {}) });
+      const schedule = readCadence(serviceOnly(unpriced));
+      if (schedule) push({ kind: "cadence", frequency: schedule });
+      else if (from === "directions" && periods.some((p) => p.role === "coverage")) {
+        const f = readCadence(unpriced);
+        if (f) implied.push({ kind: "cadence", frequency: f, implied: true, quote: raw, index });
+      }
+    } else {
+      const cadence = readCadence(unpriced);
+      if (cadence) push({ kind: "cadence", frequency: cadence });
+    }
     const months = readTerm(t);
     if (months) push({ kind: "term", months });
     push(readRecord(raw));
     push(readConcern(raw));
   });
+  if (implied.length && !out.some((f) => f.kind === "cadence")) out.push(implied.at(-1)!);
   return out;
 }
 

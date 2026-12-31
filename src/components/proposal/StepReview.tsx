@@ -27,6 +27,8 @@ import type { DocLength, KnowledgeDoc, ProposalStatus } from "@/lib/types";
 import { useCustomerPdf } from "@/lib/useCustomerPdf";
 import { keep, useHost } from "@/components/desktop/keep";
 import { DeskReview } from "@/components/desktop/Review";
+import { ReviewStatus } from "@/components/desktop/ReviewStatus";
+import { readinessOf } from "@/lib/desktop/readiness";
 import { ChecksCard } from "./ChecksCard";
 import type { StepProps } from "./types";
 
@@ -61,7 +63,8 @@ export function StepReview(props: StepProps) {
   const approval = approvalState(p);
   const version = p.quote?.version ?? 1;
   const needsText = p.document.options.layout === "classic" && !p.document.sections.length;
-  const held = doc.blocking.length ? "Settle the points in “Matches your instructions” first. Until then a sale or a release can’t be recorded." : !doc.current ? "The finished PDF is still being checked." : null;
+  const ready = useMemo(() => (desk ? readinessOf({ current: doc.current, error: doc.error, report: doc.report, checks: doc.checks, blocking: doc.blocking, pages: doc.pdf?.qa.pageCount }) : null), [desk, doc.current, doc.error, doc.report, doc.checks, doc.blocking, doc.pdf]);
+  const held = ready ? (ready.state === "ready" ? null : ready.state === "blocked" ? `${ready.title}. Fix it in the quality review. Until then a sale or a release can’t be recorded.` : `${ready.title}.`) : doc.blocking.length ? "Settle the points in “Matches your instructions” first. Until then a sale or a release can’t be recorded." : !doc.current ? "The finished PDF is still being checked." : null;
 
   const mayGo = (what: string) => !sum.fail || confirm(`${sum.fail} quality ${sum.fail === 1 ? "check" : "checks"} failed. ${what} anyway?`);
 
@@ -82,7 +85,7 @@ export function StepReview(props: StepProps) {
     // An account is active because a version was sold, so that is what gets recorded.
     if (s === "active" && !p.sold) return setHandoff("sale");
     if (RELIED_ON.includes(s)) {
-      if (doc.blocking.length) return toast("Settle the points at the top of this step first.", "warn");
+      if (doc.blocking.length) return toast(ready ? `${ready.title}. Use Fix in the quality review first.` : "Settle the points at the top of this step first.", "warn");
       if (!doc.current) return toast(doc.error ? "The PDF couldn’t be made, so it can’t be approved or sent yet." : "The finished PDF is still being checked. Try again in a moment.", "warn");
       if (s === "approved" && !mayGo("Approve")) return;
     }
@@ -235,19 +238,13 @@ export function StepReview(props: StepProps) {
             doc={doc}
             mayExport={mayExport}
             onHandoff={() => setHandoff("sheet")}
-            alert={conflicted}
             document={
-              <DocumentCard desk proposal={p} doc={doc} commit={commit} onLength={onLength} mayExport={mayExport} settle="in the quality review">
+              <DocumentCard desk proposal={p} doc={doc} commit={commit} onLength={onLength} mayExport={mayExport}>
                 <div className="p-3">{length}</div>
                 {unwritten && <div className="border-t hairline p-3">{unwritten}</div>}
               </DocumentCard>
             }
-            checks={
-              <>
-                {doc.report && <MatchCard line report={doc.report} {...match} />}
-                <ChecksCard line checks={checks} onGo={goStep} />
-              </>
-            }
+            quality={<ReviewStatus p={p} ready={ready!} report={doc.report} checks={checks} commit={commit} onGo={goStep} onModel={match.onModel} onRetry={doc.render} />}
             tools={
               <>
                 <button className="btn-secondary" onClick={() => goStep(8)}>

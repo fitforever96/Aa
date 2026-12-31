@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { BillingSpec, Cents, FrequencySpec, ServiceProgram } from "../types";
 import { formatMoney, roundCents } from "./money";
 import { visitsPerCalendarMonth } from "./coverage";
@@ -255,7 +256,7 @@ export function presentBilling(perVisitCents: Cents, f: FrequencySpec, billing: 
     const vpy = visitsPerYear(f);
     // A monthly price that was stated is used exactly; it is never rebuilt from a rounded per-visit amount.
     const monthly = statedMonthlyCents ?? roundCents((perVisitCents * vpy) / 12);
-    const formula = statedMonthlyCents != null ? `${formatMoney(monthly)} per month, as stated` : `${formatMoney(perVisitCents)} per visit × ${Number.isInteger(vpy) ? vpy : vpy.toFixed(2)} visits/yr ÷ 12 = ${formatMoney(monthly)} per month`;
+    const formula = statedMonthlyCents != null ? `${formatMoney(monthly)} per month, as stated` : `${formatMoney(perVisitCents)} ${perService()} × ${Number.isInteger(vpy) ? vpy : vpy.toFixed(2)} visits/yr ÷ 12 = ${formatMoney(monthly)} per month`;
     if (!billing.fixedMonthlyApproved) {
       warnings.push("Fixed-monthly billing has not been approved. The customer proposal will show per-visit pricing until it is approved.");
       return { method: "per_visit", customerLabel: "per completed service visit", perVisitCents, fixedMonthlyCents: null, formula, warnings };

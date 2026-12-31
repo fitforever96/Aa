@@ -117,7 +117,7 @@ export const INTEL = {
     const { page } = s, out = [];
     await h.go(s, "");
     await page.getByRole("link", { name: "Pest Intelligence", exact: true }).first().click();
-    await page.getByRole("button", { name: /^Research a customer/ }).click();
+    await page.getByRole("button", { name: /^(?:Research a customer|Customer research)/ }).click();
     await sleep(300);
     const start = await box(page).inputValue();
     out.push(h.pass("prefilled", "The tile starts the sentence", /customer/i.test(start), start));
@@ -129,15 +129,22 @@ export const INTEL = {
     out.push(h.pass("right", `It is about that customer: ${turn.about.source}`, turn.about.test(got.turn.text), got.turn.text));
     out.push(h.pass("people", "No phone number or e-mail address of a person", !/[\w.]+@[\w.]+|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}/.test(got.turn.text)));
     await h.shot(s, `${name}-answer`);
-    const calls = s.calls.length, go = page.getByRole("link", { name: "Start a proposal with this" });
+    const calls = s.calls.length, go = page.getByRole(s.desk ? "button" : "link", { name: "Start a proposal with this" });
     const offered = await go.isVisible().catch(() => false);
     out.push(h.pass("note", "It offers a sentence to start a proposal from, without a price", offered && !/\$/.test(got.turn.note), got.turn.note ?? "none"));
     if (!offered) return out;
     await go.click();
+    if (s.desk) {
+      // A computer shows the words and where they go first, marked as research.
+      const see = page.getByRole("dialog", { name: "Start a proposal with this" }), text = flat(await see.innerText());
+      out.push(h.pass("preview", "The words and where they go are shown before anything happens", text.includes(flat(got.turn.note)) && /A new proposal/.test(text) && /research/i.test(text), text));
+      await see.getByRole("button", { name: "Put it in a new proposal" }).click();
+    }
     const field = page.getByLabel("Message the proposal engine");
     await field.waitFor({ timeout: 15_000 });
     await sleep(1500);
-    out.push(h.pass("draft", "That sentence waits in the box of a new proposal, and nothing was sent", (await field.inputValue()) === got.turn.note && s.calls.length === calls, await field.inputValue()));
+    const waits = await field.inputValue();
+    out.push(h.pass("draft", "That sentence waits in the box of a new proposal, and nothing was sent", (s.desk ? waits.includes(got.turn.note.replace(/"/g, "'")) && /research/i.test(waits) : waits === got.turn.note) && s.calls.length === calls, waits));
     await h.shot(s, `${name}-proposal`, false);
     return out;
   },

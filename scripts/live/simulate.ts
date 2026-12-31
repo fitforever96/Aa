@@ -25,7 +25,7 @@ const GOOD = [["sk", "ant", "api03", "simulated"].join("-"), ["sk", "proj", "sim
 let n = 0;
 
 const after = (text: string, head: string) => text.split(head).pop() ?? "";
-const customer = (text: string) => ["Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
+const customer = (text: string) => ["Meridian Fold", "Northline", "Alder Creek", "Harbor Point", "Lakeside", "Cedar Falls", "Northfield", "Maple Row", "Birch Hollow"].find((c) => text.includes(c)) ?? "";
 
 const factsE = facts({
   details: [detail("customer", "Maple Row Foods"), detail("city", "Toledo"), detail("state", "OH"), detail("property_type", "Food production plant", "a food production plant")],
@@ -59,6 +59,42 @@ const wordsR = words([
   { kind: "steps", id: "", priority: 2, title: "What happens at each visit", items: [{ title: "Dock 4", body: "We look at the door and the stations on both sides of it." }, { title: "The route", body: "The group of stations due at that visit is opened and read." }, { title: "The record", body: "Findings are written down before we leave." }] },
 ], { hero: { eyebrow: "DISTRIBUTION", subtitle: "Exterior Rodent Monitoring", tagline: "Inspect | Record | Compare" } });
 
+/** The two accounts of conversation S. */
+const factsS = facts({
+  details: [detail("customer", "Meridian Fold Demo Warehouse"), detail("city", "Toledo"), detail("state", "Ohio"), detail("property_type", "Distribution warehouse", "a distribution warehouse")],
+  facility: "warehouse",
+  findings: ["I saw daylight under the door at Dock 4."],
+  programs: [program({ name: "Exterior Rodent Monitoring", frequency: "twice_monthly", quote: "twice per month" })],
+  devices: [stations({ status: "existing", quantity: 80, perVisit: 40, quote: "80 existing exterior stations", perVisitQuote: "Inspect 40 per service on alternating routes A and B" })],
+  prices: [price("per_visit", 600, "$600 per service"), price("first_service", 0, "No initial charge")],
+  title: "Exterior Rodent Monitoring",
+});
+const wordsS = (each: number) =>
+  words([
+    paragraph(`We saw daylight under the door at Dock 4. Twice a month we inspect ${each} of the 80 exterior stations already on site, on two routes that take turns${each === 40 ? ", so every station is checked monthly" : ". A station comes up again after four services"}. Dock 4 is checked at both services.`),
+    { kind: "callout", id: "", priority: 1, title: "Why Dock 4 is checked both times", text: "A gap under a dock door is wide enough for a mouse. Looking at it at both services shows whether anything has changed since the last one.", emphasis: "Each finding is written down at the service it is made." },
+    { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Open each scheduled station, record activity and replace bait where needed."] }] },
+    { kind: "steps", id: "", priority: 2, title: "What happens at each service", items: [{ title: "Dock 4", body: "We look at the door and the stations on both sides of it." }, { title: "The route", body: "The route that is due is opened and read." }, { title: "The record", body: "Findings are written down before we leave." }] },
+  ], { hero: { eyebrow: "DISTRIBUTION", subtitle: "Exterior Rodent Monitoring", tagline: "Inspect | Record | Compare" } });
+const factsT = facts({
+  details: [detail("customer", "Northline Demo Packaging"), detail("city", "Findlay"), detail("state", "Ohio"), detail("property_type", "Carton plant", "a carton plant")],
+  facility: "large_industrial",
+  programs: [
+    program({ name: "Interior Rodent Service", services: ["interior_trapping"], frequency: "weekly", quote: "weekly at $140 per service" }),
+    program({ id: "p1", name: "Exterior Rodent Service", services: ["exterior_baiting"], frequency: "monthly", quote: "all checked once a month" }),
+  ],
+  devices: [
+    stations({ kind: "tin_cat", name: "Interior trap", location: "interior", status: "existing", quantity: 12, perVisit: 12, quote: "12 existing interior traps", perVisitQuote: "all checked at every service" }),
+    stations({ program: "p1", status: "existing", quantity: 30, perVisit: 30, quote: "30 existing exterior bait stations", perVisitQuote: "all checked once a month" }),
+  ],
+  prices: [price("per_visit", 140, "$140 per service"), price("per_visit", 230, "$230 per service", { program: "p1" }), price("extra_once", 450, "seal the gap at the west dock door for $450", { label: "Seal the gap at the west dock door" }), price("first_service", 0, "No setup fee")],
+  title: "Interior and Exterior Rodent Service",
+});
+const wordsT = words([
+  paragraph("The 12 interior traps are checked every week, and the 30 exterior bait stations once a month. The gap at the west dock door is sealed first, once, so the traps inside show what still gets in."),
+  { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Interior service", bullets: ["Open, read and reset each interior trap."] }, { program: "p1", title: "Exterior service", bullets: ["Open each exterior station, record activity and replace bait where needed."] }] },
+], { hero: { eyebrow: "CARTON PRODUCTION", subtitle: "Interior and Exterior Rodent Service", tagline: "Seal | Inspect | Record" } });
+
 const factsF = facts({
   details: [detail("customer", "Birch Hollow Distribution"), detail("city", "Flint"), detail("state", "MI"), detail("property_type", "Bakery distribution center", "a bakery distribution center")],
   facility: "warehouse",
@@ -88,6 +124,8 @@ function factsFor(text: string): FactsT {
   const job = who ? null : industry(text);
   if (job) return /CURRENT PROPOSAL: none/.test(text) ? job.facts : (job.edits.find((e) => e.say.test(now))?.facts(text) ?? nothing("Rewrote the wording.", { wording: "some" }));
   if (/CURRENT PROPOSAL: none/.test(text)) {
+    if (who === "Meridian Fold") return factsS;
+    if (who === "Northline") return factsT;
     if (who === "Alder Creek") return factsR;
     if (who === "Lakeside") return factsB;
     if (who === "Cedar Falls") return { ...factsC, programs: factsC.programs.map((p) => ({ ...p, quote: p.id === "p2" ? "Drain treatment monthly" : p.quote })), prices: [price("per_visit", 325, "at $325 per visit"), price("per_month", 310, "at $310 per month", { program: "p1" }), price("per_month", 525, "at $525 per month", { program: "p2" }), price("equipment_once", 4850, "Equipment is $4,850, billed once and separately", { label: "Equipment" }), price("extra_once", 0, "No other initial charge")], terms: [term("agreement_months", "11 month agreement", { value: 11 })] };
@@ -155,6 +193,8 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
   }
   if (!given) {
     const who = customer(text);
+    if (who === "Meridian Fold") return wire(wordsS(/\b20 of\b|\b20 (?:stations|exterior)/.test(text) ? 20 : 40));
+    if (who === "Northline") return wire(wordsT);
     if (who === "Alder Creek") return wire(wordsR);
     if (who === "Lakeside") return wire(wordsB);
     if (who === "Cedar Falls") return wire(wordsC);
@@ -171,7 +211,8 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     if (b.kind === "scope") return { ...rest, cards: b.cards.map((c) => (/fly/i.test(c.title) ? { ...c, bullets: ["We clean each fly light and tell you what it caught."] } : c)) };
     if (b.items.length) return { ...rest, items: b.items.map((i, k) => (k ? i : { ...i, body: `${i.body.replace(/\.$/, "")}, in order.` })) };
     // The opening keeps its sentence about the rotation, as real Claude does, so a locked one can go out of date.
-    return { ...rest, text: `${b.text.trim()} ${section ? "The plan below covers it." : "This plan answers it directly."}` };
+    const dictated = /\badd one sentence: (.+)$/i.exec(now.trim())?.[1].replace(/^./, (c) => c.toUpperCase());
+    return { ...rest, text: `${b.text.trim()} ${section ? "The plan below covers it." : (dictated ?? "This plan answers it directly.")}` };
   };
   const extra = /two pages/i.test(now) ? [{ kind: "checks" as const, id: "", priority: "supporting" as const, title: "What you receive", text: "", accent: "", cards: [], items: [{ title: "A numbered line", body: "Every station is labeled so later findings point to one place." }, { title: "A location record", body: "The record lists each station and where it stands." }] }] : [];
   if (section) return { reply: "Rewrote that section.", hero: current.hero, blocks: target ? [again(target)] : [] };

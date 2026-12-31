@@ -3,7 +3,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
-import { ChevronRight, FileText, Handshake } from "lucide-react";
+import { ChevronRight, ClipboardCheck, FileText, MessageSquare } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { STATUS_LABEL, STATUS_TONE } from "@/lib/actions";
 import { relTime } from "@/lib/client";
@@ -12,38 +12,63 @@ import { openWithTransition } from "@/lib/motion";
 import { usd } from "@/lib/profit/format";
 import { chargesOf, UNIT_LABEL } from "@/lib/quote/charges";
 import type { Proposal } from "@/lib/types";
-import { artOf, Drawing, nameOf, siteIcon, Square } from "./Frame";
+import { dealFacts, nextStep, STAGES, stageOf } from "@/lib/desktop/next";
+import { openQuestion } from "@/lib/quote/understood";
+import { artOf, Drawing, nameOf, siteIcon, siteOf, Square, TextLink, workOf } from "./Frame";
 import { toolHref } from "./Rail";
 
 const line = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join("  ·  ");
-/** Where it is, when the customer's name doesn't say it already. */
-const placeOf = (p: Proposal) => (p.property.name && p.property.name !== nameOf(p) ? p.property.name : [p.property.address.city, p.property.address.state].filter(Boolean).join(", "));
-const workOf = (p: Proposal) => (p.programs.length > 1 ? `${p.programs[0].name} and ${p.programs.length - 1} more` : p.programs[0]?.name);
 
-/** The proposal the rep worked on last, with its two most likely next steps. */
-export function Hero({ p, negotiable }: { p: Proposal; negotiable: boolean }) {
+/** The account the rep is working on: what is sold, for how much, how far it is, and the one next step. */
+export function Hero({ p }: { p: Proposal }) {
   const art = artOf(p);
+  const next = nextStep(p),
+    stage = stageOf(p);
+  const open = !openQuestion(p)?.blocking;
+  const href = next.to === "chat" ? `/compose?id=${p.id}` : toolHref(p.id, next.to);
+  const Icon = next.to === "handoff" ? ClipboardCheck : next.to === "chat" ? MessageSquare : FileText;
   return (
-    <section className={clsx("psx-box psx-hero", art && "psx-drawn")} aria-label="Continue proposal">
+    <section className={clsx("psx-box psx-hero", art && "psx-drawn")} aria-label="Current account">
       {art && (
         <div className="psx-drawing">
           <Drawing src={art} />
         </div>
       )}
       <div className="psx-words">
-        <div className="psx-kicker">Continue proposal</div>
+        <div className="psx-kicker">Current account</div>
         <h2 className="psx-account">{nameOf(p)}</h2>
-        <p className="psx-sub whitespace-pre-wrap">{line([placeOf(p), workOf(p)])}</p>
-        <div className="psx-row psx-cta">
-          <Link href={toolHref(p.id, "review")} className="btn-primary">
-            <FileText size={16} aria-hidden /> Review proposal
-          </Link>
-          {negotiable && (
-            <Link href={toolHref(p.id, "negotiate")} className="btn-secondary">
-              <Handshake size={16} aria-hidden /> Negotiate
-            </Link>
-          )}
-        </div>
+        <p className="psx-sub whitespace-pre-wrap">{line([siteOf(p), workOf(p)])}</p>
+      </div>
+      <ol className="psx-stages" aria-label="How far the sale is">
+        {STAGES.map((s, i) => (
+          <li key={s} data-is={i < stage ? "done" : i === stage ? "now" : undefined} aria-current={i === stage ? "step" : undefined}>
+            {s}
+          </li>
+        ))}
+      </ol>
+      <dl className="psx-deal">
+        {dealFacts(p).map((f) => (
+          <div key={f.label}>
+            <dt>{f.label}</dt>
+            <dd>
+              <b title={f.value}>{f.value}</b>
+              {f.note && <span title={f.note}>{f.note}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="psx-next">
+        <Link href={href} className="btn-primary">
+          <Icon size={16} aria-hidden /> {next.label}
+        </Link>
+        <p>
+          <b>Next step</b> {next.why}
+        </p>
+        <span className="psx-row shrink-0 !gap-5">
+          {next.to !== "review" && <TextLink href={toolHref(p.id, "review")}>Proposal</TextLink>}
+          <TextLink href={toolHref(p.id, "profit")}>Profitability</TextLink>
+          {open && <TextLink href={toolHref(p.id, "negotiate")}>Negotiate</TextLink>}
+        </span>
       </div>
     </section>
   );

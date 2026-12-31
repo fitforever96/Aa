@@ -6,8 +6,8 @@ import clsx from "clsx";
 import { AlertTriangle, Check, ChevronDown, CircleDashed } from "lucide-react";
 import { Card, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
-import { FactFold } from "@/components/desktop/Fold";
 import { useToast } from "@/components/shell/Toast";
+import { correct } from "@/lib/composer/correct";
 import { approveName, dropSentence, editQuote } from "@/lib/composer/edit";
 import { confirmAgreement, leaveAgreementOut } from "@/lib/composer/papers";
 import { FIX_LABEL, type Finding, type FixKind, type MatchReport } from "@/lib/quote/match";
@@ -29,9 +29,7 @@ export function MatchCard({
   commit,
   onAnswer,
   onModel,
-  line,
 }: {
-  /** One line of the desktop's quality review instead of a card of its own. */ line?: boolean;
   proposal: Proposal;
   report: MatchReport;
   checking: boolean;
@@ -53,8 +51,10 @@ export function MatchCard({
     setFixing(f.id);
     try {
       const run = async () =>
-        (kind === "wording" && f.sentence
-          ? await dropSentence(proposal.id, f.sentence)
+        (kind === "wording" && f.kind
+          ? await correct(proposal, f)
+          : kind === "wording" && f.sentence
+            ? await dropSentence(proposal.id, f.sentence)
           : kind === "approve" && f.sentence
             ? await approveName(proposal.id, f.sentence)
             : kind === "checked"
@@ -82,7 +82,7 @@ export function MatchCard({
       );
     return (
       <button key={kind} className={cls} disabled={busy || !!fixing} onClick={() => (kind === "answer" ? onAnswer() : kind === "expand" ? onModel(f) : void fix(f, kind))}>
-        {fixing === f.id && <Spinner size={14} />} {FIX_LABEL[kind]}
+        {fixing === f.id && <Spinner size={14} />} {kind === "wording" && f.kind ? "Fix" : FIX_LABEL[kind]}
       </button>
     );
   };
@@ -106,6 +106,12 @@ export function MatchCard({
               <dt className="inline text-ink3">{PLACE[f.where]}</dt>
               <dd className="inline text-ink">{f.found}</dd>
             </div>
+            {f.expected && (
+              <div>
+                <dt className="inline text-ink3">Should say: </dt>
+                <dd className="inline text-ok">{f.expected}</dd>
+              </div>
+            )}
             <div>
               <dt className="sr-only">Consequence</dt>
               <dd className="text-ink2">{f.consequence}</dd>
@@ -154,15 +160,6 @@ export function MatchCard({
       <p className="mt-3 text-[12px] leading-snug text-ink3">{report.checkedPdf ? "Compared with the job, the estimate and the text of the finished PDF, including headings, tables and exclusions." : "The finished PDF is compared as soon as it is ready."}</p>
     </div>
   );
-  if (line) {
-    const met = report.requirements.filter((r) => !(r.job === "conflict" || r.document === "conflict" || r.document === "missing")).length;
-    return (
-      <FactFold label="Instructions matched" value={checking ? <Spinner size={14} /> : n ? `${met} / ${n}` : "None on file"} tone={tone === "stop" || tone === "look" ? "warn" : undefined} note={tone === "ok" ? undefined : head} open={open} onToggle={() => setOpen(!open)} shown={findings}>
-        {details}
-      </FactFold>
-    );
-  }
-
   return (
     <Card hud pad={false} className={clsx("overflow-hidden", tone === "stop" && "border-warn/40")}>
       <button className="flex w-full items-center gap-3 px-4 py-3.5 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>

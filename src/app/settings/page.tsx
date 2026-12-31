@@ -1,5 +1,6 @@
 "use client";
 
+import { onDesktop, perService } from "@/lib/desktop/scope";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -242,9 +243,9 @@ export default function SettingsPage() {
 
         <SectionTitle>Every new proposal</SectionTitle>
         <div className="space-y-2.5">
-          <More label="What it starts with" note={[s.defaults.billingMethod === "per_visit" ? "Priced per visit" : "Priced per month", `${s.defaults.technicians} ${s.defaults.technicians === 1 ? "technician" : "technicians"}`, s.guarantee.includeByDefault ? "with the Triple Guarantee" : "guarantee only when you ask"].join(", ")}>
+          <More label="What it starts with" note={[s.defaults.billingMethod === "per_visit" ? `Priced ${perService()}` : "Priced per month", `${s.defaults.technicians} ${s.defaults.technicians === 1 ? "technician" : "technicians"}`, s.guarantee.includeByDefault ? "with the Triple Guarantee" : "guarantee only when you ask"].join(", ")}>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Select label="Price" value={s.defaults.billingMethod} onChange={(v) => save((x) => void (x.defaults.billingMethod = v))} options={[{ value: "per_visit", label: "Per completed visit" }, { value: "fixed_monthly", label: "The same amount every month" }]} />
+              <Select label="Price" value={s.defaults.billingMethod} onChange={(v) => save((x) => void (x.defaults.billingMethod = v))} options={[{ value: "per_visit", label: onDesktop() ? "Per completed service" : "Per completed visit" }, { value: "fixed_monthly", label: "The same amount every month" }]} />
               <NumberField label="Technicians" value={s.defaults.technicians} min={1} stepper onChange={(v) => save((x) => void (x.defaults.technicians = v ?? 1))} />
               <div className="sm:col-span-2">
                 <Toggle checked={s.guarantee.includeByDefault} onChange={(v) => save((x) => void (x.guarantee.includeByDefault = v))} label="Add the Triple Guarantee" description="Only when it applies to the customer’s agreement. The agreement always decides, and the wording is never extended." />

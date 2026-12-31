@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { AlertTriangle, Check, ChevronDown, GitCompareArrows, RotateCcw, Scale, ShieldCheck, Square } from "lucide-react";
+import { GitCompareArrows, RotateCcw, Scale, ShieldCheck, Square } from "lucide-react";
 import { Card } from "@/components/ui";
 import { providerLabel } from "@/lib/ai/meta";
 import { madeBy } from "@/lib/ai/who";
 import type { ComposeStep, PreparedAttachment } from "@/lib/composer/run";
 import type { ChatTurn } from "@/lib/types";
+import { CoreStrip } from "./CoreStrip";
 
 /** One reply and one progress card. The chat and "Ask …" in the step screens show the same ones. */
 
@@ -174,44 +175,6 @@ export function useReveal(text: string, active: boolean, hold: boolean): [string
     return () => clearInterval(t);
   }, [active, hold, parts]);
   return [parts.slice(0, n).join(""), n >= parts.length];
-}
-
-/** What every proposal should say, and what is still missing in this one. */
-function CoreStrip({ core }: { core: NonNullable<ChatTurn["core"]> }) {
-  const [open, setOpen] = useState(false);
-  const ok = core.filter((c) => c.ok).length;
-  const all = ok === core.length;
-  return (
-    <div className="mt-3 border-t hairline pt-2.5">
-      <button className="flex w-full items-center gap-2.5" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="hud-mono text-[10px] font-semibold uppercase text-ink3">Checklist</span>
-        <span className="flex flex-1 gap-[3px]">
-          {core.map((c, i) => (
-            <span key={c.item} className={clsx("core-seg h-[5px] flex-1 rounded-[1px]", c.ok ? "bg-ok/80" : "bg-warn")} style={{ animationDelay: `${i * 40}ms` }} />
-          ))}
-        </span>
-        <span className={clsx("num hud-mono text-[11px] font-semibold", all ? "text-ok" : "text-warn")}>
-          {ok} of {core.length}
-        </span>
-        <ChevronDown size={14} className={clsx("text-ink3 transition-transform duration-300", open && "rotate-180")} />
-      </button>
-      <div className={clsx("collapse-grid", open && "collapse-open")}>
-        <div className="overflow-hidden">
-          <ul className="grid gap-1 pt-2.5 sm:grid-cols-2">
-            {core.map((c) => (
-              <li key={c.item} className="flex gap-2 text-[12.5px] leading-snug">
-                {c.ok ? <Check size={14} className="mt-px shrink-0 text-ok" /> : <AlertTriangle size={14} className="mt-px shrink-0 text-warn" />}
-                <span>
-                  <span className={c.ok ? "text-ink2" : "text-ink"}>{c.item}</span>
-                  {c.note && <span className="block text-ink3">{c.note}</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function WorkingCard({ working, onStop }: { working: Pick<Working, "steps" | "step" | "startedAt">; onStop: () => void }) {

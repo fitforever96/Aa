@@ -15,9 +15,12 @@ import { Intro } from "./Intro";
 import { ResidentialIcon } from "../residential/ResidentialIcon";
 import { BUILD_ID } from "@/lib/build";
 import { Rail } from "../desktop/Rail";
+import { nameOf } from "../desktop/Frame";
 import { useDesktopLook } from "../desktop/useDesktopLook";
 import type { DesktopSurface } from "../desktop/eligibility";
 import { useFolded, useFrameState } from "@/lib/desktop/view";
+import { useWorkspace } from "@/lib/desktop/workspace";
+import { openQuestion } from "@/lib/quote/understood";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
@@ -43,6 +46,9 @@ function active(path: string, href: string) {
   return path.startsWith(href);
 }
 
+/** Commercial pages without a desktop frame of their own. Residential isn't one of them. */
+const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick)(?:\/|$)/;
+
 /** One entry of the side navigation. */
 const sideLink = (n: (typeof NAV)[number], path: string) => (
   <Link key={n.href} href={n.href} className={clsx("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition", active(path, n.href) ? "bg-surface2 text-ink" : "text-ink2 hover:bg-surface2/60 hover:text-ink")}>
@@ -61,14 +67,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   const prevPath = useRef(path);
   const poppedBack = useRef(false);
   const [dir, setDir] = useState<"forward" | "back" | "same">("same");
-  // Six Commercial screens have their own desktop frame. Every other address, Residential above all, keeps this one.
+  // Seven Commercial screens have their own desktop frame, and the other Commercial pages share its navigation. Residential keeps this one.
   const frame = useFrameState();
   const folded = useFolded();
   const lastSurface = useRef<DesktopSurface | null>(null);
   // While a proposal opens, the frame stays the way it was until the proposal says what it shows.
-  const surface = path === "/" ? "dashboard" : path === "/intel" ? "research" : path !== "/proposal" ? null : frame?.at === undefined ? lastSurface.current : frame.at;
+  const surface = path === "/" ? "dashboard" : path === "/intel" ? "research" : path === "/estimates" ? "estimates" : path !== "/proposal" ? (PAGES.test(path) ? "pages" : null) : frame?.at === undefined ? (lastSurface.current ?? "pages") : (frame.at ?? "pages");
   lastSurface.current = surface;
-  const desk = useDesktopLook(surface) ? surface : null;
+  const wide = useDesktopLook(surface);
+  const desk = wide && surface !== "pages" ? surface : null;
+  const current = useWorkspace(wide);
+  const rail = wide && surface && (
+    <Rail
+      at={surface}
+      path={path}
+      frame={frame}
+      current={current ? { id: current.id, name: nameOf(current), negotiable: !openQuestion(current)?.blocking } : null}
+      residential={sideLink(
+        NAV.find((n) => n.href === "/residential")!,
+        path,
+      )}
+      name={settings?.profile.name ?? ""}
+      title={settings?.profile.title ?? ""}
+    />
+  );
 
   useEffect(() => {
     const onPop = () => (poppedBack.current = true);
@@ -136,16 +158,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="hud-backdrop pointer-events-none fixed inset-0 -z-10" aria-hidden />
       <div className={clsx(desk ? "psx-shell" : "lg:pl-[232px]", desk && folded && "psx-folded", entered && "app-enter")} {...(desk ? { "data-psx-desktop": desk } : {})}>
         {desk ? (
-          <Rail
-            at={desk}
-            frame={frame}
-            residential={sideLink(
-              NAV.find((n) => n.href === "/residential")!,
-              path,
-            )}
-            name={settings?.profile.name ?? ""}
-            title={settings?.profile.title ?? ""}
-          />
+          rail
+        ) : rail ? (
+          <div data-psx-desktop="pages">{rail}</div>
         ) : (
           <aside className="pt-safe fixed inset-y-0 left-0 z-40 hidden w-[232px] flex-col border-r hairline bg-surface/60 px-3 pb-4 backdrop-blur-xl lg:flex">
             <div className="px-3 pb-6 pt-6">

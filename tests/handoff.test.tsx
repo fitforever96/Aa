@@ -21,6 +21,7 @@ import { routesOf } from "@/lib/quote/understood";
 import { buildStoryModel } from "@/lib/story/resolve";
 import type { Proposal } from "@/lib/types";
 import { A, B, C } from "./claude";
+import { onDesktop } from "@/lib/desktop/scope";
 
 beforeAll(() => registerPdfFonts(path.resolve("public")));
 beforeEach(async () => {
@@ -51,7 +52,9 @@ describe("the kickoff sheet", () => {
     expect(list(p, "purchase")).toEqual(["None."]);
     expect(list(p, "install")).toEqual(["None."]);
     expect(list(p, "recurring")[0]).toBe("Twice monthly for 12 months.");
-    expect(list(p, "first").join(" ")).toMatch(/loading docks.*120 existing exterior bait stations.*Document activity and access issues/s);
+    // On the desktop the same work is one task per line: what is done, what is found once, and what was promised.
+    const lists = onDesktop() ? (["first", "start", "reporting"] as const) : (["first"] as const);
+    expect(lists.flatMap((k) => list(p, k)).join(" ")).toMatch(/loading docks.*120 existing exterior bait stations.*Document activity and access issues/is);
     expect(asked(p)).toMatch(/Which stations are in each group\?/);
   });
 
@@ -70,7 +73,7 @@ describe("the kickoff sheet", () => {
     expect(list(p, "install")).toEqual(["Install 120 exterior bait stations at the agreed exterior locations."]);
     expect(list(p, "recurring")).toEqual(["None. This is a one-time job with no recurring route."]);
     expect(list(p, "rotation")).toEqual([]);
-    expect(list(p, "first").at(-1)).toBe("Close the job. No return visit is included.");
+    expect(list(p, "first").at(-1)).toBe(onDesktop() ? "Installation, on the job: Install the 120 exterior bait stations and record where each one stands." : "Close the job. No return visit is included.");
     expect(JSON.stringify(kickoffOf(p))).not.toMatch(/each month|every visit|first visit/i);
   });
 

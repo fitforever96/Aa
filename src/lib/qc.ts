@@ -9,6 +9,7 @@ import { commercialKey } from "./quote/key";
 import { termsOf } from "./quote/ledger";
 import { blockTexts, matchReport, mentionedAmounts, type Finding } from "./quote/match";
 import { storyOf } from "./story/resolve";
+import { onDesktop } from "./desktop/scope";
 
 export type QCStatus = "pass" | "warn" | "fail" | "not_run";
 export type QCGroup = "financial" | "operational" | "legal" | "document" | "visual";
@@ -144,7 +145,9 @@ export function runQC(p: Proposal, pdf: PdfQAResult | null = null): QCCheck[] {
     add({ id: `op_qty_${pr.id}`, group: "operational", label: `${pr.name}: equipment quantities`, status: neg.length ? "fail" : "pass", detail: neg.length ? "Invalid quantities." : `${pr.equipment.reduce((s, e) => s + e.quantity, 0)} devices allocated.` });
   }
   const freqMismatch: string[] = [];
-  for (const { s, text } of texts) {
+  // On the desktop the comparison reads every time word by what it means, and this says the same as it does.
+  if (onDesktop()) freqMismatch.push(...match.findings.filter((f) => f.where === "document" && f.sentence && /^Schedule doesn/.test(f.title)).map((f) => `“${f.sentence}”`));
+  else for (const { s, text } of texts) {
     const t = text.toLowerCase();
     const kinds = new Set(p.programs.map((x) => x.frequency.kind));
     if (/bi-?weekly|every two weeks/.test(t) && !kinds.has("biweekly")) freqMismatch.push(`“${s.headline}” mentions every-two-weeks service`);

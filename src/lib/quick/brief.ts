@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { Address, AssumptionVersion, DocLength, EquipmentItem, FrequencySpec, PropertyModel, Proposal, ServiceCategory, ServiceProgram, Settings, VerifiedCapability } from "../types";
 import { detectServices, normalizeNumberWords, parseIntake } from "../commands/parse";
 import { dollarsToCents, formatMoney } from "../engine/money";
@@ -341,6 +342,6 @@ function confirmedFacts(plan: QuickPlan): string[] {
   if (plan.address?.line1) out.push(`Address: ${[plan.address.line1, plan.address.city, plan.address.state, plan.address.zip].filter(Boolean).join(", ")}`);
   if (plan.customerName) out.push(`Customer: ${plan.customerName}`);
   if (plan.pestsBasis === "stated") out.push(`Issue: ${plan.services.map((s) => SERVICE_LABELS[s]).join(", ")}`);
-  if (plan.priceCents != null) out.push(`Price: ${formatMoney(plan.priceCents)}${plan.priceBasis === "per_month" ? " per month" : plan.priceBasis === "one_time" ? " one time" : " per visit"}`);
+  if (plan.priceCents != null) out.push(`Price: ${formatMoney(plan.priceCents)}${plan.priceBasis === "per_month" ? " per month" : plan.priceBasis === "one_time" ? " one time" : ` ${perService()}`}`);
   return out;
 }

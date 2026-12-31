@@ -7,6 +7,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Building2, ChevronRight, Factory, Hospital, PanelLeft, Warehouse, type LucideIcon } from "lucide-react";
 import { toggleFolded, useFolded } from "@/lib/desktop/view";
+import { usd } from "@/lib/profit/format";
+import { chargesOf, UNIT_LABEL } from "@/lib/quote/charges";
 import type { Proposal, PropertyModel } from "@/lib/types";
 import warehouse from "./assets/warehouse.webp";
 import healthcare from "./assets/healthcare.webp";
@@ -18,6 +20,15 @@ const ICON: Partial<Record<PropertyModel, LucideIcon>> = { warehouse: Warehouse,
 export const artOf = (p: Proposal | null | undefined) => (p ? ART[p.property.model] : undefined);
 export const siteIcon = (p: Proposal): LucideIcon => ICON[p.property.model] ?? Building2;
 export const nameOf = (p: Proposal) => p.customer.name || p.property.name || p.title;
+/** Where it is, when the customer's name doesn't say it already. */
+export const siteOf = (p: Proposal) => (p.property.name && p.property.name !== nameOf(p) ? p.property.name : [p.property.address.city, p.property.address.state].filter(Boolean).join(", "));
+export const workOf = (p: Proposal) => (p.programs.length > 1 ? `${p.programs[0].name} and ${p.programs.length - 1} more` : p.programs[0]?.name);
+/** The price that leads the quote: "$600 per service". */
+export const mainPrice = (p: Proposal) => {
+  const all = chargesOf(p).filter((c) => c.cents > 0),
+    c = all.find((x) => x.phase === "recurring") ?? all[0];
+  return c && `${usd(c.cents)} ${UNIT_LABEL[c.unit]}`;
+};
 
 export function TopBar({ from, at, children }: { from: ReactNode; at: string; children?: ReactNode }) {
   const folded = useFolded();

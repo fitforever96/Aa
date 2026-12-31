@@ -18,6 +18,7 @@ import { matchReport } from "@/lib/quote/match";
 import { routesOf } from "@/lib/quote/understood";
 import type { EquipmentItem, Proposal } from "@/lib/types";
 import { A } from "./claude";
+import { inUnits } from "@/lib/desktop/scope";
 
 const $ = (n: number) => Math.round(n * 100);
 let items: EquipmentItem[] = [];
@@ -69,7 +70,7 @@ describe("applying an agreed change", () => {
     const log = (await loadSheet(p.id))!.log;
     expect(log.at(-1)).toMatchObject({ version: next.quote!.version });
     // The history can be read by Claude later, so it holds customer terms only.
-    expect(turn.text).toContain("$750 per visit");
+    expect(turn.text).toContain(inUnits("$750 per visit"));
     expect(turn.text).not.toMatch(/profit|margin|cost|labor|target|expense|50%/i);
   });
 

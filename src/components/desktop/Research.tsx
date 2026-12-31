@@ -1,23 +1,25 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ChevronDown, CircleHelp, Eye, FileText, Image as ImageIcon, PencilLine, Plus, ScanSearch, Trash2, type LucideIcon } from "lucide-react";
+import { CircleHelp, Eye, FileText, Image as ImageIcon, Link2, ScanSearch, Trash2 } from "lucide-react";
 import { GetReady } from "@/components/GetReady";
 import { Answer, SourceLink } from "@/components/intel/Answer";
+import { STARTS } from "@/components/intel/Start";
 import { Spinner } from "@/components/ui";
 import { relTime } from "@/lib/client";
+import { db } from "@/lib/db";
 import { deleteTalk, listTalks, type TalkTurn } from "@/lib/intel/talks";
 import { kickoffOf, openQuestions } from "@/lib/ops/kickoff";
 import { termsOf } from "@/lib/quote/ledger";
 import type { Proposal } from "@/lib/types";
 import { artOf, Drawing, Head, nameOf, Square } from "./Frame";
 import { toolHref } from "./Rail";
+import { wasSeen } from "@/lib/quote/seen";
 
 const KINDS = ["Field questions", "Photo ID", "Customer research"];
-const placeOf = (p: Proposal) => (p.property.name && p.property.name !== nameOf(p) ? p.property.name : [p.property.address.city, p.property.address.state].filter(Boolean).join(", "));
 
 export function DeskResearch({
   turns,
@@ -25,19 +27,18 @@ export function DeskResearch({
   missing,
   started,
   freshSince,
+  bar,
+  box,
+  privacy,
   working,
   failed,
   updates,
   wording,
-  starts,
-  onPick,
-  onOpen,
   kind,
   onKind,
+  onOpen,
   onAsk,
   site,
-  sites,
-  onSite,
 }: {
   turns: TalkTurn[];
   loading: boolean;
@@ -46,22 +47,25 @@ export function DeskResearch({
   started: boolean;
   /** Answers after this moment animate in. */
   freshSince: number | null;
+  /** Linked to a proposal, or on its own. */
+  bar: ReactNode;
+  /** The message box, before the first question. Later it is at the bottom of the window. */
+  box: ReactNode;
+  /** What is sent, in one line. */
+  privacy: ReactNode;
   working: ReactNode;
   failed: ReactNode;
   updates: ReactNode;
-  /** The part of an answer that belongs in a proposal. */
+  /** The words of an answer that belong in a proposal. */
   wording: ReactNode;
-  starts: { icon: LucideIcon; title: string; text: string }[];
-  onPick: (i: number) => void;
-  onOpen: (id: string) => void;
   /** What the message box holds right now: a question, a photo or a company. */
   kind: number;
   onKind: (i: number) => void;
+  onOpen: (id: string) => void;
   /** Puts words into the message box. Nothing is sent. */
   onAsk: (text: string) => void;
-  site: Proposal | undefined;
-  sites: Proposal[];
-  onSite: (id: string) => void;
+  /** Only when the rep linked it. */
+  site: Proposal | null;
 }) {
   // A question and what was answered to it belong in one card.
   const pairs: { q?: TalkTurn; a?: TalkTurn }[] = [];
@@ -74,19 +78,39 @@ export function DeskResearch({
   const [shut, setShut] = useState(false);
   return (
     <>
-      <Head title="Pest Intelligence" detail={site ? [nameOf(site), placeOf(site)].filter(Boolean).join(" / ") : "Questions, photos, customers and industry news"}>
-        <div role="group" aria-label="What to ask" className="psx-choices">
-          {KINDS.map((k, i) => (
-            <button key={k} type="button" aria-pressed={kind === i} onClick={() => onKind(i)}>
-              {k}
-            </button>
-          ))}
-        </div>
+      <Head title="Pest Intelligence" detail={bar}>
+        {started && (
+          <div role="group" aria-label="What to ask" className="psx-choices">
+            {KINDS.map((k, i) => (
+              <button key={k} type="button" aria-pressed={kind === i} onClick={() => onKind(i)}>
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
       </Head>
       <div className="psx-columns">
         <div className="psx-stack">
           <GetReady aiOnly />
-          {!started && <Begin starts={starts} onPick={onPick} />}
+          {!started && (
+            <section className="psx-box psx-pad psx-askbox" aria-label="Ask">
+              <h2 className="psx-question !mt-0">{kind === 1 ? "What do you want to know about the photo?" : kind === 2 ? "Which customer?" : "What do you want to know?"}</h2>
+              <div className="mt-4">{box}</div>
+              {privacy}
+              <div role="group" aria-label="What to ask" className="psx-kinds">
+                {KINDS.map((k, i) => {
+                  const Icon = STARTS[i].icon;
+                  return (
+                    <button key={k} type="button" aria-pressed={kind === i} onClick={() => onKind(i)}>
+                      <Icon size={18} strokeWidth={1.8} aria-hidden />
+                      <b>{k}</b>
+                      <span>{i === 0 ? `For example: ${STARTS[0].text}` : STARTS[i].text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           {loading && (
             <p role="status" className="psx-dim flex items-center gap-2.5 py-10">
               <Spinner size={15} /> Opening your question
@@ -97,7 +121,11 @@ export function DeskResearch({
             <section key={q?.id ?? a!.id} className="card psx-pad psx-turn" aria-label="Question and answer" {...(i === pairs.length - 1 ? { "data-last-question": "" } : {})}>
               {q && <Question t={q} />}
               {q && a && <hr className="psx-line" />}
-              {a && <Answer t={a} desk fresh={freshSince != null && new Date(a.at).getTime() >= freshSince} />}
+              {a && (
+                <div data-answer="">
+                  <Answer t={a} desk fresh={freshSince != null && new Date(a.at).getTime() >= freshSince} />
+                </div>
+              )}
             </section>
           ))}
           {working}
@@ -106,7 +134,7 @@ export function DeskResearch({
           {!started && <Earlier onOpen={onOpen} />}
         </div>
         <div className={clsx("psx-stack", started && "psx-side")}>
-          {site && <FieldNotes p={site} sites={sites} onSite={onSite} onAsk={onAsk} />}
+          {site && <FieldNotes p={site} onAsk={onAsk} />}
           {sources.length > 0 && (
             <details className="psx-box psx-details">
               <summary>
@@ -159,47 +187,30 @@ function Question({ t }: { t: TalkTurn }) {
   );
 }
 
-function Begin({ starts, onPick }: { starts: { icon: LucideIcon; title: string; text: string }[]; onPick: (i: number) => void }) {
-  return (
-    <section className="psx-box psx-pad" aria-label="Start">
-      <div className="psx-row !gap-3">
-        <Square icon={ScanSearch} hot />
-        <div>
-          <b className="block">Ask on site</b>
-          <span className="text-[12px] text-ink3">Every answer shows where it comes from</span>
-        </div>
-      </div>
-      <h2 className="psx-question">What do you want to know?</h2>
-      <hr className="psx-line" />
-      <div className="psx-kicker">Start the conversation</div>
-      <ol className="psx-list psx-starts">
-        {starts.map((s, i) => (
-          <li key={s.title}>
-            <button type="button" onClick={() => onPick(i)}>
-              <span className="psx-no num" aria-hidden>{String(i + 1).padStart(2, "0")}</span>
-              <span className="min-w-0">
-                <b className="block">{s.title}</b>
-                <span className="psx-dim">{s.text}</span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
+/** Every conversation on this device, each with the proposal it belongs to, if any. */
 function Earlier({ onOpen }: { onOpen: (id: string) => void }) {
-  const talks = useLiveQuery(listTalks, []);
+  const talks = useLiveQuery(async () => {
+    const all = await listTalks();
+    const names = new Map((await db().proposals.bulkGet([...new Set(all.flatMap((t) => (t.proposalId ? [t.proposalId] : [])))])).flatMap((p) => (p ? [[p.id, nameOf(p)] as const] : [])));
+    return all.map((t) => ({ t, about: t.proposalId ? (names.get(t.proposalId) ?? "a proposal that was deleted") : null }));
+  }, []);
   if (!talks?.length) return null;
   return (
     <section className="psx-box overflow-hidden" aria-label="Earlier questions">
       <h2 className="psx-title px-[var(--psx-pad)] pb-2 pt-[var(--psx-pad)]">Earlier questions</h2>
-      {talks.map((t) => (
+      {talks.map(({ t, about }) => (
         <div key={t.id} className="flex items-center border-t hairline first-of-type:border-t-0">
           <button type="button" className="min-w-0 flex-1 px-[var(--psx-pad)] py-3.5 text-left hover:bg-white/[0.03]" onClick={() => onOpen(t.id)}>
             <span className="block truncate font-medium">{t.title}</span>
-            <span className="mt-0.5 block text-[12px] text-ink3">{relTime(t.updatedAt)}</span>
+            <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-ink3">
+              <span className="shrink-0">{relTime(t.updatedAt)}</span>
+              {about && (
+                <>
+                  <Link2 size={12} className="ml-1.5 shrink-0" aria-hidden />
+                  <span className="truncate">Linked to {about}</span>
+                </>
+              )}
+            </span>
           </button>
           <button type="button" className="psx-icon mr-3" aria-label={`Delete “${t.title}”`} onClick={() => confirm("Delete this conversation from this device?") && void deleteTalk(t)}>
             <Trash2 size={15} />
@@ -210,51 +221,13 @@ function Earlier({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-/** Words from an answer that belong in a proposal. They can be changed first, and are never added without the rep. */
-export function Wording({ text, site }: { text: string; site: Proposal | undefined }) {
-  const [words, setWords] = useState(text);
-  const box = useRef<HTMLTextAreaElement>(null);
-  const say = words.trim();
-  return (
-    <section className="psx-box psx-pad" aria-label="Proposal wording">
-      <div className="psx-spread">
-        <h2 className="psx-title">Proposal wording</h2>
-        <span className="psx-tag">For review</span>
-      </div>
-      <textarea ref={box} className="psx-say mt-5 [field-sizing:content]" aria-label="Proposal wording" rows={Math.max(2, Math.ceil(words.length / 74))} value={words} onChange={(e) => setWords(e.target.value)} />
-      <div className="psx-row psx-wrap mt-5 !gap-4">
-        {site && (
-          <Link href={say ? `/compose?id=${site.id}&q=${encodeURIComponent(`Add this to the proposal: ${say}`)}` : "#"} aria-disabled={!say} className="btn-primary">
-            <Plus size={16} aria-hidden /> Use in proposal
-          </Link>
-        )}
-        <Link href={say ? `/compose?q=${encodeURIComponent(say)}` : "/compose"} className="btn-secondary">
-          Start a proposal with this
-        </Link>
-        <button
-          type="button"
-          className="psx-link"
-          onClick={() => {
-            box.current?.focus();
-            box.current?.setSelectionRange(words.length, words.length);
-          }}
-        >
-          <PencilLine strokeWidth={1.8} aria-hidden /> Edit wording
-        </button>
-      </div>
-      {site && <p className="psx-dim mt-4 text-[12.5px]">It goes into the message box of {nameOf(site)}. Nothing changes until you send it there.</p>}
-    </section>
-  );
-}
-
-/** What the open proposal says about the site: what was reported, what was seen, and what nobody has said yet. */
-function FieldNotes({ p, sites, onSite, onAsk }: { p: Proposal; sites: Proposal[]; onSite: (id: string) => void; onAsk: (text: string) => void }) {
+/** What the linked proposal says about the site: what was reported, what was seen, and what nobody has said yet. */
+function FieldNotes({ p, onAsk }: { p: Proposal; onAsk: (text: string) => void }) {
   const art = artOf(p);
   const said = termsOf(p).filter((t) => t.kind === "concern" && t.state !== "excluded" && t.text);
   // Seen by the rep: the quote says so, or their own words do.
-  const own = (t: (typeof said)[number]) => t.basis === "observed" || /\b(?:I|we)\s+(?:\w+\s+)?(?:found|saw|observed|noted|noticed|counted|measured)\b/i.test(t.source);
-  const reported = said.filter((t) => !own(t)).map((t) => t.text!);
-  const seen = said.filter(own).map((t) => t.text!);
+  const reported = said.filter((t) => !wasSeen(t)).map((t) => t.text!);
+  const seen = said.filter(wasSeen).map((t) => t.text!);
   const open = openQuestions(kickoffOf(p));
   return (
     <section className="psx-box overflow-hidden" aria-label="Field notes">
@@ -265,21 +238,7 @@ function FieldNotes({ p, sites, onSite, onAsk }: { p: Proposal; sites: Proposal[
       )}
       <div className="psx-pad">
         <div className="psx-kicker">Field notes</div>
-        <div className="psx-pick mt-3">
-          <h2 className="psx-title">{nameOf(p)}</h2>
-          {sites.length > 1 && (
-            <>
-              <ChevronDown size={16} aria-hidden />
-              <select aria-label="Which proposal" value={p.id} onChange={(e) => onSite(e.target.value)}>
-                {sites.slice(0, 40).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {nameOf(s)}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-        </div>
+        <h2 className="psx-title mt-3">{nameOf(p)}</h2>
         <p className="psx-sub !mt-1.5">{reported.length ? reported.join(" ") : "Nobody has reported a problem in this proposal yet."}</p>
         <hr className="psx-line" />
         <h3 className="psx-row">
@@ -310,7 +269,7 @@ function FieldNotes({ p, sites, onSite, onAsk }: { p: Proposal; sites: Proposal[
             <ScanSearch size={16} aria-hidden /> Ask about this
           </button>
         )}
-        <p className="psx-dim mt-4 text-[12.5px]">These notes stay on this device. Only what you send as a question goes out.</p>
+        <p className="psx-dim mt-4 text-[12.5px]">These notes stay on this device. “Ask about this” puts them into your question, where you can change them before you send it.</p>
       </div>
     </section>
   );

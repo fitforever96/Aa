@@ -24,7 +24,7 @@ const GROUP = /\b([A-Za-z]+)\.?\s+(?:no\.?\s*|number\s+|#\s*)?(\d{1,4}[a-z]?)\b(
 const one = (w: string) => w.toLowerCase().replace(/s$/, "");
 
 /** Every numbered place in a text: "Bay 3", "dock doors 5 and 6". Counts such as "120 stations" are not places. */
-function placesIn(text: string): Place[] {
+export function placesIn(text: string): Place[] {
   const out: Place[] = [];
   for (const m of text.matchAll(GROUP)) {
     const noun = one(m[1]);

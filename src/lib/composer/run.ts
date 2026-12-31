@@ -4,7 +4,7 @@ import type { Asset, ChatTurn, DocLength, ID, PictureSeen, Proposal, Settings, T
 import type { FactsT } from "../ai/tasks/compose";
 import type { StoryOutput } from "../ai/tasks/story";
 import { fault, type AIMeta, type Fault } from "../ai/meta";
-import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion } from "../db";
+import { activeAssumptionVersion, db, getSettings, saveProposal, snapshotVersion, type StudioDB } from "../db";
 import { aiCall, AIError } from "../client";
 import { imageFileToDataUrl } from "../images";
 import { readImportFile } from "../import/files";
@@ -26,11 +26,12 @@ import { compareQuotes, coreCheck, diff } from "./changes";
 import { bringBack } from "./edit";
 import { lengthAsked, sameLength, setLength } from "./length";
 import { localNew, localRevision, settleText } from "./local";
-import { arrangePages, looksOf, pagesNamed } from "./pages";
+import { arrangePages, looksOf, pagesNamed, withPages } from "./pages";
 import { lookAt, pictureLines, withoutPictures, withPhoto, type Looked } from "./pictures";
 import { addDisplay, writeDisplay } from "../quote/display";
 import { captionOf, isPlan, markOn, mayChoose, mayPrint, picturesIn, whyNot } from "../pictures";
 import { styleReference } from "../style";
+import { onDesktop } from "../desktop/scope";
 
 export type ComposeStep = "read" | "lookup" | "compose" | "apply" | "write" | "design" | "check";
 
@@ -112,6 +113,8 @@ export interface TurnRequest {
   resume?: Resume | null;
   signal?: AbortSignal;
   onStep?: (s: ComposeStep) => void;
+  /** Where the proposal is kept. Only the desktop's live check has a place of its own, apart from the real ones. */
+  store?: StudioDB;
 }
 export interface TurnResult {
   proposal: Proposal;
@@ -131,20 +134,20 @@ const sourceOf = (calls: AIMeta[]): TurnSource | undefined => {
 };
 
 /** The proposal a request already became, for example when the app was closed just as it finished. */
-export const proposalWithTurn = (turnId: ID) => db().proposals.filter((p) => !!p.chat?.some((t) => t.id === turnId)).first();
+export const proposalWithTurn = (turnId: ID, d: StudioDB = db()) => d.proposals.filter((p) => !!p.chat?.some((t) => t.id === turnId)).first();
 
 /** Save a finished turn. Refuses when the proposal moved on in the meantime. */
-async function commit(base: Proposal | null, proposal: Proposal, turns: ChatTurn[], reason: string): Promise<Proposal> {
+async function commit(base: Proposal | null, proposal: Proposal, turns: ChatTurn[], reason: string, d: StudioDB = db()): Promise<Proposal> {
   const reply = turns[turns.length - 1];
   if (base) {
-    const now = await db().proposals.get(base.id);
+    const now = await d.proposals.get(base.id);
     if (!now || now.updatedAt !== base.updatedAt) throw new TurnError(SUPERSEDED());
-    reply.beforeVersionId = (await snapshotVersion(base, `Before: ${reason.slice(0, 80)}`)).id;
+    reply.beforeVersionId = (await snapshotVersion(base, `Before: ${reason.slice(0, 80)}`, "", d)).id;
   }
   reply.core = coreCheck(proposal);
   proposal.chat = [...(base?.chat ?? []), ...turns];
   if (!base) proposal.wizardStep = 7;
-  return saveProposal(proposal);
+  return saveProposal(proposal, d);
 }
 
 /**
@@ -155,10 +158,11 @@ async function commit(base: Proposal | null, proposal: Proposal, turns: ChatTurn
 export async function composeTurn(opts: TurnRequest): Promise<TurnResult> {
   const { request, attachments, useAI, signal } = opts;
   const step = opts.onStep ?? (() => {});
+  const d = opts.store ?? db();
   const turnId = opts.turnId ?? uid("turn");
   step("read");
   const settings = await getSettings();
-  const base = (opts.proposalId ? await db().proposals.get(opts.proposalId) : opts.turnId ? await proposalWithTurn(opts.turnId) : null) ?? null;
+  const base = (opts.proposalId ? await d.proposals.get(opts.proposalId) : opts.turnId ? await proposalWithTurn(opts.turnId, d) : null) ?? null;
   const history = base?.chat ?? [];
   // The same request arriving twice (a double tap, a retry after it did go through) is answered once.
   const done = history.findIndex((t) => t.id === turnId);
@@ -168,7 +172,7 @@ export async function composeTurn(opts: TurnRequest): Promise<TurnResult> {
   const userTurn: ChatTurn = { id: turnId, role: "user", text: request, at: nowISO(), attachments: attachments.map((a) => ({ name: a.name, kind: a.kind })) };
   const reply: ChatTurn = { id: uid("turn"), role: "assistant", text: "", at: nowISO(), ask: customerAsk(request) ?? undefined };
   // Pictures attached in chat are kept with the proposal, each one once. The same turn gives them the same id, so a retry finds them again.
-  const mine = base ? await db().assets.where("proposalId").equals(base.id).toArray() : [];
+  const mine = base ? await d.assets.where("proposalId").equals(base.id).toArray() : [];
   const at = Date.now();
   const photos = attachments
     .filter((a, i, all) => a.kind === "image" && a.preview && all.findIndex((x) => x.preview === a.preview) === i && !mine.some((x) => x.dataUrl === a.preview))
@@ -195,9 +199,9 @@ export async function composeTurn(opts: TurnRequest): Promise<TurnResult> {
   if (base) reply.changes = diff(base, proposal);
   // One question at a time. A price or schedule that needs an answer comes first; what the app would only like to know waits for Claude's.
   reply.questions = openQuestion(proposal)?.blocking ? [] : (reply.questions ?? []).slice(0, 1);
-  const saved = await commit(base, proposal, [userTurn, reply], request);
-  for (const a of [...photos, ...(papers.asset ? [papers.asset] : [])]) await db().assets.add({ ...a, proposalId: saved.id });
-  for (const a of mine) if (a.seen) await db().assets.update(a.id, { seen: a.seen });
+  const saved = await commit(base, proposal, [userTurn, reply], request, d);
+  for (const a of [...photos, ...(papers.asset ? [papers.asset] : [])]) await d.assets.add({ ...a, proposalId: saved.id });
+  for (const a of mine) if (a.seen) await d.assets.update(a.id, { seen: a.seen });
   return { proposal: saved, turn: reply };
 }
 
@@ -382,6 +386,8 @@ async function claudeTurn(t: ClaudeTurn) {
   } catch (e) {
     throw failed(e, { ...work, proposal: p, dropped, calls, written: text });
   }
+  // Only when the job decided how long it is. A length the rep asked for is repeated as it was asked.
+  if (onDesktop() && write && isDesigned(p) && (p.document.options.length ?? "auto") === "auto") text = withPages(text, design(p, [...t.saved, ...t.photos], await designFonts()).laid.pages.length);
   return { proposal: p, reply: `${text.trim() || "Done."}${built}`, assumptions: work.assumptions, dropped: [...new Set(dropped)], questions: work.questions, source: sourceOf(calls) };
 }
 

@@ -23,4 +23,7 @@ const RESEARCH = ["talk:", "talkfiles:"] as const;
 export const talkKey = (id: string) => `${RESEARCH[0]}${id}`;
 export const talkFilesKey = (turnId: string) => `${RESEARCH[1]}${turnId}`;
 export const RESEARCH_PREFIXES: readonly string[] = RESEARCH;
+/** Files added to a research question that wasn't sent yet, for one browser tab. */
+export const UNSENT_PREFIX = "intel:unsent:";
+export const unsentKey = (tab: string, place: string) => `${UNSENT_PREFIX}${tab}:${place}`;
 export const privateKeys = (id: string) => PER_PROPOSAL.map((p) => p + id);

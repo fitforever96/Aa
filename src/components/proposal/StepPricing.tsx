@@ -1,5 +1,6 @@
 "use client";
 
+import { onDesktop, perService } from "@/lib/desktop/scope";
 import { Collapse, Rolling } from "@/components/motion";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -85,7 +86,7 @@ function PricePanel({ title, none, point, override, onOverride, rate }: { title:
             <div className="divide-hair rounded-xl border hairline px-3">
               {point.overrideCents != null && !override?.included && (
                 <>
-                  <Row label={monthly ? "Your price, per visit" : "Your price"} value={formatMoney(point.overrideCents)} />
+                  <Row label={monthly ? `Your price, ${perService()}` : "Your price"} value={formatMoney(point.overrideCents)} />
                   <Row label="Difference" value={<span className={point.differenceCents! < 0 ? "text-warn" : "text-ok"}>{`${point.differenceCents! >= 0 ? "+" : ""}${formatMoney(point.differenceCents)}`}</span>} />
                 </>
               )}
@@ -134,7 +135,7 @@ export function StepPricing(props: StepProps) {
         </Callout>
       ))}
       <div className="grid items-start gap-3 lg:grid-cols-2">
-        {r.recurring && <PricePanel title={`Service, ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : "per visit"}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} />}
+        {r.recurring && <PricePanel title={`${onDesktop() ? "Price" : "Service,"} ${pr.pricing.recurringOverride?.basis === "month" ? "per month" : perService()}`} none="No charge" point={r.recurring} override={pr.pricing.recurringOverride} onOverride={(o) => set((x) => void (x.pricing.recurringOverride = o))} rate={r.rateCentsPerHour} />}
         <PricePanel title={r.recurring ? "First visit" : "This job"} none={r.recurring ? "No initial charge" : "No charge"} point={r.initial} override={pr.pricing.initialOverride} onOverride={(o) => set((x) => void (x.pricing.initialOverride = o))} rate={r.rateCentsPerHour} />
       </div>
       <p className="!mt-3 text-[12.5px] leading-snug text-ink3">The customer sees only the prices. The way there, the hours and your rate stay with you.</p>
@@ -189,7 +190,7 @@ export function StepPricing(props: StepProps) {
         </SectionTitle>
         {!extra.length && <p className="text-[13px] leading-snug text-ink3">Nothing else is charged. Add a repair, a setup fee or an extra service here and it gets its own line.</p>}
         {extra.map(({ l, k, kind }) => {
-          const every = kind === "additionalInitial" ? "One time" : l.basis === "month" ? "Each month" : "Each visit";
+          const every = kind === "additionalInitial" ? "One time" : l.basis === "month" ? "Each month" : perService().replace("per", "Each");
           return (
             <Card key={l.id} className="mb-2 space-y-3">
               <div className="grid grid-cols-[1fr_120px_auto] items-end gap-2">

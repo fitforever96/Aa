@@ -1,4 +1,4 @@
-/* The desktop look of the six Commercial screens. Every rule needs the attribute on the Commercial
+/* The desktop look of the Commercial screens. Every rule needs the attribute on the Commercial
    workspace and a wide window with a mouse or trackpad. It is never on html, body, a dialog, a PDF
    or Residential, so nothing here can reach them. */
 @media screen and (min-width: 1200px) and (hover: hover) and (pointer: fine) {
@@ -19,6 +19,8 @@
     min-height: 100dvh; padding-left: 226px; background: var(--psx-bg); color: var(--psx-ink);
     font-size: 14px; line-height: 1.5; letter-spacing: -.014em; font-feature-settings: normal;
   }
+  /* The other Commercial pages keep their own layout. The attribute is only around their navigation. */
+  [data-psx-desktop="pages"] { min-height: 0; padding: 0; background: none; }
   [data-psx-desktop].psx-folded { padding-left: 0; }
   [data-psx-desktop].psx-folded > .psx-rail { display: none; }
   /* The Residential entry stays the link it is everywhere else. */
@@ -35,6 +37,7 @@
     display: flex; flex-direction: column; padding: 27px 15px 18px; background: var(--psx-rail); border-right: 1px solid #25252c;
   }
   [data-psx-desktop] > .psx-rail::-webkit-scrollbar { display: none; }
+  [data-psx-desktop="pages"] > .psx-rail { width: 232px; padding-right: 21px; }
   [data-psx-desktop] .psx-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 12px 29px; border-radius: 4px; }
   [data-psx-desktop] .psx-brand strong { font: 700 36px/.95 PSXBarlow, "Roboto Condensed", Impact, sans-serif; letter-spacing: -.01em; color: #fc1438; }
   [data-psx-desktop] .psx-brand small { font-size: 10px; font-weight: 700; letter-spacing: .235em; text-transform: uppercase; color: #c0c0c9; }
@@ -48,6 +51,7 @@
   [data-psx-desktop] .psx-nav:hover { background: #ffffff09; color: #fff; }
   [data-psx-desktop] .psx-nav[aria-current=page] { background: #26262c; color: #fff; font-weight: 700; box-shadow: inset 3px 0 0 #f10931; }
   [data-psx-desktop] .psx-nav[aria-current=page] svg { color: #ff3351; }
+  [data-psx-desktop] .psx-active { display: -webkit-box; margin: 0 13px 7px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; color: #fff; }
   [data-psx-desktop] .psx-foot { margin-top: auto; padding-top: 18px; }
   [data-psx-desktop] .psx-profile { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 20px 6px 3px; border-top: 1px solid var(--psx-edge); font-size: 13px; line-height: 1.45; }
   [data-psx-desktop] .psx-profile b, [data-psx-desktop] .psx-profile b + span { display: block; overflow-wrap: anywhere; }
@@ -90,6 +94,7 @@
   [data-psx-desktop] .psx-spread { justify-content: space-between; gap: 18px; }
   [data-psx-desktop] .psx-wrap { flex-wrap: wrap; }
   [data-psx-desktop] .psx-columns { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(325px, 1fr); gap: var(--psx-gap); align-items: start; }
+  [data-psx-desktop] .psx-columns.psx-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
   [data-psx-desktop] .psx-stack { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; min-width: 0; }
   [data-psx-desktop] .psx-box { min-width: 0; border: 1px solid var(--psx-edge); border-radius: 15px; background: var(--psx-card); }
   [data-psx-desktop] .psx-pad { padding: var(--psx-pad); }
@@ -143,22 +148,38 @@
 
   /* ───── Dashboard ───── */
   [data-psx-desktop] .psx-hero {
-    position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
-    min-height: clamp(228px, 17.6vw, 292px); padding: clamp(24px, 2.25vw, 40px); border-color: #39343a;
+    position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 18px;
+    padding: clamp(20px, 1.9vw, 34px) clamp(22px, 2.1vw, 38px) 0; border-color: #39343a;
     background: radial-gradient(ellipse 38% 100% at 70% 82%, #780c1d2a, transparent), linear-gradient(108deg, #1e1c21 0%, #161619 29%, #0c0c0f 70%);
   }
-  [data-psx-desktop] .psx-drawing { position: absolute; z-index: -1; top: 50%; right: -1.5%; width: 64%; transform: translateY(-50%); mix-blend-mode: screen; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); }
+  [data-psx-desktop] .psx-drawing { position: absolute; z-index: -1; top: 96px; right: -.5%; width: 51%; transform: translateY(-50%); mix-blend-mode: screen; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 26%, #000 97%, transparent); }
   [data-psx-desktop] .psx-art { display: block; width: 100%; height: auto; filter: brightness(1.29) contrast(1.03); }
   [data-psx-desktop] .psx-hero .psx-kicker { font-size: 11px; color: #dcdce0; }
-  [data-psx-desktop] .psx-hero.psx-drawn > .psx-words { max-width: 47%; }
-  [data-psx-desktop] .psx-account { margin: 15px 0 5px; font-size: clamp(25px, 2.2vw, 36px); font-weight: 700; line-height: 1.3; letter-spacing: -.043em; overflow-wrap: anywhere; }
+  [data-psx-desktop] .psx-hero.psx-drawn > :is(.psx-words, .psx-stages) { max-width: 52%; }
+  [data-psx-desktop] .psx-account { margin: 11px 0 3px; font-size: clamp(25px, 2.2vw, 36px); font-weight: 700; line-height: 1.3; letter-spacing: -.043em; overflow-wrap: anywhere; }
   [data-psx-desktop] .psx-hero .psx-sub { margin-top: 0; color: #c8c8d1; }
-  [data-psx-desktop] .psx-cta { margin-top: 24px; }
-  [data-psx-desktop] .psx-hero .btn-secondary { background: #222226e6; border-color: #49484f; }
-  [data-psx-desktop] .psx-hero .btn-secondary:hover { background: #38383f; }
+  /* How far the sale is: five stations on one line. */
+  [data-psx-desktop] .psx-stages { display: flex; flex-wrap: wrap; gap: 6px 0; font-size: 12px; color: #9c9ca8; }
+  [data-psx-desktop] .psx-stages > li { position: relative; display: flex; align-items: center; gap: 7px; padding-right: 30px; }
+  [data-psx-desktop] .psx-stages > li::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid #6b6b77; border-radius: 50%; }
+  [data-psx-desktop] .psx-stages > li:not(:last-child)::after { content: ""; position: absolute; right: 8px; top: 50%; width: 14px; height: 1px; background: #55555f; }
+  [data-psx-desktop] .psx-stages > li[data-is=done] { color: #d5d5dc; }
+  [data-psx-desktop] .psx-stages > li[data-is=done]::before { border-color: var(--psx-ok); background: var(--psx-ok); }
+  [data-psx-desktop] .psx-stages > li[data-is=now] { color: #fff; font-weight: 700; }
+  [data-psx-desktop] .psx-stages > li[data-is=now]::before { border-color: #ff3452; background: #ff3452; box-shadow: 0 0 0 4px #ff345230; }
+  [data-psx-desktop] .psx-deal { display: grid; grid-template-columns: 1.15fr 1fr 1fr; margin-top: 6px; border-top: 1px solid #ffffff1c; }
+  [data-psx-desktop] .psx-deal > div { min-width: 0; padding: 14px 20px 15px 0; }
+  [data-psx-desktop] .psx-deal > div + div { padding-left: 20px; border-left: 1px solid #ffffff14; }
+  [data-psx-desktop] .psx-deal dt { font-size: 12px; color: #acacb6; }
+  [data-psx-desktop] .psx-deal dd > b { display: block; margin-top: 2px; font-size: clamp(16px, 1.35vw, 20px); line-height: 1.3; letter-spacing: -.03em; overflow-wrap: anywhere; }
+  [data-psx-desktop] .psx-deal dd > span { display: block; overflow: hidden; margin-top: 2px; font-size: 12.5px; color: #c0c0ca; text-overflow: ellipsis; white-space: nowrap; }
+  [data-psx-desktop] .psx-next { display: flex; align-items: center; gap: 18px; margin: -18px calc(-1 * clamp(22px, 2.1vw, 38px)) 0; padding: 14px clamp(22px, 2.1vw, 38px); border-top: 1px solid #ffffff1c; background: #0c0c0fa6; }
+  [data-psx-desktop] .psx-next > .btn-primary { flex: none; }
+  [data-psx-desktop] .psx-next > p { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; color: #c8c8d1; }
+  [data-psx-desktop] .psx-next > p > b { margin-right: 6px; color: #fff; }
   [data-psx-desktop] .psx-compose { display: block; padding: 17px 18px 14px; border-color: #36363f; box-shadow: 0 4px 16px #0001; transition: border-color .16s ease; }
   [data-psx-desktop] .psx-compose:focus-within { border-color: #ce5064; box-shadow: 0 4px 16px #0001; }
-  [data-psx-desktop] .psx-compose textarea { display: block; width: 100%; min-height: 49px; max-height: 320px; padding: 0; background: transparent; resize: none; field-sizing: content; font-size: 15px; line-height: 1.6; }
+  [data-psx-desktop] .psx-compose textarea { display: block; width: 100%; min-height: 25px; max-height: 320px; padding: 0; background: transparent; resize: none; field-sizing: content; font-size: 15px; line-height: 1.6; }
   [data-psx-desktop] .psx-compose textarea::placeholder { color: #a8a8b4; }
   [data-psx-desktop] .psx-recent > a { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 15px 20px; border-bottom: 1px solid var(--psx-edge); }
   [data-psx-desktop] .psx-recent > a:last-child { border-bottom: 0; }
@@ -232,7 +253,24 @@
   [data-psx-desktop] [role=radiogroup][aria-label="Proposal length"] > .seg-thumb { left: 4px; top: 4px; bottom: 4px; width: calc((100% - 8px - 12px) / 5) !important; border-radius: 6px; background: #303037; box-shadow: 0 1px 3px #0007; }
   [data-psx-desktop] [role=radiogroup][aria-label="Proposal length"] > button { padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 700; line-height: 1.3; }
 
-  /* ───── Handoff, research ───── */
+  /* ───── Review: the one status and what holds the file back ───── */
+  [data-psx-desktop] .psx-status { display: flex; align-items: flex-start; gap: 14px; border-radius: 10px; }
+  [data-psx-desktop] .psx-status[data-state=ready] .psx-square { border-color: #245043; background: #17342c; color: var(--psx-ok); }
+  [data-psx-desktop] .psx-status:is([data-state=blocked], [data-state=failed]) .psx-square { border-color: #5d4726; background: #352b1c; color: var(--psx-warn); }
+  [data-psx-desktop] .psx-blockers { display: grid; gap: 12px; margin-top: 18px; }
+  [data-psx-desktop] .psx-blockers > li { padding: 16px 17px 17px; border: 1px solid #4b3c26; border-radius: 12px; background: #1c1917; }
+  [data-psx-desktop] .psx-facts.psx-checked { margin-top: 22px; border-top: 1px solid var(--psx-edge); }
+  [data-psx-desktop] .psx-blockers q { color: var(--psx-ink); quotes: "“" "”"; }
+
+  /* ───── Handoff: how far the scope is settled, and the work in order ───── */
+  [data-psx-desktop] .psx-scope { margin: -8px 0 18px; padding: 11px 16px; border: 1px solid #245043; border-radius: 11px; background: #14231f; font-size: 13.5px; color: #d6f2e8; }
+  [data-psx-desktop] .psx-scope[data-tone=warn] { border-color: #5d4726; background: #211c15; color: #f5e3c8; }
+  [data-psx-desktop] .psx-site { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: var(--psx-pad) var(--psx-pad) 14px; }
+  [data-psx-desktop] .psx-site-art { flex: none; width: 34%; margin: -14px calc(-1 * var(--psx-pad)) -10px 0; }
+  [data-psx-desktop] .psx-site-art .psx-art { mix-blend-mode: screen; }
+  [data-psx-desktop] .psx-tasks > li { display: flex; gap: 15px; padding: 14px var(--psx-pad); border-top: 1px solid var(--psx-edge); line-height: 1.5; }
+
+  /* ───── Research ───── */
   [data-psx-desktop] .psx-inset { padding: 18px 15px 12px; background: linear-gradient(110deg, #131319, #0a0a0e); }
   [data-psx-desktop] .psx-inset .psx-art { mix-blend-mode: screen; }
   [data-psx-desktop] .psx-choices { display: flex; gap: 3px; padding: 4px; border: 1px solid #323239; border-radius: 10px; background: #111114; }
@@ -243,17 +281,20 @@
   /* Next to a long conversation the notes stay in view and scroll by themselves. The margin lets them reach down beside the message box. */
   [data-psx-desktop] .psx-side { position: sticky; top: 86px; max-height: calc(100dvh - 110px); margin-bottom: -170px; overflow-y: auto; border-radius: 15px; scrollbar-width: none; }
   [data-psx-desktop] .psx-ask { padding-top: 6px; }
-  [data-psx-desktop] .psx-starts { gap: 4px; margin: 10px -12px -12px; }
-  [data-psx-desktop] .psx-starts > li > button { display: flex; gap: 13px; width: 100%; padding: 10px 12px; border-radius: 9px; text-align: left; }
-  [data-psx-desktop] .psx-starts > li > button:hover { background: #ffffff09; }
+  /* The question box stands in the page until the first question is asked. */
+  [data-psx-desktop] .psx-askbox .dock-panel { border-radius: 12px; border-color: #3d3d46; background: #0f0f13; padding: 8px; }
+  [data-psx-desktop] .psx-askbox .dock-panel:focus-within { border-color: #ff5069; }
+  [data-psx-desktop] .psx-askbox textarea { min-height: 62px; font-size: 15px; line-height: 1.5; }
+  [data-psx-desktop] .psx-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  [data-psx-desktop] .psx-kinds > button { display: grid; align-content: start; gap: 4px; padding: 14px; border: 1px solid var(--psx-edge); border-radius: 11px; background: #1b1b20; text-align: left; font-size: 12.5px; line-height: 1.5; color: #acacb6; }
+  [data-psx-desktop] .psx-kinds > button > b { margin-top: 4px; font-size: 14px; color: var(--psx-ink); }
+  [data-psx-desktop] .psx-kinds > button > svg { color: #ff5069; }
+  [data-psx-desktop] .psx-kinds > button:hover { border-color: #59595f; background: #232329; }
+  [data-psx-desktop] .psx-kinds > button[aria-pressed=true] { border-color: #6b3440; background: #271a20; }
   [data-psx-desktop] .psx-details { padding: 0 21px; }
   [data-psx-desktop] .psx-details > summary { padding: 18px 0; font-weight: 700; cursor: pointer; }
   [data-psx-desktop] .psx-updates .card { background: #1c1c21; }
   [data-psx-desktop] .psx-updates .card-pad { padding: 16px; }
-  [data-psx-desktop] .psx-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-  [data-psx-desktop] .psx-pick > svg { flex: none; color: #acacb6; }
-  [data-psx-desktop] .psx-pick > select { position: absolute; inset: -4px; width: calc(100% + 8px); opacity: 0; cursor: pointer; }
-  [data-psx-desktop] .psx-pick:focus-within { outline: 2px solid #ff8094; outline-offset: 4px; border-radius: 4px; }
   /* The conversation keeps its own frame. Here it gets the width of the page, and the box sits under the left column. */
   [data-psx-desktop=research] .psx-body > main { max-width: calc(1280px + 2 * var(--psx-hpad)); padding: 30px var(--psx-hpad) 0; }
   [data-psx-desktop=research] .psx-body > .dock-fade { left: 226px; background: none; pointer-events: none; }

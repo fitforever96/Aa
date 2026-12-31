@@ -13,6 +13,7 @@ import { LENGTH_OPTIONS, lengthName } from "@/lib/pdf/condense";
 import type { CustomerPdf } from "@/lib/useCustomerPdf";
 import type { DocLength, Proposal } from "@/lib/types";
 import { Paper } from "@/components/desktop/Paper";
+import { STATUS_ID } from "@/components/desktop/ReviewStatus";
 
 type Commit = (run: () => Promise<Proposal>) => Promise<Proposal>;
 
@@ -24,13 +25,13 @@ const countOf = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 const listOf = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** "2 pages, portrait, fitted" while it is ready, or that it is being made. */
-export function DocumentStatus({ proposal, doc }: { proposal: Proposal; doc: CustomerPdf }) {
+export function DocumentStatus({ proposal, doc, plain }: { proposal: Proposal; doc: CustomerPdf; /** Only what the file is. Whether it is being checked is said in one other place. */ plain?: boolean }) {
   const length = lengthName(proposal.document.options);
   const count = countOf(doc.pdf?.qa.pageCount ?? 0);
   const extra = (doc.pdf?.previews.length ?? 0) - (doc.pdf?.qa.pageCount ?? 0);
   return (
     <span className="flex items-center gap-1.5 font-normal normal-case tracking-normal" aria-live="polite">
-      {doc.rendering ? (
+      {doc.rendering && !plain ? (
         <>
           <Spinner size={12} /> <span className="hud-mono text-[10px] uppercase">Rendering</span>
         </>
@@ -70,8 +71,10 @@ export function DocumentCard({
   settle = "below",
   commit,
   desk,
+  elsewhere = desk,
   children,
 }: {
+  /** Whether it can go out is said in one place next to the card, so the card doesn't say it as well. */ elsewhere?: boolean;
   /** The large page of the desktop review. Sending is in its heading. */ desk?: boolean;
   proposal: Proposal;
   doc: CustomerPdf;
@@ -94,7 +97,7 @@ export function DocumentCard({
   const own = doc.pdf?.qa.pageCount ?? pages.length;
   const said = (
     <>
-      {doc.error && (
+      {doc.error && !elsewhere && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-t hairline px-4 py-3 text-[13.5px] text-warn">
           <span className="min-w-0 flex-1">{doc.error}</span>
           <button className="btn-secondary !py-2 text-[13px]" onClick={doc.render}>
@@ -126,7 +129,7 @@ export function DocumentCard({
       {proposal.document.options.show?.agreement && <AgreementRow proposal={proposal} commit={commit} />}
     </>
   );
-  const waits = doc.current && doc.blocking.length > 0 && (
+  const waits = !elsewhere && doc.current && doc.blocking.length > 0 && (
     <div role="status" data-testid="held" className="space-y-1 border-t hairline px-4 py-2.5 text-[12.5px] leading-snug">
       <p className="text-warn">You can read the draft, but it can’t be sent until {held.length === doc.blocking.length ? (held.length === 1 ? "this is settled:" : "these are settled:") : `the points ${settle} are settled.`}</p>
       {held.map((c) => (
@@ -146,9 +149,9 @@ export function DocumentCard({
           {children}
           {said}
           <div className="flex items-center justify-between gap-2 border-t hairline p-3">
-            <DocumentStatus proposal={proposal} doc={doc} />
+            <DocumentStatus proposal={proposal} doc={doc} plain />
             <div className="psx-row">
-              <button className="btn-secondary btn-sm" disabled={!doc.canExport} onClick={() => void send("download")}>
+              <button className="btn-secondary btn-sm" disabled={!doc.canExport} aria-describedby={STATUS_ID} onClick={() => void send("download")}>
                 <Download size={15} /> Download PDF
               </button>
               <button className="btn-secondary btn-sm" disabled={!doc.pdf} onClick={() => setViewer(0)}>
@@ -156,7 +159,6 @@ export function DocumentCard({
               </button>
             </div>
           </div>
-          {waits}
         </Card>
         {full}
       </div>
@@ -176,7 +178,7 @@ export function DocumentCard({
       </div>
       {said}
       <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-t hairline p-3">
-        <button className="btn-primary !py-3" disabled={!doc.canExport} onClick={() => void send("share")}>
+        <button className="btn-primary !py-3" disabled={!doc.canExport} aria-describedby={elsewhere ? STATUS_ID : undefined} onClick={() => void send("share")}>
           <Share size={17} /> Send PDF
         </button>
         <button className="btn-secondary !px-3.5" disabled={!doc.canExport} onClick={() => void send("download")} aria-label="Download PDF">

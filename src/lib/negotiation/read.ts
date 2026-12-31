@@ -8,6 +8,7 @@ import type { Proposal, Settings } from "../types";
 import { movesFrom, type Reading } from "./moves";
 import type { Comparison, Path, PathId } from "./options";
 import { customerTerms, fillPrice, optionTerms, replyIssues } from "./reply";
+import { onDesktop } from "../desktop/scope";
 
 export type Asker = "customer" | "rep";
 type Call = <T>(path: string, body: unknown, settings: Settings | undefined, signal?: AbortSignal) => Promise<{ data: T; meta: AIMeta | null }>;
@@ -36,13 +37,15 @@ export interface Written {
 export async function writeReplies(call: Call, p: Proposal, c: Comparison, message: string, source: Asker, settings: Settings | undefined, opts: { only?: PathId[]; wish?: string; signal?: AbortSignal } = {}): Promise<{ replies: Partial<Record<PathId, Written>>; meta: AIMeta | null }> {
   const paths = ([c.keep, c.accept, c.counter] as (Path | null)[]).filter((x): x is Path => !!x && (!opts.only || opts.only.includes(x.id)));
   const replies: Partial<Record<PathId, Written>> = {};
-  const fix: string[] = [];
+  const fix: string[] = [],
+    silent = new Set<PathId>();
   let meta: AIMeta | null = null;
   const ask = async (list: Path[], wish: string) => {
     const r = await call<RepliesT>("/api/ai/reply", { message: message.slice(0, 20_000), source, customer: customerOf(p), current: clip(customerTerms(p)), options: list.map((x) => ({ path: x.id, terms: clip(optionTerms(x)) })), wish: wish.slice(0, 500) || null }, settings, opts.signal);
     meta = r.meta ?? meta;
     for (const x of list) {
       const text = (r.data.replies.find((y) => y.path === x.id)?.text ?? "").replace(/\s*—\s*/g, ", ").trim();
+      silent[text ? "delete" : "add"](x.id);
       const issue = text ? replyIssues(fillPrice(text, x), x, c.keep, message)[0] : { say: "This reply was left out.", fix: `Write the ${x.id} reply.` };
       if (issue) fix.push(issue.fix);
       replies[x.id] = issue ? { text: "", why: issue.say } : { text };
@@ -51,6 +54,8 @@ export async function writeReplies(call: Call, p: Proposal, c: Comparison, messa
   await ask(paths, opts.wish ?? "");
   const again = paths.filter((x) => replies[x.id]?.why);
   if (again.length) await ask(again, [opts.wish, "Your last wording couldn’t be used.", ...new Set(fix)].filter(Boolean).join(" "));
+  // An answer can leave an option out altogether. On the desktop that one is asked for once more, on its own.
+  if (onDesktop() && silent.size) await ask(paths.filter((x) => silent.has(x.id)), opts.wish ?? "");
   return { replies, meta };
 }
 

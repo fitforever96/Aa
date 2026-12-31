@@ -14,6 +14,10 @@ import { newTalk } from "@/lib/negotiation/store";
 import type { Proposal } from "@/lib/types";
 import { keep, useHost } from "@/components/desktop/keep";
 import { DeskNegotiation } from "@/components/desktop/Negotiate";
+import { LostCoverage } from "@/components/desktop/LostCoverage";
+import { Offers } from "@/components/desktop/Offers";
+import { lostCoverage } from "@/lib/desktop/coverage";
+import { eachService, onDesktop } from "@/lib/desktop/scope";
 import { CounterControls, PathCards } from "./Options";
 import { RefreshLine } from "./RefreshLine";
 import { ReplyPanel } from "./ReplyPanel";
@@ -93,6 +97,11 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
   // The parts with fields. They keep what is typed when the window gets wider or narrower.
   const live = view === "compare" && !n.stale,
     c = n.comparison;
+  // On a computer an answer that covers less than the quote is confirmed before anybody can offer it.
+  const lost = onDesktop() && x && n.chosen !== "keep" ? lostCoverage(proposal, x.proposal) : null;
+  const [knows, setKnows] = useState<string | null>(null);
+  const unsure = !!lost && knows !== lost;
+  const loss = lost && view !== "done" && <LostCoverage text={lost} known={!unsure} onKnown={view === "review" ? undefined : (on) => setKnows(on ? lost : null)} />;
   const [form, keptForm] = keep(hosts[0], view === "ask" && <RequestForm p={proposal} n={n} bare={desk} />);
   const [question, keptQuestion] = keep(hosts[1], live && n.question && <QuestionCard key={n.question.text} n={n} text={n.question.text} />);
   const [needed, keptNeeded] = keep(hosts[2], live && c?.missing[0] && <Needed p={proposal} n={n} sheet={sheet} />);
@@ -105,11 +114,11 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
         desk={
           desk && (
             <div className="psx-row psx-wrap mt-4">
-              <button type="button" className={n.chosen === "keep" ? "btn-primary" : "btn-secondary"} disabled={!n.reply?.text || n.writing} onClick={() => void copy(n.reply!.text)}>
+              <button type="button" className={n.chosen === "keep" ? "btn-primary" : "btn-secondary"} disabled={!n.reply?.text || n.writing || unsure} onClick={() => void copy(n.reply!.text)}>
                 <Copy size={16} aria-hidden /> {n.reply?.problems.length ? "Copy anyway" : "Copy reply"}
               </button>
               {n.chosen !== "keep" && (
-                <button type="button" className={n.chosen === "counter" || !c.counter ? "btn-primary" : "btn-secondary"} disabled={n.saving} onClick={() => void n.review()}>
+                <button type="button" className={n.chosen === "counter" || !c.counter ? "btn-primary" : "btn-secondary"} disabled={n.saving || unsure} onClick={() => void n.review()}>
                   {n.saving && <Spinner size={16} />} Review change
                 </button>
               )}
@@ -119,7 +128,20 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
       />
     ),
   );
-  const parts = { form, question, needed, shape, reply };
+  const parts = {
+    form,
+    question,
+    needed,
+    shape,
+    reply: loss ? (
+      <div className="space-y-4">
+        {loss}
+        {reply}
+      </div>
+    ) : (
+      reply
+    ),
+  };
   const kept = (
     <>
       {keptForm}
@@ -152,6 +174,7 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
           notice={notice}
           stale={n.stale && <Stale n={n} onAgain={again} />}
           done={view === "done" && <Done p={proposal} n={n} onAgain={again} onRefresh={refresh} />}
+          loss={loss}
         />
         {kept}
       </>
@@ -170,11 +193,11 @@ export function NegotiationSheet({ proposal, start, onClose, onStored, onWorkshe
       </div>
     ) : view === "compare" && n.comparison && x ? (
       <div className="flex gap-2">
-        <button className={`${n.chosen === "keep" ? "btn-primary" : "btn-secondary"} flex-1 !px-3`} disabled={!n.reply?.text || n.writing} onClick={() => void copy(n.reply!.text)}>
+        <button className={`${n.chosen === "keep" ? "btn-primary" : "btn-secondary"} flex-1 !px-3`} disabled={!n.reply?.text || n.writing || unsure} onClick={() => void copy(n.reply!.text)}>
           <Copy size={16} /> {n.reply?.problems.length ? "Copy anyway" : "Copy reply"}
         </button>
         {n.chosen !== "keep" && (
-          <button className="btn-primary flex-1 !px-3" disabled={n.saving} onClick={() => void n.review()}>
+          <button className="btn-primary flex-1 !px-3" disabled={n.saving || unsure} onClick={() => void n.review()}>
             {n.saving && <Spinner size={16} />} Review change
           </button>
         )}
@@ -256,7 +279,7 @@ function Compare({ p, n, sheet, parts, onEdit, onAgain, onWorksheet }: { parts: 
           <Card hud>
             <div className="hud-eyebrow mb-1.5">The decision</div>
             <p className="text-[16px] font-semibold leading-snug" aria-live="polite" data-testid="lead">
-              {c.lead.join(" ")}
+              {eachService(c.lead.join(" "))}
             </p>
             <p className="mt-2 text-[12.5px] leading-snug text-ink3">
               Every option covers the same {/one-time/i.test(c.period) ? "job" : c.period}. Profit and hours are estimates from your worksheet
@@ -273,7 +296,13 @@ function Compare({ p, n, sheet, parts, onEdit, onAgain, onWorksheet }: { parts: 
             </p>
           </Card>
           {parts.needed}
-          <PathCards c={c} chosen={n.chosen} onChoose={n.choose} />
+          {onDesktop() ? (
+            <Card>
+              <Offers p={p} c={c} chosen={n.chosen} onChoose={n.choose} />
+            </Card>
+          ) : (
+            <PathCards c={c} chosen={n.chosen} onChoose={n.choose} />
+          )}
           {parts.shape}
           {parts.reply}
         </>

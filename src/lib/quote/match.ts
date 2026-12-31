@@ -7,10 +7,13 @@ import { brandOf, brandsAllowed, brandsIn, ownNames, unaskedName } from "./brand
 import { chargesOf, includedOf, UNIT_LABEL, type Charge } from "./charges";
 import { displayLabel } from "./display";
 import { commercialKey, hashOf } from "./key";
-import { deviceText } from "./devices";
-import { coverageConflict, deviceNoun, isGeneralEquipment, leftOut, suppliedIn, termsOf, type LeftOut } from "./ledger";
+import { normalizeNumberWords } from "../commands/parse";
+import { onDesktop, perService } from "../desktop/scope";
+import { deviceIn, deviceText, fits } from "./devices";
+import { coverageConflict, deviceNoun, isGeneralEquipment, leftOut, mentions, suppliedIn, termsOf, type LeftOut } from "./ledger";
 import { movesOf, names, type Move } from "./moved";
-import { readFacts, splitSentences, type Fact, type FactOf } from "./read";
+import { periodsIn, said, serviceOnly, type Period } from "./periods";
+import { readCadence, readFacts, splitSentences, type Fact, type FactOf } from "./read";
 import { shownTotals, type Totals } from "./totals";
 import { routeNote, routesOf, type Route } from "./understood";
 import { storyOf } from "../story/resolve";
@@ -27,12 +30,16 @@ export const FIX_LABEL: Record<FixKind, string> = { approve: "It’s approved fo
 
 export interface Finding {
   id: string;
+  /** What kind of contradiction it is, for the way it is put right. */
+  kind?: string;
   severity: "fail" | "warn";
   title: string;
   /** The rep's exact words, or "" when the rule doesn't come from a message. */
   source: string;
   /** What the job, the estimate or the document says instead. */
   found: string;
+  /** What it should say, in a few words from the quote. */
+  expected?: string;
   consequence: string;
   where: "job" | "estimate" | "document" | "agreement";
   fixes: FixKind[];
@@ -141,7 +148,38 @@ export function quoteFacts(p: Proposal, mentioned: Set<number> = new Set()): Quo
   };
 }
 
-type Conflict = Omit<Finding, "id" | "severity" | "where" | "found" | "sentence"> & { severity?: Finding["severity"]; kind: string };
+export type Conflict = Omit<Finding, "id" | "kind" | "severity" | "where" | "found" | "sentence"> & { severity?: Finding["severity"]; kind: string };
+/** What the quote says instead, for the kinds that don't work it out themselves. */
+function expectedFor(q: QuoteFacts, kind: string): string {
+  const routes = q.programs.flatMap((x) => x.routes);
+  switch (kind) {
+    case "leak":
+      return "Nothing about your costs, margins or labor time.";
+    case "price":
+    case "unit":
+      return `${pricesSay(q.charges)}.`;
+    case "total":
+      return "Each price with its own unit, and no total.";
+    case "size":
+      return "No building size.";
+    case "interior":
+      return "Exterior service only.";
+    case "recurring":
+      return "One-time work. Nothing repeats.";
+    case "coverage":
+    case "turns":
+    case "schedule":
+      return quoteSays(q.programs, true);
+    case "count":
+      return routes.length ? `${routes.map((r) => `${num(r.total)} ${r.noun}`).join(" and ")}.` : quoteSays(q.programs);
+    case "install":
+      return "The devices already on site are serviced. Nothing is installed.";
+    case "left_out":
+      return quoteSays(q.programs);
+    default:
+      return "";
+  }
+}
 
 export const LEAK = /\b(?:profit(?:ability)?|margins?|commissions?|labou?r (?:cost|hours?|rate|minutes?)|loaded (?:cost|rate)|mark-?up|our cost|cost basis|internal (?:notes?|use only|costs?)|target price|floor price|walk-?away|technician[- ](?:hours?|min(?:ute)?s?)|minutes? per (?:station|device|unit|apartment)|per[- ]door|negotiat\w+|worksheet|hourly (?:rate|yield))\b|\$\s?[\d,.]+\s*(?:\/|per|an)\s*(?:hour|hr)\b/i;
 const INTERIOR = /\b(?:interior|indoor)\s+(?:rodent\s+|pest\s+)?(?:service|devices?|traps?|trapping|monitor\w*|inspections?|treatments?|stations?)\b|\btin\s?cats?\b/i;
@@ -160,6 +198,8 @@ const TURNS = new RegExp(
   ].join("|"),
   "i",
 );
+/** "The full set of devices" and "the same set each week" are the opposite of taking turns, and so are "the remaining stations until all 40 are done". */
+const takesTurns = (s: string) => TURNS.test(onDesktop() ? s.replace(/\b(?:full|complete|entire|whole|same)\s+sets?\b/gi, " ").replace(/\b(?:other|remaining)\b(?=[^.]*\b(?:until|till)\s+(?:all|every|each)\b)/gi, " ").replace(/\bgroups?\s+of\s+(?!\d|(?:the|your|our|these|those|all)\s+(?:\d|[\w-]+\s+)?(?:stations?|devices?|traps?)\b|(?:[\w-]+\s+){0,2}(?:stations?|devices?|traps?)\b)/gi, " ") : s);
 /** "three services", but not "two services a month". */
 const SERVICES = /\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|1\d) (?:(?:separate|different|distinct|recurring|coordinated|scheduled|pest|ongoing) ){0,2}(?:services|programs)\b(?! (?:a|an|per|each|every|in (?:one|the same) visit)\b)/i;
 const OFFERS = /\b(?:we|our|orkin|technicians?|services?|serviced|treat\w*|clean\w*|inspect\w*|visits?|will|program|includ\w+|monthly|weekly|quarterly|schedule\w*)\b/i;
@@ -174,6 +214,177 @@ const visitsInPeriod = (f: FrequencySpec, every: FactOf<"cover_all">["every"]): 
 };
 
 const sameCadence = (a: FrequencySpec, b: FrequencySpec) => (a.kind === "one_time") === (b.kind === "one_time") && Math.abs(visitsPerYear(a) - visitsPerYear(b)) < 0.51 && !(a.kind !== b.kind && [a.kind, b.kind].includes("weekly") && [a.kind, b.kind].includes("custom"));
+
+// ───────────────────────── The same words, by what they mean ─────────────────────────
+
+type Sold = QuoteFacts["programs"][number];
+const WEEKLY: FrequencySpec["kind"][] = ["weekly", "biweekly", "five_day_weekly"];
+/** Visits in a year while the service runs. A season is not stretched over the winter. */
+const pace = (f: FrequencySpec) => visitsPerYear(f.kind === "seasonal" ? { kind: f.seasonalBase ?? "monthly" } : f);
+/** How often a year every device of a route is reached. */
+const reach = (x: Sold, r: Route) => pace(x.pr.frequency) / (r.coverage.rotates ? r.coverage.visitsToCover : 1);
+/** The same rhythm? A four-week round and a month are; "twice a month" and "every two weeks" are not. */
+const sameRhythm = (perYear: number, p: Period, f: FrequencySpec) => Math.abs(perYear - p.perYear) <= p.perYear * 0.12 && !(p.perYear > 13 && (p.every.unit === "week") !== WEEKLY.includes(f.kind));
+
+/** The services some words are about: the one they name, the one with the device they name, or all of them. */
+function about(q: QuoteFacts, ...words: string[]): Sold[] {
+  if (q.programs.length > 1)
+    for (const w of words) {
+      const n = q.programs.map((x) => mentions(w, x.pr)),
+        most = Math.max(...n);
+      const best = q.programs.filter((_, i) => n[i] > 0 && n[i] === most);
+      const d = deviceIn(w.toLowerCase());
+      const holds = d ? q.programs.filter((x) => x.routes.some((r) => fits(d, r.key))) : [];
+      // Its name says it best, then the device it has, then the kind of work.
+      for (const list of most > 1 ? [best, holds] : [holds, best]) if (list.length && list.length < q.programs.length) return list;
+    }
+  return q.programs;
+}
+
+/** "40 of 80 stations at each service, all 80 once per month". */
+const routeSays = (r: Route) => (r.coverage.rotates ? `${num(Math.round(r.coverage.perVisit))} of ${num(r.total)} ${r.short} at each service, all ${num(r.total)} ${r.coverage.cycle}` : `All ${num(r.total)} ${r.short} at every service`);
+const scheduleSays = (list: Sold[]) => [...new Set(list.map((x) => (x.once ? "One-time work" : `${frequencyLabel(x.pr.frequency)} service`)))].join(" and ");
+const unique_ = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+/** What is on the quote for these services, the way a rep would say it. */
+const quoteSays = (list: Sold[], coverage = false) => unique_([scheduleSays(list), ...(coverage || list.some((x) => x.routes.some((r) => r.coverage.rotates)) ? list.filter((x) => !x.once).flatMap((x) => x.routes.map(routeSays)) : [])]).join(". ").concat(".");
+const pricesSay = (list: Charge[]) => unique_(list.filter((c) => c.phase !== "option").map((c) => `${formatMoney(c.cents).replace(/\.00$/, "")} ${UNIT_LABEL[c.unit]}`)).join(", ") || "No price";
+
+/** "A full exterior check at every visit", while each visit takes some of the stations. */
+const FULL_EACH = /\b(?:full|entire|whole|(?:a|the|one|each|our|your)\s+complete)\s+(?:(?:exterior|perimeter|station|building|site|route|outside)\s+){0,2}(?:checks?|inspections?|rounds?|circuits?|readings?|sweeps?)\s+(?:of\s+(?:the\s+|your\s+|all\s+)?(?:\w+\s+)?(?:exterior|perimeter|building|site|stations?|route|property)\s+)?(?:at|on|during|with)\s+(?:each|every|both)\s+(?:visits?|services?)\b/i;
+const MORE_THAN_MEANT = "Can be read as more coverage";
+const OFTEN = /\b(?:once|twice|(?:\d+|two|three|four|five|six)\s+times)\s+(?:a|per|each|every)\s+(?:week|month|quarter|year)\b|\bevery\s+(?:other\s+|(?:\d+|two|three|four|six)\s+)?(?:weeks?|months?|quarters?)\b|\b(?:twice|semi|bi)[- ]?(?:weekly|monthly)\b/i;
+/**
+ * "We service the exterior stations twice a month" leaves out that each visit takes only some of them.
+ * The same sentence with that said: "twice a month, 40 at each visit". Null when nothing is missing.
+ */
+export function withShare(q: QuoteFacts, sentence: string): string | null {
+  if (!onDesktop() || sentenceConflict(q, sentence)?.title !== MORE_THAN_MEANT) return null;
+  const at = OFTEN.exec(sentence),
+    [turn] = turningIn(q);
+  if (!at || !turn) return null;
+  const { groups } = turn.r.coverage,
+    share = new Set(groups).size === 1 ? `${num(groups[0])} at each visit` : `in ${countWord(groups.length)} groups that take turns`;
+  const [head, tail] = [sentence.slice(0, at.index + at[0].length), sentence.slice(at.index + at[0].length)];
+  const put = `${head}, ${share}${/^\s+\w/.test(tail) ? "," : ""}${tail}`;
+  return sentenceConflict(q, put) ? null : put;
+}
+/** Words that say a visit covers only some of the devices. */
+const SHARES = /\b(?:rotat\w*|alternat\w*|tak(?:e|es|ing) turns|in turns?|routes?|groups?|sections?|half|halves|thirds?|quarter of|portions?|parts? of|some of|split|divid\w*|at a time|remaining|the (?:other|rest)|\d[\d,]*\s+(?:of|at|per|each|on|every))\b/i;
+/** "Both routes", "4 groups": how many groups a sentence speaks of. */
+const GROUPED = /\b(both|\d{1,2})\s+(?:(?:rotating|alternating|equal|even|separate|different|smaller|service|station|exterior|interior|outside|inside)\s+)*(routes?|groups?)\b(?!\s+(?:of\s+(?!\d|the\s+\d|stations?\b|devices?\b|traps?\b)|into\b|inside\b|indoors\b|in\b|out\b|from\b|to\b|onto\b|off\b|leads?\b|leading\b|for\s+(?:rodents?|mice|rats?|pests?|them)\b))/g;
+const LISTED = /\broutes?\s+([a-h])\s*(?:and|&)\s*(?:routes?\s+)?([a-h])\b(?!\s*(?:,|and|&)\s*(?:routes?\s+)?[a-h]\b)/;
+/** Only some of them: "the other 2 groups", "the next 2 groups". */
+const SUBSET = /\b(?:other|next|remaining|following|first|last|these|those|another|per|up to|at least|more than)\s+(?:the\s+)?$/;
+const TOTAL = /\b(?:divid\w*|split\w*|between|into|across|on)\s+(?:the\s+)?$/;
+/** "2 groups are serviced each month", "2 groups per visit": how many at a time, said right behind them. */
+const AT_A_TIME = /^[^,.;:]{0,45}?\b(?:each|every|per|a|any)\s+(?:visit|service|week|month|quarter|time)\b|^\s*at a time\b/;
+const MOVES_IN = /\b(?:rodents?|mice|mouse|rats?|pests?|insects?|roaches|flies|they|trucks?|drivers?|deliver\w*)\b[^.;:]{0,60}$/;
+
+/** "Two groups of employees" and "rodents have two routes in" are no groups of ours, and "the other two groups" are only some. */
+const groupsIn = (s: string) => [...s.matchAll(GROUPED)].flatMap((m) => (SUBSET.test(s.slice(0, m.index!)) || (m[2].startsWith("route") && MOVES_IN.test(s.slice(0, m.index!))) ? [] : [{ n: m[1] === "both" ? 2 : Number(m[1]), all: m[1] === "both" || TOTAL.test(s.slice(0, m.index!)) || !AT_A_TIME.test(s.slice(m.index! + m[0].length)) }]));
+const turningIn = (q: QuoteFacts) => q.programs.filter((x) => !x.once).flatMap((x) => x.routes.filter((r) => r.coverage.rotates).map((r) => ({ x, r })));
+
+/** "2 routes around the building", while the stations take turns in 4 groups. Rotations of several kinds can't be told apart, so they pass. */
+function groupConflict(q: QuoteFacts, sentence: string): Conflict | null {
+  const sold = q.programs.filter((x) => !x.once),
+    turning = turningIn(q);
+  if (turning.length !== 1) return null;
+  const [{ x, r }] = turning,
+    groups = r.coverage.groups.length,
+    s = normalizeNumberWords(sentence).toLowerCase();
+  const fine = new Set([1, groups, sold.length, sold.flatMap((y) => y.routes).length]);
+  // "2 groups each month" can be right for 4 groups. "Divided into 2 groups" names them all.
+  const wrong = groupsIn(s).some((g) => !fine.has(g.n) && (g.n > groups || g.all));
+  const names = LISTED.exec(s);
+  if (!wrong && !(names && groups > 2 && !fine.has(2) && names[1] === "a" && names[2] === "b")) return null;
+  return { kind: "turns", title: "Rotation doesn't match the quote", source: q.source("coverage"), consequence: `The ${num(r.total)} ${r.short} take turns in ${countWord(groups)} groups.`, fixes: ["wording", "manual"], expected: quoteSays([x], true) };
+}
+
+/** How often every device is reached, and how a rotation comes round. `split` = the sentence also says how the visits share the route. */
+function reachConflict(q: QuoteFacts, s: string, split: boolean): Conflict | null {
+  for (const p of periodsIn(s)) {
+    if (p.role !== "coverage" && p.role !== "rotation") continue;
+    const list = about(q, p.about, p.clause).filter((x) => !x.once && x.routes.length);
+    const named = list.flatMap((x) => x.routes.filter((r) => !p.device || fits(p.device, r.key)).map((r) => ({ x, r })));
+    const pool = named.length ? named : list.flatMap((x) => x.routes.map((r) => ({ x, r })));
+    if (!pool.length) continue;
+    const expected = quoteSays([...new Set(pool.map((y) => y.x))], true);
+    if (p.count && !pool.some(({ r }) => [r.total, r.existing, r.added, r.replaced, Math.round(r.coverage.perVisit), ...r.coverage.groups].includes(p.count!)))
+      return { kind: "count", title: "Device count doesn't match", source: q.source("devices"), consequence: `The quote has ${pool.map(({ r }) => `${num(r.total)} ${r.noun}`).join(" and ")}.`, fixes: ["wording", "manual"], expected };
+    // A rotation can be named by its round or by its visits. So can "the 80 stations", and "all 80 in two groups of 40".
+    const visits = p.role === "rotation" || !p.all || split;
+    const right = (y: Period) => pool.some(({ x, r }) => sameRhythm(reach(x, r), y, x.pr.frequency) || (y.least && reach(x, r) > y.perYear));
+    if (right(p)) continue;
+    const { r } = pool[0];
+    if (visits && pool.some(({ x }) => sameRhythm(pace(x.pr.frequency), p, x.pr.frequency))) {
+      // "Exterior stations checked twice a month": the visits are, but each station isn't. A customer can take it for a promise.
+      const text = normalizeNumberWords(s).toLowerCase();
+      if (p.role === "coverage" && !p.all && !split && !SHARES.test(text) && !/\b(?:visits?|come|comes|returns?|on site|stop by)\s*$/.test(text.slice(0, p.start)) && pool.every((y) => y.r.coverage.rotates) && !periodsIn(s).some((o) => o.role === "coverage" && right(o)))
+        return { kind: "coverage", severity: "warn", title: MORE_THAN_MEANT, source: q.source("coverage") || q.source("cover_all"), consequence: `Service comes that often, but each of the ${num(r.total)} ${r.short} is checked ${r.coverage.cycle}.`, fixes: ["wording", "manual"], scope: { device: r.key, perVisit: "all" }, expected };
+      continue;
+    }
+    if (pool.every(({ x, r: y }) => reach(x, y) < p.perYear)) return { kind: "coverage", title: "More coverage than the quote", source: q.source("coverage") || q.source("cover_all"), consequence: "The scheduled visits can't reach every device that often.", fixes: ["wording", "expand", "manual"], scope: { device: r.key, perVisit: "all" }, expected };
+    return { kind: "coverage", title: "Coverage doesn't match the quote", source: q.source("coverage") || q.source("cover_all"), consequence: `The quote covers every device ${r.coverage.rotates ? r.coverage.cycle : "at every visit"}, which is more often than this says.`, fixes: ["wording", "manual"], expected };
+  }
+  return null;
+}
+
+/** How often service happens. Each schedule in the sentence is compared with the service it speaks of. */
+function scheduleConflict(q: QuoteFacts, s: string, whole: FrequencySpec[]): Conflict | null {
+  const text = said(s),
+    loosely = (p: Period) => /^\s*,?\s*(?:or so|or thereabouts|more or less)\b/.test(text.slice(p.end)) || /\b(?:about|roughly|around|approximately|nearly|almost)\s*$/.test(text.slice(0, p.start));
+  // "Every two weeks or so" is a fair word for twice a month.
+  const mine = periodsIn(s).filter((p) => p.role === "service" && !(loosely(p) && about(q, p.about, p.clause).some((x) => Math.abs(pace(x.pr.frequency) - p.perYear) <= p.perYear * 0.12)));
+  const spoken = periodsIn(s).some((p) => p.role === "service");
+  // "Building 2 is closed every weekend" is no weekly service.
+  if (!spoken && /\bweekends?\b/.test(text) && !/\b(?:weekly|(?:every|each|per|a|once a|twice a)\s+week)\b/.test(text)) return null;
+  const schedules = mine.length || spoken
+    ? mine.flatMap((p) => {
+        const f = readCadence(serviceOnly(s, p));
+        return f ? [{ f, near: p.about, clause: p.clause }] : [];
+      })
+    : whole.map((f) => ({ f, near: s, clause: s }));
+  for (const { f, near, clause } of schedules) {
+    // "A single visit shows where mice are today" says what one visit does. It takes nothing back from the schedule.
+    if (f.kind === "one_time" && !/\bone[- ]?(?:time|off)\b|\b1[- ]?time\b|\bsingle (?:service|treatment)\b|\bonce only\b|\bjust once\b/.test(said(near)) && !q.allOnce) continue;
+    const list = about(q, near, clause);
+    if (list.some((x) => sameCadence(x.pr.frequency, f))) continue;
+    // Only a service that is really named is held to its own schedule. A pest or a place in the sentence is not enough.
+    if (list.length < q.programs.length && !list.some((x) => mentions(near, x.pr) > 1 || mentions(clause, x.pr) > 1) && q.programs.some((x) => sameCadence(x.pr.frequency, f))) continue;
+    return { kind: "schedule", title: "Schedule doesn't match the quote", source: q.source("cadence"), consequence: `The quote is ${unique_(list.map((x) => frequencyLabel(x.pr.frequency).toLowerCase())).join(" and ")}. This says ${frequencyLabel(f).toLowerCase()}.`, fixes: ["wording", "expand", "manual"], programId: list.length === 1 ? list[0].pr.id : undefined, scope: { frequency: f }, expected: quoteSays(list) };
+  }
+  return null;
+}
+
+/** When reports come. A record of each visit, or of one round of the route, needs no promise of its own. */
+function reportConflict(q: QuoteFacts, s: string): Conflict | null {
+  const promised = termsOf(q.p).filter((t) => t.kind === "record" && t.text);
+  const when = promised.flatMap((t) => periodsIn(`${t.text}`).filter((p) => p.role !== "billing"));
+  for (const p of periodsIn(s)) {
+    if (p.role !== "report") continue;
+    if (when.some((w) => Math.abs(w.perYear - p.perYear) < 0.5)) continue;
+    if (q.programs.some((x) => !x.once && (sameRhythm(pace(x.pr.frequency), p, x.pr.frequency) || x.routes.some((r) => sameRhythm(reach(x, r), p, x.pr.frequency))))) continue;
+    const words = p.every.n === 1 && p.times === 1 ? { week: "weekly", month: "monthly", quarter: "quarterly", year: "yearly" }[p.every.unit] : "different";
+    return when.length
+      ? { kind: "report", title: "Reporting period doesn't match", source: promised[0].source, consequence: "The customer would expect a report at another time than you agreed.", fixes: ["wording", "manual"], expected: promised[0].text }
+      : { kind: "report", severity: "warn", title: `A ${words} report nobody promised`, source: "", consequence: "The customer could expect it, and the branch wouldn't know.", fixes: ["wording", "manual"], expected: promised[0]?.text ?? "The quote promises no particular report." };
+  }
+  return null;
+}
+
+/** Does the finished text say how often this service happens? A monthly report or a monthly bill is no answer. */
+export function statesSchedule(x: Sold, text: string): boolean {
+  const f = x.pr.frequency;
+  return splitSentences(text).some((s) => {
+    const all = periodsIn(s);
+    if (all.some((p) => p.role === "coverage" && x.routes.length > 0 && x.routes.every((r) => !r.coverage.rotates) && sameRhythm(pace(f), p, f))) return true;
+    const mine = all.filter((p) => p.role === "service");
+    return (mine.length ? mine : [undefined]).some((p) => {
+      const one = readCadence(serviceOnly(s, p));
+      return !!one && sameCadence(one, f);
+    });
+  });
+}
 
 const OPTION_FILLER = new Set(["optional", "option", "alternate", "alternative", "service", "add", "the", "for", "and", "with", "new", "one"]);
 /** Is this sentence about optional work? It has to name it, not only share a word with it. */
@@ -204,7 +415,8 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   if (old) return { kind: "moved", title: "An earlier place is still named", source: termsOf(q.p).find((t) => t.moved?.some((m) => m.from === old.from))?.source ?? "", consequence: old.to ? `You changed ${old.from} to ${old.to}. The customer would read the old one.` : `${old.from} is no longer part of what was reported.`, fixes: ["wording", "manual"] };
 
   // "Keep the rotation rather than checking all 120 at every visit" offers the rotation, not the rest.
-  const facts = readFacts(s.replace(TURNED_DOWN, " "));
+  const facts = readFacts(s.replace(TURNED_DOWN, " "), "document");
+  const own = onDesktop();
   const of = <K extends Fact["kind"]>(k: K) => facts.filter((f): f is FactOf<K> => f.kind === k);
 
   // Amounts.
@@ -221,10 +433,11 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
       return { kind: "price", title: "Price that is not on the quote", source: q.source("price"), consequence: `${formatMoney(cents)} is printed but nothing on the quote costs that.`, fixes: ["wording", "manual"] };
     }
     // In the finished PDF the captions of neighbouring prices run together, so only the words right after an amount count.
-    const near = s.slice(m.index! + m[0].length).match(/^\s*(?:per (?:service )?(visit)\b|\/\s*(visit)\b|(?:per|a|each) (month)\b|\/\s*(month|mo)\b|(monthly)(?=\s*(?:[.,;:)]|$|and\b|or\b|for\b|plus\b)))/i); // "$140 Monthly service" and "$310 Monthly total" name what follows
+    const after = s.slice(m.index! + m[0].length);
+    const near = (own ? after.replace(/^(\s*per )service\b(?! visit)/i, "$1visit") : after).match(/^\s*(?:per (?:service )?(visit)\b|\/\s*(visit)\b|(?:per|a|each) (month)\b|\/\s*(month|mo)\b|(monthly)(?=\s*(?:[.,;:)]|$|and\b|or\b|for\b|plus\b)))/i); // "$140 Monthly service" and "$310 Monthly total" name what follows
     const printed = near ? { unit: near[1] || near[2] ? ("visit" as const) : ("month" as const) } : null;
     const f = scope === "strict" ? printed : of("price").find((x) => x.cents === cents);
-    if (f && (f.unit === "visit" || f.unit === "month") && hits.every((c) => c.unit !== f.unit)) return { kind: "unit", title: "Wrong billing unit", source: q.source("price"), consequence: `The quote charges ${formatMoney(cents)} ${UNIT_LABEL[hits[0].unit]}, not per ${f.unit}.`, fixes: ["wording"], programId: hits[0].programId };
+    if (f && (f.unit === "visit" || f.unit === "month") && hits.every((c) => c.unit !== f.unit)) return { kind: "unit", title: "Wrong billing unit", source: q.source("price"), consequence: `The quote charges ${formatMoney(cents)} ${UNIT_LABEL[hits[0].unit]}, not per ${own && f.unit === "visit" ? "service" : f.unit}.`, fixes: ["wording"], programId: hits[0].programId };
   }
 
   // Work the customer may add has its own devices, schedule and words. Only its price has to be right.
@@ -245,7 +458,7 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
     const gone = q.leftOut.find((x) => x.named(s));
     // The problem on site can still be named, as long as the sentence doesn't offer the work.
     if (gone && (OFFERS.test(s) || !q.concerns.some((c) => gone.named(c)))) return { kind: "left_out", title: "A service that was taken off is still described", source: gone.term.source, consequence: `${gone.name} isn’t on the quote. The customer could expect work nobody has priced.`, fixes: ["wording", "manual"] };
-    if (!q.rotates && routes.length > 0 && !q.allOnce && TURNS.test(s)) return { kind: "turns", title: "A rotation is described", source: q.source("coverage"), consequence: `The quote covers ${routes.length === 1 ? `all ${num(routes[0].total)} ${routes[0].short}` : "every device"} at every visit, so nothing takes turns.`, fixes: ["wording", "manual"] };
+    if (!q.rotates && routes.length > 0 && !q.allOnce && takesTurns(s)) return { kind: "turns", title: "A rotation is described", source: q.source("coverage"), consequence: `The quote covers ${routes.length === 1 ? `all ${num(routes[0].total)} ${routes[0].short}` : "every device"} at every visit, so nothing takes turns.`, fixes: ["wording", "manual"] };
     const n = SERVICES.exec(s)?.[1].toLowerCase();
     const said = n ? (NUMBERS[n] ?? Number(n)) : null;
     if (said && ![q.programs.length, new Set(q.programs.flatMap((x) => x.pr.services)).size, ...q.programs.map((x) => x.pr.services.length)].includes(said)) return { kind: "count", title: "Number of services doesn't match", source: "", consequence: `The quote has ${q.programs.length === 1 ? "one service" : `${countWord(q.programs.length)} services`}.`, fixes: ["wording", "manual"] };
@@ -253,9 +466,11 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
 
   // How many devices at each visit.
   for (const f of of("coverage")) {
+    // Only a number of groups: compared below, where it is told apart from groups of something else.
+    if (own && f.groupCount && !f.count && !f.all && !f.share && !f.groups && (turningIn(q).length === 1 || !groupsIn(normalizeNumberWords(s).toLowerCase()).length)) continue;
     const targets = routes.filter((r) => !f.device || r.key === f.device);
     if (!targets.length) continue;
-    const fits = targets.some((r) => {
+    const agrees = targets.some((r) => {
       const c = r.coverage;
       if (f.of && f.of !== r.total) return false;
       if (f.all) return !c.rotates && (!f.count || f.count === r.total);
@@ -263,14 +478,25 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
       if (f.share) return Math.abs(f.share - c.perVisit / r.total) < 0.02;
       if (f.count) return Math.round(c.perVisit) === f.count || c.groups.includes(f.count);
       return !f.groupCount || c.groups.length === f.groupCount;
-    });
-    if (fits) continue;
+      // "16 monitors and 20 stations, every one checked at every visit": the number belongs to the other route.
+    }) || (own && !!f.count && !f.of && routes.some((r) => !r.coverage.rotates && r.total === f.count));
+    if (agrees) continue;
     const r = targets[0];
     const quoted = r.coverage.rotates ? `${num(Math.round(r.coverage.perVisit))} of ${num(r.total)}` : `all ${num(r.total)}`;
     const more = f.all || (f.count ?? 0) > r.coverage.perVisit;
     return { kind: "coverage", title: more ? "More coverage than the quote" : "Coverage doesn't match the quote", source: q.source("coverage") || q.source("cover_all"), consequence: more ? `The price covers ${quoted} at each visit. Promising more adds labor on every visit.` : `The quote covers ${quoted} at each visit.`, fixes: more ? ["wording", "expand", "manual"] : ["wording", "manual"], scope: { device: r.key, perVisit: f.all ? "all" : f.count } };
   }
-  for (const f of of("cover_all")) {
+  if (own && scope === "all") {
+    const g = groupConflict(q, s.replace(TURNED_DOWN, " "));
+    if (g) return g;
+    const [turn] = turningIn(q);
+    if (turn && FULL_EACH.test(s) && !SHARES.test(s) && turningIn(q).length === q.programs.filter((x) => !x.once).flatMap((x) => x.routes).length)
+      return { kind: "coverage", severity: "warn", title: MORE_THAN_MEANT, source: q.source("coverage") || q.source("cover_all"), consequence: `Each visit takes ${num(Math.round(turn.r.coverage.perVisit))} of the ${num(turn.r.total)} ${turn.r.short}.`, fixes: ["wording", "manual"], expected: quoteSays([turn.x], true) };
+    const c = reachConflict(q, s.replace(TURNED_DOWN, " "), of("coverage").some((f) => !f.all));
+    if (c) return c;
+  }
+  // On the desktop only "over 3 visits" is left for this: everything with a week, a month or a year is compared above.
+  for (const f of of("cover_all").filter((x) => !own || x.every.unit === "visit")) {
     // "Every station once a month" is less than all of them at each of two visits.
     if (scope === "all" && !q.rotates && /\bonce (?:a|per|each|every) \w+\b/i.test(s) && q.programs.some((x) => !x.once && x.routes.length && (visitsInPeriod(x.pr.frequency, f.every) ?? 0) > 1.01)) return { kind: "coverage", title: "Coverage doesn't match the quote", source: q.source("coverage") || q.source("cover_all"), consequence: "The quote covers every device at every visit, which is more often than this says.", fixes: ["wording", "manual"] };
     if (f.count && !routes.some((r) => r.total === f.count)) return { kind: "count", title: "Device count doesn't match", source: q.source("devices"), consequence: `The quote has ${routes.map((r) => `${num(r.total)} ${r.noun}`).join(" and ") || "no devices"}.`, fixes: ["wording", "manual"] };
@@ -295,7 +521,8 @@ export function sentenceConflict(q: QuoteFacts, sentence: string, scope: "all" |
   const known = routes.length > 0 && routes.every((r) => r.lines.every((e) => e.status));
   if (known && !negative && routes.every((r) => !r.added && !r.replaced) && INSTALLS.test(s) && /\b(?:stations?|devices?|traps?|equipment)\b/i.test(s) && !/\binstalled\b/i.test(s)) return { kind: "install", title: "Installation is described", source: q.source("devices") || q.source("new_equipment"), consequence: "The devices are already on site. No purchase or installation is on the quote.", fixes: ["wording", "expand"], scope: {} };
 
-  // The schedule.
+  // The schedule, and when reports come.
+  if (own) return scope !== "all" ? null : ((negative || COMPARES.test(s) ? null : scheduleConflict(q, s.replace(TURNED_DOWN, " "), of("cadence").map((f) => f.frequency))) ?? (negative ? null : reportConflict(q, s)));
   for (const f of of("cadence")) {
     if (negative || COMPARES.test(s)) continue;
     if (!q.programs.some((x) => sameCadence(x.pr.frequency, f.frequency))) return { kind: "schedule", title: "Schedule doesn't match the quote", source: q.source("cadence"), consequence: `The quote is ${[...new Set(q.programs.map((x) => frequencyLabel(x.pr.frequency).toLowerCase()))].join(" and ")}. This says ${frequencyLabel(f.frequency).toLowerCase()}.`, fixes: ["wording", "expand", "manual"], scope: { frequency: f.frequency } };
@@ -430,7 +657,7 @@ export function termLabel(t: QuoteTerm): string {
     case "price":
       if (t.state === "included") return "Included, no charge of its own";
       if (t.text === "each") return `${money} for each ${deviceNoun(t.device ?? "device", 1)}`;
-      return t.state === "unknown" ? `${money}, not placed yet` : `${money} ${t.unit === "visit" ? "per visit" : t.unit === "month" ? "per month" : t.unit === "project" ? "for the job" : t.phase === "equipment" ? `for ${isGeneralEquipment(t.text) ? "equipment" : t.text!.toLowerCase()}, once` : `once${t.text ? ` for ${t.text.toLowerCase()}` : ""}`}`;
+      return t.state === "unknown" ? `${money}, not placed yet` : `${money} ${t.unit === "visit" ? perService() : t.unit === "month" ? "per month" : t.unit === "project" ? "for the job" : t.phase === "equipment" ? `for ${isGeneralEquipment(t.text) ? "equipment" : t.text!.toLowerCase()}, once` : `once${t.text ? ` for ${t.text.toLowerCase()}` : ""}`}`;
     case "initial_fee":
       return t.state === "waived" ? "Initial charge waived" : t.state === "included" ? "Initial service included" : "No initial charge";
     case "equipment_fee":
@@ -554,6 +781,7 @@ const amountIn = (text: string, cents: number) => new RegExp(amountPattern(cents
 function inDocument(q: QuoteFacts, t: QuoteTerm, text: string): "ok" | "missing" | "not_needed" {
   const has = (re: RegExp) => (re.test(text) ? "ok" : "missing");
   const pr = q.programs.find((x) => x.pr.id === t.programId) ?? q.programs[0];
+  const own = onDesktop();
   switch (t.kind) {
     case "devices":
       return countIn(text, t.count ?? 0, nounOf(t.device)) ? "ok" : "missing";
@@ -561,11 +789,12 @@ function inDocument(q: QuoteFacts, t: QuoteTerm, text: string): "ok" | "missing"
     case "cover_all": {
       const r = pr?.routes.find((x) => !t.device || x.key === t.device);
       if (!r || pr.once) return "not_needed";
-      if (!r.coverage.rotates) return has(/\b(?:at|on|during|each|every|per)\s+(?:each\s+|every\s+)?visits?\b/i);
+      if (!r.coverage.rotates) return has(own ? /\b(?:at|on|during|each|every|per)\s+(?:each\s+|every\s+)?(?:visits?|services?)\b/i : /\b(?:at|on|during|each|every|per)\s+(?:each\s+|every\s+)?visits?\b/i);
       const per = [...new Set(r.coverage.groups)];
-      return per.every((n) => new RegExp(`\\b(?:remaining\\s+|other\\s+)?${num(n)}\\b[^.•]{0,80}?\\bvisits?\\b`, "i").test(text)) ? "ok" : "missing";
+      return per.every((n) => new RegExp(`\\b(?:remaining\\s+|other\\s+)?${num(n)}\\b[^.•]{0,80}?\\b${own ? "(?:visits?|services?)" : "visits?"}\\b`, "i").test(text)) ? "ok" : "missing";
     }
     case "cadence":
+      if (own && pr) return statesSchedule(pr, text) ? "ok" : "missing";
       if (t.frequency?.kind === "custom") {
         const per = t.frequency.customPerMonth;
         const said = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"][per ?? 0];
@@ -643,7 +872,7 @@ export function agreementConflicts(p: Proposal): string[] {
   const a = p.document.options.show?.agreement ? p.agreement : null;
   if (!a || a.checked === commercialKey(p)) return [];
   const charges = chargesOf(p);
-  const unitOf = { visit: "per visit", month: "per month", initial: "to start" } as const;
+  const unitOf = { visit: perService(), month: "per month", initial: "to start" } as const;
   const text = (cents: number) => formatMoney(cents).replace(/\.00$/, "");
   return a.prices.flatMap((x) => {
     const same = charges.filter((c) => (x.unit === "initial" ? c.phase === "initial" : c.unit === x.unit));
@@ -655,6 +884,7 @@ export function agreementConflicts(p: Proposal): string[] {
 
 export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?: string[]; pictures?: number; mentioned?: Set<number> } = {}): MatchReport {
   const q = quoteFacts(p, opts.mentioned ?? mentionedAmounts(p));
+  const desk = onDesktop();
   const findings: Finding[] = [];
   const add = (f: Omit<Finding, "id">) => {
     const id = `${f.where}:${hashOf(`${f.title}|${f.source}|${f.sentence ?? f.found}`)}`;
@@ -664,7 +894,7 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
 
   const requirements: Requirement[] = termsOf(p).filter((t) => t.kind !== "left_out" || q.leftOut.some((x) => x.term === t)).map((t) => {
     const bad = jobConflict(q, t);
-    if (bad) add({ severity: "fail", title: t.kind === "price" && t.state === "unknown" ? "A price needs a decision" : `Not on the job as you asked: ${termLabel(t).toLowerCase()}`, source: t.source, found: bad.found, consequence: bad.consequence, where: "job", fixes: t.kind === "price" && t.state === "unknown" ? ["answer"] : ["refresh", "manual"], programId: t.programId });
+    if (bad) add({ severity: "fail", title: t.kind === "price" && t.state === "unknown" ? "A price needs a decision" : `Not on the job as you asked: ${termLabel(t).toLowerCase()}`, source: t.source, found: bad.found, consequence: bad.consequence, ...(desk ? { expected: `${termLabel(t).replace(/^./, (c) => c.toUpperCase())}.` } : {}), where: "job", fixes: t.kind === "price" && t.state === "unknown" ? ["answer"] : ["refresh", "manual"], programId: t.programId });
     if (t.kind === "display") {
       const r = text ? displayConflict(q, t, { text, pages: opts.pages, pictures: opts.pictures }) : null;
       if (r && typeof r === "object") add({ ...r, source: t.source, where: "document", fixes: ["manual"] });
@@ -673,9 +903,14 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
     // Without prices in the document there is nothing to look for.
     const unpriced = p.document.options.show?.noPrices && ["price", "initial_fee", "equipment_fee", "extra_fees"].includes(t.kind);
     const doc = !text ? "not_checked" : unpriced ? "not_needed" : inDocument(q, t, text);
-    if (doc === "missing") add({ severity: MANDATORY.has(t.kind) ? "fail" : "warn", title: t.kind === "coverage" || t.kind === "cover_all" ? "The rotation is missing from the document" : `Missing from the document: ${termLabel(t).toLowerCase()}`, source: t.source, found: "The finished PDF doesn't say this.", consequence: t.kind === "coverage" || t.kind === "cover_all" ? "The customer could expect every device at every visit." : t.kind === "record" ? "The customer asked for it and could think it was left out." : "The customer won't see something you agreed.", where: "document", fixes: ["wording", "manual"], programId: t.programId });
+    if (doc === "missing") add({ severity: MANDATORY.has(t.kind) ? "fail" : "warn", title: t.kind === "coverage" || t.kind === "cover_all" ? "The rotation is missing from the document" : `Missing from the document: ${termLabel(t).toLowerCase()}`, source: t.source, found: "The finished PDF doesn't say this.", consequence: t.kind === "coverage" || t.kind === "cover_all" ? "The customer could expect every device at every visit." : t.kind === "record" ? "The customer asked for it and could think it was left out." : "The customer won't see something you agreed.", ...(desk ? { expected: `${termLabel(t).replace(/[.\s]+$/, "")}.` } : {}), where: "document", fixes: ["wording", "manual"], programId: t.programId });
     return { id: t.id, label: termLabel(t), source: t.source, state: t.state, job: bad ? "conflict" : "ok", document: doc };
   });
+
+  // A schedule nobody typed in is still part of the deal, and the customer has to read it.
+  if (desk && text)
+    for (const x of q.programs.filter((y) => !y.once && !termsOf(p).some((t) => t.kind === "cadence" && (t.programId === y.pr.id || (t.programId == null && q.programs.length === 1)))))
+      if (!statesSchedule(x, text)) add({ severity: "fail", title: `How often ${q.programs.length > 1 ? x.pr.name : "service"} happens isn’t in the document`, source: "", found: "The finished PDF names no schedule.", expected: `${frequencyLabel(x.pr.frequency)} service.`, consequence: "The customer can’t tell how often we come, or what the price covers.", where: "document", fixes: ["refresh", "manual"], programId: x.pr.id });
 
   const clash = coverageConflict(p);
   if (clash) add({ severity: "fail", title: "The rotation numbers don't add up", source: q.source("coverage") || q.source("cover_all"), found: clash.text, consequence: clash.options.length ? "The customer copy has to say which stations are checked when." : "The promise can't be kept with this many visits.", where: "job", fixes: ["answer", "manual"] });
@@ -690,8 +925,8 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
     const c = sentenceConflict(q, s, scope);
     if (!c) return;
     const { kind, severity, ...rest } = c;
-    void kind;
-    add({ severity: severity ?? "fail", ...rest, found: `“${clip(s)}”`, sentence: s, where: "document", ...(locked.has(s) ? { locked: true } : {}) });
+    if (desk) rest.expected ||= expectedFor(q, kind) || undefined;
+    add({ ...(desk ? { kind } : {}), severity: severity ?? "fail", ...rest, found: `“${clip(s)}”`, sentence: s, where: "document", ...(locked.has(s) ? { locked: true } : {}) });
   };
   // "Keep drains clean" asks something of the customer. It doesn't offer a drain service.
   const theirs = new Set(storyOf(p).blocks.flatMap((b) => (b.kind === "twoLists" ? b.left.items.flatMap(splitSentences) : [])).concat(p.document.sections.filter((s) => s.type === "customer_responsibilities").flatMap((s) => splitSentences(s.body))));
@@ -707,7 +942,7 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
     const printed = squash(text);
     const gone = new Map<string, { programId: ID | null; lines: string[] }>();
     for (const l of dealLines(p)) if (!printed.includes(squash(l.line))) gone.set(l.what, { programId: l.programId, lines: [...(gone.get(l.what)?.lines ?? []), l.line] });
-    for (const [what, g] of gone) add({ severity: "fail", title: `Missing from the PDF: ${what.replace(/^W/, "w")}`, source: "", found: `The finished PDF doesn’t say “${clip(g.lines[0], 120)}”${g.lines.length > 1 ? ` and ${g.lines.length - 1} more` : ""}.`, consequence: "The customer would not see everything they are paying for.", where: "document", fixes: ["refresh", "manual"], programId: g.programId });
+    for (const [what, g] of gone) add({ severity: "fail", title: `Missing from the PDF: ${what.replace(/^W/, "w")}`, source: "", found: `The finished PDF doesn’t say “${clip(g.lines[0], 120)}”${g.lines.length > 1 ? ` and ${g.lines.length - 1} more` : ""}.`, consequence: "The customer would not see everything they are paying for.", ...(desk ? { expected: `“${clip(g.lines[0], 160)}”` } : {}), where: "document", fixes: ["refresh", "manual"], programId: g.programId });
   }
 
   // The same charge printed more than once reads as two fees.
@@ -716,13 +951,13 @@ export function matchReport(p: Proposal, opts: { pdfText?: string | null; pages?
       const same = q.charges.filter((x) => x.cents === c.cents).length + q.shown.list.filter((x) => x.cents === c.cents).length;
       const amount = formatMoney(c.cents);
       const n = [...text.matchAll(new RegExp(amountPattern(c.cents), "g"))].length;
-      if (n > same) add({ severity: "warn", title: "A charge is printed more than once", source: q.source("price"), found: `${amount} appears ${n} times`, consequence: "It can look like a second fee.", where: "document", fixes: ["wording", "manual"], programId: c.programId });
+      if (n > same) add({ severity: "warn", ...(desk ? { kind: "twice" } : {}), title: "A charge is printed more than once", source: q.source("price"), found: `${amount} appears ${n} times`, consequence: "It can look like a second fee.", where: "document", fixes: ["wording", "manual"], programId: c.programId });
     }
 
   // A calculated price nobody confirmed is fine in a draft but can't go out. In a proposal built step
   // by step, the Pricing step is that confirmation.
   const written = p.templateUsed === "quick_build" || p.templateUsed === "proposal_engine";
-  for (const c of written ? q.charges.filter((x) => !x.confirmed) : []) add({ severity: "fail", title: "A calculated price isn't confirmed", source: "", found: `${formatMoney(c.cents)} ${UNIT_LABEL[c.unit]}${p.programs.length > 1 ? ` for ${p.programs.find((x) => x.id === c.programId)?.name ?? c.label}` : ""}`, consequence: "It was worked out from time on site. Confirm it or set your own before the proposal goes out.", where: "estimate", fixes: ["answer"], programId: c.programId });
+  for (const c of written ? q.charges.filter((x) => !x.confirmed) : []) add({ severity: "fail", title: "A calculated price isn't confirmed", source: "", found: `${formatMoney(c.cents)} ${UNIT_LABEL[c.unit]}${p.programs.length > 1 ? ` for ${p.programs.find((x) => x.id === c.programId)?.name ?? c.label}` : ""}`, consequence: "It was worked out from time on site. Confirm it or set your own before the proposal goes out.", ...(desk ? { expected: "A price you have confirmed or typed yourself." } : {}), where: "estimate", fixes: ["answer"], programId: c.programId });
 
   const order = (f: Finding) => (f.severity === "fail" ? 0 : 1);
   findings.sort((a, b) => order(a) - order(b));

@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { Cents, DeviceStatus, EquipmentItem, FrequencySpec, ID, Proposal, ServiceProgram } from "../types";
 import type { NegotiationReadT } from "../ai/tasks/negotiate";
 import { numbersIn, sameSchedule, scheduleFrom, TAG_OF } from "../composer/facts";
@@ -14,6 +15,7 @@ import { splitSentences } from "../quote/read";
 import { deviceIn, fits as mayMean } from "../quote/devices";
 import { correct, routesOf, type Route } from "../quote/understood";
 import { scopeOf, statedTerm, timingOf } from "../writer/scope";
+import { dealNow, dropOutdated } from "../quote/outdated";
 
 /**
  * A negotiation is a list of moves on the current quote. Every option is the same quote with a
@@ -210,13 +212,13 @@ function priceMove(p: Proposal, c: Charge, cents: Cents, per: Per): { cents: Cen
   if (c.unit === "project" || c.unit === "once") return { cents };
   const months = pr ? termMonthsOf(pr, p.document.options.contractMonths) : 12;
   const perMonth = pr ? visitsPerCalendarMonth(pr.frequency) : null;
-  const month = (): { cents: Cents; note: string } | null => (perMonth && cents % perMonth === 0 ? { cents: cents / perMonth, note: `${usd(cents)} a month is ${usd(cents / perMonth)} per visit at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : null);
+  const month = (): { cents: Cents; note: string } | null => (perMonth && cents % perMonth === 0 ? { cents: cents / perMonth, note: `${usd(cents)} a month is ${usd(cents / perMonth)} ${perService()} at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : null);
   if (per === c.unit) return { cents };
   if (per === "month" && c.unit === "visit") {
     const m = month();
     return m ?? { text: `${usd(cents)} a month doesn’t divide evenly into visits. What should one visit cost?`, options: [] };
   }
-  if (per === "visit" && c.unit === "month") return perMonth ? { cents: cents * perMonth, note: `${usd(cents)} per visit is ${usd(cents * perMonth)} a month at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : { text: `The quote bills by the month. What monthly price matches ${usd(cents)} per visit?`, options: [] };
+  if (per === "visit" && c.unit === "month") return perMonth ? { cents: cents * perMonth, note: `${usd(cents)} ${perService()} is ${usd(cents * perMonth)} a month at ${perMonth} ${perMonth === 1 ? "visit" : "visits"} a month.` } : { text: `The quote bills by the month. What monthly price matches ${usd(cents)} ${perService()}?`, options: [] };
   if (per === "year" || per === "total") {
     const span = per === "year" ? 12 : months;
     const units = c.unit === "month" ? span : perMonth ? perMonth * span : null;
@@ -303,6 +305,7 @@ const ORDER: Move["kind"][] = ["remove", "status", "count", "add", "frequency", 
 
 /** Apply moves through the ledger of accepted terms. Used on a copy for every option, and once for the one that is chosen. */
 export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[]): void {
+  const was = dealNow(p);
   for (const m of [...moves].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
     const text = describe(p, m);
     const by = { origin: "negotiation" as const, source: `Agreed change. ${text.label}: ${text.to.replace(/\.$/, "")}.` };
@@ -344,6 +347,7 @@ export function applyMoves(p: Proposal, moves: Move[], catalog: EquipmentItem[])
     }
   }
   writeTerms(p, catalog);
+  dropOutdated(was, p);
 }
 
 function setPrice(p: Proposal, c: Charge, cents: Cents, by: { origin: "negotiation"; source: string }) {

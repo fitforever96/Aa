@@ -1,3 +1,4 @@
+import { inUnits } from "../desktop/scope";
 import type { Asset, CoverStyle, DocLength, Proposal, ProposalSection } from "../types";
 import { priceProposal } from "../engine/pricing";
 import { formatMoney } from "../engine/money";
@@ -164,7 +165,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
     deal: [termNote(p), feesNote(p)].filter(Boolean).join(" "),
     specialty: p.specialtyItems
       .filter((s) => s.approved && s.name.trim())
-      .map((s) => ({ name: s.name, description: s.description, price: noPrices ? "" : s.priceCents == null ? "On request" : `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${s.basis.replace(/^per /, "")}` : ""}` })),
+      .map((s) => ({ name: s.name, description: s.description, price: noPrices ? "" : s.priceCents == null ? "On request" : `${s.qualifier ? `${s.qualifier} ` : ""}${formatMoney(s.priceCents)}${s.priceHighCents ? `–${formatMoney(s.priceHighCents)}` : ""}${s.basis ? ` / ${inUnits(s.basis).replace(/^per /, "")}` : ""}` })),
     schedules: p.portfolioSchedules.map((s) => ({
       code: s.code,
       title: s.title,

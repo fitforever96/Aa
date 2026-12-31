@@ -9,6 +9,7 @@ import { PATH_TITLE, type Comparison, type Mode, type Path, type PathId, type Pl
 import { hrs, hrsChange, pct, ptsChange, usd, usdChange } from "@/lib/profit/format";
 import { UNIT_LABEL } from "@/lib/quote/charges";
 import { pathOf } from "./useNegotiation";
+import { eachService } from "@/lib/desktop/scope";
 
 const tone = (n: number | null | undefined, up = true) => (!n ? "text-ink3" : n > 0 === up ? "text-ok" : "text-warn");
 
@@ -113,11 +114,11 @@ export function CounterControls({ c, plan, onPlan }: { c: Comparison; plan: Plan
       <div className="mt-3.5 flex flex-wrap items-start gap-3">
         {mode === "margin" && <NumberField key="margin" label="Margin to hold" value={plan.target ?? c.target} onChange={(v) => onPlan({ mode: "margin", target: v })} allowNull decimal max={95} suffix="%" className="w-[150px]" />}
         {mode === "price" && (c.wide ? <NumberField key="off" label="Off every price" value={plan.pct} onChange={(v) => onPlan({ mode: "price", pct: v })} allowNull decimal max={100} suffix="%" className="w-[150px]" /> : <MoneyField key={`price:${c.chargeId}`} label={price ? `Price ${UNIT_LABEL[price.unit]}` : "Price"} cents={plan.cents} onChange={(v) => onPlan({ mode: "price", cents: v })} className="w-[170px]" />)}
-        {mode === "work" && c.swap && <NumberField key="work" label={c.swap.once ? `${cap(c.swap.short)} to install` : `${cap(c.swap.short)} at each visit`} value={devices} onChange={(v) => onPlan({ mode: "work", devices: v && Math.round(v) })} allowNull stepper min={1} max={c.swap.total} className="w-[190px]" />}
+        {mode === "work" && c.swap && <NumberField key="work" label={c.swap.once ? `${cap(c.swap.short)} to install` : eachService(`${cap(c.swap.short)} at each visit`)} value={devices} onChange={(v) => onPlan({ mode: "work", devices: v && Math.round(v) })} allowNull stepper min={1} max={c.swap.total} className="w-[190px]" />}
         {several && <Select label="Price that changes" value={c.wide ? "" : (c.chargeId ?? "")} onChange={(v) => onPlan({ chargeId: v || null, cents: null, pct: null })} options={[...(c.everyPrice ? [{ value: "", label: "Every price" }] : []), ...c.choices.map((x) => ({ value: x.id, label: x.label }))]} className="min-w-[180px] flex-1 sm:max-w-[280px]" />}
       </div>
       <p className="mt-2 text-[12.5px] leading-snug text-ink3">
-        {mode === "margin" ? (c.targetIsToday && plan.target == null ? "Starts at today’s margin, because no target is set on the worksheet." : "The app finds the lowest price that holds it.") : mode === "price" ? "See what your own number leaves." : `${c.swap?.once ? "A smaller job" : "Fewer at each visit"} at the price the customer asked for. They have to agree to it.`}
+        {mode === "margin" ? (c.targetIsToday && plan.target == null ? "Starts at today’s margin, because no target is set on the worksheet." : "The app finds the lowest price that holds it.") : mode === "price" ? "See what your own number leaves." : `${c.swap?.once ? "A smaller job" : eachService("Fewer at each visit")} at the price the customer asked for. They have to agree to it.`}
       </p>
       {!c.counter && <p className="mt-2 text-[13px] leading-snug text-warn">{c.counterReason}</p>}
     </Card>

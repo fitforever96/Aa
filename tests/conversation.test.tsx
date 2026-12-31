@@ -49,6 +49,7 @@ import { AIError } from "@/lib/client";
 import { pagesNamed } from "@/lib/composer/pages";
 import { composeTurn, TurnError, type PreparedAttachment } from "@/lib/composer/run";
 import { PDFDocument } from "pdf-lib";
+import { inUnits } from "@/lib/desktop/scope";
 
 beforeEach(async () => {
   calls.length = 0;
@@ -364,7 +365,7 @@ describe("a price that can be read two ways", () => {
   it("is asked about once, and the answer settles it", async () => {
     const { proposal: p, turn } = await say(null, "Warehouse. 40 existing exterior stations. Two visits a month, $500. No setup.", facts({ details: [detail("property_type", "Warehouse")], facility: "warehouse", programs: [program({ frequency: "twice_monthly", quote: "Two visits a month" })], devices: [stations({ status: "existing", quantity: 40, quote: "40 existing exterior stations" })], prices: [price("per_month", 500, "Two visits a month, $500"), price("first_service", 0, "No setup")] }), words([paragraph("Orkin will check the exterior stations twice a month."), { kind: "scope", id: "", priority: 1, cards: [{ program: "p0", title: "Station service", bullets: ["Open, check and secure each station."] }] }]));
     const q = openQuestion(p)!;
-    expect(q.text).toMatch(/\$500(?:\.00)? per visit or per month/);
+    expect(q.text).toMatch(new RegExp(inUnits("\\$500(?:\\.00)? per visit or per month")));
     expect(turn.questions ?? []).toEqual([]);
     expect(blockers(matchReport(p)).map((f) => f.title)).toContain("A price needs a decision");
     q.options.find((o) => o.label === "Per month")!.apply(p, await db().equipment.toArray());
@@ -436,7 +437,7 @@ describe("an agreement the rep supplies", () => {
     queue.push(read(), text());
     const { proposal: p, turn } = await composeTurn({ proposalId: null, request: `${first} Put the agreement last.`, attachments: [await paper("Services agreement. The customer pays $165.00 per visit for the services listed above.")], useAI: true, length: "auto" });
     expect(money(p)).toEqual([[14000, "visit"]]);
-    expect(turn.text).toMatch(/\$165 per visit, and the proposal says \$140 per visit\. Which one is right\?/);
+    expect(turn.text).toContain(inUnits("$165 per visit, and the proposal says $140 per visit. Which one is right?"));
     expect(blockers(matchReport(p)).map((f) => f.title)).toContain("The agreement has another price");
   });
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { inUnits, onDesktop } from "@/lib/desktop/scope";
+import { openedProposal } from "@/lib/desktop/workspace";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
@@ -64,6 +66,10 @@ function Composer() {
   // undefined while loading, null when there is no such proposal.
   const loaded = useLiveQuery(async () => (id ? ((await db().proposals.get(id)) ?? null) : null), [id]);
   const proposal = loaded ?? undefined;
+  // A chat about a proposal opens it as much as its pages do.
+  useEffect(() => {
+    if (proposal?.id && onDesktop()) openedProposal(proposal.id);
+  }, [proposal?.id]);
   const { words: memoryWords } = useMasterMemory();
 
   const [draft, setDraft] = useState("");
@@ -445,7 +451,7 @@ function EmptyHero({ memoryWords, onPick }: { memoryWords: number; onPick: (t: s
 
       <div className="hud-section mt-6">Tap one to try it</div>
       <div className="stagger mt-2.5 grid gap-2 sm:grid-cols-2">
-        {EXAMPLES.map((x) => (
+        {EXAMPLES.map((e) => ({ ...e, text: inUnits(e.text) })).map((x) => (
           <button key={x.title} onClick={() => onPick(x.text)} className="card press p-3.5 text-left">
             <span className="block text-[14px] font-semibold">{x.title}</span>
             <span className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-ink3">{x.text}</span>

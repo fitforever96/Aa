@@ -78,6 +78,23 @@ export interface Arranged {
  * Gives the proposal its pages. Null when the ones it has still fit. A lost connection is thrown, so the
  * turn can go on from here later. The app's own arrangement is never passed off as Claude's.
  */
+const WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/**
+ * "I wrote a two-page proposal" is said before the pages are laid out. Afterwards the number is known,
+ * so the reply gives the real one. A page the rep asked about ("page two") is left alone.
+ */
+export function withPages(reply: string, pages: number): string {
+  const said = [...reply.matchAll(/\b(one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})([- ])pages?\b(?! (?:one|two|three|four|five|\d))/gi)];
+  if (pages < 1 || said.length !== 1) return reply;
+  const [m] = said,
+    word = m[1].toLowerCase(),
+    n = /^\d/.test(word) ? Number(word) : WORDS.indexOf(word);
+  if (n === pages) return reply;
+  const name = /^\d/.test(word) || pages >= WORDS.length ? String(pages) : WORDS[pages];
+  const own = m[1][0] === m[1][0].toUpperCase() && !/^\d/.test(m[1]) ? name.replace(/^./, (c) => c.toUpperCase()) : name;
+  return `${reply.slice(0, m.index!)}${own}${m[2]}${m[2] === "-" || pages === 1 ? "page" : "pages"}${reply.slice(m.index! + m[0].length)}`;
+}
+
 export async function arrangePages(o: { base: Proposal | null; p: Proposal; assets: Asset[]; request: string; settings: Settings; signal?: AbortSignal; force?: boolean; onStart?: () => void }): Promise<Arranged | null> {
   const { p, signal } = o;
   if (!isDesigned(p) || !(o.force || (await needsDesign(o.base, p, o.assets)))) return null;

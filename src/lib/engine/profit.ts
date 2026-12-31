@@ -1,3 +1,4 @@
+import { perService } from "../desktop/scope";
 import type { Cents, EquipmentItem, ID, Proposal, ServiceProgram } from "../types";
 import { chargesOf, type Charge, type ChargeUnit } from "../quote/charges";
 import { deviceNoun, deviceTag, dropTerms, termsForProgram } from "../quote/ledger";
@@ -282,7 +283,7 @@ export function profitOf(p: Proposal, costs: Costs = {}, items: Pick<EquipmentIt
     if (j.recurring && j.visits == null) need("visits", named(j, "how many visits are in the term?").replace(/^h/, "H"), j.visitsNote, { jobId: j.id });
     if (j.monthly && j.billed == null) need("months", named(j, "how many months are billed?").replace(/^h/, "H"), "The service is seasonal, so confirm whether every month is billed.", { jobId: j.id });
   }
-  for (const l of revenue) if (!l.confirmed && l.unitCents > 0) open.push(`${several && l.program !== l.label ? `${l.program}: ` : ""}${usd(l.unitCents)} ${l.unit === "visit" ? "per visit" : l.unit === "month" ? "per month" : "one time"} is a suggested price. Confirm it with the customer price.`);
+  for (const l of revenue) if (!l.confirmed && l.unitCents > 0) open.push(`${several && l.program !== l.label ? `${l.program}: ` : ""}${usd(l.unitCents)} ${l.unit === "visit" ? perService() : l.unit === "month" ? "per month" : "one time"} is a suggested price. Confirm it with the customer price.`);
 
   // ── Costs ──
   const lines: CostLine[] = [];

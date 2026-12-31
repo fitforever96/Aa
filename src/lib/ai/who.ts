@@ -1,3 +1,4 @@
+import { onDesktop } from "../desktop/scope";
 import type { Settings } from "../types";
 
 /** The AI services the app can write with. One is in use at a time, and only the rep changes which. */
@@ -60,7 +61,14 @@ export const picked = (s: Settings | undefined): AIService => AIS[s?.ai.use ?? "
 export const keyFor = (s: Settings | undefined, ai: AIName): string => (ai === "openai" ? s?.ai.openai?.key : s?.ai.apiKey) ?? "";
 export const maySend = (s: Settings | undefined, ai: AIName): boolean => !!(ai === "openai" ? s?.ai.openai?.consent : s?.ai.consent);
 
+/**
+ * Counts every change to an AI's key or permission, so a result of the live check can say which
+ * connection it was made with. It is a plain number and says nothing about the key.
+ */
+export const connectionOf = (s: Settings | undefined, ai: AIName): number => s?.ai.connections?.[ai] ?? 1;
+
 export function setAccess(s: Settings, ai: AIName, to: { key?: string; consent?: boolean }) {
+  if (onDesktop() && ((to.key !== undefined && to.key !== keyFor(s, ai)) || (to.consent !== undefined && to.consent !== maySend(s, ai)))) s.ai.connections = { ...s.ai.connections, [ai]: connectionOf(s, ai) + 1 };
   if (ai === "openai") s.ai.openai = { key: to.key ?? keyFor(s, ai), consent: to.consent ?? maySend(s, ai) };
   else {
     if (to.key !== undefined) s.ai.apiKey = to.key;
