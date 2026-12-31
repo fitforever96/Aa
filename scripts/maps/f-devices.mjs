@@ -89,7 +89,6 @@ export default async function run(t, { profile, engine }) {
     await e.f.locator("#newWidth").waitFor();
     await press(e.act("makeBlank"));
     await e.dialog.waitFor({ state: "hidden" });
-    await sleep(500);
 
     // ── Walls and devices by tapping
     const inner = () => page.frames().find((f) => /map-editor/.test(f.url()));
@@ -99,6 +98,16 @@ export default async function run(t, { profile, engine }) {
       return [b.x + b.width / 2 + (x - 30) * k, b.y + b.height / 2 + (y - 20) * k];
     };
     const tap = ([x, y]) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    /** Until the picture stands still: a slow computer needs longer to glide to the whole plan. */
+    const rest = async () => {
+      await sleep(150);
+      for (let last = await e.canvas.screenshot(), n = 0; n < 30; n++) {
+        await sleep(150);
+        const now = await e.canvas.screenshot();
+        if (now.equals(last)) return;
+        last = now;
+      }
+    };
     const covered = [];
     /** Taps a spot of the plan, and notes when something lies over it. */
     const tapOn = async (x, y) => {
@@ -107,10 +116,12 @@ export default async function run(t, { profile, engine }) {
       await tap(to);
       await sleep(touch ? 380 : 60);
     };
+    await rest();
     for (const c of [[10, 6], [50, 6], [50, 26], [10, 26]]) await tapOn(...c);
     await press(e.act("closewall"));
     await t.reads(on("four taps and Close outline make four walls"), async () => (await e.drawing()).shapes.length, 4);
     await press(e.act("tool", "pin"));
+    await rest();
     const spots = [[16, 10], [44, 10], [16, 22], [34, 16]];
     for (const c of spots) await tapOn(...c);
     let d = await e.drawing();
@@ -130,21 +141,21 @@ export default async function run(t, { profile, engine }) {
       await press(e.act("tool", "select"));
       const before = await places();
       await press(e.act("fit"));
-      await sleep(450);
+      await rest();
       await hand.drag(await seen(p.x, p.y), await seen(p.x + 12, p.y + 5));
       await t.ok(on("moving the plan with a finger on a device leaves the device alone"), (await places()) === before, await places());
       await press(e.act("fit"));
-      await sleep(450);
+      await rest();
       const still = () => page.evaluate(() => `${Math.round(visualViewport.scale * 100)} ${Math.round(scrollX)} ${Math.round(scrollY)}`), window = await still(), small = await e.canvas.screenshot();
       await hand.pinch([await seen(p.x, p.y), await seen(38, 20)], [await seen(p.x - 6, p.y - 3), await seen(46, 24)]);
       await sleep(300);
       await t.ok(on("a pinch zooms the map, not the page"), (await still()) === window && !small.equals(await e.canvas.screenshot()), `${window} before, ${await still()} after`);
       await t.ok(on("a pinch that starts on a device moves nothing"), (await places()) === before, await places());
       await press(e.act("fit"));
-      await sleep(450);
+      await rest();
       await tap(await seen(p.x, p.y));
       await t.reads(on("a tap picks the device"), async () => flat(await e.f.locator("#status").innerText()), /^(?:Point|Device) 01/);
-      await sleep(400);
+      await rest();
       const from = await seen(p.x, p.y), to = await seen(p.x + 12, p.y);
       await hand.drag(from, to, 40);
       d = await e.drawing();
@@ -156,7 +167,7 @@ export default async function run(t, { profile, engine }) {
     if (mouse) {
       await press(e.act("tool", "select"));
       await press(e.act("fit"));
-      await sleep(450);
+      await rest();
       const before = await places();
       await page.mouse.move(...(await seen(q.x, q.y)));
       await page.mouse.down();
@@ -179,7 +190,7 @@ export default async function run(t, { profile, engine }) {
       const fresh = async () => {
         await press(e.act("tool", "pin"));
         await press(e.act("fit"));
-        await sleep(450);
+        await rest();
       };
       await fresh();
       const here = await seen(26, 22), k = 26 / (here[0] - (await seen(0, 0))[0]);
