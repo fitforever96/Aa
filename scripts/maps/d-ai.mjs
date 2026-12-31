@@ -200,12 +200,15 @@ export default async function run(t, { profile }) {
   await e.dialog.waitFor({ state: "hidden" });
   d = await e.drawing();
   await t.ok("No sketch from this device takes its place", !d.shapes.length && !d.pins.length, JSON.stringify(d));
-  reply = async () => (await sleep(2500), { map: ROOM });
+  let out = 0;
+  reply = async () => (out++, await sleep(2500), { map: ROOM });
   const gone = stopped.length;
   await e.act("new").click();
   await e.f.locator("#brief").fill(WORDS);
   await e.act("draftAI").click();
   await e.act("stop").waitFor();
+  // A fast machine leaves before the request is on its way. Then there is nothing to call off.
+  await until(async () => out, (n) => n > 0, 8000);
   await page.goBack();
   await until(async () => stopped.length, (n) => n > gone, 4000);
   await t.ok("Leaving in the middle calls the request off and saves nothing", stopped.length > gone && JSON.stringify(await maps("diner")) === had, stopped.length - gone);
