@@ -157,6 +157,27 @@ async function priced(s, h, css) {
   return h.pass("price", "The price, the account and what is sent stand beside the button", /\b(?:cents|dollar)\b/.test(text) && /your own/.test(text) && /\bonly\b[^.]*\bsent\b/i.test(text), text.match(/[^.]*(?:cents|dollar|own)[^.]*\.[^.]*\./)?.[0]?.trim() ?? text.slice(0, 200));
 }
 const keep = (h, name, data) => writeFileSync(join(h.OUT, `${name}.result.json`), JSON.stringify(data, null, 1));
+/**
+ * What the AI delivered, next to the result, to see later why something was confirmed or not. Names of people, phone
+ * numbers and mailboxes are blacked out: files of a public repository are public.
+ */
+function record(h, name, calls) {
+  const people = [...new Set(calls.flatMap((c) => [...(c.answer ?? "").matchAll(/"name":\s*"([^"]{4,80})",\s*"role"/g)].map((m) => m[1])))].flatMap((n) => [n, n.split(" ").at(-1)]).filter((n) => n.length > 3);
+  const black = (t) => people.reduce((x, n) => x.split(n).join("[name]"), String(t)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[mailbox]").replace(/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/g, (m) => `[phone ending in ${m.slice(-2)}]`);
+  const events = (c) => (c.body ?? "").split("\n").filter((l) => l.startsWith("data: ")).flatMap((l) => { try { return [JSON.parse(l.slice(6))]; } catch { return []; } });
+  const of = (c) => {
+    const all = events(c), done = all.findLast((e) => e.type === "response.completed")?.response.output ?? [];
+    const cited = all.flatMap((e) => (e.delta?.type === "citations_delta" ? [{ page: e.delta.citation.url, title: e.delta.citation.title, words: black(e.delta.citation.cited_text) }] : []));
+    const calls_ = done.filter((o) => o.type === "web_search_call");
+    return {
+      task: c.task,
+      answer: black(c.answer ?? ""),
+      ...(cited.length ? { cited } : {}),
+      ...(calls_.length ? { opened: calls_.flatMap((o) => (o.action.type === "search" ? [] : [o.action.url])), results: calls_.flatMap((o) => (o.results ?? []).map((r) => ({ page: r.url, words: black(r.snippet ?? "").slice(0, 400) }))).slice(0, 40), cites: done.flatMap((o) => (o.content ?? []).flatMap((p) => (p.annotations ?? []).map((a) => ({ page: a.url, title: a.title })))) } : {}),
+    };
+  };
+  writeFileSync(join(h.OUT, `${name}.evidence.json`), JSON.stringify(calls.map(of), null, 1));
+}
 
 /** Opens one of the three tools through the app's own menu. */
 async function tool(s, view) {
@@ -203,6 +224,7 @@ export const FIELD = {
     await h.shot(s, `${name}-asked`, false);
     out.push(await priced(s, h, AT.scanPrice));
     const x = await answer(s, "opportunities", () => at(page, AT.scan).click(), h);
+    record(h, name, x.calls);
     await sleep(1500);
     await h.shot(s, `${name}-leads`, false);
     if (x.error) return [...out, h.pass("scan", `${h.ai} scanned the territory`, false, x.error), ...apart(h, x, [], 4)];
@@ -236,20 +258,27 @@ export const FIELD = {
     out.push(await priced(s, h, AT.sitePrice));
     await h.shot(s, `${name}-asked`, false);
     const x = await answer(s, "contacts", () => at(page, AT.go).click(), h);
+    record(h, name, x.calls);
     await sleep(1500);
     await h.shot(s, `${name}-site`, false);
     if (x.error) return [...out, h.pass("brief", `${h.ai} researched the address`, false, x.error), ...apart(h, x, [], 4)];
     const { site, warnings } = x.result, said = warnings.join(" ");
     // Names of people and ways to reach them stay out of files that everybody can open.
-    keep(h, name, { ...site, contacts: site.contacts.map((c) => ({ ...c, value: c.kind === "website" ? c.value : "[kept out of the report]" })), decisionMakers: site.decisionMakers.map((p) => ({ ...p, name: "[kept out of the report]" })), warnings, steps: x.steps });
+    keep(h, name, { ...site, contacts: site.contacts.map((c) => ({ ...c, value: c.kind === "website" ? c.value : "[kept out of the report]" })), decisionMakers: site.decisionMakers.map((p) => ({ ...p, name: "[kept out of the report]" })), toCheck: site.toCheck.map(({ what, source, value }) => ({ what, page: source.url, shown: !!value })), warnings: warnings.filter((w) => !site.toCheck.some((c) => c.text === w)), steps: x.steps });
+    const quiet = warnings.filter((w) => !site.toCheck.some((c) => c.text === w)).join(" ");
     const known = Object.entries(site.fields).filter(([, f]) => f.status !== "unknown"), open_ = Object.entries(site.fields).filter(([, f]) => f.status === "unknown");
-    out.push(h.pass("brief", `${h.ai} confirmed who is at the address`, site.name !== "Commercial site" && site.address === turn.address && !!site.sources?.length, `${site.name}: ${known.map(([k, f]) => `${k} ${f.status}`).join(", ")}. ${said}`));
+    out.push(h.pass("brief", `${h.ai} confirmed who is at the address`, site.name !== "Commercial site" && site.address === turn.address && !!site.sources?.length, `${site.name}: ${known.map(([k, f]) => `${k} ${f.status}`).join(", ")}. ${quiet}`));
     out.push(h.pass("cited", "Every statement, contact, person and size has its page", [...known.map(([, f]) => f), ...site.contacts, ...site.decisionMakers, ...site.areas].every((f) => f.sources.length && f.sources.every((x) => x.url.startsWith("https://"))), `${known.length} statements, ${site.contacts.length} contacts, ${site.decisionMakers.length} people, ${site.areas.length} sizes`));
     out.push(h.pass("reach", "There is a published way to reach the business", site.contacts.length > 0, site.contacts.map((c) => `${c.kind} (${c.scope}) on ${host(c.sources[0].url)}`).join(", ")));
     out.push(h.pass("kinds", "Every size says what it measures", site.areas.every((a) => ["building", "tenant", "footprint", "parcel"].includes(a.kind) && Number.isInteger(a.sqft)), site.areas.map((a) => `${a.sqft} ${a.kind}`).join(", ") || "no size published"));
     out.push(h.pass("open_points", "What nobody publishes is a question, without a source", open_.every(([, f]) => f.text && !f.sources.length), open_.map(([k]) => k).join(", ") || "none"));
-    const lacks = [!site.contacts.some((c) => c.kind === "phone") && "phone", !site.decisionMakers.length && "named contact", !site.areas.some((a) => /building|tenant/.test(a.kind)) && "floor area", site.fields.history.status === "unknown" && "inspection record"].filter(Boolean);
-    out.push(h.pass("gaps", "It names what it didn't find", lacks.every((w) => new RegExp(`Not found: .*${w}`).test(said)), `${lacks.join(", ") || "nothing missing"}. ${said}`));
+    // The owner asks for these three first: each is confirmed, has a page to check, or is named as not found.
+    const three = [["phone", site.contacts.some((c) => c.kind === "phone"), /Not found: [^.]*phone/], ["person", site.decisionMakers.length > 0, /Not found: [^.]*named contact/], ["size", site.areas.some((a) => /building|tenant/.test(a.kind)), /Not found: [^.]*floor area/]];
+    const how = ([what, sure, gap]) => (sure ? "confirmed" : site.toCheck.some((c) => c.what === what) ? "to check" : gap.test(said) ? "not found" : "lost");
+    out.push(h.pass("three", "Phone, person and size: confirmed, with a page to check, or named as not found", three.every((t) => how(t) !== "lost"), three.map((t) => `${t[0]} ${how(t)}`).join(", ")));
+    out.push(h.pass("confirmed", "This public center publishes all three, so at least two of them are confirmed", three.filter((t) => how(t) === "confirmed").length >= 2, three.map((t) => `${t[0]} ${how(t)}`).join(", ")));
+    out.push(h.pass("to_check", "What isn't confirmed names its page and says so", site.toCheck.every((c) => /Check the page\.$/.test(c.text) && c.source.url.startsWith("https://")), site.toCheck.map((c) => `${c.what} on ${host(c.source.url)}`).join(", ") || "nothing"));
+    out.push(h.pass("gaps", "A missing inspection record is named too", site.fields.history.status !== "unknown" || /Not found: .*inspection record/.test(said), quiet));
     out.push(h.pass("no_authority", "Nobody is presented as the one who may sign", !(site.contacts.length || site.decisionMakers.length) || /doesn’t show who may sign/.test(said)));
     out.push(await links(h, [...(site.sources ?? []), ...known.flatMap(([, f]) => f.sources)].map((x) => x.url)));
     const digits = (t) => t.replace(/\D/g, ""), street = plain(turn.address.split(",")[0]).split(" ").filter((w) => w.length > 2 || /^\d/.test(w));
@@ -279,6 +308,7 @@ export const FIELD = {
     await at(page, AT.where).fill(turn.where);
     out.push(await priced(s, h, AT.deskPrice));
     const x = await answer(s, "documents", () => at(page, AT.search).click(), h);
+    record(h, name, x.calls);
     await sleep(900);
     await h.shot(s, `${name}-found`, false);
     if (x.error) return [...out, h.pass("documents", `${h.ai} found documents`, false, x.error), ...apart(h, x, [], 2)];
