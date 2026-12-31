@@ -290,7 +290,7 @@ export function websiteIn(text: string, found: Findings): { name: string; host: 
 
 export type Lack = "phone" | "people" | "size";
 const [JOB, PERSON] = ["(?:[Mm]anager|[Dd]irector|[Aa]dministrator|[Ss]uperintendent|[Pp]resident|[Pp]rincipal|[Oo]wner|[Oo]fficer)", "(\\p{Lu}[\\p{L}'’-]+ (?:\\p{Lu}\\. )?\\p{Lu}[\\p{L}'’-]+)"];
-const SOMEBODY = [`\\b${PERSON},? (?:is |as |the |our |its |new )*(?:[\\p{L}&]+ ){0,3}${JOB}\\b`, `\\b${JOB}[:,]? ${PERSON}`].map((r) => new RegExp(r, "gu"));
+const SOMEBODY = [`\\b${PERSON}(?:, ?(?:Ph\\.?D|Ed\\.?D|[A-Z][A-Za-z]{0,2}[A-Z]{1,4}|(?:[A-Z]\\.){2,4})\\.?)*,? (?:is |as |the |our |its |new )*(?:[\\p{L}&]+ ){0,3}${JOB}\\b`, `\\b${JOB}[:,]? ${PERSON}`].map((r) => new RegExp(r, "gu"));
 /** Beside a job these begin with a capital letter too: "Your Catering Sales Manager" is nobody. */
 const NO_NAME = new Set("a the our your its his her their this for from with and or of in at by to contact call ask please meet team staff leadership about office hours general assistant associate senior executive vice deputy interim regional national district area city county state public school health medical nursing plant project projects capital account marketing sales catering event events planning convention conventions exhibit exhibitor exhibition hall center centre service services guest customer client human resources finance financial information technology food beverage kitchen culinary safety quality production warehouse distribution logistics maintenance engineering facility facilities operation operations property building environmental sanitation purchasing procurement security parking store branch department division program manager director administrator superintendent president principal owner officer board chief new open job jobs career careers wanted apply arena hotel hospital".split(" "));
 function somebody(text: string, business: string): boolean {
@@ -535,20 +535,29 @@ function channel(c: BriefDraft["contacts"][number], snippet: string): string | "
   return snippet.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g)?.includes(mail) ? mail : undefined;
 }
 
+/** "Ph.D." and "Ed.D." are one word each. */
+const degrees = (t: string) => t.replace(/\b(ph|ed|pharm)\.\s?d\b\.?/gi, "$1d");
+/** "Dana Sample, CVE" and "Dana Sample, RN, LNHA": the letters go with the person and are no part of the name. */
+function nameOf(said: string): { person: string; letters: string[] } {
+  const [person, ...rest] = degrees(said).replace(/[()]/g, ",").split(/\s*,\s*/).filter(Boolean);
+  const letters = rest.flatMap((x) => x.split(/\s+/)).filter(Boolean);
+  const known = letters.every((w) => /^(?:jr|sr|esq|phd|edd|pharmd|i{2,3}|iv)\.?$/i.test(w) || (w.length < 10 && (w.match(/[A-Z]/g) ?? []).length > 1 && (w.match(/[a-z]/g) ?? []).length < 3));
+  return known ? { person: person ?? "", letters: letters.flatMap((w) => norm(w).split(" ")) } : { person: said, letters: [] };
+}
 /** Words that may stand between a name and its job, and the letters some people have behind their name. */
-const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii rn msn bsn lnha nha mba mha mph phd edd md do cpa pe cfm cec fache mr mrs ms dr prof".split(" ");
+const SMALL = "as is the a an our its new to of for at and by be was named appoint appoints appointed serves serving joins joined role position sr jr ii iii rn msn bsn lnha nha mba mha mph phd edd pharmd dnp aprn np md do rd jd esq cpa pe aia cfm fmp chfm chesp cve cvp cha cpm cae cec fache mr mrs ms dr prof".split(" ");
 /** The page puts this name and this job side by side: "Jordan Sample, General Manager" or "… as General Manager of the Center: Jordan Sample". */
-function pairs(text: string, name: string, role: string, business: string): boolean {
+function pairs(text: string, name: string, role: string, business: string, letters: string[] = []): boolean {
   // What the service left out separates two places of a page.
   const places = text.split(/\s*(?:…|\.{3})\s*/);
-  if (places.length > 1) return places.some((t) => pairs(t, name, role, business));
+  if (places.length > 1) return places.some((t) => pairs(t, name, role, business, letters));
   // "Dana M. Sample" is Dana Sample. Without a first name an initial has to stay.
   const full = norm(name).split(" ").filter((w) => w.length > 1).length > 1;
-  const list = (t: string) => norm(t).split(" ").filter((w) => !full || w.length > 1);
+  const list = (t: string) => norm(degrees(t)).split(" ").filter((w) => !full || w.length > 1);
   const words = list(text);
   const [n, r] = [list(name), list(role)];
   const spots = (list: string[]) => words.flatMap((_, i) => (list.every((w, k) => words[i + k] === w) ? [i] : []));
-  const between = new Set([...SMALL, ...norm(business).split(" ")]);
+  const between = new Set([...SMALL, ...letters, ...norm(business).split(" ")]);
   return spots(n).some((i) =>
     spots(r).some((j) => {
       const [from, to] = i < j ? [i + n.length, j] : [j + r.length, i];
@@ -775,7 +784,8 @@ function enrich(site: SiteBrief, draft: BriefDraft, q: BriefQuery, rows: Row[], 
   }
 
   for (const p of few(draft.decisionMakers)) {
-    const [person, whole] = [safeText(p?.name, 100), safeText(p?.role, 100)];
+    const { person, letters } = nameOf(safeText(p?.name, 100));
+    const whole = safeText(p?.role, 100);
     // "General Manager, Birch Hall Center" is the job and where it is. Only the job has to stand beside the name.
     const jobs = [...new Set([whole, whole.split(/,|\s(?:of|at|for)\s/i)[0].trim()])].filter((r) => RELEVANT.test(r));
     if (!person || !/^[\p{L} .’'-]+$/u.test(person) || !norm(person).includes(" ") || !jobs.length) {
@@ -783,7 +793,7 @@ function enrich(site: SiteBrief, draft: BriefDraft, q: BriefQuery, rows: Row[], 
       continue;
     }
     if (site.decisionMakers.some((x) => norm(x.name) === norm(person))) continue;
-    const hits = look(p.refs).flatMap((row) => jobs.filter((job) => pairs(row.snippet, person, job, name) || pairs(row.source.title, person, job, name)).map((job) => ({ row, job })));
+    const hits = look(p.refs).flatMap((row) => jobs.filter((job) => [row.snippet, row.source.title].some((t) => pairs(t, person, job, name, letters))).map((job) => ({ row, job })));
     const good = settled ? hits.find((x) => isOwn(x.row) && oneSite(x.row.snippet)) : undefined;
     if (good) {
       if (site.decisionMakers.length >= 3) continue;

@@ -204,6 +204,7 @@ describe("A real convention center", () => {
       expect(await asks([page("/plan", "Call Your Catering Sales Manager or the Convention Services Manager. General Manager Office Hours. Fax: (614) 555-0199"), page("/rooms", "114,000 square feet of ballroom space")])).toEqual(["phone", "people", "size"]);
       expect(await asks([page("/plan", "Our staff: Robin Example Operations Manager"), page("/rooms", "114,000 square feet of ballroom space")])).toEqual(["phone", "size"]);
       expect(await asks([page("/team", "General Manager: Jordan Sample. Phone (614) 827-2500"), page("/about", "The building has 1.8 million square feet")])).toEqual([]);
+      expect(await asks([page("/team", "Jordan Sample, RN, LNHA, Administrator. Phone (614) 827-2500"), page("/about", "The building has 1.8 million square feet")])).toEqual([]);
     });
 
     it("a nursing home on its operator's website counts, when the AI names that website and its page shows name and address", async () => {
@@ -380,6 +381,24 @@ describe("A real convention center", () => {
       const who: Partial<BriefDraft> = { decisionMakers: [{ name: "Dana Sample", role: "Plant Manager", scope: "organization", refs: [2] }] };
       for (const words of ["Dana M. Sample, Plant Manager", "Plant Manager: Ms. Dana Sample", "Dana Sample, MBA, is our new Plant Manager", "DANA SAMPLE PLANT MANAGER"]) expect(await read([HOME, [`${H}/team`, `Team - ${NAME}`, words]], who), words).toBe("Dana Sample, Plant Manager");
       expect(await read([HOME, [`${H}/team`, `Team - ${NAME}`, "Dana Sample, Plant Manager. 9 Other Street, Dayton, OH 45402"]], who)).toBe("check: Dana Sample, Plant Manager, is named on birchhallfoods.example.com beside another address. Check the page.");
+    });
+
+    it("letters behind a name never cost the person, also when the AI takes them along", async () => {
+      const said = (name: string, words: string) => read([HOME, [`${H}/team`, `Team - ${NAME}`, words]], { decisionMakers: [{ name, role: "Plant Manager", scope: "site", refs: [2] }] });
+      for (const [name, words] of [
+        ["Dana Sample, CVE", "today announced the appointment of Dana Sample, CVE, as plant manager of the works. ... said Robin Example, executive director"],
+        ["Dana Sample, RN, LNHA", "Dana Sample, RN, LNHA, Plant Manager"],
+        ["Dana Sample, Ph.D.", "Dana Sample, Ph.D., Plant Manager"],
+        ["Dana Sample, LEED AP", "Plant Manager: Dana Sample, LEED AP"],
+        ["Dana Sample (CFM)", "Dana Sample, CFM – Plant Manager"],
+        ["Dana Sample, Jr.", "Dana Sample, Jr., Plant Manager"],
+        ["Dana Sample, ZQXP", "Dana Sample, ZQXP, is our new Plant Manager"],
+        ["Dana Sample", "Dana Sample, Ed.D., Plant Manager"],
+      ]) expect(await said(name, words), name).toBe("Dana Sample, Plant Manager");
+      // A second person, a place or a name turned around are no letters.
+      for (const name of ["Dana Sample, Robin Example", "Dana Sample, Ohio Division", "Sample, Dana"]) expect(await said(name, `${name}, Plant Manager`), name).toBe("nothing");
+      // The letters of one don't join another person's job to the name.
+      expect(await said("Dana Sample, CVE", "Dana Sample, CVE. Robin Example, Plant Manager")).not.toMatch(/^Dana Sample/);
     });
 
     it("a size counts as what the page says it is", async () => {

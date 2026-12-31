@@ -95,6 +95,8 @@ async function open(url) {
   return pages.get(url);
 }
 const host = (url) => new URL(url).hostname.replace(/^www\./, "");
+/** Every size a page gives, also "1.8 million" and "84 thousand". */
+const sizes = (t) => new Set([...t.toLowerCase().replace(/(?<=\d),(?=\d)/g, "").matchAll(/(\d+(?:\.\d+)?)[\s-]*(million|thousand)?/g)].map((m) => Math.round(m[1] * ({ million: 1e6, thousand: 1e3 }[m[2]] ?? 1))));
 const plain = (t) => t.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\p{L}\d]+/gu, " ");
 
 /** Links that lead nowhere. One in five may: an index is always a little behind the web. */
@@ -290,7 +292,7 @@ export const FIELD = {
       ["the address", (site.sources ?? []).map((x) => x.url), (t) => [street[0], street.at(-2) ?? street[0]].every((w) => plain(t).split(" ").includes(w))],
       ...site.contacts.filter((c) => c.kind !== "website").map((c) => [`a ${c.kind}`, c.sources.map((x) => x.url), (t) => (c.kind === "phone" ? digits(t).includes(digits(c.value)) : t.toLowerCase().includes(c.value))]),
       ...site.decisionMakers.map((p) => ["a person", p.sources.map((x) => x.url), (t) => plain(t).includes(plain(p.name.split(" ").at(-1)))]),
-      ...site.areas.map((a) => [`${a.sqft} square feet`, a.sources.map((x) => x.url), (t) => t.replace(/(?<=\d),(?=\d)/g, "").includes(String(a.sqft))]),
+      ...site.areas.map((a) => [`${a.sqft} square feet`, a.sources.map((x) => x.url), (t) => sizes(t).has(a.sqft)]),
     ])));
     await at(page, AT.tab("contacts")).click();
     await sleep(600);

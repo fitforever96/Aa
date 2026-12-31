@@ -170,11 +170,33 @@ describe("contracts that end soon", () => {
   const one = award();
   const awards = (row: ReturnType<typeof award>, ...more: Parameters<typeof details> extends [unknown, ...infer R] ? R : never) => ({ [row.generated_internal_id]: details(row, ...more) });
 
+  it("says in plain words how a contract was bid", async () => {
+    const said = async (term: string | null) => {
+      const file = details(one) as { latest_transaction_contract_data: object };
+      const { fetchImpl } = source({ service: [one], awards: { [one.generated_internal_id]: { ...file, latest_transaction_contract_data: { ...file.latest_transaction_contract_data, extent_competed_description: term } } } });
+      return (await renewals({ state: "mi", within: 30 }, { fetchImpl, now: NOW })).contracts[0].competed;
+    };
+    const plain: [string | null, string][] = [
+      ["FULL AND OPEN COMPETITION", "Open competition"],
+      ["FULL AND OPEN COMPETITION AFTER EXCLUSION OF SOURCES", "Competition among the businesses it was reserved for"],
+      ["COMPETED UNDER SAP", "Competition, by the short procedure for smaller purchases"],
+      ["NOT COMPETED", "Without competition"],
+      ["NOT COMPETED UNDER SAP", "Without competition"],
+      ["NON-COMPETITIVE DELIVERY ORDER", "Without competition"],
+      ["NOT AVAILABLE FOR COMPETITION", "Not open to competition"],
+      ["FOLLOW ON TO COMPETED ACTION", "Follow-on to a contract that was won in competition"],
+      ["COMPETITIVE DELIVERY ORDER", "Competition among the holders of a larger contract"],
+      ["A NEW TERM", "A new term"],
+      [null, ""],
+    ];
+    for (const [term, words] of plain) expect([term, (await said(term)) ?? ""]).toEqual([term, words]);
+  });
+
   it("shows who holds it, for whom, until when, who may bid and how many did", async () => {
     const { fetchImpl, asked } = source({ industry: [one], service: [one], awards: awards(one) });
     const { contracts, ...rest } = await renewals({ state: "mi", city: "Ann Arbor", within: 30 }, { fetchImpl, now: NOW });
     expect(contracts).toHaveLength(1);
-    expect(contracts[0]).toMatchObject({ level: "federal", number: "BIRCH1", incumbent: "MERIDIAN WORKS LLC", scope: "PEST CONTROL SERVICES", office: "NETWORK OFFICE 10", site: "506-ANN ARBOR", start: "2024-02-01", end: "2027-01-31", endWithOptions: "2029-01-31", amount: 42000, amountWithOptions: 70000, setAside: "Small business", offers: 3, solicitation: "BIRCHQ1", complete: true });
+    expect(contracts[0]).toMatchObject({ level: "federal", number: "BIRCH1", incumbent: "MERIDIAN WORKS LLC", scope: "PEST CONTROL SERVICES", office: "NETWORK OFFICE 10", site: "506-ANN ARBOR", start: "2024-02-01", end: "2027-01-31", endWithOptions: "2029-01-31", amount: 42000, amountWithOptions: 70000, setAside: "Small business", competed: "Competition, by the short procedure for smaller purchases", offers: 3, solicitation: "BIRCHQ1", complete: true });
     expect(contracts[0].source).toEqual({ title: "USAspending.gov · Contract BIRCH1", url: "https://www.usaspending.gov/award/CONT_AWD_BIRCH1_3600_-NONE-_-NONE-/", date: "2026-11-02" });
     expect(contracts[0].notes.join(" ")).toContain("reserved: Small business");
     expect(rest).toMatchObject({ from: "live", partial: false, checkedAt: "2027-01-04T15:00:00.000Z" });
