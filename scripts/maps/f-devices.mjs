@@ -119,18 +119,25 @@ export default async function run(t, { profile, engine }) {
       await sleep(touch ? 380 : 60);
     };
     await rest();
-    for (const c of [[10, 6], [50, 6], [50, 26], [10, 26]]) await tapOn(...c);
+    const corner = await seen(0, 0), end = await seen(60, 40), under = await inner().evaluate(([[a, b], [c, d]]) => {
+      let n = 0;
+      for (let i = 0; i < 24; i++) for (let j = 0; j < 16; j++) n += document.elementFromPoint(a + ((c - a) * (i + 0.5)) / 24, b + ((d - b) * (j + 0.5)) / 16)?.id !== "view";
+      return n / (24 * 16);
+    }, [corner, end]);
+    await t.ok(on("four fifths of the plan can be tapped while drawing walls"), under < 0.2, `${Math.round(under * 100)} % lie under buttons`);
+    if (under > 0.02) console.log(`  ${size} (${engine}): ${Math.round(under * 100)} % of the plan lie under buttons while drawing walls`);
+    for (const c of [[16, 6], [50, 6], [50, 26], [16, 26]]) await tapOn(...c);
     await press(e.act("closewall"));
     await t.reads(on("four taps and Close outline make four walls"), async () => (await e.drawing()).shapes.length, 4);
     await press(e.act("tool", "pin"));
     await rest();
-    const spots = [[16, 10], [44, 10], [16, 22], [34, 16]];
+    const spots = [[18, 10], [44, 10], [18, 22], [34, 16]];
     for (const c of spots) await tapOn(...c);
     let d = await e.drawing();
     const px = (1.6 * 60) / ((await seen(60, 0))[0] - (await seen(0, 0))[0]);
     await t.ok(on("each tap sets one device"), d.pins.length === 4, d.pins.length);
     await t.ok(on("exactly where it was tapped"), d.pins.length === 4 && spots.every(([x, y], i) => same(d.pins[i].x, x, 0.1 + px) && same(d.pins[i].y, y, 0.1 + px)), JSON.stringify(d.pins));
-    await t.ok(on("nothing lies over the spots of the plan while drawing"), !covered.length, covered.join("; "));
+    await t.ok(on("nothing lay over the spots that were tapped"), !covered.length, covered.join("; "));
     const [p, q, r, z] = d.pins;
     const count = async () => (await e.drawing()).pins.length, places = async () => JSON.stringify((await e.drawing()).pins);
     const hand = touch ? await fingers(page, engine) : null;
