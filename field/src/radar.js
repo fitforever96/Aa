@@ -360,7 +360,9 @@ window.Radar=w=>{
  /** The sheet follows the finger and stops at one of three heights. Only its upper part moves it, the list scrolls by itself. */
  function sheet(){
   const feed=$('#feed'),list=$('#leads'),off=new AbortController(),{signal}=off;setSheet(s.sheet,false);
-  let drag=null;
+  let drag=null,dropped=-1e4;
+  // The tap that ends a drag isn't meant for the button under it.
+  feed.addEventListener('click',e=>{if(e.detail&&performance.now()-dropped<300){e.stopPropagation();e.preventDefault()}},{capture:true,signal});
   const begin=(y,t,pull)=>{drag={y,top:sheetTop(),at:sheetTop(),t,v:0,last:y,moved:false,pull}};
   const follow=(y,t)=>{
    if(!drag)return false;const d=y-drag.y;if(!drag.moved){if(Math.abs(d)<7||(drag.pull&&d<0))return false;drag.moved=true;feed.classList.remove('moving');feed.style.setProperty('--under','0px')}
@@ -370,13 +372,14 @@ window.Radar=w=>{
   const drop=()=>{
    const d=drag;drag=null;if(!d?.moved)return;
    const pane=$('.mapPane').clientHeight,goal=d.at+d.v*190,near=['full','half','low'].map(k=>[Math.abs(goal-(k==='low'?pane-116:pane*SHEET[k])),k]).sort((a,b)=>a[0]-b[0])[0][1];setSheet(near);
-   // The tap that ends a drag isn't meant for the button under it.
-   feed.addEventListener('click',e=>{e.stopPropagation();e.preventDefault()},{capture:true,once:true,signal});setTimeout(()=>feed.dispatchEvent(new Event('settled')),0);
+   dropped=performance.now();
   };
   for(const el of [$('#grip'),$('.feedTop'),$('#tabs')]){
    el.addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0)begin(e.clientY,e.timeStamp)},{signal});
    el.addEventListener('pointermove',e=>{if(drag&&e.isPrimary&&follow(e.clientY,e.timeStamp)&&!el.hasPointerCapture(e.pointerId))try{el.setPointerCapture(e.pointerId)}catch{}},{signal});
    for(const k of ['pointerup','pointercancel'])el.addEventListener(k,drop,{signal});
+   // Without this the browser takes a quick flick for one of its own, and the next tap only ends that.
+   el.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault()},{passive:false,signal});
   }
   // Pulling the list down when it is at its beginning takes the sheet along.
   list.addEventListener('touchstart',e=>{if(e.touches.length===1&&list.scrollTop<=0&&s.sheet==='full')begin(e.touches[0].clientY,e.timeStamp,true)},{passive:true,signal});
