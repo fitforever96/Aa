@@ -92,47 +92,51 @@ export default async function run(t, { profile, engine }) {
     await sleep(500);
 
     // ── Walls and devices by tapping
-    const box = await e.canvas.boundingBox(), at = (x, y) => [Math.round(box.x + box.width * x), Math.round(box.y + box.height * y)];
-    const tap = ([x, y]) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-    const hidden = await page.frames().find((f) => /map-editor/.test(f.url())).evaluate(() => {
-      const r = document.getElementById("view").getBoundingClientRect(), spots = [];
-      for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) spots.push(document.elementFromPoint(r.left + (r.width * i) / 10, r.top + (r.height * j) / 10)?.id === "view");
-      return spots.filter((x) => !x).length / spots.length;
-    });
-    await t.ok(on("at least three quarters of the map are free to draw on"), hidden < 0.25, `${Math.round(hidden * 100)} % covered`);
-    for (const c of [[0.3, 0.35], [0.7, 0.35], [0.7, 0.65], [0.3, 0.65]]) (await tap(at(...c)), await sleep(touch ? 380 : 60));
-    await press(e.act("closewall"));
-    await t.reads(on("four taps and Close outline make four walls"), async () => (await e.drawing()).shapes.length, 4);
-    await press(e.act("tool", "pin"));
-    const spots = [[0.36, 0.42], [0.64, 0.42], [0.36, 0.58]];
-    for (const c of spots) (await tap(at(...c)), await sleep(touch ? 380 : 60));
-    const last = at(0.56, 0.5);
-    await tap(last);
-    let d = await e.drawing();
-    const [p, q, r, z] = d.pins, sx = (q.x - p.x) / (0.28 * box.width), sy = (r.y - p.y) / (0.16 * box.height);
-    await t.ok(on("each tap sets one device"), d.pins.length === 4, d.pins.length);
-    await t.ok(on("exactly where it was tapped"), sx > 0 && same(sx, sy, sx * 0.05) && same(z.x, p.x + (last[0] - at(...spots[0])[0]) * sx, 0.6) && same(z.y, p.y + (last[1] - at(...spots[0])[1]) * sy, 0.6), JSON.stringify([d.pins, sx, sy]));
-    const count = async () => (await e.drawing()).pins.length, places = async () => JSON.stringify((await e.drawing()).pins);
+    const inner = () => page.frames().find((f) => /map-editor/.test(f.url()));
     // Where a spot of the plan is on the screen while the whole plan is shown. The map gets smaller when the panel opens next to it.
     const seen = async (x, y) => {
       const b = await e.canvas.boundingBox(), k = Math.min(b.width / 60, b.height / 40) * 0.87;
       return [b.x + b.width / 2 + (x - 30) * k, b.y + b.height / 2 + (y - 20) * k];
     };
+    const tap = ([x, y]) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    const covered = [];
+    /** Taps a spot of the plan, and notes when something lies over it. */
+    const tapOn = async (x, y) => {
+      const to = await seen(x, y), over = await inner().evaluate(([a, b]) => { const o = document.elementFromPoint(a, b); return o?.id === "view" ? "" : (o?.closest("button, div[id], section")?.id || o?.textContent || "?").trim().slice(0, 30); }, to);
+      if (over) covered.push(`${x}, ${y} by ${over}`);
+      await tap(to);
+      await sleep(touch ? 380 : 60);
+    };
+    for (const c of [[10, 6], [50, 6], [50, 26], [10, 26]]) await tapOn(...c);
+    await press(e.act("closewall"));
+    await t.reads(on("four taps and Close outline make four walls"), async () => (await e.drawing()).shapes.length, 4);
+    await press(e.act("tool", "pin"));
+    const spots = [[16, 10], [44, 10], [16, 22], [34, 16]];
+    for (const c of spots) await tapOn(...c);
+    let d = await e.drawing();
+    const px = (1.6 * 60) / ((await seen(60, 0))[0] - (await seen(0, 0))[0]);
+    await t.ok(on("each tap sets one device"), d.pins.length === 4, d.pins.length);
+    await t.ok(on("exactly where it was tapped"), d.pins.length === 4 && spots.every(([x, y], i) => same(d.pins[i].x, x, 0.1 + px) && same(d.pins[i].y, y, 0.1 + px)), JSON.stringify(d.pins));
+    await t.ok(on("nothing lies over the spots of the plan while drawing"), !covered.length, covered.join("; "));
+    const [p, q, r, z] = d.pins;
+    const count = async () => (await e.drawing()).pins.length, places = async () => JSON.stringify((await e.drawing()).pins);
     const hand = touch ? await fingers(page, engine) : null;
 
     // ── No accidental moves
     if (hand) {
       await press(e.act("tool", "pin"));
-      await hand.drag(at(0.45, 0.45), at(0.55, 0.55));
+      await hand.drag(await seen(26, 14), await seen(38, 20));
       await t.ok(on("a finger that slides across the map sets no device"), (await count()) === 4);
       await press(e.act("tool", "select"));
       const before = await places();
-      await hand.drag(at(...spots[0]), at(0.5, 0.5));
+      await press(e.act("fit"));
+      await sleep(450);
+      await hand.drag(await seen(p.x, p.y), await seen(p.x + 12, p.y + 5));
       await t.ok(on("moving the plan with a finger on a device leaves the device alone"), (await places()) === before, await places());
       await press(e.act("fit"));
       await sleep(450);
       const still = () => page.evaluate(() => `${Math.round(visualViewport.scale * 100)} ${Math.round(scrollX)} ${Math.round(scrollY)}`), window = await still(), small = await e.canvas.screenshot();
-      await hand.pinch([at(...spots[0]), at(0.6, 0.55)], [at(0.25, 0.3), at(0.75, 0.7)]);
+      await hand.pinch([await seen(p.x, p.y), await seen(38, 20)], [await seen(p.x - 6, p.y - 3), await seen(46, 24)]);
       await sleep(300);
       await t.ok(on("a pinch zooms the map, not the page"), (await still()) === window && !small.equals(await e.canvas.screenshot()), `${window} before, ${await still()} after`);
       await t.ok(on("a pinch that starts on a device moves nothing"), (await places()) === before, await places());
@@ -231,7 +235,7 @@ export default async function run(t, { profile, engine }) {
     // ── A full map, and fast changes of the view
     await openMap(page, s.base, "depot", { button: /^Edit map$/ });
     await sleep(900);
-    const frame = page.frames().find((f) => /map-editor/.test(f.url()));
+    const frame = inner();
     await frame.evaluate(() => {
       window.gaps = [];
       let was = performance.now();
