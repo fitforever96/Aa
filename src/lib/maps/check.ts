@@ -162,5 +162,11 @@ export function mapChecks(p: Proposal, pages?: string[]): QCCheck[] {
   const maps = printedMaps(p);
   if (!maps.length) return [];
   const count = counted(p, maps);
-  return [...(count ? [count] : []), ...(pages ? complete(maps, pages) : []), kept(p, maps, pages)];
+  const examples = maps.filter((m) => m.demo).map(quoted);
+  return [
+    ...(count ? [count] : []),
+    ...(examples.length ? [{ id: "map_example", group: "document" as const, label: "Example drawings", status: "warn" as const, detail: `${listOf(examples)} ${examples.length === 1 ? "is a made-up example, and its pages say so" : "are made-up examples, and their pages say so"}. Draw the customer’s own site before this goes out.` }] : []),
+    ...(pages ? complete(maps, pages) : []),
+    kept(p, maps, pages),
+  ];
 }

@@ -1,3 +1,4 @@
+import { uid } from "../ids";
 import type { Proposal } from "../types";
 import { mapsOn } from "./on";
 import type { PlacementMap } from "./types";
@@ -7,6 +8,9 @@ export const mapsOf = (p: Proposal): PlacementMap[] => (mapsOn() ? (p.placementM
 
 /** The ones the customer gets. */
 export const printedMaps = (p: Proposal): PlacementMap[] => mapsOf(p).filter((m) => !m.leftOut);
+
+/** A copy of a proposal has drawings of its own. */
+export const ownMaps = (p: Proposal): Proposal => (p.placementMaps ? { ...p, placementMaps: p.placementMaps.map((m) => ({ ...m, id: uid("map") })) } : p);
 
 /** What the customer may see of a map. Notes, groups, assumptions and where the drawing came from are not in it. */
 export const publicMap = (m: PlacementMap) => ({
