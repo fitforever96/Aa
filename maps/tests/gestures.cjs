@@ -9,7 +9,7 @@ const make=platform=>{
  const ed={wake(){},hit:()=>null,hand:()=>false,press:()=>true,hover(){},tap:(...a)=>calls.push(['tap',...a]),lift:()=>false,carry(){},drop(){},revert(){}};
  const g=Gestures(view,camera,ed);let now=0;
  const send=(type,o)=>heard[type]({timeStamp:now+=8,preventDefault(){},clientX:500,clientY:250,deltaMode:0,deltaX:0,deltaY:0,button:0,pointerId:1,pointerType:'touch',...o});
- return {send,rest:()=>now+=400,frame:()=>{calls.length=0;g.apply();return calls.filter(c=>c[0]!=='stop')},calls,camera,g};
+ return {send,on:o=>Object.assign(ed,o),rest:()=>now+=400,frame:()=>{calls.length=0;g.apply();return calls.filter(c=>c[0]!=='stop')},calls,camera,g};
 };
 test('a wheel zooms, a trackpad moves, whatever the computer',()=>{
  for(const [platform,name,o,does] of [
@@ -26,8 +26,15 @@ test('the first step decides for the whole movement',()=>{
 });
 test('a finger that slips is a tap, one that moves turns the view from there on, and many moves are used once',()=>{
  const m=make('iPhone');m.send('pointerdown',{});m.send('pointermove',{clientX:505,clientY:254});assert.deepEqual(m.frame(),[]);m.send('pointerup',{clientX:505,clientY:254});assert.equal(m.calls.at(-1)[0],'tap');
- m.send('pointerdown',{});m.send('pointermove',{clientX:512});assert.deepEqual(m.frame(),[],'no jump over the slack');for(const x of [520,530,540])m.send('pointermove',{clientX:x});assert.deepEqual(m.frame(),[['turn',28*154/1000,0]]);
+ m.send('pointerdown',{});m.send('pointermove',{clientX:512});const [[k,by]]=m.frame();assert.equal(k,'turn');assert.ok(Math.abs(by-3*154/1000)<1e-9,'only what is beyond the slack');for(const x of [520,530,540])m.send('pointermove',{clientX:x});assert.deepEqual(m.frame(),[['turn',28*154/1000,0]]);
  m.send('pointerup',{clientX:560});assert.equal(m.calls.filter(c=>c[0]==='flick').length,1);assert.equal(m.calls.filter(c=>c[0]==='tap').length,0);
+});
+test('a pull that is over before the first picture still arrives, short of the slack at most',()=>{
+ for(const [type,slack] of [['touch',9],['mouse',3],['pen',5]]){
+  const m=make('Win32'),ed=[];m.on({hit:()=>({list:'pins',i:0}),lift:(f,p)=>{ed.push(['lift',p.x]);return true},carry:p=>ed.push(['carry',p.x]),drop:()=>ed.push(['drop'])});
+  m.send('pointerdown',{pointerType:type});for(const x of [560,640,700])m.send('pointermove',{pointerType:type,clientX:x});m.send('pointerup',{pointerType:type,clientX:700});
+  assert.deepEqual(ed,[['lift',500+slack],['carry',700],['drop']],type);
+ }
 });
 test('two fingers: a pinch that is not quite straight doesn’t turn the site, a clear turn does',()=>{
  const m=make('iPhone'),two=(a,b)=>{m.send('pointermove',{pointerId:1,clientX:a[0],clientY:a[1]});m.send('pointermove',{pointerId:2,clientX:b[0],clientY:b[1]});return m.frame()[0]};

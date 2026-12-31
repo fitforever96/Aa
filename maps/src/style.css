@@ -129,13 +129,15 @@ kbd{font:12px/1 var(--mono);padding:3px 5px;border:1px solid #485365;border-bott
  #details{min-height:62px;padding:7px 13px;background:#0d1015}#site{font-size:19px;letter-spacing:-.65px;min-height:26px}#meta{font-size:12px;gap:7px;padding-top:1px}
  aside{border:0;border-top:1px solid var(--line);min-height:0;width:100%}#paneltabs{height:50px;padding:0 6px 0 9px}#paneltabs [data-a=fold]{display:inline-flex;flex:none;width:48px}#panel{padding:14px 14px 22px}main.focus #panel{display:none}
  #toolstrip{gap:2px;height:60px;padding:4px 5px;justify-content:space-around}#toolstrip button{flex:1;min-height:50px;padding:2px 4px}
- #legend{left:11px;top:9px;gap:3px 10px;font-size:12px;max-width:calc(100% - 20px)}#heads{top:34px;left:6px;right:6px}#status{left:12px;bottom:12px}#status span+span{display:none}
+ #legend{left:11px;top:9px;gap:3px 10px;font-size:12px;max-width:calc(100% - 20px)}#heads{top:34px;left:6px;right:6px}#status{left:12px;bottom:10px;right:238px;align-items:flex-end}#status span+span{display:none}
  .rail{top:auto;transform:none;bottom:6px;right:7px;display:flex;padding:0;gap:0}.rail i,.keysLine,.keysButton{display:none}
  #shelf{bottom:58px;left:8px;max-width:calc(100% - 16px)}#shelf input:not([type=number]){width:140px}
  #presenter canvas{top:24%;height:65%;width:100%}#presenter:before{background:linear-gradient(#080b0f 19%,transparent 40%,transparent 76%,#080b0f 94%)}
  #sceneCopy{margin:2vh 6% auto;width:88%}#sceneCopy h1{font-size:clamp(24px,6vw,42px);margin:9px 0}#sceneCopy p{font-size:15px}#sceneCopy hr{display:none}.showbar{padding:12px 4%}
  .mhead,.mbody{padding:13px 16px}.mhead h2{font-size:21px}.mbody{gap:14px}.keys{grid-template-columns:1fr}
 }
+/* The list in full: what is left of the map is free of everything else. */
+@media(max-width:560px) and (min-height:541px){main.expanded{grid-template-rows:minmax(200px,34%) minmax(0,1fr)}main.expanded :is(#toolstrip,.rail,#legend,#heads){display:none}}
 @media(max-width:560px) and (min-height:541px){nav{margin:0;padding:0;border:0}nav button{padding:0 9px!important}.brand,.new svg,header .primary svg,.play span{display:none}header button{padding:0 11px;gap:5px}.write span{font-size:0}.write span:after{content:'Type';font-size:14px}.play{padding:0;min-width:44px}}
 /* The number of devices needs no words next to it on a narrow screen. */
 @media(max-width:560px){#shelf label span{font-size:0}#shelf label span:before{content:'×';font-size:17px}}
@@ -146,7 +148,7 @@ kbd{font:12px/1 var(--mono);padding:3px 5px;border:1px solid #485365;border-bott
  header{height:50px;padding:0 10px;gap:7px}.brand>span{font-size:25px}.brand b,#saveState,nav button span,.play span{display:none}nav{margin:0;padding:0;border:0}header button{padding:0 12px}.play{padding:0;min-width:44px}.write:after{display:none}
  #details{min-height:50px;padding:2px 12px}#site{font-size:16px;letter-spacing:-.4px}#meta{display:none}
  #toolstrip{height:50px;padding:2px 6px;gap:2px}#toolstrip button{flex-direction:row;gap:6px;min-height:44px;padding:0 9px;font-size:12px}
- #legend{top:7px;left:12px;font-size:12px}#heads{top:7px}#status{bottom:8px;left:12px}#status span+span{display:none}
+ #legend{top:7px;left:12px;font-size:12px}#heads{top:7px}#status{bottom:8px;left:12px;right:236px}#status span+span{display:none}
  .rail{top:auto;transform:none;bottom:5px;right:6px;display:flex;padding:0;gap:0}.rail i,.keysLine,.keysButton{display:none}#shelf{bottom:55px;left:8px;max-width:calc(100% - 16px)}
  aside{width:clamp(270px,33vw,320px)}#paneltabs{height:48px;padding:0 6px}#paneltabs [data-a=fold]{display:inline-flex;flex:none;width:44px}#panel{padding:12px}
  main.focus aside{width:50px}main.focus .tablist,main.focus #panel{display:none}main.focus #paneltabs{border:0;padding:0 3px}

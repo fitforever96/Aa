@@ -60,10 +60,11 @@
    }
    const p=down.get(g.id);if(!p)return moved;
    if(!g.moved){
-    if(away(p,g.from)<SLACK[g.type])return moved;
-    // From here on, so the first step is no jump.
-    g.moved=true;g.last={...p};view.classList.add('drag');
-    g.item=!g.hand&&!ed.hand()&&!!g.found&&ed.lift(g.found,p);return moved;
+    const far=away(p,g.from),slack=SLACK[g.type];if(far<slack)return moved;
+    // It starts where the slack ends, not where the pointer has got to by now. So nothing jumps, and nothing is lost when a picture comes late.
+    const k=slack/far,start={...p,x:g.from.x+(p.x-g.from.x)*k,y:g.from.y+(p.y-g.from.y)*k};
+    g.moved=true;g.last=start;view.classList.add('drag');
+    g.item=!g.hand&&!ed.hand()&&!!g.found&&ed.lift(g.found,start);
    }
    const dx=p.x-g.last.x,dy=p.y-g.last.y;g.last={...p};
    if(g.item)ed.carry(p);
