@@ -1132,7 +1132,7 @@ const limits={all:[40,MINUTE],bids:[6,MINUTE]};
 const used=new Map();
 
 function spend(key,[most,time],now){
- const list=(used.get(key)??[]).filter(t=>t>now-time);
+ const list=(used.get(key)??[]).filter(t=>t>now-time&&t<=now);
  if(list.length>=most)return Math.max(1,Math.ceil((list[0]+time-now)/1000));
  list.push(now);used.set(key,list);
  if(used.size>1000)for(const [k,v] of used)if(v.at(-1)<now-MINUTE*60)used.delete(k);
