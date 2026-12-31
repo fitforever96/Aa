@@ -26,6 +26,8 @@
     return name;
   };
   const target='(?:(?:the\\s+)?(device|point|pin|marker|shape|object|fixture|wall)\\s*)?(?:#\\s*)?(\\d+)';
+  // Several at once: devices 1 to 5, 1-5, 1, 2 and 4. "Device 1 to 7,8" is one device and a place, so "to" needs the plural.
+  const no='(?:#\\s*)?\\d+',several='(?:the\\s+)?(?:(device|point|pin|marker|shape|object|fixture|wall)s\\s*('+no+'(?:\\s*(?:to|through|-|–|,|&|,?\\s*and)\\s*'+no+')*)|(?:(device|point|pin|marker|shape|object|fixture|wall)\\s*)?('+no+'(?:\\s*(?:-|–|,|&|,?\\s*and)\\s*'+no+')+))';
   const shapeAliases={'zone':'room','area':'room','shelving':'shelf','desk':'desk','round table':'round','refrigerator':'fridge','couch':'sofa','pallet':'crate','van':'car','loading door':'door'};
   function objectName(raw){
     raw=raw.replace(/^(?:the|a|an)\s+/i,'').replace(/^shape\s+/i,'');
@@ -47,6 +49,16 @@
     if(!list[i]||(/^wall$/i.test(kind)&&list[i].kind!=='wall'))
       fail((shape?'Shape ':'Device ')+no+' does not exist. Check the current list.');
     return {list,i,item:list[i],shape};
+  }
+  /** The things a list of numbers means, each once and in the order of the map. */
+  function getItems(m,kind,text){
+    const picked=new Set();
+    for(const part of text.split(/\s*(?:,\s*and\b|,|&|\band\b)\s*/i)){
+      const [from,to=from]=(part.match(/\d+/g)||[]).map(Number);
+      if(to<from||to-from>500)fail('Count upwards, for example devices 1 to 5.');
+      for(let n=from;n<=to;n++)picked.add(n);
+    }
+    return [...picked].sort((a,b)=>a-b).map(n=>getItem(m,kind,n));
   }
   function checkShape(m,o){
     if(!Number.isFinite(o.w)||!Number.isFinite(o.d)||o.w<.01||o.d<.01||o.w>3000||o.d>3000)
@@ -91,13 +103,15 @@
     if(Math.abs(area)<.01)fail('The outline must enclose a floor area.');
     pts.forEach((p,i)=>wall(m,p,at(i+1)));
   }
+  const byStep=dest=>dest.match(re('(left|right|up|down|west|east|north|south)\\s+(?:by\\s+)?('+num+')'+unit))||
+    dest.match(re('('+num+')'+unit+'\\s+(?:to the )?(left|right|up|down|west|east|north|south)'));
+  const toWhere=dest=>dest.replace(/^(?:to|at|by)\s+/i,'').replace(/^(?:the|position|point)\s+/i,'');
   function move(m,ref,dest){
     const {item,shape}=ref;
     let x=item.x,y=item.y,r;
-    dest=dest.replace(/^(?:to|at|by)\s+/i,'').replace(/^(?:the|position|point)\s+/i,'');
+    dest=toWhere(dest);
     if((r=dest.match(re(pair)))){x=+r[1];y=+r[2];}
-    else if((r=dest.match(re('(left|right|up|down|west|east|north|south)\\s+(?:by\\s+)?('+num+')'+unit)))||
-      (r=dest.match(re('('+num+')'+unit+'\\s+(?:to the )?(left|right|up|down|west|east|north|south)')))){
+    else if((r=byStep(dest))){
       const first=/^[a-z]/i.test(r[1]);
       const dir=r[first?1:2].toLowerCase(),n=+r[first?2:1];
       if(!(n>0&&Number.isFinite(n)))fail('Enter a positive distance.');
@@ -129,6 +143,21 @@
   }
   function apply(m,s){
     let r;
+    if((r=s.match(re('(?:delete|remove|erase)\\s+'+several)))){
+      const refs=getItems(m,r[1]||r[3],r[2]||r[4]);
+      for(const {list,i} of refs.reverse())list.splice(i,1);
+      return;
+    }
+    if((r=s.match(re('(?:move|relocate|shift|slide|reposition)\\s+'+several+'\\s+(.+)')))){
+      const refs=getItems(m,r[1]||r[3],r[2]||r[4]);
+      if(refs.length>1&&!byStep(toWhere(r[5])))fail('Say how far several of them go, for example move devices 1 to 5 down 2 ft.');
+      for(const ref of refs)move(m,ref,r[5]);
+      return;
+    }
+    if((r=s.match(re('(?:label|rename)\\s+'+several+'\\s+(?:as\\s+)?(.+)')))){
+      for(const ref of getItems(m,r[1]||r[3],r[2]||r[4]))ref.item[ref.shape?'label':'where']=clean(r[5]);
+      return;
+    }
     if((r=s.match(re('(?:delete|remove|erase)\\s+'+target)))){
       const {list,i}=getItem(m,r[1],r[2]);list.splice(i,1);return;
     }
@@ -171,7 +200,7 @@
       return;
     }
     if(/\d\s*,\s*-?\d|^(?:move|relocate|shift|delete|erase|remove|rotate|resize|label|rename|outline|wall|row|polygon)\b/i.test(text))
-      fail('Check the command. Use wall from 3,4 to 40,4 or move device 1 to 7,8.');
+      fail('Check the command. Use wall from 3,4 to 40,4, move device 1 to 7,8 or move devices 1 to 5 down 2 ft.');
     const pins=root.Planner.place(m,s);
     if(!pins.length)fail('No matching edit. Try add monitor at 3,4 or add room Office at 12,12 size 8x10.');
     pins.forEach(p=>m.pins.push({...p,id:root.Model.id()}));
