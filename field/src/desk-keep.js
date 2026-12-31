@@ -1,0 +1,133 @@
+/*
+ * What Reports & bids keeps on the device: the watchlist (shelf "watch") and what was seen last time (shelf "seen").
+ * In the app the shelves live in its database, so they are in the backup. Alone, the page uses the browser's own storage.
+ */
+window.DeskKeep = (() => {
+  'use strict';
+  const B = () => window.DeskBids, LIMIT = 480000, VISIT = 4 * 3600000, STALE = 30;
+  const memory = { watch: null, seen: null }, writes = new Map();
+  let embedded = false;
+  const blank = { watch: () => ({ v: 1, items: [] }), seen: () => ({ v: 1, looks: {}, docs: {}, portals: {}, prefs: {} }) };
+  const local = shelf => 'field.' + shelf + '.v1';
+  const whole = (shelf, v) => ({ ...blank[shelf](), ...(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) });
+
+  async function read(shelf) {
+    if (embedded) {
+      const r = await window.IntelBridge.request('store', { op: 'get', key: shelf }, new AbortController().signal);
+      return r && typeof r === 'object' && 'value' in r ? r.value : r;
+    }
+    try { return JSON.parse(localStorage.getItem(local(shelf)) || 'null'); } catch { return null; }
+  }
+  async function write(shelf, value) {
+    if (embedded) return window.IntelBridge.request('store', { op: 'set', key: shelf, value }, new AbortController().signal);
+    localStorage.setItem(local(shelf), JSON.stringify(value));
+  }
+  /** Loads both shelves once. A failure leaves them unloaded, so that an empty list is never written over a full one. */
+  async function load(cap) {
+    embedded = cap?.embedded === true;
+    const state = { ok: true };
+    await Promise.all(['watch', 'seen'].map(async shelf => {
+      if (memory[shelf]) return;
+      try { memory[shelf] = whole(shelf, await read(shelf)); if (!Array.isArray(memory[shelf].items) && shelf === 'watch') memory[shelf].items = []; } catch { state.ok = false; }
+    }));
+    return state;
+  }
+  const ready = shelf => !!memory[shelf];
+  const get = shelf => memory[shelf] || blank[shelf]();
+  /** One write at a time per shelf, always the newest state. */
+  function save(shelf) {
+    if (!memory[shelf]) return Promise.resolve(false);
+    if (shelf === 'seen') trim(memory.seen);
+    const run = (writes.get(shelf) || Promise.resolve()).catch(() => {}).then(() => write(shelf, JSON.parse(JSON.stringify(memory[shelf])))).then(() => true, () => false);
+    writes.set(shelf, run);
+    return run;
+  }
+  function trim(seen) {
+    const oldest = (o, at) => Object.keys(o).sort((a, b) => String(at(o[a])).localeCompare(String(at(o[b]))));
+    for (const k of oldest(seen.looks, x => x.at).slice(0, -30)) delete seen.looks[k];
+    for (const k of oldest(seen.docs, x => x.at).slice(0, -500)) delete seen.docs[k];
+    while (JSON.stringify(seen).length > LIMIT && Object.keys(seen.looks).length > 1) delete seen.looks[oldest(seen.looks, x => x.at)[0]];
+  }
+
+  /* ---------- what changed since the last look ---------- */
+  /** The few facts of a record that tell a change. Kept instead of the record itself, notices and contracts whole enough to compare. */
+  function mark(item) {
+    const r = item.r;
+    if (item.type === 'notice') return pick(r, ['id', 'number', 'agency', 'title', 'status', 'deadline', 'setAside', 'stage', 'scope', 'address', 'city', 'state', 'sites', 'posted']);
+    if (item.type === 'contract') return pick(r, ['id', 'number', 'agency', 'incumbent', 'end', 'endWithOptions', 'city', 'state', 'scope']);
+    const p = window.Signals.profile(r);
+    return { n: p.findings.length, last: p.latest, c: p.corrected, d: p.disputed ? 1 : 0, a: p.actions.length };
+  }
+  const pick = (r, keys) => Object.fromEntries(keys.filter(k => r[k] !== undefined && r[k] !== '').map(k => [k, r[k]]));
+  /**
+   * Compares records with the last look at the same search. new: wasn't there. corrected: a finding got its correction.
+   * changed: anything else moved. soon: a deadline or a contract end came within 30 days since then.
+   */
+  function changes(items, look, now) {
+    const out = new Map();
+    if (!look) return out;
+    const B_ = B(), today = B_.dayIn(now, B_.homeZone()), then = B_.dayIn(Date.parse(look.at), B_.homeZone());
+    for (const item of items) {
+      const was = look.items[item.key], is = mark(item);
+      let kind = '';
+      if (!was) kind = 'new';
+      else if (item.type === 'site') kind = is.c > was.c && is.n <= was.n ? 'corrected' : JSON.stringify(is) !== JSON.stringify(was) ? 'changed' : '';
+      else if (B_.compare(was, item.r).length) kind = 'changed';
+      const date = item.type === 'notice' ? B_.moment(item.r.deadline).day : item.type === 'contract' ? item.r.end : '';
+      if (!kind && date && B_.between(today, date) >= 0 && B_.between(today, date) <= 30 && B_.between(then, date) > 30) kind = 'soon';
+      if (kind) out.set(item.key, { kind, was: was && item.type !== 'site' ? was : undefined });
+    }
+    return out;
+  }
+  /**
+   * A look is one visit. Within a few hours the comparison stays with the visit before, so marks don't vanish
+   * because the screen was opened twice. The very first look marks nothing.
+   */
+  function look(scope, items, now) {
+    const seen = get('seen'), e = seen.looks[scope], snapshot = () => ({ at: new Date(now).toISOString(), items: Object.fromEntries(items.slice(0, 400).map(i => [i.key, mark(i)])) });
+    if (!e) { seen.looks[scope] = { at: snapshot().at, now: snapshot(), before: null }; return { since: '', marks: new Map() }; }
+    if (now - Date.parse(e.now.at) > VISIT) e.before = e.now;
+    const base = e.before, marks = changes(items, base, now);
+    e.now = { ...snapshot(), at: now - Date.parse(e.now.at) > VISIT ? new Date(now).toISOString() : e.now.at };
+    e.at = new Date(now).toISOString();
+    return { since: base?.at || '', marks };
+  }
+  function lookedAt(scope, now) { const e = get('seen').looks[scope]; if (e) { e.before = { ...e.now, at: new Date(now).toISOString() }; e.now = e.before; e.at = e.before.at; } }
+
+  /* ---------- watchlist ---------- */
+  const keyOf = item => item.key;
+  const watched = key => get('watch').items.find(x => x.key === key);
+  /** Marks that lie before the day it was saved don't ask for anything. */
+  function add(item, now) {
+    const was = watched(item.key);if (was) return was;
+    const B_ = B(), today = B_.dayIn(now, B_.homeZone()), r = item.r, end = item.type === 'contract' ? r.end : '';
+    const x = { key: item.key, type: item.type, record: pick(r, ['id', 'number', 'agency', 'office', 'title', 'incumbent', 'scope', 'status', 'open', 'stage', 'posted', 'deadline', 'setAside', 'address', 'city', 'state', 'zip', 'sites', 'start', 'end', 'endWithOptions', 'amount', 'offers', 'url', 'source', 'nextStep']), added: new Date(now).toISOString(), checked: item.checkedAt || new Date(now).toISOString(), marks: [...B_.MARKS], done: end ? B_.MARKS.filter(d => B_.addDays(end, -d) < today) : [], review: {}, papers: [], call: '', why: [], note: '' };
+    get('watch').items.push(x);
+    return x;
+  }
+  function drop(key) { const w = get('watch'); w.items = w.items.filter(x => x.key !== key); }
+  const stale = (x, now) => Math.floor((now - Date.parse(x.checked)) / B().DAY) >= STALE;
+  /** A fresh search result for a saved record: same ID, or same issuer and number. What moved is kept to show it. */
+  function refresh(items, checkedAt) {
+    const touched = [];
+    for (const x of get('watch').items) {
+      const hit = items.find(i => i.type === x.type && (i.key === x.key || B().same(x.record, i.r)));
+      if (!hit) continue;
+      const diff = B().compare(x.record, hit.r);
+      if (diff.length) { x.before = { ...x.record, at: x.checked }; x.changed = checkedAt; x.record = { ...x.record, ...pick(hit.r, Object.keys(hit.r)) }; if (hit.r.end && hit.r.end !== x.before.end) x.done = []; touched.push({ x, diff }); }
+      x.checked = checkedAt;
+    }
+    return touched;
+  }
+  /** The next date an entry asks for: a review mark, or the controlling deadline of a notice. */
+  function due(x, now) {
+    const B_ = B(), today = B_.dayIn(now, B_.homeZone());
+    if (x.type === 'contract') {
+      const rows = B_.reviewDates(x.record.end, today, x.marks, x.done), hot = rows.filter(r => r.state === 'due');
+      return { rows, now: hot.length > 0, next: hot.at(-1) || rows.find(r => r.state === 'next') || null };
+    }
+    const c = B_.controlling(x.record, x.review, now);
+    return { rows: [], control: c, now: c.eligibility || !!c.next && c.next.left <= 7, next: c.next && { date: c.next.m.day, left: c.next.left, label: c.next.label } };
+  }
+  return { load, ready, get, save, look, lookedAt, changes, mark, add, drop, watched, stale, refresh, due, keyOf, STALE, VISIT, reset: () => { memory.watch = memory.seen = null; } };
+})();
