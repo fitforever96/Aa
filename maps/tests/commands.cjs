@@ -21,6 +21,18 @@ test('row includes both endpoints and sequential edits preserve identity',()=>{
  assert.equal(c.pins.length,4);assert.equal(c.pins[1].x,0);assert.equal(c.pins[1].y,0);assert.equal(c.pins[1].id,b.pins[2].id);
  assert.equal(a.pins[2].where,'west');
 });
+test('a whole row moves, is named and goes with one line',()=>{
+ const m=run(blank(),'row of 6 monitors from 5,2 to 40,2');
+ for(const text of ['move devices 1 to 5 down 2 ft','move 1-5 down 2 ft','shift points 1 through 5 south 2','move devices 1, 2, 3, 4 and 5 2 ft down','move device 1-3 down 2 ft; move 4 and 5 down 2 ft'])
+  assert.deepEqual(run(m,text).pins.map(p=>p.y),[4,4,4,4,4,2],text);
+ assert.deepEqual(run(m,'move devices 1, 2 and 4 to the right 1 ft').pins.map((p,i)=>Math.round((p.x-m.pins[i].x)*1000)/1000),[1,1,0,1,0,0]);
+ assert.deepEqual(run(m,'remove devices 2 to 4').pins.map(p=>p.id),[0,4,5].map(i=>m.pins[i].id));
+ assert.deepEqual(run(m,'label devices 1 and 6 Beside a door').pins.map(p=>p.where),['Beside a door','','','','','Beside a door']);
+ // One device and a place, as before.
+ assert.deepEqual((({x,y})=>[x,y])(run(m,'move device 1 to 7,8').pins[0]),[7,8]);assert.deepEqual((({x,y})=>[x,y])(run(m,'move 1 to 7, 8').pins[0]),[7,8]);
+ for(const bad of ['move devices 1 to 5 to 10,10','move devices 5 to 1 down 2 ft','move devices 1 to 9 down 2 ft','move devices 1 to 6 up 5 ft'])assert.throws(()=>run(m,bad),Error,bad);
+ const s=run(blank(),'add rack at 10,10 size 4x6;add rack at 20,10 size 4x6');assert.deepEqual(run(s,'move shapes 1 and 2 down 3 ft').objects.map(o=>o.y),[13,13]);
+});
 test('shape addressing, decimals, rotation and relative moves',()=>{
  let m=run(blank(),'add a room "Break Room" at (10, 11) size 10 × 14; add rack at 25,20 6 by 5');
  m=run(m,'rotate shape 1 to 90 degrees;resize shape 1 to 12x14;move shape #1 2.5 feet east;remove shape 2');

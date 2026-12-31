@@ -134,8 +134,9 @@ function updateDetails(){
 /* ───── One thing on the map ───── */
 const picked=()=>selection&&m[selection.list][selection.i]||null;
 const named=s=>(s.list==='pins'?'Point ':'Shape ')+pretty(s.i+1);
+let fromList=false;
 function setPick(list,i,byKeys=false){
- selection=list?{list,i}:null;first=hover=cursor=null;if(list){tab='items';tool='select';if(media.matches)main.className=''}
+ fromList=byKeys==='list'; selection=list?{list,i}:null;first=hover=cursor=null;if(list){tab='items';tool='select';if(media.matches)main.className=''}
  refresh();
  if(byKeys&&selection){view.focus({preventScroll:true});intoView(picked());const p=picked();say(named(selection)+', '+(p.type||p.label||p.kind)+', '+fmt(p.x)+' by '+fmt(p.y)+' feet. Arrow keys move it, Return edits it.')}
 }
@@ -236,42 +237,52 @@ function refresh(){
 /* ───── The picture ─────
    One drawing per displayed frame at most, and none while nothing moves. */
 let raf=0,last=0,stageW=0,stageH=0,pr=1,marks=[],reveal=0,calmAt=0,stale=true,fine=false;
+/** What the renderer remembers of the site from one frame to the next. */
+const picture={};
 const camera=Camera({lens:v=>MapScene.lens(m,stageW||1,stageH||1,v),stage:()=>[stageW||1,stageH||1],still:()=>reduce.matches});
 /** Looks after the hands and the camera with the next picture. draw() also asks for a new picture when neither has moved. */
 const wake=()=>{if(!raf)raf=requestAnimationFrame(frame)},draw=()=>{stale=true;wake()};
 const lens=()=>MapScene.lens(m,stageW,stageH,camera.view());
-/** Fewer pixels while things move, and only on a device that would stutter otherwise. */
-const pace={part:1,n:0,sum:0,before:0,done:false,
- ratio(best){return Math.max(Math.min(1,best),best*this.part)},
- get simple(){return this.part<.6},
- feel(ms){
-  if(this.done||ms>400)return;
-  this.sum+=ms;if(++this.n<5)return;
-  const now=this.sum/this.n;this.n=this.sum=0;
-  // A screen that only shows 30 pictures a second, as an iPhone does to save power, gets no faster with fewer pixels.
-  if(this.before&&now>this.before*.9){this.part=1;this.done=true;return}
-  this.before=0;if(now<21)return;
-  this.before=now;this.part=Math.max(.3,this.part*Math.sqrt(15/now));
+/** Fewer pixels while things move, just as few as this device needs to keep up. What a picture costs is measured to the end of
+    its painting. A device that paints beside the page only shows it by late frames, so those count too. */
+const pace={part:1,cost:0,n:0,late:0,seen:0,tried:0,
+ ratio(best){return Math.min(best,Math.max(.8,Math.min(best,2)*this.part))},
+ painted(ms){
+  if(!this.moving)return;
+  this.cost=this.n++?this.cost*.5+ms*.5:ms;if(this.n<2)return;
+  if(this.cost>12&&this.part>.3){this.part=Math.max(.3,this.part*Math.max(.45,Math.sqrt(8.5/this.cost)));this.n=this.late=this.seen=0}
+ },
+ shown(ms){
+  if(ms>250||this.tried<0||this.cost>9)return;
+  this.late+=ms;if(++this.seen<10)return;
+  const now=this.late/this.seen;this.late=this.seen=0;
+  // A screen with 30 pictures a second, as an iPhone has to save power, gets no faster with fewer pixels.
+  if(this.tried&&now>this.tried*.92){this.part=Math.min(1,this.part/.7);this.tried=-1;return}
+  if(now>24&&this.part>.4){this.tried=now;this.part*=.7}else this.tried=0;
  }};
+const paintDone=new MessageChannel();let from=0;paintDone.port1.onmessage=()=>pace.painted(performance.now()-from);
 function frame(t){
- raf=0;
+ raf=0;from=performance.now();
  if(!el('presenter').hidden){paintShow(t);return}
  if(!stageW||!stageH)return;
  const ms=last&&t-last<200?t-last:16,touched=gestures.apply(),moving=camera.step(Math.min(ms,48))||touched;
  last=t;
- if(moving){if(calmAt>t)pace.feel(ms);calmAt=t+120}
- const rough=calmAt>t||gestures.held;
+ if(moving){if(calmAt>t)pace.shown(ms);calmAt=t+120}
+ const rough=calmAt>t||gestures.held||!!reveal;pace.moving=rough;
  // Nothing new to show, except once more in full detail when everything has come to rest.
  if(!moving&&!stale&&!reveal){if(rough){wake();return}if(fine)return}
  stale=false;fine=!rough;
  const best=Math.min(devicePixelRatio||1,3,Math.sqrt(6e6/(stageW*stageH))),want=rough?pace.ratio(best):best;
  const w=Math.max(1,Math.round(stageW*want)),h=Math.max(1,Math.round(stageH*want));pr=w/stageW;
  if(view.width!==w||view.height!==h){view.width=w;view.height=h}
- const v=camera.view(),opt={...v,panX:v.panX*pr,panY:v.panY*pr,live:true,unit:pr,lod:rough&&pace.simple?11:5,moving:rough,group,reference,alpha:refOpacity};
+ // On whole pixels, so that a picture which only moves is as sharp as a new one.
+ const v=camera.view(),opt={...v,panX:Math.round(v.panX*pr),panY:Math.round(v.panY*pr),live:true,unit:pr,lod:rough&&pr<1.2?9:5,moving:rough,group,reference,alpha:refOpacity,
+  keep:carried&&selection.list==='objects'?null:picture,stretch:rough&&pace.part<1?.09:0};
  if(selection)opt[selection.list==='objects'?'object':'pin']=selection.i;
  if(reveal){if(reveal<0)reveal=t;opt.reveal=(t-reveal)/740;if(opt.reveal>=1){reveal=0;delete opt.reveal}}
  const cam=MapScene.draw(view,m,opt);marks=cam.marks;
  if(first||cursor)overlay(view.getContext('2d'),cam);
+ paintDone.port2.postMessage(0);
  if(reveal||!camera.resting||rough)wake();
 }
 /** What is being drawn right now: from where, to where, how long, and the cross that the arrow keys move. */
@@ -305,7 +316,7 @@ new ResizeObserver(()=>{
  const r=view.getBoundingClientRect();if(!r.width||!r.height)return;
  stageW=r.width;stageH=r.height;const g=el('ground'),k=Math.min(devicePixelRatio||1,2);g.width=Math.round(stageW*k);g.height=Math.round(stageH*k);MapScene.backdrop(g);
  // In the same moment, or the old picture would show stretched for one frame.
- cancelAnimationFrame(raf);raf=0;frame(performance.now());
+ cancelAnimationFrame(raf);raf=0;stale=true;frame(performance.now());
 }).observe(view);
 document.fonts?.ready.then(draw);
 
@@ -460,7 +471,11 @@ function next(by,list){
 function escape(){
  if(first&&tool!=='wall'){first=hover=null;refresh();return}
  if(tool!=='select'){const back=relocating;take('select');if(media.matches)main.className='';if(back)setPick(back.list,back.i);else panel();return}
- if(selection){const {list,i}=selection;selection=null;tab=list==='pins'?'items':'build';refresh();el('panel').querySelector('[data-v="'+i+'"][data-a^="pick"]')?.focus();return}
+ if(selection){
+  const {list,i}=selection;selection=null;tab=list==='pins'?'items':'build';refresh();
+  // Back to where it was picked: to its line in the list, or to the map.
+  const row=fromList&&el('panel').querySelector('[data-v="'+i+'"][data-a^="pick"]');(row||view).focus({preventScroll:!row});return
+ }
  view.focus({preventScroll:true});
 }
 /** Keys that do something wherever the focus is, except in a field. */
@@ -482,9 +497,10 @@ document.addEventListener('keydown',e=>{
  }
  const typing=e.target.closest?.('input,textarea,select,[contenteditable]');
  if(typing){
-  if(e.target.id==='command'&&cmd&&e.key==='Enter'){e.preventDefault();dispatch('locate')}
-  else if(e.key==='Escape'){e.preventDefault();if(dirty){panel();view.focus({preventScroll:true});toast('Changes discarded')}else view.focus({preventScroll:true})}
-  else if(e.key==='Enter'&&dirty&&e.target.tagName==='INPUT'){e.preventDefault();dispatch('editSave')}
+  if(e.key==='Enter'&&(cmd||e.target.tagName==='INPUT')&&e.target.closest('#panel')&&picked()){e.preventDefault();if(dirty)attempt(editSave)}
+  else if(e.target.id==='command'&&cmd&&e.key==='Enter'){e.preventDefault();dispatch('locate')}
+  // Leaving a field keeps what was typed. Discard is a button, and undo works too.
+  else if(e.key==='Escape'){e.preventDefault();attempt(()=>{if(dirty)editSave();view.focus({preventScroll:true})})}
   else if(e.key==='Enter'&&e.target.closest('#shelf')){e.preventDefault();view.focus({preventScroll:true})}
   return
  }
@@ -707,8 +723,10 @@ function goOn(){
 }
 const ask=e=>{if(inside&&opening&&base!==null&&unsaved()){e.preventDefault();e.returnValue=''}};
 window.addEventListener('beforeunload',ask);
-for(const t of ['pagehide','visibilitychange'])document.addEventListener(t,()=>{if(keeping&&(t==='pagehide'||document.hidden))keepNow()});
-window.addEventListener('pagehide',()=>{if(keeping)keepNow()});
+window.addEventListener('pagehide',keepNow);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)keepNow()});
+// Another window on the same proposal may have attached or discarded its own drawing, and this one's copy with it.
+window.addEventListener('storage',e=>{if(e.key===Keep.key(active,editing)&&!e.newValue)keepSoon()});
 
 /* ───── Present ───── */
 let showIndex=0,showStart=0;
@@ -737,7 +755,7 @@ function stopShow(){el('presenter').hidden=true;main.inert=false;$('header').ine
 /* ───── Changes in words ─────
    Every change is shown first and undone in one step. */
 let revisionDraft='',revMode='',revisionTarget=null;
-const examples=['move device 1 right 2 ft','add bait station at 10,14','wall from 3,4 to 40,4','add room Office at 20,18 size 16x10','row of 5 monitors from 5,2 to 40,2','outline 1,1 38,1 38,20 22,20 22,29 1,29','remove device 2'];
+const examples=['move device 1 right 2 ft','move devices 1 to 5 down 2 ft','add bait station at 10,14','wall from 3,4 to 40,4','add room Office at 20,18 size 16x10','row of 5 monitors from 5,2 to 40,2','outline 1,1 38,1 38,20 22,20 22,29 1,29','remove device 2'];
 function editByText(){
  revMode=ai?revMode||'ai':'exact';
  const free=revMode==='ai',landmark=m.objects.find(o=>o.label&&o.kind==='door');
@@ -856,7 +874,7 @@ async function action(a,v){
  case 'dup':duplicate();break;
  case 'delete':remove();break;
  case 'clear':escape();break;
- case 'pickPin':case 'pickObj':setPick(a==='pickPin'?'pins':'objects',+v,true);break;
+ case 'pickPin':case 'pickObj':setPick(a==='pickPin'?'pins':'objects',+v,'list');break;
  case 'manual':take('pin',keyed);break;
  case 'tool':take(v,keyed);break;
  case 'end':take('select');main.className='';panel();break;
