@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import { LOT } from "./sources.mjs";
 import { field, flat, inside, LIVE, made, ON, OUT, quiet, seed, serve, setClock, sleep, stored, until, visit } from "./stage.mjs";
 
+export const engines = ["chromium", "webkit"];
 const TOOLS = [["Opportunity Radar", "radar"], ["Site Intelligence", "site"], ["Reports & bids", "field"]];
 const view = (page) => new URL(page.url()).searchParams.get("view");
 const shown = (w) => w.f.evaluate(() => document.documentElement.dataset.view);
 
-export default async function run(t, { profile, profileAt }) {
+export default async function run(t, { engine, profile, profileAt }) {
   // ── The menu of a computer
   let v = await visit(profile);
   t.watch(v.page);
@@ -101,6 +102,9 @@ export default async function run(t, { profile, profileAt }) {
     await t.ok(`No errors (${size})`, !v.faults().length, v.faults().join(" | "));
     await v.end();
   }
+
+  // Playwright drives Safari's engine without service workers, so what depends on one is looked at in Chromium only.
+  if (engine === "webkit") return console.log("  Not looked at in Safari's engine: no connection, and the update from today's release.");
 
   // ── No connection, after nothing but one visit to the home page
   const net = await serve(ON), o = await visit((m) => profileAt(net, m), { worker: true, real: true });

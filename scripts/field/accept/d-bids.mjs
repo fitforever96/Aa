@@ -164,9 +164,11 @@ export default async function run(t, { engine, profile }) {
   await t.reads("and it says why", () => w.text(".fdSource"), /This copy is 20 days old, so nothing in it is called open/);
   // Somebody who was here before sees the last answers. That today's check failed has to be said.
   for (const n of ["contracts", "city-contracts", "food-repeat"]) v.src.set(n, FAILS);
+  // Not in the same minutes: an answer that fresh isn't asked for again.
+  await setClock(v.ctx, `${day(31)}T17:00:00.000Z`);
   w = await field(v, "field");
   await until(() => w.text(".fdCells"), (x) => /contracts? ends? in/.test(x), 15_000);
-  await t.reads("The last answers are shown when a check fails, and that it failed is said", () => w.text(".fdTop"), /didn.t answer|isn.t answering|couldn.t be checked|not answer/i, 12_000);
+  await t.reads("The last answers are shown when a check fails, and that it failed is said", () => w.text(".fdTop"), /didn.t answer just now\. This is the answer of (?:Dec 31|Jan 30)/, 12_000);
   await v.end();
 
   const v2 = await visit(profile, { size, answers: { contracts: FAILS, "city-contracts": FAILS } });
