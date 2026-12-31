@@ -253,7 +253,7 @@
         const from=i*long/k,to=(i+1)*long/k,at=p=>Math.min(k-1,Math.floor((flat?p.x:p.y)*k/long));
         const points=all.filter(p=>at(p)===i),d=deep(k),row=i%3;
         if(points.length>40)return null;
-        const f={sc,points,dots:[],label:[fmt(i+1),(flat?'FROM ':'')+Math.round(from)+' TO '+Math.round(to)+' FT'+(flat?'   /   '+points.length+(points.length===1?' POINT':' POINTS'):'')],
+        const f={sc,points,dots:[],label:[fmt(i+1),(flat?'FROM ':'/ ')+Math.round(from)+' TO '+Math.round(to)+' FT'+(flat?'   /   '+points.length+(points.length===1?' POINT':' POINTS'):'')],
           ...(flat?{x:34,y:141+row*(d+32),w:892,h:d,mx:(from+to)/2,my:map.depth/2}:{x:34+i*(d+18),y:141,w:d,h:341,mx:map.width/2,my:(from+to)/2})};
         if(flat?row===0:i===0)sheets.push([f]);else sheets[sheets.length-1].push(f);
       }
