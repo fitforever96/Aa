@@ -12,7 +12,7 @@ for(const [x,y] of [[.25,.2],[.74,.2],[.74,.55],[.59,.55],[.59,.77],[.25,.77]])a
 await go('closewall');await tool('row');await input('dev','Bait station');await input('count','7');await stage(.29,.29);await stage(.69,.29);await go('end');
 assert.equal(await itemCount(),7);await snap('irregular');await go('undo');assert.equal(await itemCount(),0);await go('redo');assert.equal(await itemCount(),7);
 await go('pickPin');await input('where','By the entrance');await input('note','TECHNICIAN ONLY TEST');await input('xx','14.5');await go('editSave');await go('clear');
-await go('3d');await page.waitForTimeout(600);await go('done');await page.locator('#destination').selectOption({index:1});await modal('attach');await modal('bundle');await clip('irregular');
+await go('3d');await page.waitForTimeout(600);await go('done');await page.locator('[name=destination]').nth(1).check();await modal('attach');await modal('bundle');await clip('irregular');
 await go('proposals');await modal('proposal');await modal('linkedMap');assert.equal(await itemCount(),7);
 await go('new');await input('brief','An office 80 by 40 feet with two monitors near the entrance.');await input('siteName','Velvet Test');await modal('draftLocal');await page.waitForTimeout(900);await snap('office');
 await go('done');page.once('filechooser',f=>f.setFiles(path.join(folder,'irregular.pdf')));await modal('importAttach');await page.locator('#destnote').getByText('irregular.pdf',{exact:false}).waitFor({timeout:1500}).catch(()=>{});await modal('attach');await clip('combined');

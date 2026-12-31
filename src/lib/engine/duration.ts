@@ -10,6 +10,7 @@ const N = "(\\d+(?:\\.\\d+)?|\\.\\d+)";
 const HALF = "(?:a\\s+|1\\s+)?(?:half|1\\/2|½)";
 
 const FORMS: [RegExp, (m: RegExpMatchArray) => number][] = [
+  [new RegExp(`\\ban?\\s+hour\\s*(?:,|and|&|plus)?\\s*(\\d{1,2})\\s*-?\\s*${M}`), (m) => 60 + Number(m[1])],
   [new RegExp(`${N}\\s*-?\\s*(?:hours?|hrs?|h)\\.?\\s*(?:,|and|&)?\\s*(\\d{1,2})\\s*-?\\s*(?:${M}|$)`), (m) => Number(m[1]) * 60 + Number(m[2])],
   [new RegExp(`(\\d+)\\s*(?:(?:and\\s+(?:a\\s+)?half|\\s1\\/2|½)|\\s+and\\s+(?:1\\/2|½))\\s*-?\\s*${H}`), (m) => Number(m[1]) * 60 + 30],
   [new RegExp(`(?:(\\d+)|an?)\\s+hours?\\s+and\\s+(?:a\\s+|1\\s+)?(half|quarter)\\b`), (m) => Number(m[1] ?? 1) * 60 + (m[2] === "half" ? 30 : 15)],
@@ -25,11 +26,24 @@ export interface Span {
   minutes: number;
   start: number;
   end: number;
+  /** One end of "90-120 minutes" or "1 to 2 hours". That is how long it may take, not a time to bill. */
+  range?: true;
 }
 
 /** "$240 an hour" and "240 dollars per hour" are a rate. */
 export const RATE_WORDS = /(?:\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*(?:\.\d{1,2})?\s*(?:dollars|bucks|usd)?)\s*(?:\/|per|an?|each|every)\s*(?:billable\s+|labor\s+|man[- ]?)?(?:hours?|hrs?)\b/g;
 const exact = (n: number) => Math.round(n * 100) / 100;
+
+const UNIT = "(?:\\s*-?\\s*(?:hours?|hrs?|h|minutes?|mins?|m))";
+const FROM_TO = new RegExp(`\\bfrom\\s+(?:about\\s+|around\\s+)?\\d+(?:\\.\\d+)?${UNIT}?\\s*(?:-|–|—|to|down to|up to)\\s*$`);
+const RANGE_BEFORE = new RegExp(`(?:^|[^\\w.$])\\d+(?:\\.\\d+)?${UNIT}?\\s*(?:-|–|—|\\bto\\b|\\bor\\b)\\s*$|\\bbetween\\s+(?:about\\s+)?\\d+(?:\\.\\d+)?${UNIT}?\\s+and\\s*$`);
+const RANGE_AFTER = new RegExp(`^\\s*(?:-|–|—|to|or)\\s*\\d+(?:\\.\\d+)?${UNIT}\\b`);
+/** "Change it from 90 to 120 minutes" names a new time. "90 to 120 minutes" doesn't name one. */
+const isRange = (t: string, x: Span): boolean => {
+  const before = t.slice(0, x.start);
+  if (FROM_TO.test(before)) return false;
+  return RANGE_BEFORE.test(before) || (RANGE_AFTER.test(t.slice(x.end)) && !/\bfrom\s+(?:about\s+|around\s+)?$/.test(before)) || (/\bbetween\s+(?:about\s+)?$/.test(before) && /^\s*and\s+\d/.test(t.slice(x.end)));
+};
 
 /** Every duration in a text that is already in lower case with its number words as digits. */
 export function durationsIn(text: string): Span[] {
@@ -40,7 +54,7 @@ export function durationsIn(text: string): Span[] {
       out.push({ minutes: exact(of(m)), start: m.index, end: m.index + m[0].length });
       t = t.slice(0, m.index) + " ".repeat(m[0].length) + t.slice(m.index + m[0].length);
     }
-  return out.sort((a, b) => a.start - b.start);
+  return out.sort((a, b) => a.start - b.start).map((x) => (isRange(text, x) ? { ...x, range: true } : x));
 }
 
 /** The same text with every time blanked out, so none of its numbers is read as something else. */

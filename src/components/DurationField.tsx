@@ -25,11 +25,12 @@ export function DurationField({ label, minutes, onChange, hint, large, className
   }, [minutes]);
   const read = (next: { h: string; m: string }): number | null | undefined => {
     if (!next.h.trim() && !next.m.trim()) return null;
-    // A whole time typed into one field counts for both.
+    // "1 hr 30 min" in one field is the whole time. "30 min" beside the hours is only its minutes.
     const h = next.h.trim() ? parseMinutes(next.h, "hours") : 0;
     const m = next.m.trim() ? parseMinutes(next.m) : 0;
     if (h == null || m == null) return undefined;
-    return /[a-z:½]/i.test(next.h) ? h : /[a-z:½]/i.test(next.m) ? m : Math.round((h + m) * 100) / 100;
+    const whole = /m|:/i.test(next.h) ? h : /h|:/i.test(next.m) ? m : null;
+    return whole ?? Math.round((h + m) * 100) / 100;
   };
   const change = (next: { h: string; m: string }) => {
     setRaw(next);

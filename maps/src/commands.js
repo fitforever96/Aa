@@ -60,6 +60,15 @@
     }
     return [...picked].sort((a,b)=>a-b).map(n=>getItem(m,kind,n));
   }
+  /** All devices, all shapes, or all of one name, such as all monitors. */
+  function getAll(m,name){
+    if(/^(?:devices?|points?|pins?|markers?)$/i.test(name))return m.pins.map((_,i)=>getItem(m,'device',i+1));
+    if(/^(?:shapes?|objects?|fixtures?)$/i.test(name))return m.objects.map((_,i)=>getItem(m,'shape',i+1));
+    const type=singular(name).toLowerCase(),kind=objectName(name.replace(/s$/i,''))?.kind;
+    const pins=m.pins.flatMap((p,i)=>p.type.toLowerCase()===type?[getItem(m,'device',i+1)]:[]);
+    return pins.length?pins:m.objects.flatMap((o,i)=>o.kind===kind?[getItem(m,'shape',i+1)]:[]);
+  }
+  const some=(list,name)=>list.length?list:fail('There is nothing called '+name+' on this map.');
   function checkShape(m,o){
     if(!Number.isFinite(o.w)||!Number.isFinite(o.d)||o.w<.01||o.d<.01||o.w>3000||o.d>3000)
       fail('Both shape dimensions must be between 0.01 and 3,000 feet.');
@@ -143,6 +152,14 @@
   }
   function apply(m,s){
     let r;
+    if((r=s.match(re('(?:delete|remove|erase)\\s+all\\s+(?:the\\s+)?(.+)')))){
+      for(const {list,i} of some(getAll(m,r[1]),r[1]).reverse())list.splice(i,1);
+      return;
+    }
+    if((r=s.match(re('(?:move|shift|slide)\\s+all\\s+(?:the\\s+)?(.+?)\\s+((?:(?:to\\s+the|by)\\s+)?(?:(?:left|right|up|down|west|east|north|south)\\s+(?:by\\s+)?'+num+unit+'|'+num+unit+'\\s+(?:to\\s+the\\s+)?(?:left|right|up|down|west|east|north|south)))')))){
+      for(const ref of some(getAll(m,r[1]),r[1]))move(m,ref,r[2]);
+      return;
+    }
     if((r=s.match(re('(?:delete|remove|erase)\\s+'+several)))){
       const refs=getItems(m,r[1]||r[3],r[2]||r[4]);
       for(const {list,i} of refs.reverse())list.splice(i,1);

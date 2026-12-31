@@ -1,7 +1,7 @@
 import type { Cents, Proposal, TotalKind } from "../types";
 import { visitsPerCalendarMonth } from "../engine/coverage";
 import { frequencyLabel, visitsInTerm } from "../engine/frequency";
-import { chargesOf } from "./charges";
+import { chargesOf, initialReplaces, timesBilled, type Charge } from "./charges";
 import { choicesOf } from "./display";
 
 /**
@@ -50,23 +50,35 @@ export function totalsFor(p: Proposal, kinds: TotalKind[], months = yearOf(p)): 
       continue;
     }
     const seasons = new Set(repeating.map((c) => (of(c.programId)?.frequency.kind === "seasonal" ? (of(c.programId)!.frequency.seasonalMonths ?? []).join() : "")));
+    // The initial service is the first one. What repeats is counted after it.
+    const after = (c: Charge) => c.unit === "visit" && !!of(c.programId) && initialReplaces(of(c.programId)!, charges);
     const parts = repeating.map((c) => {
       const f = of(c.programId)?.frequency;
       if (!f) return null;
-      if (kind === "monthly") return c.unit === "month" ? c.cents : seasons.size > 1 ? null : ((n) => (n ? n * c.cents : null))(visitsPerCalendarMonth(f));
+      if (kind === "monthly") {
+        if (c.unit === "month") return c.cents;
+        const n = seasons.size > 1 ? null : visitsPerCalendarMonth(f);
+        // Services with different prices add up to the same amount every month only when whole rounds fit into it.
+        return !n || (c.step && n % c.step.of) ? null : (n / (c.step?.of ?? 1)) * c.cents;
+      }
       if (c.unit === "month") return f.kind !== "seasonal" ? c.cents * months : months === 12 ? c.cents * (f.seasonalMonths?.length || 12) : null;
-      return ((n) => (n ? n * c.cents : null))(visitsInTerm(f, months).visits);
+      const n = visitsInTerm(f, months).visits;
+      return n ? timesBilled(c, n - (after(c) ? 1 : 0), after(c)) * c.cents : null;
     });
     const stuck = repeating.find((_, i) => parts[i] == null);
     if (stuck) {
       const f = of(stuck.programId)?.frequency;
-      out.missing.push({ kind, why: seasons.size > 1 && kind === "monthly" ? "The services run in different months, so the month's total changes over the year." : `${f ? frequencyLabel(f) : "This"} service has no fixed ${kind === "monthly" ? "monthly" : `${months}-month`} total, because the number of visits changes.` });
+      out.missing.push({ kind, why: seasons.size > 1 && kind === "monthly" ? "The services run in different months, so the month's total changes over the year." : stuck.step && kind === "monthly" && f && visitsPerCalendarMonth(f) ? "The services of this rotation have different prices, so the month's total changes." : `${f ? frequencyLabel(f) : "This"} service has no fixed ${kind === "monthly" ? "monthly" : `${months}-month`} total, because the number of visits changes.` });
       continue;
     }
     const cents = parts.reduce<number>((n, x) => n + (x ?? 0), 0);
     // One monthly price is already its own total.
     if (kind === "monthly" && repeating.length === 1 && repeating[0].unit === "month") continue;
-    out.list.push(kind === "monthly" ? { kind, label: "Monthly total", caption: seasons.has("") ? "Every month" : "Each month in season", cents } : { kind, label: months === 12 ? "Annual service total" : `${months}-month service total`, caption: `Recurring service, ${months} months`, cents });
+    const later = repeating.some(after);
+    // One service in all, and the initial one is it: nothing repeats.
+    if (later && !cents) continue;
+    // Said in the name of the total, because not every layout prints the line under it.
+    out.list.push(kind === "monthly" ? { kind, label: `Monthly total${later ? " after the first month" : ""}`, caption: seasons.has("") ? "Every month" : "Each month in season", cents } : { kind, label: `${months === 12 ? "Annual" : `${months}-month`} service total${later ? " after the initial service" : ""}`, caption: `Recurring service, ${months} months`, cents });
   }
   return out;
 }

@@ -4,7 +4,7 @@ import type { Body } from "../ai/tasks/story";
 import { chargesOf } from "../quote/charges";
 import { comparableAmounts, derivedTotals } from "../quote/match";
 import { insiteAsked } from "../quote/brands";
-import { addedLines, currentText, storyFacts } from "./ai";
+import { addedLines, currentText, outdatedIn, storyFacts } from "./ai";
 
 export type StoryBody = z.infer<typeof Body>;
 
@@ -37,6 +37,7 @@ export function storyBody(p: Proposal, sections: ProposalSection[], o: { mode: S
     pages: options.pages ?? null,
     layout: options.layout === "designed" ? "designed" : "story",
     current: current && { ...current, blocks: current.blocks.map((b) => (o.pages?.has(b.id) ? { ...b, page: o.pages.get(b.id) } : b)) },
+    outdated: o.prev && o.mode === "revise" ? outdatedIn(o.prev, p).slice(0, 24).map((x) => ({ id: x.id, text: cover(x.text).slice(0, 600) })) : [],
     section: o.section ?? null,
     photos: o.photos ?? [],
     lookupNotes: o.lookup ?? null,

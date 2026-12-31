@@ -1,3 +1,4 @@
+import { STORE } from "./preview";
 import Dexie, { type Table } from "dexie";
 import { commercialKey } from "./quote/key";
 import type {
@@ -35,7 +36,7 @@ export class StudioDB extends Dexie {
   settings!: Table<Settings, string>;
   meta!: Table<{ key: string; value: unknown }, string>;
 
-  constructor(name = "orkin-proposal-studio") {
+  constructor(name = STORE) {
     super(name);
     this.version(1).stores({
       proposals: "id, status, updatedAt, customerId, kind",
@@ -240,6 +241,9 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
   }
   const research = (Array.isArray(data.research) ? (data.research as { id?: unknown; value?: unknown }[]) : null)?.flatMap((r) => (typeof r?.id === "string" && RESEARCH_PREFIXES.some((p) => (r.id as string).startsWith(p)) ? [{ key: r.id, value: r.value }] : []));
   const currentSettings = await d.settings.get("settings");
+  // "Everything on this device stays" also means the hourly rate and the other numbers the rep saved here.
+  const mine = mode === "merge" && currentSettings ? await d.assumptionVersions.get(currentSettings.activeAssumptionsVersionId) : undefined;
+  const keepNumbers = !!mine && !mine.assumptions.sampleRate;
   await d.transaction("rw", [...tables.map((t) => d[t]), d.meta], async () => {
     if (research) {
       // A backup from before there was research leaves what is here.
@@ -254,6 +258,7 @@ export async function importBackup(json: unknown, mode: "merge" | "replace", d: 
       if (t === "settings" && currentSettings) {
         // Keep this device's passcode, keys and choice of AI.
         for (const r of rows as unknown as Settings[]) r.ai = { ...r.ai, accessToken: currentSettings.ai.accessToken, apiKey: currentSettings.ai.apiKey ?? "", use: currentSettings.ai.use, openai: currentSettings.ai.openai };
+        if (keepNumbers) for (const r of rows as unknown as Settings[]) r.activeAssumptionsVersionId = mine.id;
       }
       await (d[t] as Table<unknown, string>).bulkPut(rows);
       counts[t] = rows.length;

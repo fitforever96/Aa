@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { withBase } from "@/lib/base";
+import { PREVIEW } from "@/lib/preview";
 
 export const dynamic = "force-static";
 
@@ -20,5 +21,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: withBase("/icons/icon-512.png"), sizes: "512x512", type: "image/png" },
       { src: withBase("/icons/icon-maskable-512.png"), sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // A preview stays a page in the browser. It is never offered as an app, next to the real one or in its place.
+    ...(PREVIEW ? { name: "Preview of Proposal Studio", short_name: "Studio preview", display: "browser" as const } : {}),
   };
 }

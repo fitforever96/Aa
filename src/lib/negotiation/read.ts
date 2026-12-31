@@ -61,6 +61,8 @@ export async function writeReplies(call: Call, p: Proposal, c: Comparison, messa
 
 // ───────────────────────── Without Claude, when the rep chooses that ─────────────────────────
 
+/** "20% off the first service" */
+const OFF_THE_FIRST = /\b(?:off|discount|less|lower|reduc\w*|cheaper)\b[^.;]{0,30}\bfirst (?:service|visit|treatment|one)\b|\bfirst (?:service|visit|treatment|one)\b[^.;]{0,30}\b(?:off|discount|less|cheaper)\b/i;
 const KIND: Partial<Record<DeviceKey, NegotiationReadT["changes"][number]["device"]>> = { station: "exterior_bait_station", tin_cat: "tin_cat", fly_light: "insect_light_trap", insect_monitor: "insect_monitor" };
 
 /** Reads plain requests with the app's own rules. Only used when the rep picks it for this request. */
@@ -76,8 +78,8 @@ export function readHere(p: Proposal, message: string): Reading {
     else if (f.kind === "devices" && !readFacts(f.quote).some((x) => x.kind === "coverage")) changes.push({ ...at, kind: "device_count", device: KIND[f.device] ?? "other", deviceStatus: f.status ?? "not_stated", ...(more ? { devicesAdded: f.count } : { deviceTotal: f.count }) });
     else if (f.kind === "cadence" && f.frequency.kind !== "one_time" && f.frequency.kind !== "seasonal") changes.push({ ...at, kind: "visit_frequency", schedule: f.frequency.kind === "custom" ? (f.frequency.customPerMonth ? "visits_per_month" : "visits_per_year") : f.frequency.kind, visits: f.frequency.customPerMonth ?? f.frequency.customVisitsPerYear ?? 0 });
     else if (f.kind === "term") changes.push({ ...at, kind: "term", months: f.months });
-    else if (f.kind === "adjust" && f.sign < 0) changes.push({ ...at, kind: "discount", percent: f.percent ?? 0, amount: (f.cents ?? 0) / 100 });
-    else if (f.kind === "price" && !["was", "discount", "labor", "door"].includes(f.role)) changes.push({ ...at, kind: "price", amount: f.cents / 100, amountPer: f.unit === "visit" || f.unit === "month" ? f.unit : f.unit === "project" || f.unit === "term" ? "total" : "not_stated" });
+    else if (f.kind === "adjust" && f.sign < 0) changes.push({ ...at, ...(f.phase === "initial" || OFF_THE_FIRST.test(f.quote) ? { currentTerm: "Initial service" } : {}), kind: "discount", percent: f.percent ?? 0, amount: (f.cents ?? 0) / 100 });
+    else if (f.kind === "price" && !["was", "discount", "labor", "door"].includes(f.role)) changes.push({ ...at, ...(f.role === "initial" ? { currentTerm: "Initial service" } : {}), kind: "price", amount: f.cents / 100, amountPer: f.unit === "visit" || f.unit === "month" ? f.unit : f.unit === "project" || f.unit === "term" ? "total" : "not_stated" });
     else if (f.kind === "fee" && f.fee !== "extra") changes.push({ ...at, kind: "waive_charge", waived: f.fee === "initial" ? "first_service" : "equipment" });
   }
   return movesFrom(p, { ask: text.slice(0, 200), changes, samePrice: SAME_PRICE.test(text), question: changes.length ? "" : "What exactly should change: the work, the schedule, the length or the price?" }, message);
