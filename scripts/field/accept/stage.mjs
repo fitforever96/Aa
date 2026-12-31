@@ -7,20 +7,23 @@ export { FAILS, sources, TODAY } from "./sources.mjs";
 
 /** Noon in Detroit. The clock goes on from there, so nothing that waits is held up. */
 const NOON = `${TODAY}T17:00:00.000Z`;
-/** Sets the clock of every page and frame of a profile. A later call counts from the next page on. */
-export const setClock = (ctx, at = NOON) =>
-  ctx.addInitScript((to) => {
-    const Real = globalThis.__RealDate ?? Date, by = to - Real.now();
+/**
+ * Sets the clock of every page and frame of a profile. A later call counts from the next page on.
+ * `still` stops it, so that two files made one after the other carry the same time.
+ */
+export const setClock = (ctx, at = NOON, still = false) =>
+  ctx.addInitScript(([to, still]) => {
+    const Real = globalThis.__RealDate ?? Date, by = to - Real.now(), now = () => (still ? to : Real.now() + by);
     globalThis.__RealDate = Real;
     globalThis.Date = class extends Real {
       constructor(...a) {
-        a.length ? super(...a) : super(Real.now() + by);
+        a.length ? super(...a) : super(now());
       }
       static now() {
-        return Real.now() + by;
+        return now();
       }
     };
-  }, Date.parse(at));
+  }, [Date.parse(at), still]);
 
 /**
  * A fresh profile with the sources in place. `src` is what was asked and what is answered.
