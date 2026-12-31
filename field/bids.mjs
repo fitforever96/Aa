@@ -175,13 +175,16 @@ export function fromCopy(input,copy,{now=Date.now()}={}){
   const warnings=new Set(['Federal notices only, from the daily file SAM.gov publishes. Check the notice itself for changes since then.']);
   if(old)warnings.add('This copy is '+age+' days old, so nothing in it is called open. Open the notice to see where it stands.');
   const about=new Map(copy.rows.map(r=>[String(r.noticeId).toLowerCase(),r]));
-  const read=(rows,where,notes=new Set())=>collect(rows,where,now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
-  const placed=copy.rows.filter(r=>r.placeOfPerformance?.state?.code),nowhere=copy.rows.filter(r=>!r.placeOfPerformance?.state?.code);
-  const notices=read(placed,q,warnings);
+  // What can still be answered is shown whenever it was posted. The posting window is for everything else.
+  const timely=copy.rows.filter(r=>r.postedDate>=q.from||Date.parse(r.responseDeadLine)>now);
+  const read=(rows,where,notes=new Set())=>collect(rows,{...where,from:'2000-01-01'},now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
+  const placed=timely.filter(r=>r.placeOfPerformance?.state?.code),nowhere=timely.filter(r=>!r.placeOfPerformance?.state?.code);
+  const inState=state=>placed.filter(r=>r.placeOfPerformance.state.code===state);
+  const notices=read(inState(q.state),q,warnings);
   // Some agencies forget to say where the work is. Those are shown apart, never as a match for a state.
   const unplaced=read(nowhere.map(r=>({...r,placeOfPerformance:{state:{code:q.state}}})),{...q,city:''}).filter(n=>n.match!=='text'&&['Open','Verify','Watch'].includes(n.status)).map(n=>({...n,state:'',city:'',address:''}));
   const elsewhere=[...new Set(placed.map(r=>r.placeOfPerformance.state.code))].filter(s=>s!==q.state).map(state=>{
-    const all=read(placed,{...q,state,city:''});
+    const all=read(inState(state),{...q,state,city:''});
     return {state,open:all.filter(n=>n.status==='Open'||old&&n.status==='Verify').length,watch:all.filter(n=>n.status==='Watch').length};
   }).filter(s=>s.open||s.watch).sort((a,b)=>b.open-a.open||b.watch-a.watch||a.state.localeCompare(b.state));
   if(!notices.length)warnings.add('No matches in this copy. Try the state without the city, or check the purchasing portals.');

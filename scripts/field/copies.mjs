@@ -17,9 +17,11 @@ import { collector, COLUMNS } from './notices.mjs';
 const HOME = 'https://fitforever96.github.io/Aa/field-data/';
 const DAILY = 'https://falextracts.s3.amazonaws.com/Contract%20Opportunities/datagov/ContractOpportunitiesFullCSV.csv';
 const HOUR = 3600000;
+/** Goes up when a copy changes its shape. One of another shape is no use to the app and is never taken over. */
+const FORM = 1;
 
 async function notices({ now }) {
-  const r = await fetch(DAILY, { signal: AbortSignal.timeout(240000) });
+  const r = await fetch(DAILY, { signal: AbortSignal.timeout(100000) });
   if (!r.ok) throw new Error('SAM.gov answered ' + r.status);
   const date = new Date(r.headers.get('last-modified') ?? NaN);
   if (!Number.isFinite(date.getTime())) throw new Error('The daily file has no date');
@@ -43,28 +45,29 @@ const COPIES = {
 };
 
 const read = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
-/** What is published now. Only a complete copy with a date is taken over. */
+/** What is published now. */
 async function published(name) {
-  const { file, enough } = COPIES[name];
+  const { file } = COPIES[name];
   const r = await fetch(HOME + file, { signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error('no published copy (' + r.status + ')');
   const d = await r.json();
-  if (!/^\d{4}-\d\d-\d\d$/.test(d.date) || !enough(d)) throw new Error('the published copy is incomplete');
   return d;
 }
 
 export async function makeCopies({ out, force = false, only, now = Date.now(), log = console.log, copies = COPIES, keep = published } = {}) {
   await fs.mkdir(out, { recursive: true });
-  const index = { made: new Date(now).toISOString(), files: {} };
-  for (const [name, { file, make, enough }] of Object.entries(copies)) {
+  const found = {};
+  // All at once: one agency that hangs then costs its own time only, at most two hundred seconds.
+  await Promise.all(Object.entries(copies).map(async ([name, { file, make, enough }]) => {
     const target = path.join(out, file), started = Date.now();
-    const old = await read(target).catch(() => null);
-    let data = !force && old && enough(old) && now - Date.parse(old.retrieved) < 12 * HOUR ? old : null, how = 'kept, it is new enough';
+    const whole = (d) => (d && d.form === FORM && /^\d{4}-\d\d-\d\d$/.test(d.date) && enough(d) ? d : null);
+    const old = whole(await read(target).catch(() => null));
+    let data = !force && old && now - Date.parse(old.retrieved) < 12 * HOUR ? old : null, how = 'kept, it is new enough';
     if (!data && (!only || only.includes(name))) {
       for (let attempt = 1; attempt <= 2 && !data; attempt++) {
         try {
-          data = { ...(await make({ now })), retrieved: new Date(now).toISOString() };
-          if (!enough(data)) throw new Error('the answer is incomplete');
+          data = whole({ form: FORM, ...(await make({ now })), retrieved: new Date(now).toISOString() });
+          if (!data) throw new Error('the answer is incomplete');
           how = 'fetched';
         } catch (e) {
           data = null;
@@ -73,15 +76,16 @@ export async function makeCopies({ out, force = false, only, now = Date.now(), l
       }
     }
     if (!data) {
-      data = old && enough(old) ? old : await keep(name).catch((e) => void log(name + ': ' + e.message));
+      data = old ?? await keep(name).then((d) => whole(d) ?? Promise.reject(new Error('the published copy is incomplete')), (e) => Promise.reject(e)).catch((e) => void log(name + ': ' + e.message));
       how = 'not fetched. The copy of ' + data?.date + ' stays';
     }
-    if (!data) { log(name + ': no copy. The app will say that this source is missing.'); continue; }
+    if (!data) return log(name + ': no copy. The app will say that this source is missing.');
     await fs.writeFile(target, JSON.stringify(data));
     const { date, retrieved, state, counts, source, covers } = data;
-    index.files[name] = { file, date, retrieved, ...(state ? { state } : {}), counts, source, covers };
+    found[name] = { file, date, retrieved, ...(state ? { state } : {}), counts, source, covers };
     log(name + ': ' + how + '. ' + JSON.stringify(counts) + ', ' + Math.round(JSON.stringify(data).length / 1024) + ' KB, ' + Math.round((Date.now() - started) / 100) / 10 + ' s');
-  }
+  }));
+  const index = { made: new Date(now).toISOString(), files: Object.fromEntries(Object.keys(copies).filter((n) => found[n]).map((n) => [n, found[n]])) };
   // What no longer belongs here goes, so that the folder holds exactly what its list names.
   const listed = Object.values(index.files).map((x) => x.file);
   for (const f of await fs.readdir(out)) if (f.endsWith('.json') && !listed.includes(f)) await fs.rm(path.join(out, f));

@@ -9,16 +9,20 @@ window.V=(()=>{
  function sourceList(list){
   let html='';
   for(const s of list||[]){let url;try{url=new URL(s.url);if(url.protocol!=='https:'||url.username||url.password)continue}catch{continue}
-   html+='<a href="'+esc(url.href)+'" target="_blank" rel="noreferrer noopener">'+ic('FileText',17)+'<span><b>'+esc(s.title||url.hostname)+'</b><small>'+esc(url.hostname)+(s.date?' · '+fmt(s.date,true):'')+'</small></span>'+ic('Square',11)+'</a>'
+   html+='<a href="'+esc(url.href)+'" target="_blank" rel="noreferrer noopener">'+ic('FileText',17)+'<span><b>'+esc(s.title||url.hostname)+'</b><small>'+esc(url.hostname)+(s.date?' · '+fmt(s.date,true):'')+'</small></span>'+ic('ArrowUpRight',14)+'</a>'
   }
   return '<div class="sources">'+(html||'<p>No public record for this item yet.</p>')+'</div>'
  }
  const catI={construction:'Building2',inspection:'ClipboardCheck',acquisition:'Tag',opening:'House',management:'Repeat',distribution:'Boxes',expansion:'Warehouse',bid:'FileCheck2'};
  const fieldI={building:'Ruler',boundary:'VectorSquare',environment:'Layers',water:'CircleDot',docks:'Warehouse',waste:'Trash2',operations:'Boxes',people:'Waypoints',history:'ClipboardList',locations:'MapPinned'};
  const badge={documented:'On record',unknown:'Verify on site',inferred:'Inferred'};
+ // Three states, three shapes: a full circle with a check, a half circle, a circle of dashes. Nobody needs the colour to tell them apart.
+ const shapes={documented:'<circle cx="8" cy="8" r="6.4" fill="currentColor"/><path d="m5.2 8.2 2 2 3.8-4.2" fill="none" stroke="#0d1117" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',inferred:'<circle cx="8" cy="8" r="5.9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.1a5.9 5.9 0 0 0 0 11.8z" fill="currentColor"/>',unknown:'<circle cx="8" cy="8" r="5.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.6 2.03"/>'};
+ const shape=(k,z=16)=>'<svg width="'+z+'" height="'+z+'" viewBox="0 0 16 16" aria-hidden="true">'+(shapes[k]||shapes.unknown)+'</svg>';
+ const state=k=>'<span class="tag '+k+'">'+shape(k,14)+badge[k]+'</span>';
  const color=n=>n>=85?'hot':n>=70?'warm':'cool';
  function ring(n){
-  return '<span class="ring '+color(n)+'"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><circle class="arc" cx="24" cy="24" r="21" pathLength="100" stroke-dasharray="'+n+' 100"/></svg><b>'+n+'</b></span>'
+  return '<span class="ring '+color(n)+'"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/><circle class="arc" cx="24" cy="24" r="21.5" pathLength="100" stroke-dasharray="'+n+' 100"/></svg><b>'+n+'</b></span>'
  }
- return {esc,ic,btn,ico,fmt,sourceList,catI,fieldI,badge,color,ring,radar};
+ return {esc,ic,btn,ico,fmt,sourceList,catI,fieldI,badge,state,shape,color,ring,radar};
 })();

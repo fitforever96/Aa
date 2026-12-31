@@ -1,35 +1,63 @@
-/* Contextual, keyboard-accessible guide. No keys, background searches or sample
-   customers. Hosts can start here or reopen it at any point. */
+/* The guide: what every symbol and word means, and the seven stops of the tour. The map draws the same symbols, see marks.js. */
 window.FieldGuide=(()=>{
- const {btn,ico,ic,esc}=V;
+ 'use strict';
+ const {btn,ico,ic,esc,state,shape}=V;
+ /* [screen, what it points at, title, what to do]. Every stop is a control the rep uses afterwards. */
  const steps=[
-  ['radar','.feedTop','Find a business','Scan territory checks public records. Filter by business, street or ZIP. For this tour, we’ll use the captured Detroit permit for C.F. Burger Creamery.'],
-  ['radar','#detail','Decide why to call','Read the alteration permit under Evidence. Open Call plan for a relevant question. An alteration gives you a reason to ask how contractors enter the plant.'],
-  ['site','.siteStage','Orient yourself','Open site brief from Radar or enter a commercial address. Drag to orbit. Choose Plan for north up or Aerial for historical imagery. Orange shows the parcel. Blue shows the building outline.'],
-  ['facts','.glance','Check the square footage','Select the size to compare the assessor’s floor area with the footprint and land. Verify the space this customer uses before estimating service.'],
-  ['contacts','.contactGroup','Find a way in','Select Contacts for published business channels. Check the source under each name. Ask Quality who approves service. With Claude connected, Research contacts & size checks the address again.'],
-  ['walk','.sheet .step','Plan the walkthrough','Open Inspection plan to check the contractor route and delivery doors. Record only what you observe. Copy the notes or print the brief before leaving.'],
-  ['sources','.facts section p','Verify the evidence','Sources shows the original records and any coverage gaps. Refresh address checks public records. Print brief includes current notes and the site outline when Site plan is selected.']
+  ['radar','.feedTop','Find a business','Type a name, an address or a ZIP. The list and the map follow with every letter. Scan territory asks the city’s public records for what is new. This tour uses a Detroit permit from the captured records.'],
+  ['radar','#detail','Decide why to call','The card says what happened, when, and a question that fits. Evidence opens the original record. Call plan adds who to ask for.'],
+  ['site','.switch','Orient yourself','Orbit turns the site, Plan puts north up, Aerial shows an older photograph. The orange line is the parcel, the blue area is what the buildings cover. Drag to move, pinch or scroll to come closer.'],
+  ['facts','.sizes','Check the square footage','Space in use, building, footprint and land are four different things. Tap them to see every number with its source. Confirm the area to service with the operator.'],
+  ['contacts','.contactGroup','Find a way in','Published business channels come first, each with its source. Names further down hold a public role. Ask who approves service, a title doesn’t prove it.'],
+  ['walk','.sheet .step','Plan the walkthrough','Check off the steps while you walk and write down only what you saw yourself. Notes and checkmarks stay on this device, also after a reload. Print brief takes them along.'],
+  ['sources','#facts .sources','Verify the evidence','Every statement leads back to a record and its date. Refresh asks the public records again, free of charge. Then the site is yours: look up the next address.']
  ];
- function key(){
-  const row=(symbol,label,body)=>'<div class="keyLine">'+symbol+'<div><b>'+label+'</b><p>'+body+'</p></div></div>';
-  return '<div class="tourStart"><div><b>From permit to inspection plan</b><p>Explore a public Detroit record in seven steps. Your work stays in place.</p></div>'+btn('startTour','Quick tour','CirclePlay','primary')+'</div>'+
-  '<div class="guideBlock"><h3>Map key</h3><div class="ratings"><b><i class="dot hot"></i>85–100</b><b><i class="dot warm"></i>70–84</b><b><i class="dot cool"></i>Below 70</b></div><p>Red marks high priority, amber marks the next group and blue marks lower scores. The pulsing ring is your selection. Some records lack coordinates and appear only in the list.</p><p>Potential value and timing count 35% each, service fit 30%. The score helps you prioritize research.</p>'+
-  row(ic('Pin'),'Saved opportunity','Pin it to this browser. Choose Saved to find it again.')+
-  row('<i class="parcelKey"></i>','Parcel boundary','The orange outline follows assessor data. Confirm shared space and service limits.')+
-  row('<i class="footprintKey"></i>','Building footprint','Blue marks ground coverage. It can differ from the floor area across multiple buildings or stories.')+'</div>'+
-  '<div class="guideBlock"><h3>Reading the brief</h3>'+
-  row(ic('FileCheck2'),'On record','The field links to a public source. Check dates and current occupancy.')+
-  row(ic('Ruler'),'Inferred or ≈','An interpretation or estimate. Ask for measured plans before quoting.')+
-  row(ic('CircleDashed'),'Verify on site','Open questions belong on your walkthrough. A missing record cannot rule out a condition.')+
-  row(ic('Waypoints'),'Contacts and decision makers','Site channels serve the location. Organization channels may serve multiple sites. Confirm job titles and purchasing authority. Suggested roles are questions for the operator.')+
-  row(ic('FileCheck2'),'Reports & bids','Search inspections, sanitation codes, surveys, fines, capacity and notices. Use the report guide to check corrections, sources and deadline status.')+
-  row(ic('Clock3'),'Captured or scanned','Captured records have a fixed date. Scan territory refreshes connected sources on demand. Open Data sources for partial results and unavailable feeds.')+
-  '</div>'+btn('startTour','Start quick tour','CirclePlay','stretch')
+ const line=(symbol,label,body)=>'<div class="keyLine">'+symbol+'<div><b>'+label+'</b><p>'+body+'</p></div></div>';
+ const parts={
+  map:()=>'<h3>Map key</h3><div class="keyGrid">'+
+   line(Marks.tag('hot',44),'85–100, high priority','A dot with a ring around it. Red.')+
+   line(Marks.tag('warm',44),'70–84, next group','A plain dot. Amber.')+
+   line(Marks.tag('cool',44),'Below 70','An open circle. Blue.')+
+   line(Marks.tag('chosen',44),'Your selection','White corners. The card and the row show the same record.')+
+   line(Marks.tag('group',44),'Several close together','The number says how many, the ring how they are divided. Tap it to come closer.')+
+   line(Marks.tag('saved',44),'Saved','A small flag. You find it again under Saved.')+
+   line(Marks.tag('fresh',44),'New or changed','A small cross. Different since your last scan.')+
+   line(Marks.tag('report',44),'Place with agency reports','A diamond. Switch it on with Reports on the map.')+
+   line(Marks.tag('report-approx',44),'Approximate location','Dashed. The point was matched from the address and isn’t in the record.')+
+   line(ic('MapPin',22),'No map position','Only in the list. It is never shown at a head office instead.')+'</div>'+
+   '<h3>On the site</h3><div class="keyGrid">'+
+   line('<i class="parcelKey"></i>','Orange line: parcel','The boundary from the assessor’s map. Shared yards and service limits need a question.')+
+   line('<i class="footprintKey"></i>','Blue area: building footprint','Ground coverage, not floor area. Several stories or buildings change the number.')+
+   line(ic('Rotate3D',22),'Orbit','The site from the side. Buildings stay flat, because no record says how tall they are.')+
+   line(ic('Navigation',22),'Plan','From above, north is always up.')+
+   line(ic('Camera',22),'Aerial','A historical photograph with its date, if the agency tells it. Today it may look different.')+
+   line(ic('LocateFixed',22),'Approximate address','A dashed circle. The point is on the right block, not at the door.')+'</div>'+
+   '<h3>The number</h3><p>Potential value and timing count 35% each, service fit 30%. It says what to look at first. It isn’t a chance of winning and says nothing about a pest problem.</p>',
+  brief:()=>'<h3>Reading a brief</h3>'+
+   line(shape('documented',22),'On record','A public source says it. Check the date and who is there today.')+
+   line(shape('inferred',22),'Inferred','Worked out from records, or an estimate with ≈. Ask for plans before you rely on it.')+
+   line(shape('unknown',22),'Verify on site','Nobody has published it. It is a question for your walk, not a finding. A missing record rules nothing out.')+
+   '<h3>Dates</h3>'+
+   line(ic('Clock3',22),'Captured or scanned','Captured records have one fixed day. Scan territory asks the free sources again and says when. If one doesn’t answer, its earlier records stay with their earlier date.')+
+   line(ic('Layers',22),'Data sources','What was asked, what answered, and what each source leaves out.')+
+   '<h3>People</h3>'+
+   line(ic('Phone',22),'Site or organization','A site channel belongs to this address. An organization channel may serve many.')+
+   line(ic('UserRound',22),'Possible decision makers','Named in public in a business role. A title doesn’t prove the authority to buy. Suggested roles are who to ask for when nobody is named.')+
+   '<h3>Fresh facts, and your own</h3>'+
+   line(ic('RefreshCcw',22),'A fresh brief','Sources, then Refresh, asks the public records again. Research looks on the web with your own AI account, only when you tap it. What was found before stays until something better is there.')+
+   line(ic('ListChecks',22),'Your observations','Walkthrough keeps your notes and checkmarks for every site on this device. They never go into a search. Review for a proposal shows them to you before anything is added.'),
+  reports:help=>'<h3>Reading reports</h3>'+(help||'<p>Reports & bids searches inspections, sanitation codes, surveys, fines, capacity and purchasing notices. Compare the date, the correction and any later report before you ask about it.</p>')
+ };
+ const names={map:'Map key',brief:'Reading a brief',reports:'Reports &amp; bids'};
+ /** The guide's page. part says what is open first, help is the desk's own text. */
+ function key(part='map',help=''){
+  return '<div class="guideTabs tabs">'+Object.entries(names).map(([k,t])=>'<button type="button" data-a="guidePart" data-v="'+k+'" class="'+(k===part?'active':'')+'" aria-pressed="'+(k===part)+'">'+t+'</button>').join('')+'</div>'+
+   '<div class="tourStart"><div><b>Quick tour</b><p>From a permit to an inspection plan in seven stops, with a real public record. Your own work stays as it is.</p></div>'+btn('startTour','Start','CirclePlay','primary')+'</div>'+
+   Object.keys(parts).map(k=>'<div class="guidePart" '+(k===part?'':'hidden')+'>'+parts[k](help)+'</div>').join('');
  }
  function card(i){
   const step=steps[i];
-  return '<div class="line"><span class="caps">Quick tour · '+(i+1)+' of '+steps.length+'</span>'+ico('endTour','Exit tour','X','quiet')+'</div><div class="tourTicks">'+steps.map((_,j)=>'<i class="'+(j<=i?'passed':'')+'"></i>').join('')+'</div><h2 id="dialogTitle">'+esc(step[2])+'</h2><p>'+esc(step[3])+'</p><div class="line">'+(i?btn('prevTour','Back','','quiet'):btn('endTour','Skip','','quiet'))+btn(i===steps.length-1?'endTour':'nextTour',i===steps.length-1?'Finish':'Next','','primary')+'</div>'
+  return '<div class="line"><span class="caps">Quick tour · '+(i+1)+' of '+steps.length+'</span>'+ico('endTour','Exit tour','X','quiet')+'</div><div class="tourTicks" aria-hidden="true">'+steps.map((_,j)=>'<i class="'+(j<=i?'passed':'')+'"></i>').join('')+'</div><h2 id="dialogTitle">'+esc(step[2])+'</h2><p>'+esc(step[3])+'</p><div class="line">'+(i?btn('prevTour','Back','','quiet'):btn('endTour','Skip','','quiet'))+btn(i===steps.length-1?'endTour':'nextTour',i===steps.length-1?'Finish':'Next','','primary')+'</div>';
  }
- return {key,card,steps}
+ return {key,card,steps};
 })();

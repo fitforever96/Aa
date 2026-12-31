@@ -54,6 +54,10 @@ const prevention={
 };
 const sets={pest:direct,sanitation,prevention};
 const related={...prevention,...sanitation};
+// The four sanitation topics of the report desk (src/signals.js). The same topic on several days counts as repeated,
+// two different ones don't. Entry points are upkeep, no sanitation.
+const topicOf=title=>/drain|plumbing/i.test(title)?'moisture':/refuse|waste/i.test(title)?'waste':/clutter|storage/i.test(title)?'storage':'cleaning';
+const repeated=Object.fromEntries(Object.entries(related).filter(([code])=>!Object.hasOwn(exclusion,code)).map(([code,title])=>[code,topicOf(title)]));
 function topic(code){
  if(Object.hasOwn(direct,code))return [direct[code],'direct'];
  if(Object.hasOwn(related,code))return [related[code],'related'];
@@ -126,14 +130,16 @@ function finding(r,end) {
   source:source(2,where,'Citation '+code+' · inspection '+r.inspection_id,date)};
 }
 async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={}){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['days','query','signal'].includes(k))||!['pest','sanitation','prevention',undefined].includes(input.signal)||typeof input.query!=='string'||input.query.length>120||![30,90,180,365].includes(input.days))throw bad();
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['days','query','signal'].includes(k))||!['pest','sanitation','prevention','repeat',undefined].includes(input.signal)||typeof input.query!=='string'||input.query.length>120||![30,90,180,365].includes(input.days))throw bad();
  signal?.throwIfAborted();
  const query=input.query.trim(),end=currentDay(now),start=new Date(Date.parse(end)-(input.days-1)*86400000).toISOString().slice(0,10);
  const within=d=>day(d)&&d>=start&&d<=end;
  const range="inspection_date >= DATE '"+start+"' AND inspection_date <= DATE '"+end+"'";
  const warning=new Set(['Detroit food service only. Posted records can lag. Verify the operator and current conditions. This feed does not report monetary penalties.']);
- const done=facilities=>({facilities,warnings:[...warning]});
- async function request(i,where,orderByFields,resultRecordCount,extra={}){
+ // Only the search for repeated sanitation counts the whole city: `found` of `of` places.
+ let counted={};
+ const done=facilities=>({facilities,warnings:[...warning],...counted});
+ async function request(i,where,orderByFields,resultRecordCount,extra={},more){
    const timer=AbortSignal.timeout(18000);
    try{
     signal?.throwIfAborted();
@@ -141,15 +147,40 @@ async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={})
     if(!result.ok)throw Error();
     const body=await result.json();signal?.throwIfAborted();
     if(body.error||!Array.isArray(body.features))throw Error();
-    if(body.exceededTransferLimit||body.features.length>resultRecordCount)warning.add('Partial '+['location','inspection','citation'][i]+' results. Narrow the search or shorten the date range.');
+    if(body.exceededTransferLimit||body.features.length>resultRecordCount)more?more():warning.add('Partial '+['location','inspection','citation'][i]+' results. Narrow the search or shorten the date range.');
     return body.features.slice(0,resultRecordCount).map(f=>f?.attributes).filter(Boolean);
    }catch{signal?.throwIfAborted();throw new IntelError(502,'Detroit inspection data is temporarily unavailable. Try again or open the city portal.');}
  }
- const selected=new Set(),wanted=sets[input.signal??'pest'];
+ const selected=new Set(),again=new Map(),wanted=input.signal==='repeat'?repeated:sets[input.signal??'pest'];
  const criterion=query?search(query):null;
- if(!query){
-   const codes=Object.keys(wanted).map(k=>"'"+k+"'").join(',');
-   const recent=await request(2,range+' AND violation_code IN ('+codes+')','inspection_date DESC,inspection_id DESC',300,{outFields:'establishment_id,inspection_date,violation_code,inspection_id'});
+ const list=codes=>Object.keys(codes).map(k=>"'"+k+"'").join(',');
+ // The whole city in two or three requests: the service counts by location, code and day itself.
+ async function repeats(){
+  const days=new Map();
+  for(let page=0,more=true;more&&page<4;page++){
+   more=false;
+   const rows=await request(2,range+' AND violation_code IN ('+list(repeated)+')','establishment_id,inspection_date,violation_code',1000,{outFields:'establishment_id,violation_code,inspection_date',groupByFieldsForStatistics:'establishment_id,violation_code,inspection_date',
+    outStatistics:JSON.stringify([{statisticType:'count',onStatisticField:'ObjectId',outStatisticFieldName:'n'}]),resultOffset:page*1000},()=>{more=true});
+   for(const r of rows)if(id(r.establishment_id)&&within(r.inspection_date)&&Object.hasOwn(repeated,r.violation_code)){
+    const key=r.establishment_id+' '+repeated[r.violation_code];
+    days.set(key,(days.get(key)??new Set()).add(r.inspection_date));
+   }
+  }
+  for(const [key,ds] of days)if(ds.size>1){
+   const [site,topic]=[Number(key.split(' ')[0]),key.split(' ')[1]],best=again.get(site),last=[...ds].sort().pop();
+   if(!best||ds.size>best.days||ds.size===best.days&&last>best.last)again.set(site,{topic,days:ds.size,last});
+  }
+  const sites=new Set([...days.keys()].map(k=>k.split(' ')[0])).size;
+  counted={found:again.size,of:sites};
+  warning.add(again.size+' of '+sites+' locations with a sanitation finding had the same topic on two or more days within '+input.days+' days. Shown are the 24 with the most days. Corrected items and follow-up visits count.');
+  return [...again].sort(([,a],[,b])=>b.days-a.days||b.last.localeCompare(a.last)).map(([site])=>site);
+ }
+ if(!query&&input.signal==='repeat'){
+  for(const site of await repeats())selected.add(site);
+  if(!selected.size)return done([]);
+ }
+ else if(!query){
+   const recent=await request(2,range+' AND violation_code IN ('+list(wanted)+')','inspection_date DESC,inspection_id DESC',300,{outFields:'establishment_id,inspection_date,violation_code,inspection_id'});
    for(const v of recent)if(id(v.establishment_id)&&within(v.inspection_date)&&Object.hasOwn(wanted,v.violation_code))selected.add(v.establishment_id);
    warning.add('Discovery samples up to 24 locations from the latest 300 qualifying citations. Search by name for a specific history.');
    if(!selected.size)return done([]);
@@ -198,7 +229,9 @@ async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={})
   // Distinct dates within the requested window, not a claim of a recurring violation.
   f.citationDays=Object.fromEntries(Object.entries({...sets,exclusion}).map(([key,codes])=>[key,new Set(f.records.filter(r=>Object.hasOwn(codes,r.code)).map(r=>r.date)).size]));
  }
- if(!query)result.sort((a,b)=>String(b.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'').localeCompare(String(a.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'')));
+ for(const f of result){const most=again.get(Number(f.establishmentId));if(most)f.repeated={topic:most.topic,days:most.days,last:most.last};}
+ if(again.size)result.sort((a,b)=>(b.repeated?.days??0)-(a.repeated?.days??0)||String(b.repeated?.last).localeCompare(String(a.repeated?.last)));
+ else if(!query)result.sort((a,b)=>String(b.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'').localeCompare(String(a.records.find(r=>Object.hasOwn(wanted,r.code))?.date||'')));
  return done(result);
 }
 return {food};
@@ -562,13 +595,16 @@ function fromCopy(input,copy,{now=Date.now()}={}){
   const warnings=new Set(['Federal notices only, from the daily file SAM.gov publishes. Check the notice itself for changes since then.']);
   if(old)warnings.add('This copy is '+age+' days old, so nothing in it is called open. Open the notice to see where it stands.');
   const about=new Map(copy.rows.map(r=>[String(r.noticeId).toLowerCase(),r]));
-  const read=(rows,where,notes=new Set())=>collect(rows,where,now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
-  const placed=copy.rows.filter(r=>r.placeOfPerformance?.state?.code),nowhere=copy.rows.filter(r=>!r.placeOfPerformance?.state?.code);
-  const notices=read(placed,q,warnings);
+  // What can still be answered is shown whenever it was posted. The posting window is for everything else.
+  const timely=copy.rows.filter(r=>r.postedDate>=q.from||Date.parse(r.responseDeadLine)>now);
+  const read=(rows,where,notes=new Set())=>collect(rows,{...where,from:'2000-01-01'},now,old,notes,'').map(n=>({...n,...extras(about.get(n.id))}));
+  const placed=timely.filter(r=>r.placeOfPerformance?.state?.code),nowhere=timely.filter(r=>!r.placeOfPerformance?.state?.code);
+  const inState=state=>placed.filter(r=>r.placeOfPerformance.state.code===state);
+  const notices=read(inState(q.state),q,warnings);
   // Some agencies forget to say where the work is. Those are shown apart, never as a match for a state.
   const unplaced=read(nowhere.map(r=>({...r,placeOfPerformance:{state:{code:q.state}}})),{...q,city:''}).filter(n=>n.match!=='text'&&['Open','Verify','Watch'].includes(n.status)).map(n=>({...n,state:'',city:'',address:''}));
   const elsewhere=[...new Set(placed.map(r=>r.placeOfPerformance.state.code))].filter(s=>s!==q.state).map(state=>{
-    const all=read(placed,{...q,state,city:''});
+    const all=read(inState(state),{...q,state,city:''});
     return {state,open:all.filter(n=>n.status==='Open'||old&&n.status==='Verify').length,watch:all.filter(n=>n.status==='Watch').length};
   }).filter(s=>s.open||s.watch).sort((a,b)=>b.open-a.open||b.watch-a.watch||a.state.localeCompare(b.state));
   if(!notices.length)warnings.add('No matches in this copy. Try the state without the city, or check the purchasing portals.');
@@ -662,8 +698,9 @@ return {DETROIT,cityContract,detroit,stateContract};
 // ───────── field/renewals.mjs ─────────
 const renewals$=(()=>{
 /* Pest control contracts that end soon: the federal ones from USAspending.gov, for Michigan also those of the City of
-   Detroit (local-contracts.mjs). Public, no key. The federal search lists contracts by the place where the work is done. The office, the options, the set-aside and the
-   number of offers are only on the award itself, so just the contracts that end first are opened.
+   Detroit and of one state department (local-contracts.mjs). Public, no key.
+   The federal search lists contracts by the place where the work is done. The office, the options, the set-aside and
+   the number of offers are only on the award itself, so just the contracts that end first are opened.
    An end date is a day to look into. It never proves that the work will be bid again. */
 const {IntelError}=error$;
 const {detroit,stateContract}=local_contracts$;
@@ -672,7 +709,7 @@ const api='https://api.usaspending.gov/api/v2/';
 const page='https://www.usaspending.gov/award/';
 const STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI'.split(' '));
 const WITHIN=[30,90,120,180,365];
-const DAY=86400000, LIMIT=100, PAGES=3, DETAILS=20, SHOWN=60, PAST=120;
+const DAY=86400000, LIMIT=100, PAGES=5, DETAILS=20, SHOWN=60, PAST=120, PATIENCE=30000;
 const fields=['Award ID','Recipient Name','Start Date','End Date','Award Amount','Description','Awarding Agency','Awarding Sub Agency','NAICS','PSC','Primary Place of Performance','Contract Award Type'];
 // Three questions, because agencies file the same work differently: by industry, by service code, or only in words.
 const terms=['pest control','pest management','rodent control','insect control','bed bug','termite','extermination','exterminating','vermin','fumigation','mosquito control','wildlife control','bird control'];
@@ -799,7 +836,8 @@ async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),
    rows.push(...d.results);
    if(!d.page_metadata?.hasNext||!d.results.length||(asDay(d.results.at(-1)?.['End Date'])||today)<today)return rows;
   }
-  warnings.add('This state has more contracts than one search reads. Those that end last may be missing.');
+  // The list runs from the last end to the first, so what is cut off are the ones that end soonest.
+  warnings.add('This state has more contracts than one search reads. Some that end soon may be missing.');
   return rows;
  }
  const [answers,[city]]=await Promise.all([Promise.allSettled(lists.map(([,filter])=>list(filter))),Promise.allSettled([local?detroit(read,past):[]])]);
@@ -814,9 +852,12 @@ async function renewals(input,{signal,fetchImpl=globalThis.fetch,now=Date.now(),
  const soonest=(a,b)=>a.end.localeCompare(b.end)||a.number.localeCompare(b.number),here=[...all.values()].filter(c=>!q.city||cityKey(c.city)===q.city);
  const due=here.filter(c=>c.end>=today&&c.end<=until).sort(soonest);
  let missing=0;
+ // On a slow day the list is worth more than the last details.
+ const enough=Date.now()+PATIENCE;
  const opened=await every(due.slice(0,DETAILS),4,async c=>{
   signal?.throwIfAborted();
   if(c.level!=='federal')return c;
+  if(Date.now()>enough){missing++;return c}
   try{return detailed(c,await read(api+'awards/'+encodeURIComponent(c.id)+'/'))}catch{signal?.throwIfAborted();missing++;return c}
  });
  signal?.throwIfAborted();
@@ -944,7 +985,7 @@ function decision(t,today){
 }
 
 function ticket(t,today){
- const about=CODES[t?.ordinance_law],date=asDay(t?.ticket_issued_date);
+ const about=Object.hasOwn(CODES,t?.ordinance_law)&&CODES[t.ordinance_law],date=asDay(t?.ticket_issued_date);
  if(!about||!date||date>today||!Number.isInteger(t.ticket_id))return;
  const [title,relevance]=about,{status,dismissed,paid,amount,fine}=decision(t,today),wording=/infest/i.test(t.ordinance_description)?'':text(t.ordinance_description,220);
  return {id:'det-ticket-'+t.ticket_id,type:'inspection',title:'City ticket · '+title,code:t.ordinance_law,date,relevance:dismissed?'context':relevance,topic:relevance==='direct'?'pest':'sanitation',status,...(dismissed?{dismissed}:{}),...(paid?{paid}:{}),...(fine?{fine}:{}),...(amount?{amount}:{}),
@@ -1018,14 +1059,18 @@ const oakland='https://gisservices.oakgov.com/arcgis/rest/services/Enterprise/En
 const structures='https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0/query';
 const words={NORTH:'N',SOUTH:'S',WEST:'W',EAST:'E',STREET:'ST',AVENUE:'AVE',ROAD:'RD',ROADWAY:'RDWY',DRIVE:'DR',BOULEVARD:'BLVD',PLACE:'PL',HIGHWAY:'HWY',LANE:'LN',COURT:'CT',PARKWAY:'PKWY',CIRCLE:'CIR',TERRACE:'TER',FREEWAY:'FWY'};
 const clean=s=>String(s??'').toUpperCase().replaceAll('.','').replace(/\s+/g,' ').trim();
-const street=s=>clean(s).split(' ').map(x=>words[x]||x).join(' ');
+// Around Detroit half the main roads are called after their mile. Registers write FIVE MILE, 5 MILE and TWENTY-THREE MILE.
+const units='ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN TWELVE THIRTEEN FOURTEEN FIFTEEN SIXTEEN SEVENTEEN EIGHTEEN NINETEEN'.split(' ');
+const mile=s=>s.replace(new RegExp('\\b(?:(TWENTY|THIRTY)[ -]?)?('+units.join('|')+')?(?= MILE\\b)'),(all,tens,unit)=>all?String((tens==='TWENTY'?20:tens?30:0)+(unit?units.indexOf(unit)+1:0)):all);
+const street=s=>mile(clean(s)).split(' ').map(x=>words[x]||x).join(' ');
+const town=s=>clean(s).replace(/\bTWP$/,'TOWNSHIP').replace(/^ST /,'SAINT ').replace(/^MT /,'MOUNT ').replace(/^FT /,'FORT ');
 const base=(u,p)=>u+'?'+new URLSearchParams(p);
 const record=(text,...sources)=>({text,sources,status:'documented'});
 const parse=a=>{
  if(typeof a!=='string'||a.length>160||/[\x00-\x1f]/.test(a))return;
  const m=/^(\d{1,7} [A-Z0-9]['A-Z0-9& -]{0,74}), *([A-Z]['A-Z -]{0,44}), *([A-Z]{2})(?:,? (\d{5})(?:-\d{4})?)?$/.exec(clean(a));
  if(!m||/\b(?:APT|SUITE|STE|UNIT|FLOOR)\b/.test(m[1]))return;
- return {street:street(m[1]),city:clean(m[2]),state:m[3],zip:m[4],num:m[1].split(' ')[0]};
+ return {street:street(m[1]),city:town(m[2]),state:m[3],zip:m[4],num:m[1].split(' ')[0]};
 };
 const match=(a,b)=>a&&b&&a.street===b.street&&a.city===b.city&&a.state===b.state&&!!b.zip&&(!a.zip||a.zip===b.zip);
 const geoParams={outSR:'4326',returnGeometry:'true',f:'json'};
@@ -1044,9 +1089,12 @@ function inside([x,y],rings){
  }
  return yes;
 }
+/** Two spellings of one road at one point are one address. The same line twice is not understood and stays ambiguous. */
+const onePlace=hits=>hits.length===1||hits.length>1&&new Set(hits.map(h=>h?.matchedAddress)).size===hits.length&&new Set(hits.map(h=>JSON.stringify([parse(h?.matchedAddress),h?.coordinates?.x,h?.coordinates?.y]))).size===1;
 async function features(read,url){
  const d=await read(url);
- if(d?.error||!Array.isArray(d?.features)||d.exceededTransferLimit||d.spatialReference?.wkid!==4326)throw Error('Unusable geometry response');
+ // Without a match some of these services leave the projection out. That is an empty answer, no failure.
+ if(d?.error||!Array.isArray(d?.features)||d.exceededTransferLimit||d.features.length&&d.spatialReference?.wkid!==4326)throw Error('Unusable geometry response');
  return d.features;
 }
 async function national({address}={}, {signal,fetchImpl=globalThis.fetch}={}){
@@ -1064,7 +1112,7 @@ async function national({address}={}, {signal,fetchImpl=globalThis.fetch}={}){
  let d;
  try{d=await read(geourl)}catch{signal?.throwIfAborted();return none('US Census geocoding is unavailable. Please retry.')}
  const hits=d?.result?.addressMatches;
- if(!Array.isArray(hits)||hits.length!==1)return none('No unique Census match. Check spelling, city, state and ZIP.');
+ if(!Array.isArray(hits)||!onePlace(hits))return none('No unique Census match. Check spelling, city, state and ZIP.');
  const hit=hits[0],matched=parse(hit?.matchedAddress),{x,y}=hit?.coordinates||{};
  if(!match(input,matched)||!valid(x,y))return none('Census did not confirm the full street, city, state and ZIP together. Check the address.');
  const site={id:'us-'+matched.zip+'-'+matched.street.replace(/[^A-Z0-9]+/g,'-'),address:matched.street+', '+matched.city+', '+matched.state+' '+matched.zip,
