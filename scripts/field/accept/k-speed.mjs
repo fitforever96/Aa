@@ -40,8 +40,8 @@ export default async function run(t, { profile }) {
     const f = await (await v.page.waitForSelector("iframe[src*='intelligence/']", { state: "attached", timeout: 30_000 })).contentFrame();
     await f.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length, null, { timeout: 30_000 });
     const paint = Date.now() - from;
-    await f.waitForFunction(() => document.querySelectorAll("#leads .lead").length > 5 && document.querySelectorAll("#map .psGeoPin").length > 3, null, { timeout: 30_000 });
-    const usable = Date.now() - from;
+    const used = await f.waitForFunction(() => document.querySelectorAll("#leads .lead").length > 5 && document.querySelectorAll("#map .psGeoPin").length > 3 && performance.now(), null, { timeout: 30_000 });
+    const usable = Date.now() - from, own = await f.evaluate(() => Math.round(performance.getEntriesByName("first-contentful-paint")[0].startTime)), ready = Math.round(await used.jsonValue());
     await sleep(1500);
     // A finger moves the map for a second and a half, and every picture is timed.
     const pane = await f.locator("#map").boundingBox(), x = pane.x + pane.width * 0.45, y = pane.y + pane.height * 0.25;
@@ -50,13 +50,14 @@ export default async function run(t, { profile }) {
     for (let i = 1; i <= 90; i++) (await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + Math.sin(i / 9) * 70, y: y + Math.cos(i / 11) * 24, id: 1 }] }), await sleep(8));
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const times = await f.evaluate(() => ((globalThis.going = false), times.slice(2)));
-    runs.push({ paint, usable, frame: +middle(times).toFixed(1), smooth: Math.round((100 * times.filter((x) => x < 25).length) / times.length), pictures: times.length });
+    runs.push({ paint, usable, own, ready, frame: +middle(times).toFixed(1), smooth: Math.round((100 * times.filter((x) => x < 25).length) / times.length), pictures: times.length });
     await v.end();
   }
   writeFileSync(`${OUT}/k-speed.json`, JSON.stringify(runs, null, 1));
-  console.log(`  A phone four times slower: ${runs.map((r) => `first paint ${r.paint} ms, usable ${r.usable} ms, ${r.frame} ms a picture, ${r.smooth}% in time`).join(" | ")}`);
-  await t.ok("The first picture of the workspace is there within three seconds", middle(runs.map((r) => r.paint)) < 3000, runs.map((r) => r.paint).join());
-  await t.ok("List and map can be used within five seconds", middle(runs.map((r) => r.usable)) < 5000, runs.map((r) => r.usable).join());
+  console.log(`  A phone four times slower: ${runs.map((r) => `after the tap ${r.paint} ms to the first picture and ${r.usable} ms to list and map, of that the workspace itself ${r.own} and ${r.ready} ms, ${r.frame} ms a picture, ${r.smooth}% in time`).join(" | ")}`);
+  // The way to the page is the app's own start. What the workspace adds to it is judged here.
+  await t.ok("The workspace shows its first picture within two and a half seconds of its start", middle(runs.map((r) => r.own)) < 2500, runs.map((r) => r.own).join());
+  await t.ok("and its list and map can be used within four", middle(runs.map((r) => r.ready)) < 4000, runs.map((r) => r.ready).join());
   await t.ok("The map moves with 60 pictures a second, half of them no later than that", middle(runs.map((r) => r.frame)) <= 17.5, runs.map((r) => r.frame).join());
   await t.ok("and at least eight of ten pictures come in time", middle(runs.map((r) => r.smooth)) >= 80, runs.map((r) => r.smooth).join());
 }

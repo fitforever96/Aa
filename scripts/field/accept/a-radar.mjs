@@ -135,6 +135,7 @@ export default async function run(t, { engine, profile }) {
   // What the desk has found today is on the map as well.
   await w.tab("field");
   // Whoever came to the desk with one place in mind keeps the dated list until they ask for the new one.
+  if (await w.$(".fdBack").isVisible().catch(() => false)) await press(".fdBack");
   await until(async () => /Detroit as of/.test(await w.text("#fdFrom")) || (await w.$("[data-fd=live]").count()), Boolean, 15_000);
   if (await w.$("[data-fd=live]").count()) await press("[data-fd=live]");
   await until(() => w.text("#fdFrom"), (x) => /Detroit as of/.test(x), 8000);

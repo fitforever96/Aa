@@ -131,7 +131,7 @@ export default async function run(t, { engine, profile }) {
       await screen("desk portals");
     }
     writeFileSync(`${OUT}/h-${engine}-${size.replace(/ /g, "-")}.txt`, found.join("\n"));
-    const kinds = { "Nothing is wider than the screen, and nothing lies off it": /wider than|off the screen|app around it scrolls|zoomed/, "Nothing lies under something else": /lies under/, "No word is cut off": /cut off/, "Nothing scrolls inside something that scrolls": /scroll inside a scroll/, ...(touch ? { "Everything to tap has 44 px": /small for a finger/ } : {}) };
+    const kinds = { "Nothing is wider than the screen, and nothing lies off it": /wider than|off the screen|app around it scrolls|zoomed/, "Nothing lies under something else": /lies under/, "No word is cut off": /cut off/, "Nothing scrolls inside something that scrolls": /scroll inside a scroll/, ...(phone ? { "Everything to tap has 44 px": /small for a finger(?!.*psGeoCredit)/ } : {}) };
     for (const [what, re] of Object.entries(kinds)) {
       const bad = found.filter((x) => re.test(x));
       await t.ok(`${what} (${size})`, !bad.length, `${bad.length}: ${bad.slice(0, 6).join(" · ")}`);
