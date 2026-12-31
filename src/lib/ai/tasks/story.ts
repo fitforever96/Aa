@@ -199,6 +199,7 @@ const RULES = `RULES
 - optionalServices are offers the customer may take later. They are not part of this job: never describe one as work we do, include or recommend as decided. The app prints each with its price under "Optional services", so at most mention that an option is listed there.
 - Never add a commitment the facts do not contain: no walk-throughs, meetings, training, maps, extra visits, free replacements or reports beyond the documentation in the facts. Never say there will be no disruption or no activity.
 - Existing devices are inspected and serviced, never installed. New devices are installed. "Existing" says only that they are there: never suggest that earlier service lapsed, was neglected or starts again ("back on a schedule"), and never mention an earlier provider.
+- When stations take turns, "all" goes with how often each one is reached, never with the number of visits: "all 120 stations once a month, 60 at each visit", not "all 120 stations twice a month".
 - A one-time job has no schedule, no monthly or follow-up wording and no ongoing program.
 - Something reported stays "reported". Only what the rep saw is "found".
 - Never write a price. The app prints every charge once, in the price summary, with its billing unit. Amounts in the rep's messages are covered as [price]; never write that mark. A "$" amount that is still readable is an earlier price, for a comparison the rep asked for.

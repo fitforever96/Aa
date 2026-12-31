@@ -7,7 +7,7 @@ import { AlertTriangle, Check, ChevronDown, CircleDashed } from "lucide-react";
 import { Card, Spinner } from "@/components/ui";
 import { Collapse } from "@/components/motion";
 import { useToast } from "@/components/shell/Toast";
-import { correct } from "@/lib/composer/correct";
+import { correct, correctionFor } from "@/lib/composer/correct";
 import { approveName, dropSentence, editQuote } from "@/lib/composer/edit";
 import { confirmAgreement, leaveAgreementOut } from "@/lib/composer/papers";
 import { FIX_LABEL, type Finding, type FixKind, type MatchReport } from "@/lib/quote/match";
@@ -51,7 +51,7 @@ export function MatchCard({
     setFixing(f.id);
     try {
       const run = async () =>
-        (kind === "wording" && f.kind
+        (kind === "wording" && (f.kind || correctionFor(proposal, f))
           ? await correct(proposal, f)
           : kind === "wording" && f.sentence
             ? await dropSentence(proposal.id, f.sentence)

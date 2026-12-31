@@ -6,7 +6,7 @@ import { frequencyLabel } from "../engine/frequency";
 import { formatMoney } from "../engine/money";
 import { uid } from "../ids";
 import { sentences } from "../pdf/condense";
-import { blockTexts, quoteFacts, sentenceConflict, withShare, type QuoteFacts } from "../quote/match";
+import { blockTexts, quoteFacts, sentenceConflict, withReach, withShare, type QuoteFacts } from "../quote/match";
 import { termsOf } from "../quote/ledger";
 import { reasonFor, summaryFor } from "../writer/plan";
 import { rotationCheck } from "../writer/rationale";
@@ -219,9 +219,9 @@ class Checker {
     return true;
   }
 
-  /** "Stations checked twice a month" gets the number at each visit, and the rep is told. */
+  /** "Stations checked twice a month" gets the number at each visit, "all 120 twice a month" how often each one is reached, and the rep is told. */
   private clear = (s: string): string => {
-    const put = withShare(this.q, s);
+    const put = withReach(this.q, s) ?? withShare(this.q, s);
     if (!put) return s;
     const line = `Made clear: “${put.length > 180 ? `${put.slice(0, 179)}…` : put}” Each device isn’t checked at every visit.`;
     if (!this.removed.includes(line)) this.removed.push(line);

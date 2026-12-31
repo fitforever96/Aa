@@ -260,7 +260,9 @@ function storyFor(text: string): { reply: string; hero: StoryOutput["hero"]; blo
     if (who === "Maple Row") return wire(wordsE);
     if (who === "Birch Hollow") return wire(wordsF(text));
     if (who === "Northfield") return wire(words([paragraph("Mice were seen along the east wall. Orkin will keep the 84 existing exterior stations in service and inspect 28 of them at each visit."), { kind: "scope", id: id(), priority: 1, cards: [{ program: "p0", title: "Exterior station service", bullets: ["Check bait take and record activity.", "Replace bait as the label allows."] }] }]));
-    return wire(wordsA);
+    // Word for word what real Claude wrote on December 31, 2026. The app has to put it right before it is printed.
+    const claude = "Rodent activity has been reported near the loading docks at your Detroit warehouse. We will service all 120 existing exterior bait stations twice a month. The building perimeter, including the dock area, gets checked on a steady rhythm, and every station is inspected once a month.";
+    return wire({ ...wordsA, blocks: wordsA.blocks.map((b) => (b.kind === "paragraph" ? { ...b, text: claude } : b)) });
   }
   const current = JSON.parse(given) as { hero: StoryOutput["hero"]; blocks: (BlockWireT & { locked: boolean })[] };
   // Another rotation has to change every sentence about it.
