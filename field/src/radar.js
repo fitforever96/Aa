@@ -76,7 +76,7 @@ window.Radar=w=>{
   w.app.innerHTML='<div class="radarPage'+(inline.matches?' inline':'')+(sheeted.matches?' sheeted':'')+'" id="radar"><section class="mapPane" aria-label="Map"><div id="map" class="map"></div>'+head()+
    '<div class="overMap"><div id="scan" class="scanBox" role="status" hidden></div><div id="legend" class="mapKey"></div></div><div id="detail" class="detail"></div></section>'+
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
-   '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
+   '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Name, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
    '<div id="tabs" class="tabs"></div><div id="chips" class="chips"></div><div id="leads" class="feedRows"></div><div id="foot" class="feedFoot"></div></aside></div>';
   rows=new Map();card=$('#detail');
   results({first:true});scanBox();
