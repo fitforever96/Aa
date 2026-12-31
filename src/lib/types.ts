@@ -1,3 +1,4 @@
+import type { PlacementMap } from "./maps/types";
 // Orkin Proposal Studio — core data model.
 // Money is always integer cents. Minutes are numbers (may be fractional) and are
 // only converted to money by the deterministic pricing engine.
@@ -845,6 +846,8 @@ export interface Proposal {
   design?: ProposalDesign | null;
   /** An agreement the rep supplied for this job. It is printed only when they ask for it. */
   agreement?: Agreement | null;
+  /** Drawings of where devices stand. They are printed behind the proposal and never change the quote. */
+  placementMaps?: PlacementMap[];
   /** The proposal conversation (requests to and replies from the proposal engine). */
   chat?: ChatTurn[];
   templateUsed: string | null;
