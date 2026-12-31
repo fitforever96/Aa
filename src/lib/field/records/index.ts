@@ -3,12 +3,13 @@ import { fromCare } from "../../../../field/copy.mjs";
 import { food as readFood } from "../../../../field/food.mjs";
 import { health as readHealth } from "../../../../field/health.mjs";
 import { national as readNational } from "../../../../field/national.mjs";
+import { property as readProperty } from "../../../../field/property.mjs";
 import { renewals as readRenewals } from "../../../../field/renewals.mjs";
 import { FieldProblem } from "../problem";
 import { askCensus, CENSUS } from "./census";
 import { copy } from "./copies";
 import { network, told } from "./request";
-import type { BidsAnswer, BidsInput, FoodAnswer, FoodInput, HealthAnswer, HealthInput, NationalAnswer, ReadOptions, RenewalsAnswer, RenewalsInput } from "./types";
+import type { BidsAnswer, BidsInput, FoodAnswer, FoodInput, HealthAnswer, HealthInput, NationalAnswer, PropertyAnswer, PropertyInput, ReadOptions, RenewalsAnswer, RenewalsInput } from "./types";
 
 export { copies } from "./copies";
 export type * from "./types";
@@ -47,6 +48,12 @@ export async function bids(input: BidsInput, opts: ReadOptions = {}): Promise<Bi
 export async function renewals(input: RenewalsInput, opts: ReadOptions = {}): Promise<RenewalsAnswer> {
   const net = network(["api.usaspending.gov", "services2.arcgis.com"], opts);
   return told("USAspending.gov", net, opts.signal, async () => ({ from: "live" as const, ...(await readRenewals(input, { ...opts, fetchImpl: net.fetch })) }));
+}
+
+/** Federally assisted apartments with their inspection score, or commercial buildings in Detroit with a city ticket. Live. */
+export async function property(input: PropertyInput, opts: ReadOptions = {}): Promise<PropertyAnswer> {
+  const net = network(["services.arcgis.com", "services2.arcgis.com"], opts);
+  return told(input?.kind === "tickets" ? "Detroit's ticket list" : "HUD's housing list", net, opts.signal, async () => ({ from: "live" as const, ...(await readProperty(input, { ...opts, fetchImpl: net.fetch })) }));
 }
 
 /** One US street address: the Census point, then the parcel of Oakland County and the mapped building where there is one. Live. */
