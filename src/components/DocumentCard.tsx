@@ -24,11 +24,11 @@ const countOf = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
 
 const listOf = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** "2 pages, portrait, fitted" while it is ready, or that it is being made. */
+/** "2 pages + 4 map pages, portrait, fitted" while it is ready, or that it is being made. */
 export function DocumentStatus({ proposal, doc, plain }: { proposal: Proposal; doc: CustomerPdf; /** Only what the file is. Whether it is being checked is said in one other place. */ plain?: boolean }) {
   const length = lengthName(proposal.document.options);
   const count = countOf(doc.pdf?.qa.pageCount ?? 0);
-  const extra = (doc.pdf?.previews.length ?? 0) - (doc.pdf?.qa.pageCount ?? 0);
+  const { maps, agreement } = doc.pdf?.behind ?? { maps: 0, agreement: 0 };
   return (
     <span className="flex items-center gap-1.5 font-normal normal-case tracking-normal" aria-live="polite">
       {doc.rendering && !plain ? (
@@ -39,7 +39,8 @@ export function DocumentStatus({ proposal, doc, plain }: { proposal: Proposal; d
         doc.pdf && (
           <span className="hud-mono whitespace-nowrap text-[10px] uppercase">
             {count}
-            {extra > 0 && ` + ${extra} agreement`}
+            {maps > 0 && ` + ${maps} map pages`}
+            {agreement > 0 && ` + ${agreement} agreement`}
             <span className="max-[359px]:hidden">
               {" "}
               · {doc.pdf.qa.pages[0]?.wide ? "landscape" : "portrait"} · {length === count ? "fitted" : length}

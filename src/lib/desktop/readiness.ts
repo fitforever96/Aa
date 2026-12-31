@@ -47,7 +47,7 @@ export function readinessOf(doc: { current: boolean; error: string | null; repor
   const blockers: Blocker[] = stop.map((f) => ({ id: f.id, title: f.title, place: PLACE[f.where], text: f.found, expected: f.expected ?? "", why: f.consequence, source: f.source, locked: !!f.locked, finding: f, step: STEP[f.where] }));
   for (const c of doc.blocking)
     if (!c.id.startsWith("terms_") && !stop.some((f) => SAME[c.id]?.includes(f.kind ?? "")))
-      blockers.push({ id: c.id, title: c.label, place: "In the document", text: c.detail, expected: c.id === "doc_internal_leak" ? "Nothing about your costs, margins or labor time." : "Only prices that are on the quote.", why: "The customer copy can’t go out with this in it.", source: "", locked: false, finding: null, step: stepFor(c) });
+      blockers.push({ id: c.id, title: c.label, place: c.id === "map_private" ? "On the map" : "In the document", text: c.detail, expected: c.id === "doc_internal_leak" ? "Nothing about your costs, margins or labor time." : c.id === "map_private" ? "Only what the customer may read." : "Only prices that are on the quote.", why: "The customer copy can’t go out with this in it.", source: "", locked: false, finding: null, step: stepFor(c) });
   const advice = doc.checks.filter((c) => c.status === "fail" && !doc.blocking.includes(c) && !c.id.startsWith("terms_"));
   const notes = [
     ...findings.filter((f) => f.severity !== "fail").map((f) => ({ id: f.id, title: f.title, text: [f.sentence ? `“${f.sentence}”` : f.found, f.consequence].filter(Boolean).join(" "), step: STEP[f.where] })),

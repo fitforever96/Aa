@@ -13,13 +13,15 @@ import { uid } from "@/lib/ids";
 import { emailKey, kickoffEmail } from "@/lib/ops/email";
 import { kickoffOf, openQuestions, type Kickoff } from "@/lib/ops/kickoff";
 import { kickoffModel, kickoffPdf } from "@/lib/ops/print";
-import { baseOf, cancelSale, confirmSale, emptyHandoff, handoffState, releasedChanges, releaseHandoff, workChanges, type HandoffState } from "@/lib/ops/store";
+import { baseOf, cancelSale, confirmSale, emptyHandoff, handoffState, mapsForBranch, releasedChanges, releaseHandoff, workChanges, type HandoffState } from "@/lib/ops/store";
+import { mapsOf } from "@/lib/maps/read";
 import { understood, understoodStrip } from "@/lib/quote/understood";
 import type { HandoffRecord, Proposal } from "@/lib/types";
 import type { StepProps } from "@/components/proposal/types";
 import { DeskHandoff } from "@/components/desktop/Handoff";
 import { keep, useHost } from "@/components/desktop/keep";
 import { KickoffView } from "./KickoffView";
+import { TechnicianMap } from "./TechnicianMap";
 
 type View = "sheet" | "sale" | "release" | "undo";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
@@ -48,7 +50,10 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
   }, [view]);
 
   const state = handoffState(p);
-  const k = useMemo(() => kickoffOf(p), [p]);
+  // The branch works with the maps that were sold. They are read from the saved copy of the sale.
+  const sold = useLiveQuery(() => mapsForBranch(p), [p.id, p.sold?.versionId]);
+  const maps = useMemo(() => (p.sold ? (sold ?? []) : mapsOf(p)), [p, sold]);
+  const k = useMemo(() => kickoffOf(p, maps), [p, maps]);
   const open = openQuestions(k).length;
   const base = useLiveQuery(async () => (await baseOf(p)) ?? null, [p.id, p.sold?.versionId, p.handoff?.released?.versionId]);
   const change = useMemo(() => (state === "amended" && base ? workChanges(base.proposal, p) : null), [state, base, p]);
@@ -72,7 +77,7 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
   const print = async () => {
     setBusy("print");
     try {
-      const blob = await kickoffPdf(kickoffModel(p, state, changed));
+      const blob = await kickoffPdf(kickoffModel(p, state, changed, undefined, maps));
       const r = await shareOrDownload(blob, `${safeFileName(`INTERNAL ${k.customer} kickoff v${k.version}`)}.pdf`, `Kickoff sheet, ${k.customer}`);
       if (r === "downloaded") toast("The kickoff sheet was downloaded.", "ok");
     } catch (e) {
@@ -187,6 +192,7 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
       {keptMail}
     </>
   );
+  const map = <TechnicianMap p={p} maps={maps} desk={desk} />;
   const past = <Past p={p} />;
   const wrong = p.sold && (
     <button className="min-h-[40px] text-[13px] font-medium text-ink3 hover:text-ink" onClick={() => setView("undo")}>
@@ -201,7 +207,7 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
   if (desk)
     return (
       <>
-        <DeskHandoff p={p} k={k} title={view === "sheet" ? null : TITLE[view]} failed={failed} decision={view === "sheet" ? null : decision} footer={footer} where={where} waits={waits} questions={questions} tabs={tabs} sheet={tab === "sheet" ? <KickoffView k={k} /> : mail} past={past} wrong={wrong} onBack={view === "sheet" ? onClose : () => setView("sheet")} />
+        <DeskHandoff p={p} k={k} title={view === "sheet" ? null : TITLE[view]} failed={failed} decision={view === "sheet" ? null : decision} footer={footer} where={where} waits={waits} map={map} questions={questions} tabs={tabs} sheet={tab === "sheet" ? <KickoffView k={k} /> : mail} past={past} wrong={wrong} onBack={view === "sheet" ? onClose : () => setView("sheet")} />
         {kept}
       </>
     );
@@ -233,6 +239,7 @@ export function HandoffSheet({ proposal: p, update, commit, held, start = "sheet
           <div className="space-y-4">
             {where}
             {waits}
+            {map}
             {tabs}
             {tab === "sheet" ? (
               <>

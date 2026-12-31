@@ -21,6 +21,7 @@ export function DeskHandoff({
   footer,
   where,
   waits,
+  map,
   questions,
   tabs,
   sheet,
@@ -36,6 +37,7 @@ export function DeskHandoff({
   footer: ReactNode;
   where: ReactNode;
   waits: ReactNode;
+  /** The technician's map as its own file, when the proposal has a map. */ map: ReactNode;
   questions: ReactNode;
   tabs: ReactNode;
   sheet: ReactNode;
@@ -141,6 +143,7 @@ export function DeskHandoff({
               {where}
               {waits}
               {footer}
+              {map}
               <section className="psx-box psx-pad" aria-label="Confirmed reports and promises">
                 <h2 className="psx-small">Confirmed reports and promises</h2>
                 {plan.commitments.length ? (

@@ -1,6 +1,7 @@
 import type { ID, Proposal, ProposalStatus } from "../types";
 import { db, snapshotVersion, stampQuote, type StudioDB } from "../db";
 import { nowISO, uid } from "../ids";
+import { KINDS } from "./kinds";
 import { mapsOn } from "./on";
 import { mapsOf } from "./read";
 import type { MapObject, MapPin, PlacementMap } from "./types";
@@ -74,15 +75,16 @@ const CHANGED = "This proposal changed after you opened the map, so nothing was 
 /** Always later than the last save, also when two come in the same moment or the clock was set back. */
 const later = (was: string) => new Date(Math.max(Date.now(), (Date.parse(was) || 0) + 1)).toISOString();
 
+type Changed = { maps: PlacementMap[]; /** A drawing is lost by it: the proposal is kept as a version first. */ keep?: string } | null;
 /** Reads the proposal again and writes only its maps, in one step, so nothing can come in between. */
-function change(o: { proposalId: ID; expectedRevision: string }, d: StudioDB, edit: (maps: PlacementMap[], p: Proposal) => { maps: PlacementMap[]; /** A drawing is lost by it: the proposal is kept as a version first. */ keep?: string } | null): Promise<Proposal> {
+function change(o: { proposalId: ID; expectedRevision: string }, d: StudioDB, edit: (maps: PlacementMap[], p: Proposal) => Changed | Promise<Changed>): Promise<Proposal> {
   return d.transaction("rw", [d.proposals, d.versions], async () => {
     const p = await d.proposals.get(o.proposalId);
     if (!p) throw new MapConflict(GONE);
     const closed = whyClosed(p);
     if (closed) throw new MapConflict(closed);
     if (revisionOf(p) !== o.expectedRevision) throw new MapConflict(CHANGED);
-    const r = edit(p.placementMaps ?? [], p);
+    const r = await edit(p.placementMaps ?? [], p);
     if (!r) return p;
     if (r.keep) await snapshotVersion(p, r.keep, "", d);
     const { placementMaps: _, ...rest } = p;
@@ -93,15 +95,25 @@ function change(o: { proposalId: ID; expectedRevision: string }, d: StudioDB, ed
   });
 }
 
+/** The name of the site as the customer reads it on the map. */
+async function siteName(title: string, p: Proposal, isNew: boolean, d: StudioDB): Promise<string> {
+  const called = (x: Proposal) => namesOf(x).map((n) => n.slice(0, 120).trim().toLowerCase());
+  const said = title.toLowerCase();
+  const own = namesOf(p)[0].slice(0, 120).trim();
+  if (!title || said === "untitled site") return own;
+  // The editor fills in the name from its list. What was only there to tell two proposals apart is not for the customer.
+  if (called(p).includes(said)) return own;
+  // A map drawn for one customer and put into the proposal of another takes the new name. The first one is nobody else's business.
+  const other = isNew && tidy(p.property.name).toLowerCase() !== said && (await d.proposals.toArray()).some((x) => x.id !== p.id && (called(x).includes(said) || tidy(x.property.name).toLowerCase() === said));
+  return other ? own : title;
+}
+
 /** Add a map to a proposal, or put it in the place of the one with the same id. */
 export async function saveMap(x: { proposalId: ID; expectedRevision: string; map: PlacementMap }, d: StudioDB = db()): Promise<Proposal> {
   const drawn = soundMap(x.map);
-  return change(x, d, (maps, p) => {
+  return change(x, d, async (maps, p) => {
     const old = maps.find((m) => m.id === drawn.id);
-    // The editor fills in the name from its list. What was only there to tell two proposals apart is not for the customer.
-    const names = namesOf(p);
-    const title = !drawn.title || drawn.title === "Untitled site" || names.some((n) => n.slice(0, 120).trim() === drawn.title) ? names[0].slice(0, 120).trim() : drawn.title;
-    const next: PlacementMap = { ...drawn, title, savedAt: nowISO(), ...(old?.leftOut ? { leftOut: true } : {}) };
+    const next: PlacementMap = { ...drawn, title: await siteName(drawn.title, p, !old, d), savedAt: nowISO(), ...(old?.leftOut ? { leftOut: true } : {}) };
     return old ? { maps: maps.map((m) => (m === old ? next : m)), keep: `Before: the map “${old.area}” was changed` } : { maps: [...maps, next] };
   });
 }
@@ -134,8 +146,6 @@ export const ownMaps = (p: Proposal): Proposal => (p.placementMaps ? { ...p, pla
 
 // ───────────────────────── What a map may hold ─────────────────────────
 
-/** The shapes the renderer can draw (maps/src/scene.js). */
-export const MAP_KINDS = "wall door window room counter bar shelf rack table round chair desk sofa bed plant sink fridge crate column stairs parking tree machine conveyor car building".split(" ");
 export const MOST_SHAPES = 300;
 export const MOST_POINTS = 500;
 
@@ -170,7 +180,7 @@ export function soundMap(m: PlacementMap): PlacementMap {
   const turn = (v: unknown, or: number, say: string) => num(v ?? or, -360_000, 360_000, say);
   const objects = m.objects.map((o, i): MapObject => {
     const name = `Shape ${i + 1}`;
-    if (!MAP_KINDS.includes(o?.kind)) return no(`${name} is a kind this version doesn’t know. Remove it.`);
+    if (!(KINDS as readonly string[]).includes(o?.kind)) return no(`${name} is a kind this version doesn’t know. Remove it.`);
     const inside = `${name} is outside the site. Move it.`;
     const fits = `${name} has no usable size. Correct it.`;
     return { id: own(o.id), kind: o.kind, label: text(o.label, 120, `The label of ${name.toLowerCase()}`), x: num(o.x, 0, width, inside), y: num(o.y, 0, depth, inside), w: num(o.w, 0.01, 3000, fits), d: num(o.d, 0.01, 3000, fits), angle: turn(o.angle, 0, fits) };
