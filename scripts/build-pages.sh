@@ -12,9 +12,8 @@ rm -rf public/intelligence
 if [ "${NEXT_PUBLIC_FIELD_INTELLIGENCE:-}" = off ]; then
   rm -rf public/field-data
 else
-  if [ -f scripts/build-field.mjs ]; then node scripts/build-field.mjs
-  else node field/build.mjs && mkdir -p public/intelligence && cp field/dist/index.html public/intelligence/; fi
-  if [ -f scripts/field/copies.mjs ]; then node scripts/field/copies.mjs || echo "The agency copies weren't refreshed."; fi
+  node scripts/build-field.mjs
+  node scripts/field/copies.mjs || true
 fi
 export NEXT_PUBLIC_BUILD_ID="$(git rev-parse --short HEAD 2>/dev/null || echo local)-$(date -u +%m%d%H%M)"
 PAGES=1 npx next build

@@ -1,38 +1,87 @@
 Map editor in public/map-editor: index.html 429 KB, pdf.js 1262 KB, plan.js 698 KB
+Field Intelligence in public/intelligence: index.html 282 KB, records and fonts 1313 KB, 147 map pictures 3764 KB
+care: kept, it is new enough. {"nursing":422,"hospitals":150,"surveys":1241,"penalties":458}, 324 KB, 0 s
+notices: kept, it is new enough. {"read":71781,"notices":39}, 49 KB, 0 s
 ▲ Next.js 16.4.6 (Turbopack)
-✓ Running next.config.mjs took 19ms
+✓ Running next.config.mjs took 20ms
 
   Creating an optimized production build ...
-✓ Compiled successfully in 22.1s
-  Running TypeScript ...
-  Finished TypeScript in 20.5s ...
-  Collecting page data using 3 workers ...
-  Generating static pages using 3 workers (0/16) ...
-  Generating static pages using 3 workers (4/16) 
-  Generating static pages using 3 workers (8/16) 
-  Generating static pages using 3 workers (12/16) 
-✓ Generating static pages using 3 workers (16/16) in 619ms
-  Finalizing page optimization ...
 
-Route (app)
-┌ ○ /
-├ ○ /_not-found
-├ ○ /compose
-├ ○ /estimates
-├ ○ /import
-├ ○ /intel
-├ ○ /knowledge
-├ ○ /library
-├ ○ /manifest.webmanifest
-├ ○ /maps
-├ ○ /new
-├ ○ /proposal
-├ ○ /quick
-├ ○ /residential
-└ ○ /settings
+> Build error occurred
+Error: Turbopack build failed with 3 errors:
+./src/lib/field/records/index.ts:51:1
+Error: Merge conflict marker encountered.
+  [90m49 |[0m   [36mreturn[0m told([32m"USAspending.gov"[0m, net, opts.signal, [36masync[0m () => ({ [36mfrom[0m: [32m"live"[0m [36mas[0m [36mconst[0m, ....
+  [90m50 |[0m }
+[31m[1m>[0m [90m51 |[0m <<<<<<< [33mHEAD[0m
+  [90m   |[0m [31m[1m^^^^^^^[0m
+  [90m52 |[0m
+  [90m53 |[0m [90m/** One US street address: the Census point, then the parcel of Oakland County and the map...[0m
+  [90m54 |[0m [36mexport[0m [36masync[0m [36mfunction[0m national({ address }: { address: string }, opts: [33mReadOptions[0m = {}): [33m...[0m
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/field/records/index.ts [Client Component Browser]
+    ./src/components/field/FieldWorkspace.tsx [Client Component Browser]
+    ./src/app/field/page.tsx [Client Component Browser]
+    ./src/app/field/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/field/records/index.ts [Client Component SSR]
+    ./src/components/field/FieldWorkspace.tsx [Client Component SSR]
+    ./src/app/field/page.tsx [Client Component SSR]
+    ./src/app/field/page.tsx [Server Component]
 
 
-○  (Static)  prerendered as static content
+./src/lib/field/records/index.ts:81:1
+Error: Merge conflict marker encountered.
+  [90m79 |[0m   });
+  [90m80 |[0m }
+[31m[1m>[0m [90m81 |[0m =======
+  [90m   |[0m [31m[1m^^^^^^^[0m
+  [90m82 |[0m >>>>>>> field/host
+  [90m83 |[0m
 
-114 files listed for offline use
-Static site in ./out
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/field/records/index.ts [Client Component Browser]
+    ./src/components/field/FieldWorkspace.tsx [Client Component Browser]
+    ./src/app/field/page.tsx [Client Component Browser]
+    ./src/app/field/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/field/records/index.ts [Client Component SSR]
+    ./src/components/field/FieldWorkspace.tsx [Client Component SSR]
+    ./src/app/field/page.tsx [Client Component SSR]
+    ./src/app/field/page.tsx [Server Component]
+
+
+./src/lib/field/records/index.ts:82:1
+Error: Merge conflict marker encountered.
+  [90m80 |[0m }
+  [90m81 |[0m =======
+[31m[1m>[0m [90m82 |[0m >>>>>>> field/host
+  [90m   |[0m [31m[1m^^^^^^^[0m
+  [90m83 |[0m
+
+Parsing ecmascript source code failed
+
+Import traces:
+  Client Component Browser:
+    ./src/lib/field/records/index.ts [Client Component Browser]
+    ./src/components/field/FieldWorkspace.tsx [Client Component Browser]
+    ./src/app/field/page.tsx [Client Component Browser]
+    ./src/app/field/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/lib/field/records/index.ts [Client Component SSR]
+    ./src/components/field/FieldWorkspace.tsx [Client Component SSR]
+    ./src/app/field/page.tsx [Client Component SSR]
+    ./src/app/field/page.tsx [Server Component]
+
+
+    at ignore-listed frames

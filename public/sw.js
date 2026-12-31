@@ -2,9 +2,9 @@
 // scripts/stamp-sw.cjs fills in the release and its files after the static build.
 const BUILD = "dev";
 const FILES = [];
-// Field Intelligence: its page and small parts are stored with the app, its large files when they are first used.
+// Field Intelligence: its page and the dated records are stored with the app, its outlines and map pictures when it is first opened.
 const FIELD = [];
-const FIELD_LARGE = [];
+const FIELD_LATER = [];
 const VERSION = `ops-${BUILD}`;
 // Works at the domain root or under a sub-path (e.g. GitHub Pages /Aa/).
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
@@ -25,7 +25,7 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches
       .open(VERSION)
-      .then((c) => Promise.all([...[...fresh, ...fixed].map((u) => c.add(u).catch(() => null)), ...FIELD_LARGE.map((f) => keep(c, BASE + f))]))
+      .then((c) => Promise.all([...[...fresh, ...fixed].map((u) => c.add(u).catch(() => null)), ...FIELD_LATER.map((f) => keep(c, BASE + f))]))
       .then(() => self.skipWaiting()),
   );
 });
@@ -41,7 +41,7 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-/** A large file somebody has used already goes along to the new release, so it isn't loaded again. */
+/** What was loaded once goes along to the new release, so it isn't loaded again. */
 const keep = (c, key) => caches.match(key).then((old) => old && c.put(key, old)).catch(() => null);
 
 /** What this release stored comes first, then what the last one left. */
