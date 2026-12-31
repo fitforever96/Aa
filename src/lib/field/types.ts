@@ -7,12 +7,16 @@ export interface FieldSource {
   date?: string;
 }
 
-/** Public searches the workspace can ask for. Only the last three use the rep's AI, and only after a tap or the opt-in. */
+/**
+ * Public searches the workspace can ask for. `property`: federally assisted apartment communities with their inspection
+ * score, and commercial buildings with a city ticket for waste or rodent harborage. Only `discover` uses the rep's AI.
+ */
 export type FieldSearch =
-  | { action: "food"; input: { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" } }
-  | { action: "health"; input: { kind: "nursing" | "hospital"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean } }
+  | { action: "food"; input: { query: string; days: number; signal?: "pest" | "sanitation" | "prevention" | "repeat" } }
+  | { action: "health"; input: { kind: "nursing" | "hospital" | "assisted"; state: string; city?: string; name?: string; zip?: string; ccn?: string; pestOnly?: boolean; sanitationOnly?: boolean } }
   | { action: "bids"; input: { state: string; city?: string; days: number } }
   | { action: "renewals"; input: { state: string; city?: string; within: 30 | 90 | 120 | 180 | 365 } }
+  | { action: "property"; input: { kind: "housing" | "tickets"; state: string; city?: string; name?: string; zip?: string; days?: number } }
   | { action: "discover"; input: { topic: string; where?: string; query?: string } };
 
 export type SearchResult = { checkedAt: string; warnings: string[]; partial?: boolean } & Record<string, unknown>;
@@ -56,6 +60,8 @@ export interface FieldSetup {
   ai: string;
   /** Research runs only when asked, or also when a brief opens. */
   research: "ask" | "auto";
+  /** One line per paid search: what it does and what it usually costs on the rep's own account. */
+  cost?: { scan: string; brief: string; documents: string };
   public: boolean;
   us: boolean;
   sam: boolean;

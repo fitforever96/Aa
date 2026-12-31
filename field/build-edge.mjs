@@ -10,7 +10,7 @@ const raw=read('public.mjs');
 const start=raw.indexOf('const arc=');
 if(start<0)throw Error('Check public adapter format.');
 const adapter=name=>{
- const raw=read(name+'.mjs').replace(/^import .*?from ['"]\.\/engine\.mjs['"];?\s*/m,'').replace('export async function '+name,'async function '+name);
+ const raw=read(name+'.mjs').replace(/^import .*?from ['"]\.\/error\.mjs['"];?\s*/m,'').replace('export async function '+name,'async function '+name);
  if(/^import |^export /m.test(raw))throw Error('Check the '+name+' adapter for edge compatibility');
  return 'const '+name+'=(()=>{\n'+raw+'\n return '+name+';})();';
 };

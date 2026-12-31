@@ -1,5 +1,5 @@
 // The authenticated host supplies the capabilities, secrets and per-user quotas.
-import {IntelError} from './engine.mjs';
+import {IntelError} from './error.mjs';
 import {health} from './health.mjs';
 import {food} from './food.mjs';
 import {bids} from './bids.mjs';

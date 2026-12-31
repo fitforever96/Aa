@@ -5,7 +5,7 @@ name: Preview of new work
 # [preview] and doesn't say [skip ci]. The next publishing of the live app takes the preview away again.
 on:
   push:
-    branches: [dev/placement-maps]
+    branches: [dev/placement-maps, dev/field-intelligence]
 
 permissions:
   contents: write
@@ -27,8 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      - run: npm run test:residential
+      # The full tests run beside this, in rehearse.yml. A trial should be there in a few minutes.
+      - run: npm run lint
       - run: bash scripts/build-pages.sh
         env:
           PAGES_BASE_PATH: /Aa/preview

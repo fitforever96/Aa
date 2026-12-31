@@ -1,11 +1,19 @@
 // CMS Provider Data Catalog. Only fixed public datasets and validated record IDs enter requests.
 // HEALTH.md documents the reporting periods and evidentiary limits of these sources.
-import {IntelError} from './engine.mjs';
+import {IntelError} from './error.mjs';
 const root='https://data.cms.gov/provider-data/';
 const ids={nursing:'4pq5-n9py',hospital:'xubh-q36u',survey:'r5ix-sfxw',penalty:'g6vv-u9sr'};
 const titles={nursing:'Provider Information',hospital:'Hospital General Information',survey:'Health Deficiencies',penalty:'Penalties'};
 const cost='https://data.cms.gov/data-api/v1/dataset/44060663-47d8-4ced-a115-b53b4c270acb/data';
 const cert='cms_certification_number_ccn';
+// Only what is read below. The full rows of a state are megabytes.
+const place=['citytown','state','zip_code'],home=[cert,'provider_name','provider_address',...place];
+const columns={
+ nursing:[...home,'telephone_number','number_of_certified_beds','average_number_of_residents_per_day','provider_type','ownership_type','legal_business_name','chain_name','processing_date'],
+ hospital:['facility_id','facility_name','address',...place,'telephone_number','hospital_type','hospital_ownership'],
+ survey:[...home,'survey_date','deficiency_prefix','deficiency_tag_number','scope_severity_code','deficiency_corrected','correction_date','citation_under_idr','citation_under_iidr','processing_date'],
+ penalty:[...home,'penalty_date','penalty_type','fine_id','fine_amount','payment_denial_start_date','processing_date']
+};
 const states=new Set(('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI').split(' '));
 const invalid=message=>{throw new IntelError(400,message)};
 const clean=v=>typeof v==='string'&&!/[<>\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(v)&&v.length<=300?v.replace(/\s+/g,' ').trim():'';
@@ -90,7 +98,7 @@ export async function health(input,{signal,fetchImpl=globalThis.fetch}={}){
  const timeout=AbortSignal.timeout(30000),stop=signal?AbortSignal.any([signal,timeout]):timeout;
  const get=async url=>{
   stop.throwIfAborted();
-  const r=await fetchImpl(url,{signal:stop,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{accept:'application/json','user-agent':'ProposalStudio/1.0 (CMS public records lookup)'}});
+  const r=await fetchImpl(url,{signal:stop,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{accept:'application/json','user-agent':'public-records-lookup/1.0'}});
   if(!r.ok||Number(r.headers?.get?.('content-length'))>13000000)throw Error('Request failed');
   return r.json();
  };
@@ -101,6 +109,7 @@ export async function health(input,{signal,fetchImpl=globalThis.fetch}={}){
   const out=[],limit=1500;
   for(let page=0;page<3;page++){
    const p=new URLSearchParams({limit:String(limit)});
+   columns[kind].forEach((c,i)=>p.set('properties['+i+']',c));
    if(page)p.set('offset',String(out.length));
    conditions.forEach(([property,value],i)=>{for(const [k,v]of Object.entries({property,value,operator:'='}))p.set('conditions['+i+']['+k+']',v)});
    const data=await get(root+'api/1/datastore/query/'+ids[kind]+'/0?'+p);

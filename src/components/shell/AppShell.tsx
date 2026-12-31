@@ -16,6 +16,7 @@ import { withBase } from "@/lib/base";
 import { Intro } from "./Intro";
 import { ResidentialIcon } from "../residential/ResidentialIcon";
 import { BUILD_ID } from "@/lib/build";
+import "../field/hold";
 import { Rail } from "../desktop/Rail";
 import { nameOf } from "../desktop/Frame";
 import { useDesktopLook } from "../desktop/useDesktopLook";
@@ -49,7 +50,7 @@ function active(path: string, href: string) {
 }
 
 /** Commercial pages without a desktop frame of their own. Residential isn't one of them. */
-const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick|maps)(?:\/|$)/;
+const PAGES = /^\/(?:compose|library|knowledge|settings|import|new|quick|field|maps)(?:\/|$)/;
 
 /** One entry of the side navigation. */
 const sideLink = (n: (typeof NAV)[number], path: string) => (

@@ -10,8 +10,8 @@ export const files=p=>fs.readdirSync(at(p));
 
 /** Public records and pictures. They are most of the size and hold no code. */
 export const data=['records','cadastre','terrain','field-capture'];
-/** The Reports & bids desk comes in several parts, desk-*.js. The order among them doesn't matter. */
-const desk=files('src').filter(n=>/^desk-[\w-]+\.js$/.test(n)).sort().map(n=>n.slice(0,-3));
+/** The Reports & bids desk comes in several parts, desk-*.js. desk-parts.js draws with the others, so it comes last. */
+const desk=files('src').filter(n=>/^desk-[\w-]+\.js$/.test(n)).sort((a,b)=>(a==='desk-parts.js')-(b==='desk-parts.js')||(a<b?-1:1)).map(n=>n.slice(0,-3));
 export const order=['records','secondary','cadastre','terrain','files','bridge','shelf','views','domain','permits','sales','siteData','water','nearby','area','directory','insight','tiles','marks','geo','stage','contacts','guide','field-capture','signals',...desk,'field','scan','find','radar','site','tour','app'];
 /** Optional movement for a choice and a finished scan. It brings its own few styles. */
 export const motion={css:()=>read('motion/studio-motion.css'),js:()=>read('motion/studio-motion.js')};
