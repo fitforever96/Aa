@@ -186,7 +186,10 @@ export function sources({ answers = {}, notices, made } = {}) {
   const asked = [], own = { ...answers };
   let files = copies({ notices, made });
   const outside = async (route, q) => {
-    const url = new URL(q.url()), text = q.postData() ?? "", form = text && !text.startsWith("{") ? new URLSearchParams(text) : url.searchParams, body = text.startsWith("{") ? JSON.parse(text) : {};
+    const url = new URL(q.url());
+    // A file the page makes for itself. Safari's engine asks for those too.
+    if (!/^https?:$/.test(url.protocol)) return route.continue();
+    const text = q.postData() ?? "", form = text && !text.startsWith("{") ? new URLSearchParams(text) : url.searchParams, body = text.startsWith("{") ? JSON.parse(text) : {};
     if (q.method() === "OPTIONS") return route.fulfill({ status: 204, headers: OPEN });
     const name = named(url, form);
     asked.push({ name, url: q.url(), body: text, headers: q.headers(), at: Date.now() });

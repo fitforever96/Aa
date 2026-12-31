@@ -32,7 +32,7 @@ export async function visit(profile, { answers, notices, made, real = false, at,
   if (!real) await s.ctx.route((u) => u.pathname.includes("/field-data/"), src.file);
   const page = await s.page();
   // The browser is told to have no service worker, and says so in a frame that couldn't have one anyway: the Census's.
-  const faults = () => s.errors.filter((e) => !/serviceWorker.*(?:sandboxed|insecure)/.test(e));
+  const faults = () => s.errors.filter((e) => !/service ?worker.*sandboxed/i.test(e));
   return { ...s, page, more: s.page, src, faults, end: () => s.ctx.close() };
 }
 
