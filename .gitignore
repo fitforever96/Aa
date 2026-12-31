@@ -18,3 +18,4 @@ tmp-qa
 /public/intelligence
 /public/field-data
 /field/dist
+build.log

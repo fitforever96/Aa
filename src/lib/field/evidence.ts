@@ -610,7 +610,7 @@ export function documentsResult(rows: Row[], q: DocumentQuery, warnings: string[
     const host = hostOf(source.url);
     const gov = isGovernment(host);
     // Social pages prove nothing, and a page named after a patient, a resident or a mailbox isn't for a sales call.
-    if (SOCIAL.test(host) || /[\w.+-]+@[\w-]+\.|\b(?:medical record|resident|patient)\s*(?:no\.?|#|id)\s*[:\d]/i.test(`${source.title} ${source.url}`)) continue;
+    if (SOCIAL.test(host) || isPrivate(source.title) || /[\w.+-]+@[\w-]+\.|\b(?:medical[\s_-]*record|resident|patient|inmate)[\s_-]*(?:no\.?|number|#|id)[\s_=:#-]*\d/i.test(`${source.title} ${source.url}`)) continue;
     if (!docs.has(source.url) && !aboutPlace(q.where, q.query, row)) {
       elsewhere.add(source.url);
       continue;

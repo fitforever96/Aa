@@ -43,9 +43,9 @@ export async function bids(input: BidsInput, opts: ReadOptions = {}): Promise<Bi
   return told("SAM.gov", network([], opts), opts.signal, async () => fromCopy(input, notices, { now: opts.now }));
 }
 
-/** Federal pest control contracts that end soon, from USAspending.gov. Live. */
+/** Pest control contracts that end soon: federal ones from USAspending.gov, in Michigan also the City of Detroit's. Live. */
 export async function renewals(input: RenewalsInput, opts: ReadOptions = {}): Promise<RenewalsAnswer> {
-  const net = network(["api.usaspending.gov"], opts);
+  const net = network(["api.usaspending.gov", "services2.arcgis.com"], opts);
   return told("USAspending.gov", net, opts.signal, async () => ({ from: "live" as const, ...(await readRenewals(input, { ...opts, fetchImpl: net.fetch })) }));
 }
 
