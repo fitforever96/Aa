@@ -434,9 +434,11 @@ function finishWall(){if(chain.length<3)throw Error('Set at least three corners 
 
 /* ───── Without a pointer ─────
    Arrow keys move a cross over the site, and Return does there what a tap would do. */
-const middleOfStage=()=>{const p=lens().floor(stageW/2,stageH/2);return {x:Math.round(limit(p.x,0,m.width)),y:Math.round(limit(p.y,0,m.depth))}};
+// Before the first picture there is no middle of the stage yet: keys pressed that early start in the middle of the plan.
+const middleOfStage=()=>{const p=lens().floor(stageW/2,stageH/2),at=(v,most)=>Math.round(limit(Number.isFinite(v)?v:most/2,0,most));return {x:at(p.x,m.width),y:at(p.y,m.depth)}};
 /** Moves the picture when something would be hidden behind the edge of the stage. */
 function intoView(p){
+ if(!(stageW>0&&stageH>0))return;
  const [x,y]=lens().point(p.x,p.y),pad=54,dx=x<pad?pad-x:x>stageW-pad?stageW-pad-x:0,dy=y<pad?pad-y:y>stageH-pad?stageH-pad-y:0;
  if(dx||dy)camera.nudge(0,0,dx/stageW,dy/stageH);
 }
