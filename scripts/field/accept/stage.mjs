@@ -68,3 +68,22 @@ export async function until(read, good = Boolean, ms = 10_000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (good((last = await Promise.resolve(read()).catch(() => undefined)))) return last;
   return last;
 }
+/** Waits until nothing on the page moves any more, then takes the whole page. */
+export async function still(page) {
+  await page.evaluate(async () => (await document.fonts.ready, await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))));
+  let last = "";
+  for (let n = 0; n < 24; n++, await sleep(150)) {
+    const now = await page.evaluate(() => `${document.documentElement.scrollHeight} ${document.images.length} ${document.body.innerText.length} ${document.querySelectorAll("svg.animate-spin, .doc-skeleton").length}`);
+    if (now === last && / 0$/.test(now)) break;
+    last = now;
+  }
+  const look = () => page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" });
+  let shot = await look();
+  for (let n = 0; n < 20; n++) {
+    await sleep(120);
+    const now = await look();
+    if (now.equals(shot)) break;
+    shot = now;
+  }
+  return shot;
+}
