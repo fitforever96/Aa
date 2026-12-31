@@ -68,8 +68,10 @@ const initialOf = (p: Proposal, programId: ID | null): Charge[] => chargesOf(p).
 const INITIAL = /\binitial\b|\bfirst (?:service|visit|treatment|one|1)\b|\b(?:set|start)[ -]?up\b/i;
 /** Is an amount about the initial service? The customer's words around it decide, or else the line of the quote it was tied to. */
 function aboutInitial(words: string, line: string, cents: Cents): boolean {
+  // "After the first service we could do $250 per service" says itself what it is for.
+  if ([...words.matchAll(/\$\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/|per|an?|each|every)\s*(?:visit|service|month)\b/gi)].some((m) => Math.round(Number(m[1].replace(/,/g, "")) * 100) === cents)) return false;
   const said = factsOf(readFacts(words), "price").find((f) => f.cents === cents);
-  return !!said && (said.role === "initial" || INITIAL.test(said.label)) ? true : INITIAL.test(line) && said?.unit !== "visit" && said?.unit !== "month";
+  return said?.role === "initial" || INITIAL.test(`${said?.label ?? ""}. ${line}`);
 }
 const stepOf = (c: Charge) => (c.step ? `service ${c.step.index + 1} of ${c.step.of}` : "");
 export const routeOf = (p: Proposal, programId: ID | null, device: string): Route | null => {
@@ -206,7 +208,10 @@ export function movesFrom(p: Proposal, r: NegotiationReadT, message: string): Re
       }
     } else if (c.kind === "discount") {
       const programId = named && p.programs.length > 1 ? named.id : null;
-      if (!pricesOf(p, programId).length) ask("Which price should the discount apply to?");
+      // "20% off the first service" is an amount for that one.
+      const first = INITIAL.test(c.currentTerm) ? initialOf(p, named?.id ?? null) : [];
+      if (first.length === 1 && (c.percent || c.amount)) push({ ...base, programId: first[0].programId, kind: "price", chargeId: first[0].id, cents: Math.max(0, first[0].cents - (c.percent ? applyPct(first[0].cents, c.percent) : Math.round(c.amount * 100))) });
+      else if (!pricesOf(p, programId).length) ask("Which price should the discount apply to?");
       else if (c.percent) push({ ...base, programId, kind: "discount", pct: c.percent });
       else if (c.amount) push({ ...base, programId, kind: "discount", cents: Math.round(c.amount * 100) });
       else ask("How much of a discount is the customer asking for?");
