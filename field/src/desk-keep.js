@@ -28,10 +28,12 @@ window.DeskKeep = (() => {
     const state = { ok: true };
     await Promise.all(['watch', 'seen'].map(async shelf => {
       if (memory[shelf]) return;
-      try { memory[shelf] = whole(shelf, await read(shelf)); if (!Array.isArray(memory[shelf].items) && shelf === 'watch') memory[shelf].items = []; } catch { state.ok = false; }
+      try { memory[shelf] = whole(shelf, await read(shelf)); if (shelf === 'watch') memory.watch.items = tidy(memory.watch.items); } catch { state.ok = false; }
     }));
     return state;
   }
+  /** A backup put back beside newer entries can bring a contract twice. The one that was checked last stays. */
+  const tidy = list => [...new Map((Array.isArray(list) ? list : []).filter(x => x?.key && x.record).sort((a, b) => String(a.checked).localeCompare(String(b.checked))).map(x => [x.key, { marks: [], done: [], papers: [], why: [], review: {}, ...x }])).values()];
   const ready = shelf => !!memory[shelf];
   const get = shelf => memory[shelf] || blank[shelf]();
   /** One write at a time per shelf, always the newest state. */
@@ -107,7 +109,7 @@ window.DeskKeep = (() => {
   function add(item, now) {
     const was = watched(item.key);if (was) return was;
     const B_ = B(), today = B_.dayIn(now, B_.homeZone()), r = item.r, end = item.type === 'contract' ? r.end : '';
-    const x = { key: item.key, type: item.type, record: pick(r, ['id', 'number', 'agency', 'office', 'title', 'incumbent', 'scope', 'status', 'open', 'stage', 'posted', 'deadline', 'setAside', 'address', 'city', 'state', 'zip', 'sites', 'start', 'end', 'endWithOptions', 'amount', 'offers', 'url', 'source', 'nextStep']), added: new Date(now).toISOString(), checked: item.checkedAt || new Date(now).toISOString(), marks: [...B_.MARKS], done: end ? B_.MARKS.filter(d => B_.addDays(end, -d) < today) : [], review: {}, papers: [], call: '', why: [], note: '' };
+    const x = { id: item.key, key: item.key, type: item.type, record: pick(r, ['id', 'number', 'agency', 'office', 'title', 'incumbent', 'scope', 'status', 'open', 'stage', 'posted', 'deadline', 'setAside', 'address', 'city', 'state', 'zip', 'sites', 'start', 'end', 'endWithOptions', 'amount', 'offers', 'url', 'source', 'nextStep']), added: new Date(now).toISOString(), checked: item.checkedAt || new Date(now).toISOString(), marks: [...B_.MARKS], done: end ? B_.MARKS.filter(d => B_.addDays(end, -d) < today) : [], review: {}, papers: [], call: '', why: [], note: '' };
     get('watch').items.push(x);
     return x;
   }
