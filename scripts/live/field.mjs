@@ -354,3 +354,12 @@ export const FIELD = {
     return out;
   },
 };
+
+/** Whether an outside service answers and permits a browser to read it. It gets three chances. */
+export async function opens(ctx, url, origin) {
+  for (let i = 0; i < 3; i++) {
+    const r = await ctx.request.get(url, { headers: { origin }, timeout: 40_000 }).catch(() => null);
+    if (r?.ok()) return !!r.headers()["access-control-allow-origin"];
+  }
+  return false;
+}

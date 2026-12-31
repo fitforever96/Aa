@@ -92,7 +92,7 @@ window.Site=w=>{
   const here=refresh&&s.focus&&s.focus.address===address,known=here?[]:occupants(address);
   if(!here&&!bare&&known.length>1)return choose(known);
   const found=here||bare?null:known[0],l=here?s.lead:found?.lead||null;
-  if(!here&&!bare&&!refresh&&found){if(found.lead)return openLead(l,section);return openPlace(found.place.f,w.radar.when(),section)}
+  if(!here&&!bare&&!refresh&&found){if(found.lead)return openLead(l,section);return openPlace(found.place.f,w.radar.from(found.place.f),section)}
   if(!here&&!/^\d+[A-Za-z-]*\s+\S/.test(address))return w.problem('Start with the street number and name, then the city and state. For example: 1000 Example Avenue, Detroit, MI.');
   if(!free(address))return w.problem('Outside Detroit the lookup needs Proposal Studio around it. Open Field Intelligence there.');
   job?.abort();const mine=job=new AbortController(),{signal}=mine,det=inDetroit(address),full=l?.address||(det&&!address.includes(',')?address+', Detroit, MI':address);
@@ -225,7 +225,7 @@ window.Site=w=>{
   busy();
   if(!x){$('#stage').innerHTML=empty();return leave}
   overview();summary();switcher();picture();facts({keep:true});
-  $('#facts').addEventListener('scroll',()=>{s.scroll=$('#facts').scrollTop},{passive:true});
+  const box=$('#facts');box.addEventListener('scroll',()=>{if(box.isConnected)s.scroll=box.scrollTop},{passive:true});
   watch=new ResizeObserver(pads);watch.observe($('#summary'));
   return leave;
  }
@@ -335,7 +335,7 @@ window.Site=w=>{
  function openHit(v){
   const [kind,id]=[v.slice(0,v.indexOf('|')),v.slice(v.indexOf('|')+1)];
   if(kind==='lead')return openLead(allLeads().find(l=>l.id===id));
-  if(kind==='place')return openPlace(w.radar.placeOf(id).f,'Records captured '+fmt(stamp,true));
+  if(kind==='place'){const p=w.radar.placeOf(id).f;return openPlace(p,w.radar.from(p))}
   const f=s.look.found?.list[Number(id)];if(f)openPlace(f,'Checked '+new Date(s.look.found.at||Date.now()).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}));
  }
 
@@ -346,7 +346,7 @@ window.Site=w=>{
    case 'scene':s.mode=v;document.querySelectorAll('.switch [data-a=scene]').forEach(o=>o.setAttribute('aria-pressed',o.dataset.v===v));stage?.look(v);return;
    case 'section':s.tab=v;facts();$('#siteTabs [data-v="'+v+'"]')?.focus({preventScroll:true});if(!wide())$('.siteTabs').scrollIntoView({block:'start'});return;
    case 'walk':s.tab='walk';facts();if(!wide())$('.siteTabs').scrollIntoView({block:'start',behavior:w.still()?'auto':'smooth'});else $('#facts .step input')?.focus({preventScroll:true});return;
-   case 'pickOccupant':{const o=s.choices[Number(v)];s.choices=[];w.close();if(o?.lead)openLead(o.lead);else if(o?.place)openPlace(o.place.f,'Records captured '+fmt(stamp,true));return}
+   case 'pickOccupant':{const o=s.choices[Number(v)];s.choices=[];w.close();if(o?.lead)openLead(o.lead);else if(o?.place)openPlace(o.place.f,w.radar.from(o.place.f));return}
    case 'neighbors':return choose(others(x));
    case 'lookBare':{const address=x&&!$('#address')?.value?x.address:$('#address')?.value||s.query;w.close();return void lookup(address,{bare:true})}
    case 'lookAgain':return void lookup(v);

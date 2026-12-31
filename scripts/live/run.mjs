@@ -19,7 +19,7 @@ import { changedFacts, changedPieces, checkAgreement, checkJob, checkNames, chec
 import { ACCOUNTS } from "./accounts.mjs";
 import { DESK } from "./desk.mjs";
 import { DEAL } from "./deal.mjs";
-import { FIELD } from "./field.mjs";
+import { FIELD, opens } from "./field.mjs";
 import { INTEL } from "./intel.mjs";
 import { MAPS } from "./maps.mjs";
 import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
@@ -111,10 +111,14 @@ async function open(device) {
     if (write) navigator.clipboard.writeText = (t) => ((window.__copied = t), write(t).catch(() => {}));
   });
   // `expected` is on only while a failure is being caused on purpose.
-  const s = { ctx, page, desk: device === "desktop", calls: [], pings: [], errors: [], preloads: new Set(), pending: [], expected: false };
+  const s = { ctx, page, desk: device === "desktop", calls: [], pings: [], errors: [], preloads: new Set(), outside: new Set(), pending: [], expected: false };
   // Safari's engine reports a page preload that was cut off by moving to another page as an access error.
   // Those files are requested again at the end: only one that really can't be opened is an error.
-  const problem = (text) => {
+  const problem = (text, from = "") => {
+    // Public services the map asks are slow at times, and a gateway's error page carries no permission for a browser.
+    // They are asked again at the end too: only one that really can't be used is an error.
+    const asked = text.match(/^Access to fetch at '(https:\/\/[^']+)'/)?.[1] ?? (/^Failed to load resource/.test(text) && /^https:/.test(from) ? from : "");
+    if (asked && ![BASE, API].some((own) => asked.startsWith(new URL(own).origin))) return void s.outside.add(asked);
     // The same goes for the short question whether Claude can be reached. The next page asks it again.
     if (/\/v1\/models\/\S* due to access control checks/.test(text)) return;
     // The test browser's own switch for service workers fails in that closed frame.
@@ -125,7 +129,7 @@ async function open(device) {
   };
   page.on("dialog", (d) => void d.accept());
   page.on("pageerror", (e) => problem(e.message));
-  page.on("console", (m) => m.type() === "error" && !s.expected && !/status of 401/.test(m.text()) && !(s.refusing && /access.control/i.test(m.text())) && problem(m.text()));
+  page.on("console", (m) => m.type() === "error" && !s.expected && !/status of 401/.test(m.text()) && !(s.refusing && /access.control/i.test(m.text())) && problem(m.text(), m.location().url));
   page.on("response", (r) => {
     if (!r.url().startsWith(API) || r.request().method() === "OPTIONS") return;
     // The app also asks, for free, whether its key still works. That is not a reply from Claude.
@@ -847,8 +851,10 @@ async function scenario(key) {
       const status = await fetch(url).then((r) => r.status, () => 0);
       if (status !== 200) s.errors.push(`${url} answered ${status}`);
     }
+    for (const url of s.outside) if (!(await opens(s.ctx, url, new URL(BASE).origin))) s.errors.push(`${new URL(url).hostname} can't be used from a browser: ${clean(url).slice(0, 200)}`);
     out.errors = [...new Set(s.errors)];
-    out.turns.push({ id: `${key}9`, name: "Browser console", checks: [pass("console", "No errors in the browser console", !out.errors.length, out.errors.join(" | ") || (s.preloads.size ? `${s.preloads.size} page preloads were cut off by moving to another page. Each of those files opens normally.` : ""))], calls: [] });
+    const notes = [s.preloads.size && `${s.preloads.size} page preloads were cut off by moving to another page. Each of those files opens normally.`, s.outside.size && `${s.outside.size} requests to ${[...new Set([...s.outside].map((u) => new URL(u).hostname))].join(", ")} got no answer in time. The app went on without it, and it answers now.`].filter(Boolean);
+    out.turns.push({ id: `${key}9`, name: "Browser console", checks: [pass("console", "No errors in the browser console", !out.errors.length, out.errors.join(" | ") || notes.join(" "))], calls: [] });
     await s.ctx.close();
   }
 }

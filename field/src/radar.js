@@ -21,24 +21,40 @@ window.Radar=w=>{
  const clock=at=>new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
  /** When the records are from. Several answers of different age are named one by one. */
  function when(){
+  if(!Object.keys(s.runs).length)return 'Not scanned yet';
   if(captured())return 'Records captured '+fmt(stamp,true);
   const live=Object.entries(s.runs).filter(([,r])=>r.at).sort((a,b)=>b[1].at.localeCompare(a[1].at)),newest=live[0]?.[1].at;
   const old=Object.entries(s.runs).filter(([k,r])=>k!=='published'&&r.at!==newest&&Math.abs(Date.parse(newest)-Date.parse(r.at||r.day))>36e5).map(([k,r])=>Scan.names[k]?.toLowerCase()+' from '+(r.at?clock(r.at):fmt(r.day)));
   return 'Scanned '+clock(newest)+(old.length?' · '+old.join(', '):'');
  }
  const placeId=f=>'public-'+(f.ccn||f.id);
- /** The same facilities the desk shows, under the same number. */
+ /** The places with agency reports, under the same number as in Reports & bids: the captured ones, and in their place or
+     beside them what the desk has read since from the city and from the CMS copy. A scan of the Radar never asks for reports,
+     so each place carries the day its own records are from. */
  let known=null;
  function places(){
-  if(known&&known.of===FieldCapture.length)return known.list;
-  // What the desk has found since comes along. Its own list has only those with a point on the map, so the captured ones are added.
-  const found=window.FieldDesk?.layer?.()||[],all=new Map(FieldCapture.map(f=>[placeId(f),f]));
-  for(const r of Array.isArray(found)?found:[]){const f=r.record;if(f?.name&&f.address)all.set(placeId(f),f)}
-  known={of:FieldCapture.length,list:[...all].map(([id,f])=>({f,id,name:f.name}))};return known.list;
+  const desk=window.FieldDesk?.layer?.(),newer=desk?.live?desk.facilities.filter(f=>/^detroit$/i.test(f.city||'')&&(f.establishmentId||f.kind==='nursing')):[],key=[FieldCapture.length,newer.length,desk?.checkedAt].join();
+  if(known?.key===key)return known.list;
+  const own={day:stamp,text:'captured '+fmt(stamp,true)},at=desk?.checkedAt,copy=!w.cap.companion&&w.cap.copies?.health?.date?.slice(0,10);
+  const city=newer.length&&{day:at.slice(0,10),text:'Detroit as of '+clock(at)},cms=copy?{day:copy,text:'CMS copy '+fmt(copy,true)}:newer.length&&{day:at.slice(0,10),text:'CMS as of '+clock(at)};
+  const all=new Map(FieldCapture.map(f=>[placeId(f),{f,from:own}]));
+  for(const f of newer)all.set(placeId(f),{f,from:f.establishmentId?city:cms});
+  known={key,list:[...all].map(([id,p])=>({...p,id,name:p.f.name}))};return known.list;
+ }
+ /** They are all in Detroit. Under the name of another territory none of them is shown. */
+ const covered=()=>Scan.isDetroit(s.area),elsewhere='These reports cover Detroit. Look in Reports & bids for other places.';
+ const dated=from=>from.day===stamp&&from.text.startsWith('captured')?'Records '+from.text:from.text;
+ /** The same for several at once: every day they are from, and in short the first and the last one. */
+ function ages(list){
+  const all=[...new Map(list.map(p=>[p.from.text,p.from])).values()].sort((a,b)=>a.text.startsWith('captured')-b.text.startsWith('captured')||b.day.localeCompare(a.day)),days=all.map(o=>o.day).sort();
+  if(!all.length)return null;
+  if(all.length===1&&all[0].text.startsWith('captured'))return {long:'Reports '+all[0].text,short:all[0].text,file:'captured-'+days[0]};
+  return {long:'Reports: '+all.map(o=>(o.text.startsWith('captured')?'others ':'')+o.text).join(', '),short:days[0]===days.at(-1)?fmt(days[0],true):fmt(days[0])+' to '+fmt(days.at(-1)),file:days[0]===days.at(-1)?days[0]:days[0]+'-to-'+days.at(-1)};
  }
  const focuses={all:'All reports',sanitation:'Sanitation',repeatSanitation:'Repeat sanitation',prevention:'Storage, water & entry',pest:'Pest program codes',size:'With capacity'};
  const inFocus=f=>s.focus==='all'||(s.focus==='size'?Signals.measures(f).length>0:!!Signals.profile(f)[s.focus]);
  function shownPlaces(){
+  if(!covered())return [];
   return places().filter(p=>inFocus(p.f)&&(!s.type||Find.typeOf(p.f)===s.type)&&(!s.query.trim()||Find.fits(p.f,s.query))).map(p=>({...p,p:Signals.profile(p.f)}))
    .sort((a,b)=>(b.p.repeatSanitation-a.p.repeatSanitation)||b.p.sanitation-a.p.sanitation||b.p.dates-a.p.dates||a.name.localeCompare(b.name));
  }
@@ -62,23 +78,29 @@ window.Radar=w=>{
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
    '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
    '<div id="tabs" class="tabs"></div><div id="chips" class="chips"></div><div id="leads" class="feedRows"></div><div id="foot" class="feedFoot"></div></aside></div>';
-  rows=new Map();card=$('#detail');known=null;
-  results({first:true});scope();legend();scanBox();
+  rows=new Map();card=$('#detail');
+  results({first:true});scanBox();
   if(sheeted.matches)sheet();
   watch=new ResizeObserver(()=>pads());watch.observe(card);watch.observe($('#feed'));
-  $('#leads').addEventListener('scroll',()=>{s.scroll=$('#leads').scrollTop},{passive:true});
+  // The last of these events can come when the page is gone already. Then it says nothing about where the rep was.
+  const list=$('#leads');list.addEventListener('scroll',()=>{if(list.isConnected)s.scroll=list.scrollTop},{passive:true});
   return leave;
  }
  function leave(){
   if(map){s.camera=map.view();map();map=null}
   clearTimeout(later);watch?.disconnect();watch=null;stopSheet?.();stopSheet=null;
  }
- function scope(){const t=$('#scope');document.querySelector('.statusBtn .conn')?.classList.toggle('stale',captured());if(!t)return;t.textContent=s.area+' · '+when();$('#scopeShort').textContent=when().replace(/^Records c/,'C').split(' · ')[0]}
+ function scope(){
+  const t=$('#scope');document.querySelector('.statusBtn .conn')?.classList.toggle('stale',captured());if(!t)return;
+  const reports=s.tab==='reports'&&(ages(s.shown.length?s.shown:covered()?places():[])||{long:'No reports here',short:''});
+  t.textContent=s.area+' · '+(reports?reports.long:when());$('#scopeShort').textContent=reports?reports.short?'Reports '+reports.short:reports.long:when().replace(/^Records c/,'C').split(' · ')[0];
+ }
  function legend(){
   const el=$('#legend');if(!el)return;
+  const on=s.layer&&covered(),age=(on||s.tab==='reports')&&ages(covered()?places():[]);
   el.innerHTML='<div class="keyNames" aria-label="Map key">'+[['hot','85 to 100'],['warm','70 to 84'],['cool','Below 70']].map(([k,t])=>'<span>'+Marks.tag(k,24)+t+'</span>').join('')+'</div>'+
    '<button type="button" data-a="key" class="keyBtn">Key</button>'+
-   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+s.layer+'" title="'+(s.layer?'Hide':'Show')+' places with agency reports">'+Marks.tag('report',24)+'Reports</button>';
+   '<button type="button" data-a="layer" class="layerBtn" aria-pressed="'+on+'" title="'+esc(age?age.long:(on?'Hide':'Show')+' places with agency reports')+'">'+Marks.tag('report',24)+'<span>Reports'+(age?' <small>'+esc(age.short)+'</small>':'')+'</span></button>';
   Marks.show(el);
  }
  function pads(){
@@ -102,7 +124,7 @@ window.Radar=w=>{
   if(s.type)on.push(['type',Find.types[s.type]]);
   if(s.only&&s.tab!=='reports')on.push(['only',s.only==='new'?'New since '+s.since:'Changed since '+s.since]);
   if(s.lens==='date'&&s.tab!=='reports')on.push(['lens','Newest first']);
-  if(s.tab==='reports')on.push(...Object.entries(focuses).map(([k,t])=>['focus',t,k]));
+  if(s.tab==='reports'&&covered())on.push(...Object.entries(focuses).map(([k,t])=>['focus',t,k]));
   $('#chips').innerHTML=on.map(([k,t,v])=>v?'<button type="button" class="chip'+(s.focus===v?' on':'')+'" data-a="focus" data-v="'+v+'" aria-pressed="'+(s.focus===v)+'">'+esc(t)+'</button>':'<button type="button" class="chip on" data-a="unfilter" data-v="'+k+'" aria-label="'+esc(t)+'. Remove this filter">'+esc(t)+ic('X',13)+'</button>').join('');
   $('#radar')?.classList.toggle('filtered',!!(s.category||s.type||s.only));
  }
@@ -126,15 +148,15 @@ window.Radar=w=>{
   rows.set(p.id,{key:'',el});return el;
  }
  function nothing(){
-  const [title,text]=s.tab==='saved'&&!w.saved.size?['Nothing saved yet','Use the pin beside an opportunity to keep it on this device.']:s.query.trim()?['Nothing here with these words','Look it up below, or change the words.']:['No matching records','Change the filters or scan again with a longer period.'];
-  const el=document.createElement('div');el.className='empty';el.innerHTML=ic(s.tab==='saved'?'Pin':'Search',24)+'<h3>'+title+'</h3><p>'+text+'</p>'+(s.query||s.category||s.type||s.only||s.tab!=='all'?btn('clear','Show all opportunities'):'');return el;
+  const [title,text]=s.tab==='reports'&&!covered()?['No reports for '+esc(s.area),elsewhere.replace('&','&amp;')]:s.tab==='saved'&&!w.saved.size?['Nothing saved yet','Use the pin beside an opportunity to keep it on this device.']:s.query.trim()?['Nothing here with these words','Look it up below, or change the words.']:['No matching records',s.tab==='reports'?'Choose another filter, or search in Reports &amp; bids.':'Change the filters or scan again with a longer period.'];
+  const el=document.createElement('div');el.className='empty';el.innerHTML=ic(s.tab==='saved'?'Pin':'Search',24)+'<h3>'+title+'</h3><p>'+text+'</p>'+(s.tab==='reports'&&!covered()?btn('agency','Open Reports & bids','FileCheck2'):s.query||s.category||s.type||s.only||s.tab!=='all'?btn('clear','Show all opportunities'):'');return el;
  }
  /** Works out what is shown and draws it. show: the map moves to where the results are. */
  function results({first=false,show=false}={}){
   s.shown=s.tab==='reports'?shownPlaces():shownLeads();
   const visible=s.tab!=='reports'&&s.layer?shownPlaces():[];
   if(![...s.shown,...visible].some(r=>r.id===s.selected))s.selected=s.shown[0]?.id||'';
-  tabs();chips();
+  tabs();chips();scope();legend();
   const box=$('#leads'),list=s.shown.map(r=>r.f?placeRow(r):row(r));
   box.replaceChildren(...(list.length?list:[nothing()]),further());
   $('#foot').innerHTML=(s.tab==='reports'?btn('agency','Open Reports & bids','FileCheck2','miniLink'):btn('score','How ranking works','Info','miniLink'))+btn('csv','Export CSV','Download','miniLink');
@@ -155,7 +177,7 @@ window.Radar=w=>{
  }
  /** Several at one address. Which one is meant is the rep's decision. */
  function choices(list){
-  w.box('Several at this address','<p>'+esc(list[0].address||'One position')+'. Choose the business or project you mean.</p>'+list.map(o=>{const l=find(o.id),p=placeOf(o.id);return btn('pickHere','<span><strong>'+esc(o.name)+'</strong><small>'+esc(l?categories[l.category]+' · '+fmt(l.date,true):kinds[Signals.profile(p.f).kind]+' · Agency reports')+'</small></span>','','listbtn',o.id)}).join(''));
+  w.box('Several at this address','<p>'+esc(list[0].address||'One position')+'. Choose the business or project you mean.</p>'+list.map(o=>{const l=find(o.id),p=placeOf(o.id);return btn('pickHere','<span><strong>'+esc(o.name)+'</strong><small>'+esc(l?categories[l.category]+' · '+fmt(l.date,true):kinds[Signals.profile(p.f).kind]+' · '+ages([p]).long)+'</small></span>','','listbtn',o.id)}).join(''));
  }
  function select(id,from='list'){
   const known=[...s.shown,...(s.layer?shownPlaces():[])].some(l=>l.id===id);if(!known)return;
@@ -193,12 +215,12 @@ window.Radar=w=>{
    '<p class="reason"><b>Ask</b> '+esc(l.opener)+'</p>'+
    '<div class="ia">'+btn('brief','Open site brief','Scan','primary',l.id)+btn('call','<span class="mhide">Call plan</span>','ClipboardList','',l.id)+btn('record','<span class="mhide">Evidence</span>','Layers','',l.id)+'</div>';
  }
- function placeCard({f,p,id}){
+ function placeCard({f,p,id,from}){
   const t=p.topics[0],m=Signals.measures(f),last=p.findings?.[0],after=last?.state?.label;
   return '<div class="topline"><span class="eyebrow report">'+Marks.tag('report',18)+esc((kinds[p.kind]||'Facility')+(f.ccn?' · CMS '+f.ccn:f.establishmentId?' · City ID '+f.establishmentId:''))+'</span></div>'+
    '<div class="line titleLine"><div class="fill"><h2>'+esc(f.name)+'</h2><span class="where">'+ic('MapPin',14)+esc(f.address)+(Number.isFinite(f.lat)?'':' · No map position in the record')+'</span></div></div>'+
    (m.length?'<p class="event">'+m.map(([n,k])=>'<b>'+n.toLocaleString('en-US')+'</b> '+esc(k.toLowerCase())).join(' · ')+'</p>':'')+
-   '<p class="event">'+(t?esc(t.label)+' on '+plural(t.count,'report date')+', last '+fmt(t.last,true)+'.'+(after?' '+esc(after)+'.':'')+' A report is history, not today’s condition.':'No findings in these records. That doesn’t establish a clean history.')+'</p>'+
+   '<p class="event">'+(t?esc(t.label)+' on '+plural(t.count,'report date')+', last '+fmt(t.last,true)+'.'+(after?' '+esc(after)+'.':'')+' '+esc(dated(from))+'. A report is history, not today’s condition.':'No findings in these records. '+esc(dated(from))+'. That doesn’t establish a clean history.')+'</p>'+
    '<p class="reason"><b>Ask</b> '+esc(p.question)+'</p>'+
    '<div class="ia">'+btn('placeBrief','Open site brief','Scan','primary',id)+btn('placeDesk','Agency history','ClipboardList','',id)+'</div>';
  }
@@ -207,7 +229,7 @@ window.Radar=w=>{
  /** Under the results: what else these words could mean. Free lookups first, anything paid says so. */
  function further(){
   const el=document.createElement('div');el.className='further';el.id='further';
-  if(s.query.trim().length>1)el.innerHTML=w.site.offers(s.query,{leads:false,places:s.tab!=='reports'&&!s.layer});
+  if(s.query.trim().length>1)el.innerHTML=w.site.offers(s.query,{leads:false,places:s.tab!=='reports'&&!(s.layer&&covered())});
   return el;
  }
 
@@ -223,7 +245,7 @@ window.Radar=w=>{
   const r=s.result,news=[...s.mark.values()],n=news.filter(x=>x==='new').length,c=news.length-n,off=s.gone.length;
   el.innerHTML='<div class="line"><b>'+esc(r.title)+'</b>'+ico('hideScan','Close this','X','quiet')+'</div>'+
    (r.failed.length?r.failed.map(f=>'<p class="failed">'+esc(f)+'</p>').join(''):'')+
-   (r.ok?'<div class="diff">'+(n+c+off?[n&&btn('onlyNew',n+' new','','chip'),c&&btn('onlyChanged',c+' changed','','chip'),off&&btn('gone',off+' no longer listed','','chip')].filter(Boolean).join('')+'<small>since '+esc(s.since)+'</small>':'<small>No change since '+esc(s.since)+'.</small>')+'</div>':'')+
+   (r.ok?'<div class="diff">'+(r.first?'<small>'+(r.found?plural(r.found,'lead')+' found. The next scan shows what has changed.':'')+'</small>':n+c+off?[n&&btn('onlyNew',n+' new','','chip'),c&&btn('onlyChanged',c+' changed','','chip'),off&&btn('gone',off+' no longer listed','','chip')].filter(Boolean).join('')+'<small>since '+esc(s.since)+'</small>':'<small>'+(r.added?plural(r.added,'lead')+' from a source asked for the first time. Otherwise no':'No')+' change since '+esc(s.since)+'.</small>')+'</div>':'')+
    (r.failed.length?'<div>'+btn('scan','Try again','RefreshCcw','sm')+'</div>':'');
  }
  async function scan(){
@@ -242,8 +264,8 @@ window.Radar=w=>{
    job=null;s.steps=null;
    if(!ok.length){s.result={ok:false,title:'No source answered',failed:[[...new Set(failed.map(t=>t.note))].join(' '),'Your list is unchanged.']};scanBox();return}
    const {mark,gone,since}=news(done,period);
-   const found=ok.reduce((n,k)=>n+done[k].items.length,0);
-   Object.assign(s,{runs:{...s.runs,...done},mark,gone,since,scanned:period,only:'',result:{ok:true,title:found?plural(found,'record')+' from '+plural(ok.length,'source'):'Nothing listed in the last '+period+' days',failed:failed.map(stays)}});
+   const count=list=>list.reduce((n,k)=>n+done[k].items.length,0),found=count(ok),asked=ok.filter(k=>!s.runs[k]);
+   Object.assign(s,{runs:{...s.runs,...done},mark,gone,since,scanned:period,only:'',result:{ok:true,title:found?plural(found,'record')+' from '+plural(ok.length,'source'):'Nothing listed in the last '+period+' days',failed:failed.map(stays),found,first:asked.length===ok.length,added:count(asked)}});
    build();keep();
    if(w.view==='radar'){rows.clear();results({show:true});scope();scanBox();if(found&&!failed.length)requestAnimationFrame(()=>window.PSCommercialMotion?.sweep($('#map .psGeoPins')))}
    else w.toast('The scan is finished. '+s.result.title+'.');
@@ -258,7 +280,7 @@ window.Radar=w=>{
   for(const [id,m] of s.mark)if(!mark.has(id)&&kept(id,runOf(id)))mark.set(id,m);
   const earlier=again?s.gone.filter(g=>!listed.has(g.id)&&!gone.some(o=>o.id===g.id)):[];
   const last=Object.values(s.runs).filter(r=>r.at).map(r=>r.at).sort().pop();
-  return {mark,gone:[...gone,...earlier],since:again&&s.since?s.since:captured()?fmt(stamp):clock(last)};
+  return {mark,gone:[...gone,...earlier],since:again&&s.since?s.since:!Object.keys(s.runs).length?'':captured()?fmt(stamp):clock(last)};
  }
  function stopScan(){job?.abort();job=null;s.steps=null;scanBox();w.toast('Scan stopped. Your list is unchanged.')}
  /** The last scan of this device, with the time it had. */
@@ -284,11 +306,12 @@ window.Radar=w=>{
   const area=s.area,key='radar|'+area;
   const result=await w.research(key,{title:'Searching the web for '+area,run:(signal,step)=>IntelBridge.request('radar',{territory:area,categories:s.scopes,days:s.period,geocode:true,onlySam:false},signal,step)});
   if(!result||s.area!==area)return;
-  const items=(result.opportunities||[]).map(l=>({...l,provider:l.provider||'Web research'})),before=s.runs.web;
+  const items=(result.opportunities||[]).map(l=>({...l,provider:l.provider||'Web research'})),before=s.runs.web,first=!Object.keys(s.runs).length;
   const {mark}=Scan.compare({web:before||{day:Domain.today(),items:[]}},{web:{day:Domain.today(),items}},s.period,s.period);
-  for(const [id,m] of mark)s.mark.set(id,m);
-  s.since=before?.at?clock(before.at):'before this search';
-  s.runs.web={at:new Date().toISOString(),day:Domain.today(),items,warnings:result.warnings||[]};s.result={ok:true,title:items.length?plural(items.length,'record')+' from the web':'The web search found nothing with a date and a source',failed:[]};
+  // The first list of a territory has nothing before it to be new against.
+  if(!first)for(const [id,m] of mark)s.mark.set(id,m);
+  s.since=before?.at?clock(before.at):s.since||(first?'':captured()?fmt(stamp):when().replace(/^Scanned /,'').split(' · ')[0]);
+  s.runs.web={at:new Date().toISOString(),day:Domain.today(),items,warnings:result.warnings||[]};s.result={ok:true,title:items.length?plural(items.length,'record')+' from the web':'The web search found nothing with a date and a source',failed:[],found:items.length,first};
   build();keep();if(w.view==='radar'){rows.clear();results({show:true});scope();scanBox();if(items.length)requestAnimationFrame(()=>window.PSCommercialMotion?.sweep($('#map .psGeoPins')))}
  }
  function goneBox(){
@@ -338,10 +361,10 @@ window.Radar=w=>{
    '<small>85 and more is high priority. The number says what to review first. It isn’t a chance of winning, it doesn’t estimate a contract, and it says nothing about a pest problem.</small>');
  }
  function sources(){
-  const {cap}=w,line=(name,text,ok)=>'<li><span class="conn '+(ok?'':'stale')+'"></span><div><b>'+esc(name)+'</b><small>'+esc(text)+'</small></div></li>';
+  const {cap}=w,line=(name,text,ok)=>'<li><span class="conn '+(ok?'':'stale')+'"></span><div><b>'+esc(name)+'</b><small>'+esc(text)+'</small></div></li>',all=places();
   const own=Object.entries(s.runs).map(([k,r])=>line(Scan.names[k]||k,plural(r.items.length,'record')+(r.at?' · Scanned '+clock(r.at):' · Captured '+fmt(r.day,true)),!!r.at)).join('');
   const notes=[...new Set(Object.values(s.runs).flatMap(r=>r.warnings||[]))],bad=s.problems||[];
-  w.box('Data sources','<h3>In this list</h3><ul class="statusList">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
+  w.box('Data sources','<h3>In this list</h3><ul class="statusList">'+own+(all.length?line('Agency reports',plural(all.length,'place')+' in Detroit · '+ages(all).long,all.some(p=>p.from.text.startsWith('Detroit'))):'')+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
    '<h3>What can be asked</h3><ul class="statusList">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
    line('Federal bids',cap.sam?cap.companion?'Straight from SAM.gov.':'From the public SAM.gov file'+(cap.copies?.bids?.date?' of '+fmt(cap.copies.bids.date,true):'')+'.':'Not connected. The Bid desk links to SAM.gov.',cap.sam)+
    line('Web research',cap.ai?'With your '+cap.ai+' account, only when you ask'+(cap.research==='auto'?' or open a brief':'')+'.':'Connect your AI in the app’s Settings.',!!cap.ai)+'</ul>'+
@@ -411,7 +434,7 @@ window.Radar=w=>{
    case 'onlyNew':case 'onlyChanged':s.only=a==='onlyNew'?'new':'changed';s.tab='all';return results({show:true});
    case 'unfilter':s[v]=v==='lens'?'priority':'';return results({show:true});
    case 'focus':s.focus=v;return results({show:true});
-   case 'layer':s.layer=!s.layer;Shelf.prefs.layer=s.layer;Shelf.save('prefs');if(!s.layer&&s.tab==='reports')s.tab='all';legend();results();$('#legend .layerBtn')?.focus({preventScroll:true});return w.toast(s.layer?plural(places().filter(p=>Number.isFinite(p.f.lat)).length,'place')+' with agency reports on the map. The others are in the list under Reports.':'Reports are off the map.');
+   case 'layer':if(!covered())return w.toast(elsewhere);s.layer=!s.layer;Shelf.prefs.layer=s.layer;Shelf.save('prefs');if(!s.layer&&s.tab==='reports')s.tab='all';results();$('#legend .layerBtn')?.focus({preventScroll:true});return w.toast(s.layer?plural(places().filter(p=>Number.isFinite(p.f.lat)).length,'place')+' on the map. '+ages(places()).long+'. The others are in the list under Reports.':'Reports are off the map.');
    case 'tab':
     s.tab=v;$('#leads').scrollTop=0;results({show:true});$('#tabs [data-v="'+v+'"]')?.focus({preventScroll:true});return;
    case 'sheet':return setSheet(s.sheet==='full'?'half':'full');
@@ -432,7 +455,7 @@ window.Radar=w=>{
   const i=s.shown.findIndex(l=>l.id===e.target.dataset.v),next=s.shown[i+(e.key==='ArrowDown'?1:-1)];if(next)select(next.id,'key');return true;
  }
  for(const q of [inline,sheeted])q.addEventListener('change',()=>{if(w.view==='radar'&&!w.touring)w.main()});
- return {state:s,draw,build,restore,results,find,current,placeOf,places,placeId,select,scan,act,key,type,settings,submitSettings,submitFilters,sources,how,scope,legend,when,captured,openAt(id){s.selected=id;s.scroll=0},setSheet:to=>setSheet(to,false),running:()=>!!job,camera:()=>map?.view(),
+ return {state:s,draw,build,restore,results,find,current,placeOf,places,placeId,ages,from:f=>dated(placeOf(placeId(f))?.from||{day:stamp,text:'captured '+fmt(stamp,true)}),select,scan,act,key,type,settings,submitSettings,submitFilters,sources,how,scope,legend,when,captured,openAt(id){s.selected=id;s.scroll=0},setSheet:to=>setSheet(to,false),running:()=>!!job,camera:()=>map?.view(),
   /** For the tour: the captured records with this one chosen. giveBack puts everything of the rep's in its place again. */
   borrow(id){leave();Object.assign(s,fresh(),{runs:Scan.snapshot(),selected:id});build();s.selected=id},
   giveBack(was){leave();Object.assign(s,was)},
