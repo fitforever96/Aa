@@ -12,7 +12,7 @@ window.Stage=(()=>{
 .psiCad canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;outline-offset:-3px}.psiCad canvas:focus-visible{outline:2px solid #fff}.psiCad.held canvas{cursor:grabbing}
 .pcKeys{position:absolute;z-index:1;left:16px;display:flex;flex-wrap:wrap;gap:4px 14px;pointer-events:none;text-shadow:0 1px 4px #000;max-width:calc(100% - 32px)}
 .pcKeys span{display:flex;align-items:center;gap:7px}.pcKeys i{width:16px;height:0;border-top:2.5px solid #ff6a45}.pcKeys .b i{height:9px;border:1.5px solid #8fe3ff;background:repeating-linear-gradient(135deg,#8fe3ff66 0 1px,#1b3d4d 1px 4px)}.pcKeys .p i{width:10px;height:10px;border:1.5px dashed #fff;border-radius:50%}
-.pcTip{position:absolute;z-index:1;left:16px;pointer-events:none;color:#b3c0ce;font-size:11px;text-shadow:0 1px 3px #000}.pcTip a{pointer-events:auto;color:inherit}
+.pcTip{position:absolute;z-index:1;left:16px;pointer-events:none;color:#c1ccd8;font-size:11px;line-height:1.3;text-shadow:0 1px 3px #000}@media(max-width:519px){.pcTip{font-size:10.5px;white-space:nowrap;letter-spacing:-.01em}}.pcTip a{pointer-events:auto;color:inherit}
 .psiCad .psm-light{z-index:0}`;
 
  /** Feet east and south of the first corner. WGS84 at this latitude, exact enough for the size of a parcel. */
@@ -169,13 +169,13 @@ window.Stage=(()=>{
   let W=0,H=0,dpr=1,frame=0,last=0,gone=false,inset={t:0,r:0,b:0,l:0,...pad},kind=mode,sharp=null,when=null,asked=null,failed=false;
   const home=m=>({yaw:m==='orbit'?g.yaw:0,tilt:MODES[m].tilt,photo:g.spot?1:MODES[m].photo,zoom:m==='aerial'?-.3:0,x:0,y:0});
   const now=home(mode),goal={...now};let hold=null,coast=null;
-  const area=()=>{const m=W<520?26:44;return {x:(inset.l+W-inset.r)/2,y:(inset.t+H-inset.b)/2,w:Math.max(60,W-inset.l-inset.r-2*m),h:Math.max(60,H-inset.t-inset.b-2*m)}};
+  const area=()=>{const m=W<520?20:40,low=W<520?52:40;return {x:(inset.l+W-inset.r)/2,y:(inset.t+H-inset.b-low)/2,w:Math.max(60,W-inset.l-inset.r-2*m),h:Math.max(60,H-inset.t-inset.b-low-2*m)}};
   const wake=()=>{if(!frame&&!gone){last=0;frame=requestAnimationFrame(tick)}};
   function words(seen){
    const photo=goal.photo>.01,parts=[];
    if(photo){
     parts.push(when?'Photograph '+(when.agency?when.agency+', ':'')+when.day+'. Today it may look different':'Historical photograph. Today it may look different');
-    if(!sharp&&asked&&!failed)parts.push('a sharper one is on its way');
+    if(!sharp&&asked&&!failed)W>520&&parts.push('A sharper one is on its way');
     if(seen?.missing&&!seen.ok&&!sharp)parts.splice(0,9,'Photograph unavailable. The outlines come from the records');
    }else parts.push('Outlines from the assessor’s map, not a survey');
    const text=parts.join('. ')+'.';if(tip.dataset.text!==text){tip.dataset.text=text;tip.innerHTML=text.replace(/</g,'&lt;')+(photo?' <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener noreferrer">USDA, USGS</a>':'')}
@@ -190,7 +190,7 @@ window.Stage=(()=>{
    for(const k of Object.keys(now)){if(hold&&(k==='x'||k==='y'))continue;const d=now[k]-goal[k];if(!d)continue;now[k]=Math.abs(d)<(k==='x'||k==='y'?.05:.0008)?goal[k]:goal[k]+d*left;moving=true}
    if(hold){pin(hold);if(now.zoom===goal.zoom)hold=null}
    const {l,seen}=render(c,g,now,{W,H,dpr,area:area(),sharp:sharp});
-   shade();marks(c,l,now,W-inset.r-18,H-inset.b-16,DARK);words(seen);
+   shade();marks(c,l,now,W-inset.r-18,H-inset.b-(W<520?33:16),DARK);words(seen);
    canvas.dataset.mode=kind;canvas.style.touchAction=kind==='orbit'||goal.zoom<=home(kind).zoom+.02?'pan-y':'none';
    if(moving||seen.fading)frame=requestAnimationFrame(tick);
   }
@@ -264,14 +264,14 @@ window.Stage=(()=>{
    else if(e.key==='Home')look(kind);else if(e.key==='+'||e.key==='=')zoom(.7);else if(e.key==='-')zoom(-.7);else return;
    e.preventDefault();e.stopPropagation();
   });
-  function place2(){keys.style.top=inset.t+14+'px';keys.style.left=tip.style.left=inset.l+16+'px';tip.style.bottom=inset.b+13+'px';tip.style.maxWidth='calc(100% - '+(inset.l+inset.r+190)+'px)'}
+  function rims(){const small=root.clientWidth<520;keys.style.left=tip.style.left=inset.l+(small?14:16)+'px';keys.style.bottom=inset.b+(small?31:33)+'px';tip.style.bottom=inset.b+(small?9:12)+'px';tip.style.maxWidth=small?'none':'calc(100% - '+(inset.l+inset.r+200)+'px)'}
   function measure(){
    const w=root.clientWidth,h=root.clientHeight,d=Math.min(3,window.devicePixelRatio||1);if(!w||!h||w===W&&h===H&&d===dpr&&canvas.width)return;
-   W=w;H=h;dpr=d;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);cancelAnimationFrame(frame);frame=0;tick(performance.now());
+   W=w;H=h;dpr=d;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);cancelAnimationFrame(frame);frame=0;rims();tick(performance.now());
   }
-  place2();const watch=Tiles.watch(wake),observer=new ResizeObserver(measure);observer.observe(root);measure();photo();document.fonts?.ready.then(wake);
+  rims();const watch=Tiles.watch(wake),observer=new ResizeObserver(measure);observer.observe(root);measure();photo();document.fonts?.ready.then(wake);
   function dispose(){gone=true;asked?.abort();cancelAnimationFrame(frame);watch();observer.disconnect();root.remove()}
-  return Object.assign(dispose,{root,look,zoom,mode:()=>kind,flat:!g.spot,reset:()=>look(kind),pad(p){inset={...inset,...p};place2();wake()},settled:()=>!frame});
+  return Object.assign(dispose,{root,look,zoom,mode:()=>kind,flat:!g.spot,reset:()=>look(kind),pad(p){inset={...inset,...p};rims();wake()},settled:()=>!frame});
  }
  /** The plan for the printed brief: on white, north up. */
  function picture(site,W=1500,H=760){

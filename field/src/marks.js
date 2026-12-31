@@ -9,9 +9,11 @@ window.Marks=(()=>{
  const diamond=(g,x,y,r)=>{g.beginPath();g.moveTo(x,y-r);g.lineTo(x+r,y);g.lineTo(x,y+r);g.lineTo(x-r,y);g.closePath()};
  const veil=(hex,a)=>hex+Math.round(a*255).toString(16).padStart(2,'0');
  function glow(g,x,y,r,color,a){
+  if(!shine)return;
   const f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,veil(color,a));f.addColorStop(.45,veil(color,a*.34));f.addColorStop(1,veil(color,0));
   g.fillStyle=f;circle(g,x,y,r);g.fill();
  }
+ let shine=true;
  /** What a symbol is: {kind:'lead'|'report', band:'hot'|'warm'|'cool', approx, saved, fresh, over} */
  function drawing(g,x,y,{kind='lead',band='cool',approx=false,saved=false,fresh=false,over=false}){
   const big=over?1.22:1;
@@ -83,7 +85,8 @@ window.Marks=(()=>{
   for(const el of root.querySelectorAll('canvas[data-mark]')){
    const size=parseFloat(el.style.width)||36,g=el.getContext('2d'),look=named[el.dataset.mark];if(!look||el.dataset.done)continue;
    el.width=el.height=Math.round(size*dpr);el.dataset.done='1';g.scale(dpr,dpr);
-   if(look.n)crowd(g,size/2,size/2,look);else drawing(g,size/2,size/2,look);
+   // In a text there is no room for the glow around a symbol. It would end in a square.
+   shine=size>40;if(look.n)crowd(g,size/2,size/2,look);else drawing(g,size/2,size/2,look);shine=true;
    if(look.chosen)brackets(g,size/2,size/2,size/2-2,5.5);
   }
  }
