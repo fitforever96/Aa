@@ -8,7 +8,7 @@ import { answers, using, type Finding } from "./field-research";
 /**
  * The first real run looked up a public convention center, and the rules of that day threw away its phone
  * number, its general manager and its size, although both AIs had found them. These are its public pages as they
- * are written, in the form each service delivers them. The person is made up. The rest is public business data.
+ * are written, in the form each service delivers them. The person and every other business are made up.
  */
 beforeEach(async () => {
   const d = new StudioDB(`field-real-${Math.random()}`);
@@ -23,8 +23,8 @@ const SITE = "https://columbusconventions.com";
 const CONTACT = `${SITE}/contact/`;
 const ABOUT = `${SITE}/about/`;
 const APPOINTED = `${SITE}/appoint-jordan-sample-as-new-general-manager/`;
-const BUREAU = "https://www.experiencecolumbus.com/listing/greater-columbus-convention-center/5617/";
-const GUIDE = "https://tradeshowtips.com/convention-centers/greater-columbus-convention-center/";
+const BUREAU = "https://www.visitcolumbus.example.com/listing/greater-columbus-convention-center/";
+const GUIDE = "https://exhibitors.example.org/greater-columbus-convention-center/";
 
 const draft = (over: Partial<BriefDraft>): BriefDraft => ({ name: NAME, others: [], identityRefs: [1], fields: [{ key: "operations", status: "documented", text: "A convention center.", refs: [1] }], strategy: [], contacts: [], decisionMakers: [], areas: [], suggestedRoles: ["Facilities manager"], ...over });
 
@@ -48,14 +48,14 @@ const CLAUDE: { findings: Finding[]; draft: BriefDraft } = {
   findings: [
     { url: CONTACT, title: `Contact - ${NAME}`, said: `${NAME} has its mailing address at 400 North High Street, Columbus, OH 43215.`, words: `Mailing Address: ${NAME} 400 North High Street Columbus, OH 43215 We look forward to serving you. 400 North High Street Colum...` },
     { url: CONTACT, title: `Contact - ${NAME}`, said: "The center's phone is 614.827.2500.", words: `For questions relating to the ${NAME}, you may call us at 614.827.2500. If you have an inquiry regarding an item that you ha...` },
-    { url: BUREAU, title: NAME, said: `The visitors bureau lists the ${NAME}, phone (614) 221-6623.`, words: "Greater Columbus Convention & Visitors Bureau 629 N. High St., Suite 400 Columbus, OH 43215 (614) 221-6623 800-354-2657" },
+    { url: BUREAU, title: NAME, said: `The visitors bureau lists the ${NAME}, phone (614) 555-0123.`, words: "Greater Columbus Visitors Bureau 12 N. High St., Suite 400 Columbus, OH 43215 (614) 555-0123 800-555-0124" },
     { url: APPOINTED, title: `${NAME} and Legends Global Appoint Jordan Sample as New General Manager - ${NAME}`, said: `Jordan Sample was appointed general manager of the ${NAME}.`, words: `COLUMBUS, Ohio - The ${NAME} (GCCC) and Legends Global, the premium live events company, announced today the appointment...` },
     { url: ABOUT, title: `About - ${NAME}`, said: "The convention center is about 1.8 million sq. ft.", words: "1.8 million square feet 373,000 square feet of contiguous exhibit space and 447,000 square feet overall 114,000 square feet of ballroom space, includi..." },
-    { url: GUIDE, title: `${NAME}: Exhibitor Guide`, said: "Fern Exposition Services has an office in the building.", words: "Fern Exposition Services is the venue's preferred general service contractor and has an office in the building." },
+    { url: GUIDE, title: `${NAME}: Exhibitor Guide`, said: "Example Exposition Services has an office in the building.", words: "Example Exposition Services is the venue's preferred general service contractor and has an office in the building." },
   ],
   draft: draft({
-    others: ["Fern Exposition Services", "Invented Tours"],
-    contacts: [{ kind: "phone", scope: "site", value: "(614) 221-6623", refs: [3] }, { kind: "phone", scope: "site", value: "614-827-2500", refs: [2] }],
+    others: ["Example Exposition Services", "Invented Tours"],
+    contacts: [{ kind: "phone", scope: "site", value: "(614) 555-0123", refs: [3] }, { kind: "phone", scope: "site", value: "614-827-2500", refs: [2] }],
     decisionMakers: [{ name: "Jordan Sample", role: "General Manager", scope: "organization", refs: [4] }],
     areas: [{ sqft: 1_800_000, kind: "building", refs: [5] }, { sqft: 114_000, kind: "building", refs: [5] }],
   }),
@@ -76,9 +76,9 @@ describe("A real convention center", () => {
       expect(site.areas).toEqual([{ sqft: 1_800_000, kind: "building", sources: [expect.objectContaining({ url: ABOUT })] }]);
       expect(site.toCheck).toEqual([]);
       const said = JSON.stringify(site) + warnings.join(" ");
-      expect(said).not.toMatch(/221-6623|"title":"#/);
+      expect(said).not.toMatch(/555-0123|"title":"#/);
       expect(said).not.toMatch(/a business phone|a named contact|a floor area/);
-      if (ai === "claude") expect(warnings.join(" ")).toMatch(/Also at this address: Fern Exposition Services\. Make sure whom you mean/);
+      if (ai === "claude") expect(warnings.join(" ")).toMatch(/Also at this address: Example Exposition Services\. Make sure whom you mean/);
     });
 
   it("claude without the business's name: nothing counts as confirmed, and nothing is lost without a word", async () => {
@@ -86,7 +86,7 @@ describe("A real convention center", () => {
     const { site } = await siteBrief({ address: ADDRESS }, { settings: using("claude") });
     expect([site.name, site.contacts, site.decisionMakers, site.areas]).toEqual(["Commercial site", [], [], []]);
     expect(site.toCheck.map((x) => [x.what, x.text, x.source.url])).toEqual([
-      ["phone", "A phone number was found on experiencecolumbus.com and isn’t confirmed in its text. Check the page.", BUREAU],
+      ["phone", "A phone number was found on visitcolumbus.example.com and isn’t confirmed in its text. Check the page.", BUREAU],
       ["phone", "(614) 827-2500 stands on columbusconventions.com, and it isn’t clear which business here it belongs to. Check the page.", CONTACT],
       ["person", "A name for the job “General Manager” was found on columbusconventions.com and isn’t confirmed in its text. Check the page.", APPOINTED],
       ["size", "A size was found on columbusconventions.com and isn’t confirmed in its text. Check the page.", ABOUT],
@@ -100,9 +100,9 @@ describe("A real convention center", () => {
       const { site } = await siteBrief({ address: ADDRESS }, { settings: using(ai) });
       expect([site.contacts, site.decisionMakers, site.areas]).toEqual([[], [], []]);
       expect(site.toCheck.map((x) => x.text)).toEqual([
-        "(614) 827-2500 stands on tradeshowtips.com, which doesn’t look like the business’s own website. Check the page.",
-        "Jordan Sample, General Manager, is named on tradeshowtips.com, which doesn’t look like the business’s own website. Check the page.",
-        "About 1,800,000 sq ft stands on tradeshowtips.com. Check the page.",
+        "(614) 827-2500 stands on exhibitors.example.org, which doesn’t look like the business’s own website. Check the page.",
+        "Jordan Sample, General Manager, is named on exhibitors.example.org, which doesn’t look like the business’s own website. Check the page.",
+        "About 1,800,000 sq ft stands on exhibitors.example.org. Check the page.",
       ]);
       expect(site.toCheck.map((x) => x.value)).toEqual(["(614) 827-2500", "Jordan Sample, General Manager", "1,800,000 sq ft"]);
     }
