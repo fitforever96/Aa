@@ -6,7 +6,8 @@ window.Radar=w=>{
  const $=q=>document.querySelector(q),keys=Object.keys(categories),plural=(n,one,many)=>n+' '+(n===1?one:many||one+'s');
  const fresh=()=>({area:'Detroit, MI',period:90,scopes:keys.slice(),query:'',category:'',type:'',tab:'all',lens:'priority',only:'',focus:'all',layer:false,selected:'',
   runs:{},mark:new Map(),gone:[],since:'',list:[],shown:[],asOf:stamp,scroll:0,camera:null,steps:null,result:null,sheet:'half'});
- const s=fresh();let map=null,job=null,rows=new Map(),later=0,watch=null;
+ // card is the chosen record's own element. It may stand in the list, so it is kept while the list is drawn anew.
+ const s=fresh();let map=null,job=null,rows=new Map(),later=0,watch=null,card=null;
  // Beside the map there is room for a card. Otherwise the card opens in the list, under the row it belongs to.
  const inline=matchMedia('(max-width:699px),(max-height:479px)'),sheeted=matchMedia('(max-width:699px) and (min-height:480px)');
 
@@ -57,11 +58,10 @@ window.Radar=w=>{
    '<aside class="feed" id="feed" aria-label="Results"><div class="grip" id="grip"><button type="button" data-a="sheet" aria-label="Show more of the list" aria-expanded="false"><i></i></button></div>'+
    '<div class="feedTop"><div class="search">'+ic('Search',18)+'<input type="search" id="filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Business, address or ZIP" aria-label="Find a business, an address, a ZIP or a territory" value="'+esc(s.query)+'"></div>'+ico('filters','Filters','SlidersHorizontal','filterBtn')+'</div>'+
    '<div id="tabs" class="tabs"></div><div id="chips" class="chips"></div><div id="leads" class="feedRows"></div><div id="foot" class="feedFoot"></div></aside></div>';
-  rows=new Map();
+  rows=new Map();card=$('#detail');
   results({first:true});scope();legend();scanBox();
-  const feed=$('#feed'),detail=$('#detail');
   if(sheeted.matches)sheet();
-  watch=new ResizeObserver(()=>pads());watch.observe(detail);watch.observe(feed);
+  watch=new ResizeObserver(()=>pads());watch.observe(card);watch.observe($('#feed'));
   $('#leads').addEventListener('scroll',()=>{s.scroll=$('#leads').scrollTop},{passive:true});
   return leave;
  }
@@ -69,7 +69,7 @@ window.Radar=w=>{
   if(map){s.camera=map.view();map();map=null}
   clearTimeout(later);watch?.disconnect();watch=null;stopSheet?.();stopSheet=null;
  }
- function scope(){const t=$('#scope');if(!t)return;t.textContent=s.area+' · '+when();$('#scopeShort').textContent=when().replace(/^Records c/,'C').split(' · ')[0]}
+ function scope(){const t=$('#scope');document.querySelector('.statusBtn .conn')?.classList.toggle('stale',captured());if(!t)return;t.textContent=s.area+' · '+when();$('#scopeShort').textContent=when().replace(/^Records c/,'C').split(' · ')[0]}
  function legend(){
   const el=$('#legend');if(!el)return;
   const n=places().length,off=places().filter(p=>!Number.isFinite(p.f.lat)).length;
@@ -80,10 +80,10 @@ window.Radar=w=>{
  }
  function pads(){
   if(!map)return;
-  const pane=$('.mapPane'),detail=$('#detail'),card=!inline.matches&&detail?.offsetHeight?detail.offsetHeight+58:16,hid=sheeted.matches?pane.clientHeight-sheetTop():0;
+  const pane=$('.mapPane'),over=!inline.matches&&card?.offsetHeight?card.offsetHeight+58:16,hid=sheeted.matches?pane.clientHeight-sheetTop():0;
   const top=($('.head')?.offsetHeight||0)+26;
-  map.pad({t:top,r:16,b:Math.max(card,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0});
-  $('#radar')?.style.setProperty('--card',Math.max(card-46,hid)+'px');
+  map.pad({t:top,r:16,b:Math.max(over,hid+10),l:16,low:sheeted.matches?Math.min(hid,pane.clientHeight*.62):0});
+  $('#radar')?.style.setProperty('--card',Math.max(over-46,hid)+'px');
  }
 
  // ───────── List ─────────
@@ -113,13 +113,15 @@ window.Radar=w=>{
    (news?'<span class="news">'+newness[news]+'</span>':'')+ico('pin',saved?'Remove from saved':'Save opportunity','Pin',saved?'saved':'',l.id);
   rows.set(l.id,{key,el});return el;
  }
+ /** The diamond of the map, with the number of report dates in it. */
+ const dates=n=>'<span class="dia"><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M21 '+(n?4:13)+' '+(n?38:29)+' 21 21 '+(n?38:29)+' '+(n?4:13)+' 21z" fill="'+(n?'none':'currentColor')+'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity="'+(n?.85:.7)+'"/></svg>'+(n?'<b>'+n+'</b>':'')+'</span>';
  const words=p=>{const t=p.p.topics[0];return p.p.repeatSanitation?'Repeat sanitation · '+plural(p.p.sanitation,'report date'):t?t.label+' · '+plural(t.count,'report date'):Signals.measures(p.f)[0]?Signals.measures(p.f).slice(0,1).map(([n,k])=>n.toLocaleString('en-US')+' '+k.toLowerCase()).join():'No findings in these records'};
  const kinds={nursing:'Nursing facility',hospital:'Hospital',food:'Food service',lodging:'Hotel'};
  function placeRow(p){
   let r=rows.get(p.id);if(r)return r.el;
   const el=document.createElement('div');el.className='lead place';el.dataset.id=p.id;const off=!Number.isFinite(p.f.lat),last=p.p.topics[0]?.last;
-  el.innerHTML=btn('choose',Marks.tag('report',44)+'<div><b>'+esc(p.name)+'</b><span class="mtype">'+esc(words(p))+'</span><small>'+esc(kinds[p.p.kind]||'Facility')+(last?' · '+fmt(last,true):'')+(off?' · No map position':'')+'</small></div>','','rowBtn',p.id);
-  Marks.show(el);rows.set(p.id,{key:'',el});return el;
+  el.innerHTML=btn('choose',dates(p.p.dates)+'<div><b>'+esc(p.name)+'</b><span class="mtype">'+esc(words(p))+'</span><small>'+esc(kinds[p.p.kind]||'Facility')+(last?' · '+fmt(last,true):'')+(off?' · No map position':'')+'</small></div>','','rowBtn',p.id);
+  rows.set(p.id,{key:'',el});return el;
  }
  function nothing(){
   const [title,text]=s.tab==='saved'&&!w.saved.size?['Nothing saved yet','Use the pin beside an opportunity to keep it on this device.']:s.query.trim()?['Nothing here with these words','Look it up below, or change the words.']:['No matching records','Change the filters or scan again with a longer period.'];
@@ -164,15 +166,15 @@ window.Radar=w=>{
    if(sheeted.matches&&s.sheet==='low')setSheet('half');
    if(el?.isConnected){const y=el.offsetTop-pane.offsetTop-(inline.matches?6:pane.clientHeight/3);pane.scrollTo({top:y,behavior:w.still()?'auto':'smooth'})}
   }else if(from==='key'){el?.querySelector('.rowBtn')?.focus({preventScroll:true});el?.scrollIntoView({block:'nearest'})}
-  else if(inline.matches&&el&&was!==id)requestAnimationFrame(()=>{const d=$('#detail'),bottom=d.offsetTop+d.offsetHeight-pane.offsetTop-pane.scrollTop-pane.clientHeight;if(bottom>0)pane.scrollTo({top:Math.min(pane.scrollTop+bottom+8,el.offsetTop-pane.offsetTop-6),behavior:w.still()?'auto':'smooth'})});
-  requestAnimationFrame(()=>window.PSCommercialMotion?.select($('#map .psGeoPin[aria-pressed="true"]'),$('#detail')));
+  else if(inline.matches&&el&&was!==id)requestAnimationFrame(()=>{const d=card,bottom=d.offsetTop+d.offsetHeight-pane.offsetTop-pane.scrollTop-pane.clientHeight;if(bottom>0)pane.scrollTo({top:Math.min(pane.scrollTop+bottom+8,el.offsetTop-pane.offsetTop-6),behavior:w.still()?'auto':'smooth'})});
+  requestAnimationFrame(()=>window.PSCommercialMotion?.select($('#map .psGeoPin[aria-pressed="true"]'),card));
  }
  function mark(){for(const [id,{el}] of rows){const on=id===s.selected;if(el.classList.contains('on')!==on){el.classList.toggle('on',on);el.querySelector('.rowBtn').setAttribute('aria-current',on?'true':'false')}}}
 
  // ───────── The card ─────────
  function showDetail(){
   mark();
-  const el=$('#detail'),l=current(),p=!l&&placeOf(s.selected);if(!el)return;
+  const el=card,l=current(),p=!l&&placeOf(s.selected);if(!el)return;
   el.innerHTML=l?leadCard(l):p?placeCard({...p,p:Signals.profile(p.f)}):inline.matches?'':'<div class="empty"><h3>Choose an opportunity</h3><p>Tap a symbol on the map or a row in the list.</p></div>';
   el.hidden=!el.innerHTML;
   // On a phone the card belongs to its row.
@@ -220,7 +222,7 @@ window.Radar=w=>{
   el.innerHTML='<div class="line"><b>'+esc(r.title)+'</b>'+ico('hideScan','Close this','X','quiet')+'</div>'+
    (r.failed.length?r.failed.map(f=>'<p class="failed">'+esc(f)+'</p>').join(''):'')+
    (r.ok?'<div class="diff">'+(n+c+off?[n&&btn('onlyNew',n+' new','','chip'),c&&btn('onlyChanged',c+' changed','','chip'),off&&btn('gone',off+' no longer listed','','chip')].filter(Boolean).join('')+'<small>since '+esc(s.since)+'</small>':'<small>No change since '+esc(s.since)+'.</small>')+'</div>':'')+
-   (r.failed.length?btn('scan','Try again','RefreshCcw','sm'):'');
+   (r.failed.length?'<div>'+btn('scan','Try again','RefreshCcw','sm')+'</div>':'');
  }
  async function scan(){
   if(job)return;
@@ -233,17 +235,28 @@ window.Radar=w=>{
    const done=await Scan.run(list,{signal,step:(key,now)=>{Object.assign(s.steps.find(t=>t.key===key),now);if(w.view==='radar')scanBox()}});
    if(job!==mine)return;
    const failed=s.steps.filter(t=>t.state==='failed'),ok=Object.keys(done);
-   const stays=t=>{const r=s.runs[t.key];return t.name+' did not answer. '+t.note+(r?.items.length?' '+t.name+' from '+(r.at?clock(r.at):fmt(r.day,true))+' stay in the list.':'')};
+   const stays=t=>{const r=s.runs[t.key];return t.name+' did not answer.'+(r?.items.length?' Those from '+(r.at?clock(r.at):fmt(r.day,true))+' stay in the list.':'')};
+   s.problems=failed.map(t=>t.name+': '+t.note);
    job=null;s.steps=null;
-   if(!ok.length){s.result={ok:false,title:'The scan found no open source',failed:[...failed.map(t=>t.name+': '+t.note),'Your list is unchanged.']};scanBox();return}
-   const since=captured()?fmt(stamp):clock(Object.values(s.runs).filter(r=>r.at).map(r=>r.at).sort().pop());
-   const {mark,gone}=Scan.compare(s.runs,done,period,s.scanned||90);
+   if(!ok.length){s.result={ok:false,title:'No source answered',failed:[[...new Set(failed.map(t=>t.note))].join(' '),'Your list is unchanged.']};scanBox();return}
+   const {mark,gone,since}=news(done,period);
    const found=ok.reduce((n,k)=>n+done[k].items.length,0);
    Object.assign(s,{runs:{...s.runs,...done},mark,gone,since,scanned:period,only:'',result:{ok:true,title:found?plural(found,'record')+' from '+plural(ok.length,'source'):'Nothing listed in the last '+period+' days',failed:failed.map(stays)}});
    build();keep();
    if(w.view==='radar'){rows.clear();results({show:true});scope();scanBox();if(found&&!failed.length)requestAnimationFrame(()=>window.PSCommercialMotion?.sweep($('#map .psGeoPins')))}
    else w.toast('The scan is finished. '+s.result.title+'.');
   }catch(e){if(job===mine){job=null;s.steps=null;scanBox()}if(!signal.aborted)throw e}
+ }
+ /** What changed since the last look on an earlier day. Scanning twice in one day adds to that and takes nothing back,
+     and a source that didn't answer keeps what was marked before. */
+ function news(done,period){
+  const today=Domain.today(),again=Object.keys(done).every(k=>s.runs[k]?.day===today&&s.runs[k].at),{mark,gone}=Scan.compare(s.runs,done,period,s.scanned||90);
+  const listed=new Set(Object.values(done).flatMap(r=>r.items.map(l=>l.id))),kept=(id,run)=>again?listed.has(id)||!Object.keys(done).includes(run):!Object.keys(done).includes(run);
+  const runOf=id=>Object.keys(s.runs).find(k=>s.runs[k].items.some(l=>l.id===id));
+  for(const [id,m] of s.mark)if(!mark.has(id)&&kept(id,runOf(id)))mark.set(id,m);
+  const earlier=again?s.gone.filter(g=>!listed.has(g.id)&&!gone.some(o=>o.id===g.id)):[];
+  const last=Object.values(s.runs).filter(r=>r.at).map(r=>r.at).sort().pop();
+  return {mark,gone:[...gone,...earlier],since:again&&s.since?s.since:captured()?fmt(stamp):clock(last)};
  }
  function stopScan(){job?.abort();job=null;s.steps=null;scanBox();w.toast('Scan stopped. Your list is unchanged.')}
  /** The last scan of this device, with the time it had. */
@@ -325,8 +338,8 @@ window.Radar=w=>{
  function sources(){
   const {cap}=w,line=(name,text,ok)=>'<li><span class="conn '+(ok?'':'stale')+'"></span><div><b>'+esc(name)+'</b><small>'+esc(text)+'</small></div></li>';
   const own=Object.entries(s.runs).map(([k,r])=>line(Scan.names[k]||k,plural(r.items.length,'record')+(r.at?' · Scanned '+clock(r.at):' · Captured '+fmt(r.day,true)),!!r.at)).join('');
-  const notes=[...new Set(Object.values(s.runs).flatMap(r=>r.warnings||[]))];
-  w.box('Data sources','<h3>In this list</h3><ul class="status">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+
+  const notes=[...new Set(Object.values(s.runs).flatMap(r=>r.warnings||[]))],bad=s.problems||[];
+  w.box('Data sources','<h3>In this list</h3><ul class="status">'+own+'</ul>'+(s.steps?'<p>A scan is running.</p>':'')+(bad.length?'<div class="warn"><b>Without an answer in the last scan</b><ul>'+bad.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div>':'')+
    '<h3>What can be asked</h3><ul class="status">'+line('Detroit Open Data','Permits, food inspections, sales, parcels. Free, straight from the city.',true)+line('Other U.S. addresses',cap.us||cap.local?'One address at a time. Free.':'Available inside Proposal Studio.',cap.us||cap.local)+
    line('Federal bids',cap.sam?cap.companion?'Straight from SAM.gov.':'From the public SAM.gov file'+(cap.copies?.bids?.date?' of '+fmt(cap.copies.bids.date,true):'')+'.':'Not connected. The Bid desk links to SAM.gov.',cap.sam)+
    line('Web research',cap.ai?'With your '+cap.ai+' account, only when you ask'+(cap.research==='auto'?' or open a brief':'')+'.':'Connect your AI in the app’s Settings.',!!cap.ai)+'</ul>'+

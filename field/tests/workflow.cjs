@@ -111,11 +111,12 @@ async function run(browser, mobile) {
     for (const field of [name,choice.address,choice.sources[0].url]) assert(line.includes(field),field+' missing from CSV');
     await download.delete();
     await activate('#detail [data-a=call]');
-    assert.equal(await loc('#dialogTitle').textContent(),name);
+    assert.equal(await loc('#dialogTitle').textContent(),'Call plan');
+    assert.equal(await loc('#modal h3').first().textContent(),name);
     assert((await loc('#modal .quote').textContent()).includes(choice.opener));
     assert((await loc('#modal').textContent()).includes(choice.reason));
     await activate('#modal [data-a=close]');
-    await activate(loc('#detail [data-a=record]').first());
+    await activate('#detail .ia [data-a=record]');
     assert((await checkSources('#modal')).includes(new URL(choice.sources[0].url).href));
     await activate('#modal [data-a=close]');
     await activate('#detail [data-a=brief]');
@@ -139,12 +140,14 @@ async function run(browser, mobile) {
     const can = loc('#stage .psiCad canvas');
     await can.waitFor();
     assert(await can.evaluate(c => c.width>200 && c.height>130));
-    await activate('#stage [title="North up"]');
-    assert.equal(await loc('#stage [title="North up"]').getAttribute('aria-pressed'),'true');
-    await activate('[data-a=scene][data-v=aerial]');
-    await loc('#stage .psGeo').waitFor();
-    await activate('[data-a=scene][data-v=parcel]');
-    await can.waitFor();
+    // One picture, three ways to look at it. The buttons say which one is on.
+    await activate('.switch [title="North up"]');
+    assert.equal(await loc('.switch [title="North up"]').getAttribute('aria-pressed'),'true');
+    for(const mode of ['aerial','orbit']){
+      await activate('[data-a=scene][data-v='+mode+']');
+      await p.waitForFunction(m=>document.querySelector('#stage .psiCad canvas')?.dataset.mode===m,mode);
+      assert.equal(await loc('[data-a=scene][data-v='+mode+']').getAttribute('aria-pressed'),'true');
+    }
     await activate('#siteTabs [data-v=sources]');
     const sources = await checkSources('#facts');
     assert(sources.includes(new URL(choice.sources[0].url).href));
@@ -180,6 +183,10 @@ async function run(browser, mobile) {
     assert(!(await loc('#app').isVisible()));
     await p.emulateMedia({media:'screen'});
     assert(!(await loc('#paper').isVisible()));
+    // The notes and the checkmark are still there after the page was closed and opened again.
+    await p.reload();await loc('#detail h2').waitFor();
+    await activate(row);await activate('#detail [data-a=brief]');await activate('.summary [data-a=walk]');
+    assert(await checks.first().isChecked());assert.equal(await loc('#observations').inputValue(),note);
     await activate('.summary [data-a=header][data-v=radar]');
     await loc('#detail h2').waitFor();
     assert.equal((await loc('#detail h2').textContent()).trim(),name);
@@ -187,7 +194,7 @@ async function run(browser, mobile) {
     await activate('.lead.on [data-a=pin]');
     assert.equal(await loc('#leads .lead').count(),0);
     assert.deepEqual(failed,[]);
-    assert([...external].every(host=>host==='basemap.nationalmap.gov'), 'Unexpected request attempted while reviewing captured data: '+[...external]);
+    assert([...external].every(host=>['basemap.nationalmap.gov','imagery.nationalmap.gov'].includes(host)), 'Unexpected request attempted while reviewing captured data: '+[...external]);
     console.log('PASS',label,total,'captured leads · select · pin/unpin · filter · CSV · call plan · sources · parcel and aerial · checklist · escaped notes · print');
   } finally {await ctx.close();}
 }
