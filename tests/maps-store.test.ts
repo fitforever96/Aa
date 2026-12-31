@@ -6,7 +6,8 @@ import { composeTurn } from "@/lib/composer/run";
 import { toFacts } from "@/lib/composer/facts";
 import { ensureSeeded, exportBackup, importBackup, restoreVersion, saveProposal, setDB, snapshotVersion, StudioDB, withMapsOf } from "@/lib/db";
 import { priceProposal } from "@/lib/engine/pricing";
-import { leaveOut, MAP_KINDS, MapConflict, mapDrafts, mapsOf, mayHold, ownMaps, putBack, removeMap, revisionOf, saveMap, soundMap, whyClosed } from "@/lib/maps/store";
+import { leaveOut, MapConflict, mapDrafts, mapsOf, mayHold, ownMaps, putBack, removeMap, revisionOf, saveMap, soundMap, whyClosed } from "@/lib/maps/store";
+import { KINDS } from "@/lib/maps/kinds";
 import type { PlacementMap } from "@/lib/maps/types";
 import { customerTerms } from "@/lib/negotiation/reply";
 import { commercialKey, documentKey } from "@/lib/quote/key";
@@ -267,7 +268,7 @@ describe("what a map may hold", () => {
     expect(new Set(m.pins.map((x) => x.id)).size).toBe(2);
   });
   it("knows every shape the renderer draws", () => {
-    expect([...MAP_KINDS].sort()).toEqual([...(globalThis as unknown as { MapScene: { kinds: string[] } }).MapScene.kinds].sort());
+    expect([...KINDS].sort()).toEqual([...(globalThis as unknown as { MapScene: { kinds: string[] } }).MapScene.kinds].sort());
   });
 });
 
