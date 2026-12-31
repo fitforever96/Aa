@@ -9,7 +9,7 @@ import { OPEN_PRICE } from "../story/open";
 import { shownTotals } from "../quote/totals";
 import { captionOf, isPlan, mayPrint, picturesIn, planNote } from "../pictures";
 import { plainLength } from "./condense";
-import { feesNote, termNote } from "../writer/scope";
+import { feesNote, scopeOf, termNote } from "../writer/scope";
 
 /**
  * Customer-facing PDF view model. This is the ONLY data the customer document
@@ -43,6 +43,8 @@ export interface PdfProgram {
   charges: PdfCharge[];
   equipment: { name: string; location: string; quantity: number; reserve: number; unit: string | null; total: string | null }[];
   contractTotal: string | null;
+  /** The rotation and the common areas this price is for. Only on services priced by the rep's own entries. */
+  covers: string;
   terms: string;
   services: string[];
 }
@@ -147,6 +149,7 @@ export function buildPdfModel(p: Proposal, assets: Asset[]): PdfModel {
           total: noPrices ? null : e.billable && e.unitPriceCents != null ? formatMoney(e.unitPriceCents * (e.quantity + (e.reserveQuantity || 0))) : e.billable ? null : "Included",
         })),
       contractTotal: r.contractTotal && !noTotals && !noPrices ? `${formatMoney(r.contractTotal.cents)} over ${r.contractTotal.months} months` : null,
+      covers: planOf(pr) ? scopeOf(p, pr).lines.flatMap((l) => (l.role === "apartments" || l.role === "areas" ? [l.text] : [])).join(" ") : "",
       terms: pr.billing.terms,
       services: pr.services,
     };

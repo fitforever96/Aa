@@ -96,8 +96,10 @@ export function resolveRate(p: Pick<Proposal, "laborRateOverrideCents" | "custom
   cents: Cents;
   source: ProgramPricingResult["rateSource"];
 } {
-  if (pr?.labor?.rateCents != null) return { cents: pr.labor.rateCents, source: "proposal_override" };
-  if (p.laborRateOverrideCents != null) return { cents: p.laborRateOverrideCents, source: "proposal_override" };
+  // An hour that costs nothing is no rate of a service priced by the hour. It keeps the one it had.
+  const own = pr && planOf(pr) ? (p.laborRateOverrideCents || null) : p.laborRateOverrideCents;
+  if (pr?.labor?.rateCents) return { cents: pr.labor.rateCents, source: "proposal_override" };
+  if (own != null) return { cents: own, source: "proposal_override" };
   if (p.customer.laborRateOverrideCents != null) return { cents: p.customer.laborRateOverrideCents, source: "customer_override" };
   // A proposal from before the rep had a rate carries a sample nobody chose. Its old estimate keeps it, a service priced by the rep's own entries doesn't.
   if (pr && planOf(pr) && p.assumptions.sampleRate) return { cents: STARTING_RATE, source: "default" };

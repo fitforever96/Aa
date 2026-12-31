@@ -97,7 +97,7 @@ export function composeStory(p: Proposal, sections: ProposalSection[]): Story {
       title: "Apartment rotation",
       value: String(rot.aptsPerVisit),
       caption: `Up to ${rot.aptsPerVisit} units / visit`,
-      text: `At the stated capacity, reaching all ${rot.units.toLocaleString("en-US")} apartments takes about ${rot.cycleMonths} month${rot.cycleMonths === 1 ? "" : "s"} (${rot.monthlyCapacity.toLocaleString("en-US")} apartment services per month), assuming access is provided. High-activity apartments may be revisited, but those follow-ups do not replace the underlying rotation. This finds unreported activity and keeps response consistent across the property.`,
+      text: `At the stated capacity, reaching all ${rot.units.toLocaleString("en-US")} apartments takes ${rot.time} (${rot.monthlyCapacity.toLocaleString("en-US")} apartment services per month), assuming access is provided. High-activity apartments may be revisited, but those follow-ups do not replace the underlying rotation. This finds unreported activity and keeps response consistent across the property.`,
       priority: 2,
     });
 

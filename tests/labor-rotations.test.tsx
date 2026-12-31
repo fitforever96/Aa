@@ -19,7 +19,10 @@ import { tasksOf } from "@/lib/ops/tasks";
 import { buildPdfModel } from "@/lib/pdf/model";
 import { chargesOf } from "@/lib/quote/charges";
 import { compared, setTimes } from "@/lib/quote/labor";
+import { matchReport } from "@/lib/quote/match";
 import { totalsFor } from "@/lib/quote/totals";
+import { generateDocument } from "@/lib/writer/generate";
+import { rotationCheck } from "@/lib/writer/rationale";
 import { confirmPrice, newCharge } from "@/lib/quote/understood";
 import { SEED_CAPABILITIES, SEED_EQUIPMENT, defaultSettings } from "@/lib/seed";
 import type { PropertyModel, Proposal, ServiceProgram } from "@/lib/types";
@@ -302,5 +305,49 @@ describe("what the branch gets", () => {
   it("without doors or areas a job keeps its one line", () => {
     const [p] = job("one_time");
     expect(tasksOf(p).tasks).toHaveLength(1);
+  });
+});
+
+describe("what the app writes about a rotation is true", () => {
+  const kinds: ServiceProgram["frequency"]["kind"][] = ["weekly", "five_day_weekly", "biweekly", "twice_monthly", "monthly", "bimonthly", "quarterly"];
+  it.each(kinds)("%s, for every size of round", (kind) => {
+    const held: string[] = [];
+    for (const doors of [60, 50, 40, 30, 20, 8, 120]) {
+      const [p, pr] = job(kind, "multifamily");
+      p.kind = "multifamily_rotation";
+      p.property.apartmentCount = 120;
+      pr.labor!.areas = { list: ["Lobby", "Laundry"], by: "total", minutes: 10 };
+      setDoors(pr, [doors]);
+      confirmPrice(pr.id, "initial", 0)(p);
+      p.document.sections = generateDocument(p, { settings: deps.settings, capabilities: deps.capabilities, includeGuarantee: false, includeReporting: false });
+      for (const f of matchReport(p).findings.filter((x) => x.severity === "fail" && x.kind !== "price")) held.push(`${doors}: ${f.title}: ${f.found}`);
+    }
+    expect(held).toEqual([]);
+  });
+  it("says a round of less than a month in weeks", () => {
+    const time = (kind: ServiceProgram["frequency"]["kind"], doors: number) => {
+      const [p, pr] = job(kind, "multifamily");
+      p.property.apartmentCount = 120;
+      setDoors(pr, [doors]);
+      return rotationCheck(p.property, pr)!.time;
+    };
+    expect([time("weekly", 60), time("weekly", 40), time("weekly", 30), time("weekly", 8), time("five_day_weekly", 40), time("monthly", 30)]).toEqual(["about 2 weeks", "about 3 weeks", "about 1 month", "about 4 months", "3 service days", "about 4 months"]);
+  });
+  it("the classic layout names the rotation and the common areas beside the price", () => {
+    const [p, pr] = job("monthly", "multifamily");
+    p.property.apartmentCount = 120;
+    pr.labor!.areas = { list: ["Lobby", "Laundry", "Trash rooms"], by: "total", minutes: 10 };
+    setDoors(pr, [30]);
+    const { covers } = buildPdfModel(p, []).programs[0];
+    expect(covers).toMatch(/30 of the 120 apartments/);
+    expect(covers).toMatch(/lobby, laundry and trash rooms/);
+    expect(covers).not.toMatch(/\$|minute|hour/);
+  });
+  it("an hour that costs nothing is no rate", () => {
+    const [p, pr] = job();
+    pr.labor!.minutes = 60;
+    const was = priceProgram(p, pr).recurring!.finalCents;
+    p.laborRateOverrideCents = 0;
+    expect(priceProgram(p, pr).recurring!.finalCents).toBe(was);
   });
 });
