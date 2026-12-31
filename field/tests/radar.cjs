@@ -76,6 +76,10 @@ stage(async open=>{
    await touch('touchStart',g.y+10);for(let i=1;i<=8;i++)await touch('touchMove',g.y+10+i*40);await touch('touchEnd');await f.waitForFunction(()=>FieldWorkspace.radar.state.sheet==='low');
    await f.evaluate(()=>[...document.querySelectorAll('.psGeoPin[aria-pressed=false]')][0].click());assert.equal(await f.evaluate(()=>FieldWorkspace.radar.state.sheet),'half');await same();
   }
+  // A scroll that is still running when the page is left breaks nothing and doesn't forget the place.
+  await f.evaluate(()=>{const l=document.querySelector('#leads');l.scrollTop=600;l.dispatchEvent(new Event('scroll'));document.querySelector('.nav [data-v=site]').click();l.scrollTop=0;l.dispatchEvent(new Event('scroll'))});await p.waitForTimeout(150);await tap('.nav [data-v=radar]');assert.equal(await f.evaluate(()=>Math.round(document.querySelector('#leads').scrollTop)),600);await f.evaluate(()=>{document.querySelector('#leads').scrollTop=0});
+  // Without a connection the map says so where nothing lies over it.
+  await f.evaluate(()=>{document.querySelector('.psGeoState').textContent='Map pictures unavailable'});assert(await f.evaluate(()=>{const e=document.querySelector('.psGeoState'),r=e.getBoundingClientRect();return [[r.left+4,r.top+r.height/2],[r.right-4,r.top+r.height/2]].every(([x,y])=>{const t=document.elementsFromPoint(x,y)[0];return t===e||t.contains(e)||e.contains(t)})}),'the message about the map is covered');
   assert(await f.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1),'One scroll area');
   // The tour, from the rep's own state: back, escape, again, and everything is where it was. It asks nobody.
   await $('#filter').fill('Ave');await $('#leads').evaluate(n=>{n.scrollTop=160});await p.waitForTimeout(80);const kept=()=>f.evaluate(()=>[document.querySelector('#filter').value,FieldWorkspace.radar.state.selected,Math.round(document.querySelector('#leads').scrollTop),document.querySelectorAll('.lead').length,FieldWorkspace.radar.state.tab]),mine=await kept(),was=await p.evaluate(()=>window.states.length);

@@ -66,7 +66,8 @@ window.Radar=w=>{
   results({first:true});scope();legend();scanBox();
   if(sheeted.matches)sheet();
   watch=new ResizeObserver(()=>pads());watch.observe(card);watch.observe($('#feed'));
-  $('#leads').addEventListener('scroll',()=>{s.scroll=$('#leads').scrollTop},{passive:true});
+  // The last of these events can come when the page is gone already. Then it says nothing about where the rep was.
+  const list=$('#leads');list.addEventListener('scroll',()=>{if(list.isConnected)s.scroll=list.scrollTop},{passive:true});
   return leave;
  }
  function leave(){

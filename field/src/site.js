@@ -225,7 +225,7 @@ window.Site=w=>{
   busy();
   if(!x){$('#stage').innerHTML=empty();return leave}
   overview();summary();switcher();picture();facts({keep:true});
-  $('#facts').addEventListener('scroll',()=>{s.scroll=$('#facts').scrollTop},{passive:true});
+  const box=$('#facts');box.addEventListener('scroll',()=>{if(box.isConnected)s.scroll=box.scrollTop},{passive:true});
   watch=new ResizeObserver(pads);watch.observe($('#summary'));
   return leave;
  }

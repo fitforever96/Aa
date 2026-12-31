@@ -129,7 +129,8 @@
  }
  function print(){
   const {focus:x,lead:l,when,notes}=site.state,visit=site.visit(),p=Insight.profile(x,l),refs=new Map(x.sources.map((s,i)=>[s.url,i+1])),cite=list=>(list||[]).map(s=>refs.get(s.url)?'['+refs.get(s.url)+']':'').join(' ');
-  const plan=Stage.picture(x),by=k=>Object.entries(x.fields).filter(([,f])=>f.status===k),said={documented:'On record',inferred:'Inferred'};
+  // Who works there already stands at the top of the page.
+  const plan=Stage.picture(x),by=k=>Object.entries(x.fields).filter(([name,f])=>f.status===k&&!(name==='people'&&p.people.length)),said={documented:'On record',inferred:'Inferred'};
   $('#paper').innerHTML='<small>AUTONOMOUS SITE INTELLIGENCE · INTERNAL FIELD BRIEF</small><h1>'+esc(x.name)+'</h1><p>'+esc(x.address)+' · '+esc(when)+'</p>'+
    ContactUI.print(p,refs,x)+
    (l?'<h2>Reason to call</h2><p>'+esc(l.event)+' '+esc(l.reason)+'</p><p class="ask">“'+esc(l.opener)+'”</p>':'')+
