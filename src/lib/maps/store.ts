@@ -113,6 +113,12 @@ export async function removeMap(x: { proposalId: ID; expectedRevision: string; m
   });
 }
 
+/** Undo of a removal: the map stands where it stood, printed or left out as before. Nothing happens when it is there already. */
+export async function putBack(x: { proposalId: ID; expectedRevision: string; map: PlacementMap; at: number }, d: StudioDB = db()): Promise<Proposal> {
+  const map: PlacementMap = { ...soundMap(x.map), ...(x.map.savedAt ? { savedAt: x.map.savedAt } : {}), ...(x.map.leftOut ? { leftOut: true } : {}) };
+  return change(x, d, (maps) => (maps.some((m) => m.id === map.id) ? null : { maps: [...maps.slice(0, Math.max(0, x.at)), map, ...maps.slice(Math.max(0, x.at))] }));
+}
+
 /** Keep a map with the proposal without printing it, or print it again. */
 export async function leaveOut(x: { proposalId: ID; expectedRevision: string; mapId: ID; out: boolean }, d: StudioDB = db()): Promise<Proposal> {
   return change(x, d, (maps) => {
