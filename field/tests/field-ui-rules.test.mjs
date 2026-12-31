@@ -147,6 +147,36 @@ test('The next controlling deadline, and what a missed mandatory walk means', ()
   assert(B.facts.filter(f => f.key !== 'channel').every(f => f.none), '"no requirement" is an answer of its own');
 });
 
+test('The notice\u2019s own sentences: a site visit or a question cutoff before the response date comes first', () => {
+  const n = (facts, more = {}) => ({ status: 'Open', open: true, posted: '2026-12-20', deadline: '2027-01-18T14:00:00-06:00', facts: facts.map(([kind, text]) => ({ kind, text })), ...more }), next = (...facts) => { const c = B.controlling(n(facts), {}, NOW); return [c.next.label, c.next.fromText ? B.daysText(c.next.days) : 'published', c.next.left, ...c.unread]; };
+  same(next(['visit', 'A site visit is scheduled for 05 January 2027 with a quote due date on 18 January 2027.']), ['Site visit', 'Jan 5, 2027', 5]);
+  same(next(['visit', 'SITE VISIT: A site visit will be held on January 5th and 6th, 2027, at 10:00am Central.']), ['Site visit', 'Jan 5 and 6, 2027', 5]);
+  same(next(['visit', 'A mandatory site visit will be held January 7 at 9:00 AM.']), ['Mandatory site visit', 'Jan 7, 2027', 7], 'the year follows from the response date');
+  same(next(['visit', 'A site visit on 1/6/2027 is encouraged but not mandatory.']), ['Optional site visit', 'Jan 6, 2027', 6]);
+  same(next(['questions', 'Questions shall be submitted in writing no later than January 4, 2027, 12:00am CST.'], ['visit', 'Site visit: January 8, 2027.']), ['Questions due', 'Jan 4, 2027', 4]);
+  // named, but not safe to read: said so, never guessed
+  for (const [kind, text, named] of [['visit', 'Site visit information is on pages 35-36 of the solicitation.', 'site visit'], ['visit', 'The deadline moved from 11/4/26 to 11/12/26 to accommodate questions from the 2nd site visit.', 'site visit'], ['visit', 'Offers are due January 9, 2027 after the site visit.', 'site visit'], ['visit', 'The site visit was moved to March 3, 2027.', 'site visit'], ['questions', 'Questions must be received five business days before the closing date.', 'question cutoff']]) same(next([kind, text]), ['Response due', 'published', 18, named], text);
+  // no visit, and the day the answers come, are neither
+  for (const f of [['visit', 'Site visit: Not scheduled at this time.'], ['questions', 'Answers to questions submitted will be provided no later than Monday, January 11, 2027.']]) same(next(f), ['Response due', 'published', 18], f[1]);
+  const past = B.controlling(n([['questions', 'The question deadline is 12/18/2026, 17:00 Central Time.'], ['visit', 'A mandatory site visit was held on December 20, 2026.']]), {}, NOW); assert.equal(past.next.kind, 'due'); assert.equal(past.eligibility, true, 'a missed mandatory visit counts from the text too'); assert.equal(past.list.filter(x => x.over).length, 2);
+  // what the rep enters replaces the sentence, an empty field doesn't
+  const f = n([['visit', 'Site visit: January 8, 2027.']]); assert.equal(B.controlling(f, { walk: { state: 'none' } }, NOW).next.kind, 'due'); assert.equal(B.controlling(f, { walk: { state: 'set' } }, NOW).next.kind, 'walk'); assert.equal(B.controlling(f, { walk: { state: 'set', at: '2027-01-05T10:00', zone: 'America/New_York', mandatory: true } }, NOW).next.m.day, '2027-01-05');
+});
+
+test('Nothing counts down under a notice that was canceled, awarded or closed', async () => {
+  const { K } = desk(); await K.load({});
+  for (const [status, extra] of [['Canceled', {}], ['Awarded', {}], ['Closed', {}], ['Open', { deadline: '2026-12-30T10:00:00-05:00' }]]) {
+    const r = { id: status + 1, number: 'A', agency: 'M', title: 'Pest', status, open: status === 'Open', deadline: '2027-01-09T10:00:00-05:00', facts: [{ kind: 'visit', text: 'A mandatory site visit will be held January 5, 2027.' }], ...extra }, c = B.controlling(r, { walk: { state: 'set', at: '2026-12-20T10:00', mandatory: true } }, NOW);
+    assert.equal(c.next, null, status); assert.equal(c.list.length, 0); assert.equal(c.eligibility, false); assert.equal(c.over, status === 'Open' ? 'Closed' : status);
+    const x = K.add({ type: 'notice', key: 'notice:' + r.id, r }, NOW), d = K.due(x, NOW); assert.equal(d.now, false); assert.equal(d.next, null); assert.equal(d.over, c.over);
+  }
+});
+
+test('A bid review joins the watchlist with the first thing entered, not when it is opened', async () => {
+  const { K } = desk(); await K.load({}); const item = { type: 'notice', key: 'notice:n1', r: { id: 'n1', number: 'A', agency: 'M', title: 'Pest', status: 'Open' } };
+  const x = K.draft(item, NOW); assert.equal(K.get('watch').items.length, 0); x.review.walk = { state: 'none' }; assert.equal(K.put(x), x); assert.equal(K.put(x), x); assert.equal(K.get('watch').items.length, 1); assert.equal(K.watched('notice:n1').review.walk.state, 'none');
+});
+
 test('Two versions of one official record: what moved, and never by the number alone', () => {
   const a = { id: 'n1', number: 'MW-27-Q-1', agency: 'Meridian Works', status: 'Open', title: 'Pest control', deadline: '2027-01-14T14:00:00-05:00', city: 'Detroit', state: 'MI' };
   const kinds = b => JSON.parse(JSON.stringify(B.compare(a, { ...a, ...b }).map(x => x.kind + ' ' + x.label)));
@@ -202,7 +232,7 @@ test('New since the last look: a visit lasts some hours, the first one marks not
 test('The watchlist: passed marks are quiet, a new version is compared, and a shelf that can\u2019t be read is never overwritten', async () => {
   const shelf = new Map(), { K } = desk({ shelf }); await K.load({ embedded: true });
   const c = { type: 'contract', key: 'contract:c1', r: { id: 'c1', number: 'C-1', agency: 'Meridian Works', incumbent: 'Northgate', end: '2027-04-10', level: 'city', notes: ['It was extended.'], solicitation: 'Q-1' } };
-  const x = K.add(c, NOW); same([x.record.level, x.record.notes, x.record.solicitation], ['city', ['It was extended.'], 'Q-1'], 'a saved contract advises like the one in the list'); same(x.done, [180, 120]); assert.equal(K.add(c, NOW), x, 'saved once'); assert.equal(K.due(x, NOW).now, false); assert.equal(K.due(x, NOW + 12 * DAY).now, true); assert.equal(K.due(x, NOW + 12 * DAY).next.days, 90);
+  const x = K.add(c, NOW); same([x.record.level, x.record.notes, x.record.solicitation], ['city', ['It was extended.'], 'Q-1'], 'a saved contract advises like the one in the list'); same(x.done, []); same(B.reviewDates(x.record.end, '2026-12-31', x.marks, x.done, K.savedOn(x)).map(r => r.state), ['passed', 'passed', 'next', 'later'], 'nobody reviewed what had passed before'); assert.equal(K.add(c, NOW), x, 'saved once'); assert.equal(K.due(x, NOW).now, false); assert.equal(K.due(x, NOW + 12 * DAY).now, true); assert.equal(K.due(x, NOW + 12 * DAY).next.days, 90);
   assert.equal(K.due(x, NOW + 80 * DAY).now, true); x.done.push(90, 30); assert.equal(K.due(x, NOW + 80 * DAY).now, true, 'the last 30 days ask for a look of their own'); x.done.push(0); assert.equal(K.due(x, NOW + 80 * DAY).now, false);
   assert.equal(K.stale(x, NOW + 29 * DAY), false); assert.equal(K.stale(x, NOW + 30 * DAY), true);
   const [hit] = K.refresh([{ type: 'contract', key: 'contract:c1b', r: { ...c.r, id: 'c1b', end: '2028-04-10' } }], '2027-01-05T00:00:00Z'); assert.equal(hit.diff[0].label, 'Period extended'); same(x.done, [], 'a new end asks again'); assert.equal(x.before.end, '2027-04-10'); assert.equal(x.checked, '2027-01-05T00:00:00Z');
