@@ -136,7 +136,9 @@ async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={})
  const within=d=>day(d)&&d>=start&&d<=end;
  const range="inspection_date >= DATE '"+start+"' AND inspection_date <= DATE '"+end+"'";
  const warning=new Set(['Detroit food service only. Posted records can lag. Verify the operator and current conditions. This feed does not report monetary penalties.']);
- const done=facilities=>({facilities,warnings:[...warning]});
+ // Only the search for repeated sanitation counts the whole city: `found` of `of` places.
+ let counted={};
+ const done=facilities=>({facilities,warnings:[...warning],...counted});
  async function request(i,where,orderByFields,resultRecordCount,extra={},more){
    const timer=AbortSignal.timeout(18000);
    try{
@@ -169,6 +171,7 @@ async function food(input,{signal,fetchImpl=globalThis.fetch,now=Date.now()}={})
    if(!best||ds.size>best.days||ds.size===best.days&&last>best.last)again.set(site,{topic,days:ds.size,last});
   }
   const sites=new Set([...days.keys()].map(k=>k.split(' ')[0])).size;
+  counted={found:again.size,of:sites};
   warning.add(again.size+' of '+sites+' locations with a sanitation finding had the same topic on two or more days within '+input.days+' days. Shown are the 24 with the most days. Corrected items and follow-up visits count.');
   return [...again].sort(([,a],[,b])=>b.days-a.days||b.last.localeCompare(a.last)).map(([site])=>site);
  }
