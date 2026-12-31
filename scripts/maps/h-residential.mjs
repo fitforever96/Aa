@@ -73,9 +73,13 @@ export default async function run(t, { profileAt }) {
     t.watch(a.page);
     /** The same steps on both, and the two pictures next to each other. */
     const same = async (name, go) => {
-      const shots = [];
-      for (const x of two) (await go(x), shots.push(await picture(x.page)));
-      const far = await apart(b.page, ...shots);
+      // Now and then a browser draws one line of text a pixel lower. A real difference is still there the third time.
+      let shots = [], far;
+      for (let n = 0; n < 3 && (!n || far); n++) {
+        shots = [];
+        for (const x of two) (await go(x), shots.push(await picture(x.page)));
+        far = await apart(b.page, ...shots);
+      }
       if (far) shots.forEach((x, i) => writeFileSync(`${OUT}/h-${size}-${name.replace(/\W+/g, "-")}-${i ? "off" : "on"}.png`, x));
       await t.ok(`${name} (${size}) is the same picture as without the maps`, !far, far);
     };

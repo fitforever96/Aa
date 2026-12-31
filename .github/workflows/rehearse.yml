@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
+# A newer rehearsal stops the one before it. A push that isn't one stops nothing.
 concurrency:
-  group: rehearse
+  group: rehearse${{ !contains(github.event.head_commit.message, '[rehearse]') && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
