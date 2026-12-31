@@ -19,6 +19,22 @@ import { useOpenMap } from "./useOpenMap";
 
 export const pointsOf = (m: PlacementMap) => `${m.pins.length} ${m.pins.length === 1 ? "point" : "points"}`;
 
+/** Brings a map into view, and keeps it there while the pages above it are still being made. The first touch ends that. */
+function bringIntoView(row: Element | null | undefined) {
+  if (!row) return;
+  const look = () => row.scrollIntoView({ block: "nearest" });
+  look();
+  if (typeof ResizeObserver === "undefined") return;
+  const watch = new ResizeObserver(look);
+  watch.observe(document.body);
+  const stop = () => {
+    watch.disconnect();
+    for (const e of ["wheel", "touchstart", "pointerdown", "keydown"]) window.removeEventListener(e, stop);
+  };
+  for (const e of ["wheel", "touchstart", "pointerdown", "keydown"]) window.addEventListener(e, stop, { passive: true });
+  setTimeout(stop, 6000);
+}
+
 /** The map that was saved last, until the card of its proposal has brought it into view. */
 let arriving: SavedMap | null = null;
 /** Goes to the proposal a map was saved in, where its card shows the map. */
@@ -47,7 +63,7 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
 
   const show = (mapId: ID) => {
     setFresh(mapId);
-    root.current?.scrollIntoView({ block: "nearest" });
+    bringIntoView([...(root.current?.querySelectorAll<HTMLElement>("[data-map]") ?? [])].find((x) => x.dataset.map === mapId));
   };
   // The map may have been drawn on another page.
   const mine = arriving?.proposal.id === p.id;
@@ -56,6 +72,11 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
     show(arriving.mapId);
     arriving = null;
   }, [mine]);
+  useEffect(() => {
+    if (!fresh) return;
+    const t = setTimeout(() => setFresh(null), 5000);
+    return () => clearTimeout(t);
+  }, [fresh]);
 
   if (!mapsOn()) return null;
 
@@ -87,61 +108,76 @@ export function MapsCard({ p, commit, step, desk }: { p: Proposal; commit: Commi
       <Plus size={14} /> {maps.length ? "Add another map" : "Create map"}
     </button>
   );
-  const rows = maps.map((m, i) => (
-    <div key={m.id} data-map={m.id} className={clsx("flex items-start gap-3.5 p-3.5", fresh === m.id && "bg-ok/[0.06]")}>
-      <MapPicture map={m} className={clsx("w-[112px] sm:w-[132px]", m.leftOut && "opacity-50")} />
-      <div className="min-w-0 flex-1">
-        <div className="break-words text-[14.5px] font-semibold leading-snug">{m.area || m.title}</div>
-        <div className="mt-0.5 text-[12.5px] leading-snug text-ink3">
-          {pointsOf(m)}
-          {!m.verified && " · still a draft"}
-          {m.leftOut && " · not in the customer PDF"}
-        </div>
-        {!closed && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <button className="btn-secondary btn-sm" onClick={() => editor.show(m.id)}>
-              <Pencil size={13} /> Edit map
-            </button>
-            <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void change((x) => leaveOut({ ...x, mapId: m.id, out: !m.leftOut }))}>
-              {m.leftOut ? "Put in the PDF" : "Leave out of the PDF"}
-            </button>
-            <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void remove(m, i)} aria-label={`Remove the map ${m.area || m.title}`}>
-              <Trash2 size={15} />
-            </button>
+  const inset = desk ? "-mx-3 rounded-xl px-3 py-4" : "p-3.5";
+  const list = (
+    <>
+      {maps.map((m, i) => (
+        // The buttons stand next to the picture where there is room, and below it on a phone and in the narrow column of the review.
+        <div key={m.id} data-map={m.id} className={clsx("grid scroll-my-36 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3.5 gap-y-2.5 transition-colors duration-700", inset, fresh === m.id && "bg-ok/[0.06]")}>
+          <MapPicture map={m} className={clsx("w-[112px] sm:w-[132px]", !desk && "sm:row-span-2", m.leftOut && "opacity-50")} />
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="break-words text-[14.5px] font-semibold leading-snug">{m.area || m.title}</div>
+              <div className="mt-0.5 text-[12.5px] leading-snug text-ink3">
+                {pointsOf(m)}
+                {!m.verified && " · still a draft"}
+                {m.leftOut && " · not in the customer PDF"}
+              </div>
+            </div>
+            {!closed && (
+              <button className="btn-ghost btn-sm -mr-1 -mt-1 shrink-0" disabled={busy} onClick={() => void remove(m, i)} aria-label={`Remove the map ${m.area || m.title}`}>
+                <Trash2 size={15} />
+              </button>
+            )}
           </div>
-        )}
-      </div>
-    </div>
-  ));
+          {!closed && (
+            <div className={clsx("col-span-2 flex items-center gap-2", !desk && "sm:col-span-1")}>
+              <button className="btn-secondary btn-sm" onClick={() => editor.show(m.id)}>
+                <Pencil size={13} /> Edit map
+              </button>
+              <button className="btn-ghost btn-sm" disabled={busy} onClick={() => void change((x) => leaveOut({ ...x, mapId: m.id, out: !m.leftOut }))}>
+                {m.leftOut ? "Put in the PDF" : "Leave out of the PDF"}
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      {!maps.length && !removed && !closed && (
+        <p className={clsx("flex items-start gap-3 text-[13px] leading-snug text-ink3", inset)}>
+          <MapPinned size={18} className="mt-px shrink-0" aria-hidden />
+          Draw the site and mark where each device stands. The map becomes extra pages at the end of the customer PDF. It never changes the quote.
+        </p>
+      )}
+      {removed && (
+        <div role="status" className={clsx("flex items-center gap-3 text-[13px]", inset)}>
+          <span className="min-w-0 flex-1 break-words text-ink2">The map “{removed.map.area || removed.map.title}” was removed.</span>
+          <button className="btn-secondary btn-sm shrink-0" disabled={busy} onClick={() => void undo(removed)}>
+            <RotateCcw size={13} /> Undo
+          </button>
+        </div>
+      )}
+      {closed && <p className={clsx("text-[13px] leading-snug text-ink2", inset)}>{closed}</p>}
+    </>
+  );
 
   return (
     <div ref={root} data-testid="maps">
       {desk ? (
-        <div className="psx-spread mb-3">
-          <div className="psx-kicker">Placement maps</div>
-          {add}
-        </div>
-      ) : (
-        <SectionTitle action={add}>Placement maps</SectionTitle>
-      )}
-      <Card pad={false} className="divide-hair overflow-hidden">
-        {rows}
-        {!maps.length && !removed && (
-          <p className="flex items-start gap-3 p-4 text-[13px] leading-snug text-ink3">
-            <MapPinned size={18} className="mt-px shrink-0" aria-hidden />
-            Draw the site and mark where each device stands. The map becomes extra pages at the end of the customer PDF. It never changes the quote.
-          </p>
-        )}
-        {removed && (
-          <div role="status" className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-            <span className="min-w-0 flex-1 break-words text-ink2">The map “{removed.map.area || removed.map.title}” was removed.</span>
-            <button className="btn-secondary btn-sm shrink-0" disabled={busy} onClick={() => void undo(removed)}>
-              <RotateCcw size={13} /> Undo
-            </button>
+        <section className="psx-box px-[var(--psx-pad)] pb-1 pt-[var(--psx-pad)]" aria-label="Placement maps">
+          <div className="psx-spread mb-2">
+            <div className="psx-kicker">Placement maps</div>
+            {add}
           </div>
-        )}
-        {closed && <p className="p-4 text-[13px] leading-snug text-ink2">{closed}</p>}
-      </Card>
+          <div className="divide-hair">{list}</div>
+        </section>
+      ) : (
+        <>
+          <SectionTitle action={add}>Placement maps</SectionTitle>
+          <Card pad={false} className="divide-hair overflow-hidden">
+            {list}
+          </Card>
+        </>
+      )}
       {editor.open && (
         <MapEditor
           proposalId={p.id}
