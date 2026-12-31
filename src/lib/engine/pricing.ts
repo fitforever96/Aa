@@ -285,11 +285,13 @@ export function priceProgram(proposal: Proposal, program: ServiceProgram): Progr
   let contractTotal: ProgramPricingResult["contractTotal"] = null;
   if (recurring && recurring.finalCents != null && proposal.document.options.showContractTotals) {
     const months = termMonthsOf(program, proposal.document.options.contractMonths);
-    const visits = (vpy * months) / 12;
+    // On a service priced by the rep's own entries, an initial service with a price takes the place of the first regular one.
+    const first = active && initial.finalCents ? 1 : 0;
+    const visits = Math.max(0, (vpy * months) / 12 - first);
     const monthly = billing?.fixedMonthlyCents;
     // Services of an unequal rotation take turns, so each amount is counted as often as it comes up.
     const each = recurring.steps?.map((x) => x.cents) ?? [recurring.finalCents];
-    const cents = monthly != null ? monthly * months : each.length > 1 ? stepsTotal(each, Math.round(visits)) : roundCents(each[0] * visits);
+    const cents = monthly != null ? monthly * months : each.length > 1 ? stepsTotal(first ? [...each.slice(1), each[0]] : each, Math.round(visits)) : roundCents(each[0] * visits);
     contractTotal = { months, visits, cents, formula: monthly != null ? `${formatMoney(monthly)} × ${months} months = ${formatMoney(cents)}` : each.length > 1 ? `${each.map((x) => formatMoney(x)).join(", then ")} over ${Math.round(visits)} visits = ${formatMoney(cents)}` : `${formatMoney(each[0])} × ${Number.isInteger(visits) ? visits : visits.toFixed(2)} visits over ${months} months = ${formatMoney(cents)}` };
   }
 
