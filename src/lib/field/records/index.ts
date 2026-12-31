@@ -2,11 +2,13 @@ import { fromCopy } from "../../../../field/bids.mjs";
 import { fromCare } from "../../../../field/copy.mjs";
 import { food as readFood } from "../../../../field/food.mjs";
 import { health as readHealth } from "../../../../field/health.mjs";
+import { national as readNational } from "../../../../field/national.mjs";
 import { renewals as readRenewals } from "../../../../field/renewals.mjs";
 import { FieldProblem } from "../problem";
+import { askCensus, CENSUS } from "./census";
 import { copy } from "./copies";
 import { network, told } from "./request";
-import type { BidsAnswer, BidsInput, FoodAnswer, FoodInput, HealthAnswer, HealthInput, ReadOptions, RenewalsAnswer, RenewalsInput } from "./types";
+import type { BidsAnswer, BidsInput, FoodAnswer, FoodInput, HealthAnswer, HealthInput, NationalAnswer, ReadOptions, RenewalsAnswer, RenewalsInput } from "./types";
 
 export { copies } from "./copies";
 export type * from "./types";
@@ -45,4 +47,33 @@ export async function bids(input: BidsInput, opts: ReadOptions = {}): Promise<Bi
 export async function renewals(input: RenewalsInput, opts: ReadOptions = {}): Promise<RenewalsAnswer> {
   const net = network(["api.usaspending.gov"], opts);
   return told("USAspending.gov", net, opts.signal, async () => ({ from: "live" as const, ...(await readRenewals(input, { ...opts, fetchImpl: net.fetch })) }));
+}
+
+/** One US street address: the Census point, then the parcel of Oakland County and the mapped building where there is one. Live. */
+export async function national({ address }: { address: string }, opts: ReadOptions = {}): Promise<NationalAnswer> {
+  const net = network([CENSUS, "gisservices.oakgov.com", "services2.arcgis.com"], opts, { time: 15_000 });
+  let silent = false;
+  const read = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const to = new URL(String(url));
+    if (to.hostname !== CENSUS) return net.fetch(to, init);
+    try {
+      // Outside a browser, and in the tests, the Census answers a normal request.
+      if (opts.fetchImpl || typeof document === "undefined") {
+        const res = await net.fetch(to, init);
+        if (!res.ok) throw new Error(String(res.status));
+        return res;
+      }
+      const found = await askCensus(to.searchParams.get("address") ?? "", opts.signal);
+      return { ok: true, status: 200, headers: new Headers(), json: async () => found } as Response;
+    } catch (e) {
+      silent = true;
+      throw e;
+    }
+  };
+  return told("The Census address service", net, opts.signal, async () => {
+    const answer = await readNational({ address }, { signal: opts.signal, fetchImpl: read as typeof fetch });
+    // No answer and no match are two things. Only the second one says something about the address.
+    if (silent) throw new Error("no answer");
+    return answer;
+  });
 }
