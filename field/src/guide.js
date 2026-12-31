@@ -26,8 +26,8 @@ window.FieldGuide=(()=>{
    line(Marks.tag('report-approx',44),'Approximate location','Dashed. The point was matched from the address and isn’t in the record.')+
    line(ic('MapPin',22),'No map position','Only in the list. It is never shown at a head office instead.')+'</div>'+
    '<h3>On the site</h3><div class="keyGrid">'+
-   line('<i class="parcelKey"></i>','Orange line: parcel','The boundary from the assessor’s map. Shared yards and service limits need a question.')+
-   line('<i class="footprintKey"></i>','Blue area: building footprint','Ground coverage, not floor area. Several stories or buildings change the number.')+
+   line('<i class="parcelKey"></i>','Parcel, the orange line','The boundary from the assessor’s map. Shared yards and service limits need a question.')+
+   line('<i class="footprintKey"></i>','Building footprint, the blue area','Ground coverage, not floor area. Several stories or buildings change the number.')+
    line(ic('Rotate3D',22),'Orbit','The site from the side. Buildings stay flat, because no record says how tall they are.')+
    line(ic('Navigation',22),'Plan','From above, north is always up.')+
    line(ic('Camera',22),'Aerial','A historical photograph with its date, if the agency tells it. Today it may look different.')+

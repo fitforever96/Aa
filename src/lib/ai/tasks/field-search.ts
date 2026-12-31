@@ -193,6 +193,7 @@ function doing({ action }: ResponseFunctionWebSearch): string {
 
 /** A line without its bullet, its number and its bold letters. */
 const bare = (s: string) => s.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim();
+const QUOTE = /[“"]([^“”"]{8,400})[”"]/;
 const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
 
 /** Each citation with the sentence in front of it, and the page's own words where they can be shown to be that. */
@@ -201,24 +202,25 @@ function citations(c: ResponseOutputText, own: Map<string, string>, opened: Set<
   const text = [...c.text];
   let end = 0;
   let line = "";
-  return c.annotations
-    .flatMap((a) => (a.type === "url_citation" ? [a] : []))
-    .sort((a, b) => a.start_index - b.start_index)
-    .flatMap((a) => {
-      const between = text.slice(end, a.start_index).join("");
-      end = Math.max(end, a.end_index);
-      // A second source right behind the first one belongs to the same sentence.
-      if (/[\p{L}\d]{2}/u.test(between)) line = between.trimEnd().split("\n").at(-1)!;
-      const claim = bare(line).replace(/[\s([,;]+$/, "");
-      const url = webUrl(a.url);
-      if (!url || !claim) return [];
-      const words = own.get(pageKey(url)) ?? "";
-      // Whatever was left out of a quote ends it: two places of a page aren't one.
-      const quotes = [...claim.matchAll(/[“"]([^“”"]{8,400})[”"]/g)].flatMap((m) => m[1].split(/\s*\[?(?:…|\.{3})\]?\s*/)).filter((q) => q.length >= 8);
-      const shown = quotes.filter((q) => ` ${letters(words)} `.includes(` ${letters(q)} `)).map((excerpt) => ({ excerpt }));
-      const copied = quotes.filter((q) => opened.has(pageKey(url)) && !shown.some((s) => s.excerpt === q)).map((excerpt) => ({ excerpt, copied: true }));
-      const excerpts: { excerpt: string; copied?: boolean }[] = [...shown, ...copied];
-      if (!excerpts.length) excerpts.push({ excerpt: words });
-      return excerpts.map((x) => ({ url, title: a.title, claim, ...x }));
-    });
+  const marks = c.annotations.flatMap((a) => (a.type === "url_citation" ? [a] : [])).sort((a, b) => a.start_index - b.start_index);
+  return marks.flatMap((a, i) => {
+    const between = text.slice(end, a.start_index).join("");
+    end = Math.max(end, a.end_index);
+    // A second source right behind the first one belongs to the same sentence.
+    if (/[\p{L}\d]{2}/u.test(between)) line = between.trimEnd().split("\n").at(-1)!;
+    // The quote belongs in front of the citation. When it stands behind the last one of its line, it is still this one's.
+    const rest = text.slice(end, marks[i + 1]?.start_index).join("");
+    const behind = QUOTE.test(line) || (marks[i + 1] && !rest.includes("\n")) ? "" : rest.split("\n")[0].replace(/^[\s)\].:,;]+/, "");
+    const claim = bare(QUOTE.test(behind) ? `${line} ${behind}` : line).replace(/[\s([,;]+$/, "");
+    const url = webUrl(a.url);
+    if (!url || !claim) return [];
+    const words = own.get(pageKey(url)) ?? "";
+    // Whatever was left out of a quote ends it: two places of a page aren't one.
+    const quotes = [...claim.matchAll(new RegExp(QUOTE, "g"))].flatMap((m) => m[1].split(/\s*\[?(?:…|\.{3})\]?\s*/)).filter((q) => q.length >= 8);
+    const shown = quotes.filter((q) => ` ${letters(words)} `.includes(` ${letters(q)} `)).map((excerpt) => ({ excerpt }));
+    const copied = quotes.filter((q) => opened.has(pageKey(url)) && !shown.some((s) => s.excerpt === q)).map((excerpt) => ({ excerpt, copied: true }));
+    const excerpts: { excerpt: string; copied?: boolean }[] = [...shown, ...copied];
+    if (!excerpts.length) excerpts.push({ excerpt: words });
+    return excerpts.map((x) => ({ url, title: a.title, claim, ...x }));
+  });
 }

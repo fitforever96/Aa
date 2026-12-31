@@ -135,7 +135,7 @@ window.Site=w=>{
  const useful=x=>x&&(x.contacts?.length||x.decisionMakers?.length||x.areas?.length||Object.values(x.fields||{}).some(f=>f.status!=='unknown'));
  function askResearch(address){
   asking=address;
-  w.box('Research contacts and size','<p>'+esc(w.cap.ai)+' looks for published business contacts, people in charge, floor area and inspection history at <b>'+esc(address)+'</b>. Your notes and proposals stay here.</p>'+cost()+'<div class="line">'+btn('close','Not now')+btn('goResearch','Research this site','WandSparkles','primary')+'</div>');
+  w.box('Research contacts & size','<p>'+esc(w.cap.ai)+' looks for published business contacts, people in charge, floor area and inspection history at <b>'+esc(address)+'</b>. Your notes and proposals stay here.</p>'+cost()+'<div class="line">'+btn('close','Not now')+btn('goResearch','Research this site','WandSparkles','primary')+'</div>');
  }
  async function research(address){
   const here=s.focus&&matches(address,s.focus.address)?s.focus:null,l=here?s.lead:occupants(address)[0]?.lead||null,full=l?.address||here?.address||(address.includes(',')?address:address+', Detroit, MI');
@@ -195,7 +195,7 @@ window.Site=w=>{
 
  // ───────── The page ─────────
  function searchBar(){
-  return '<form id="addressForm" class="finder" role="search"><div class="search">'+ic('Search',18)+'<input type="search" id="address" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" minlength="3" maxlength="160" aria-label="Commercial street address or business name" aria-expanded="false" aria-controls="hits" placeholder="Street address or business name" value="'+esc(s.query)+'"></div><button class="primary" type="submit">'+ic('Scan')+'<span>Look up</span></button><div id="hits" class="hits" hidden></div></form>';
+  return '<form id="addressForm" class="finder" role="search"><div class="search">'+ic('Search',18)+'<input type="search" id="address" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" minlength="3" maxlength="160" aria-label="Commercial street address or business name" aria-expanded="false" aria-controls="hits" placeholder="Address or business name" value="'+esc(s.query)+'"></div><button class="primary" type="submit">'+ic('Scan')+'<span>Look up</span></button><div id="hits" class="hits" hidden></div></form>';
  }
  function draw(){
   const x=s.focus,m=x?modes(x):{};
@@ -215,8 +215,9 @@ window.Site=w=>{
  const wide=()=>matchMedia('(min-width:900px)').matches;
  function pads(){if(!stage)return;const on=getComputedStyle($('#summary')).position==='absolute';stage.pad(on?{t:($('.siteHead')?.offsetHeight||0)+18,b:$('#summary').offsetHeight+22,l:4,r:4}:{t:$('.switch')?46:8,b:0,l:0,r:0})}
  function empty(){
-  const recent=[...Shelf.visits.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,3);
-  return '<div class="empty big">'+dish(44)+'<h2>Prepare for a site visit</h2><p>Enter a commercial address or a name. You get who to ask for, how to reach them, the size and a plan for the walk.</p><div class="actions">'+btn('header','Choose from the Radar','Radar','','radar')+'</div>'+(recent.length?'<div class="recent"><h3>With your notes</h3>'+recent.map(v=>btn('lookAgain','<span><strong>'+esc(v.name)+'</strong><small>'+esc(v.address)+'</small></span>'+ic('ChevronRight'),'','listbtn',v.address)).join('')+'</div>':'')+'</div>';
+  const recent=[...Shelf.visits.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,3),first=w.radar.state.list.filter(l=>l.address).slice(0,3);
+  return '<div class="empty big">'+dish(44)+'<h2>Prepare for a site visit</h2><p>Enter a commercial address or a name. You get who to ask for, how to reach them, the size and a plan for the walk.</p>'+(recent.length?'<div class="recent"><h3>With your notes</h3>'+recent.map(v=>btn('lookAgain','<span><strong>'+esc(v.name)+'</strong><small>'+esc(v.address)+'</small></span>'+ic('ChevronRight'),'','listbtn',v.address)).join('')+'</div>':'')+
+   (first.length?'<div class="recent"><h3>First on the Radar</h3>'+first.map(l=>btn('openHit','<span><strong>'+esc(l.name)+'</strong><small>'+esc(l.address)+'</small></span>'+ic('ChevronRight'),'','listbtn','lead|'+l.id)).join('')+'</div>':'')+'</div>';
  }
  function picture(){
   const el=$('#stage'),x=s.focus;stage?.();stage=null;
@@ -266,7 +267,7 @@ window.Site=w=>{
   return '<section class="stack">'+(s.notes.length?'<div class="warn"><b>About these records</b><ul>'+s.notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></div>':'')+
    '<p>'+esc(s.when)+'. Check the date of a source before you rely on it. Mapped outlines are approximate.</p>'+(s.lead?'<div class="fact"><span class="caps">The record behind this lead</span><p>'+esc(s.lead.event)+'</p></div>':'')+sourceList(x.sources)+
    '<div class="way"><div><b>Refresh the public records</b><small>Free. Parcel, buildings and city records as they are today.</small></div>'+btn('refresh','Refresh','RefreshCcw')+'</div>'+
-   (w.cap.configured?'<div class="way"><div><b>Research contacts and size</b>'+cost()+'</div>'+btn('research','Research','WandSparkles',j?'waiting':'')+'</div>':'')+'</section>';
+   (w.cap.configured?'<div class="way"><div><b>'+esc('Research contacts & size')+'</b>'+cost()+'</div>'+btn('research','Research','WandSparkles',j?'waiting':'')+'</div>':'')+'</section>';
  }
  function counted(){
   const total=s.focus.strategy.length,n=s.focus.strategy.filter(t=>visit().done.includes(t.title)).length;
@@ -350,7 +351,7 @@ window.Site=w=>{
   }
  }
  function change(e){
-  if(e.target.dataset.step!==undefined){const v=visit(true),t=s.focus.strategy[Number(e.target.dataset.step)].title;v.done=e.target.checked?[...new Set([...v.done,t])]:v.done.filter(o=>o!==t);counted();touch(v);return true}
+  if(e.target.dataset.step!==undefined){const v=visit(true),t=s.focus.strategy[Number(e.target.dataset.step)].title;v.done=e.target.checked?[...new Set([...v.done,t])]:v.done.filter(o=>o!==t);touch(v);counted();return true}
   if(e.target.id==='lookType'){s.look.type=e.target.value;s.look.found=null;again();$('#lookType')?.focus();return true}
   return false;
  }
