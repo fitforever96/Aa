@@ -69,6 +69,16 @@ describe("opening", () => {
     expect(h.received).toEqual([{ channel: "intel:1", action: "configure", ...all, view: "site", address: "120 Birch St, Detroit, MI" }]);
   });
 
+  it("says what research costs, only while there is any", async () => {
+    const cost = { scan: "Usually 30 cents.", brief: "Usually 20 cents.", documents: "Usually 10 cents.", secret: "REDACT" };
+    for (const configured of [true, false]) {
+      const h = harness({ setup: { ...all, cost, configured } });
+      openField(h.host);
+      await h.ready();
+      expect(h.received[0].cost).toEqual(configured ? { scan: "Usually 30 cents.", brief: "Usually 20 cents.", documents: "Usually 10 cents." } : undefined);
+    }
+  });
+
   it("offers only what somebody answers", async () => {
     const h = harness({ setup: { ...all, research: "sometimes" as never } }, { radar: undefined, field: undefined, us: undefined });
     openField(h.host);

@@ -48,6 +48,11 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
     setChoice(id);
     setProblem(null);
   };
+  // A warning takes room at the bottom. The row it is about stays in sight.
+  const picked = useRef<HTMLLabelElement>(null);
+  useEffect(() => picked.current?.scrollIntoView({ block: "nearest" }), [choice, problem]);
+  // As tall as what was written, so the list below is seen on a phone too.
+  const lines = Math.min(8, Math.max(2, text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0)));
   const save = async () => {
     if (saving.current || !text.trim() || !(choice === NEW || chosen)) return;
     saving.current = true;
@@ -112,7 +117,7 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
           <label htmlFor={`${id}text`} className="field-label">
             What you wrote
           </label>
-          <textarea id={`${id}text`} className="input resize-y leading-relaxed" rows={5} maxLength={8000} value={text} aria-describedby={`${id}hint`} onChange={(e) => setText(e.target.value)} />
+          <textarea id={`${id}text`} className="input resize-y leading-relaxed" rows={lines} maxLength={8000} value={text} aria-describedby={`${id}hint`} onChange={(e) => setText(e.target.value)} />
           <p id={`${id}hint`} className="mt-1 text-[12px] leading-snug text-ink3">
             It goes to the internal notes, never to the customer. Prices and scope stay as they are.
           </p>
@@ -126,7 +131,7 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
             </div>
           )}
           <div className="divide-hair overflow-hidden rounded-xl border hairline">
-            <label className={row}>
+            <label ref={choice === NEW ? picked : undefined} className={row}>
               <input type="radio" name={id} className="sr-only" checked={choice === NEW} onChange={() => pick(NEW)} />
               {dot(choice === NEW)}
               <span className="min-w-0 flex-1">
@@ -136,7 +141,7 @@ export function NotesDialog({ note, onDone }: { note: FieldNote; onDone: (saved:
               <FilePlus2 size={18} className="shrink-0 text-ink3" aria-hidden />
             </label>
             {rows.map((t) => (
-              <label key={t.id} className={row}>
+              <label key={t.id} ref={choice === t.id ? picked : undefined} className={row}>
                 <input type="radio" name={id} className="sr-only" checked={choice === t.id} onChange={() => pick(t.id)} />
                 {dot(choice === t.id)}
                 <span className="min-w-0 flex-1">

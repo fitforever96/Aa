@@ -42,10 +42,11 @@ window.FieldDesk = (() => {
     capacity: 'Keep rooms and beds apart, and compare this property with the total of a campus.',
     enforcement: 'Read the whole order. Proposed, imposed, appealed, reduced and final amounts are different things.'
   };
-  const modes = { local: 'Review list', food: 'Restaurants', health: 'Health care', bids: 'Bid desk', discover: 'Documents', watch: 'Watchlist' };
+  const modes = { local: 'Review list', food: 'Restaurants', health: 'Health care', property: 'Housing & property', bids: 'Bid desk', discover: 'Documents', watch: 'Watchlist' };
   const bidViews = { bids: 'Open federal notices', renewals: 'Contract renewals', portals: 'State and local' };
   const docStates = { review: 'Needs review', checked: 'Checked', other: 'Not this site' };
   const usStates = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico', VI: 'Virgin Islands', GU: 'Guam', AS: 'American Samoa', MP: 'Northern Mariana Islands' };
+  const healthKinds = { nursing: 'Nursing facilities', assisted: 'Assisted living', hospital: 'Hospitals' }, propertyKinds = { housing: 'Apartment communities', tickets: 'Buildings with a city ticket' };
   const backs = { 30: '30 days', 90: '90 days', 180: '180 days', 365: '12 months' };
   const withins = { 30: '30 days', 90: '90 days', 120: '120 days', 180: '180 days', 365: '12 months' };
   const sign = (cls, head, body) => '<div class="fdLegend"><i class="k ' + cls + '"></i><p><b>' + head + '</b> ' + body + '</p></div>';
@@ -57,8 +58,8 @@ window.FieldDesk = (() => {
   /* ---------- state: it stays while the rep moves between the tools ---------- */
   const make = (form, view = 'all') => ({ form, view, result: null, term: '', narrow: R.empty(), key: '', step: 'list', edit: false, err: '', scope: '', since: '', marks: new Map(), only: '', listY: 0, pageY: 0 });
   const states = {
-    local: make({}), food: make({ query: '', days: '90', signal: 'sanitation' }), health: make({ kind: 'nursing', state: 'MI', city: 'Detroit', mode: 'all', name: '', zip: '' }),
-    bids: make({ state: 'MI', city: '', days: '90' }), renewals: make({ state: 'MI', city: '', within: '180' }), portals: make({ topic: 'tender', query: 'pest control', where: 'Detroit, MI' }),
+    local: make({}), food: make({ query: '', days: '90', signal: 'sanitation' }), health: make({ kind: 'nursing', state: 'MI', city: 'Detroit', mode: 'all', name: '', zip: '' }), property: make({ kind: 'housing', state: 'MI', city: 'Detroit', name: '', zip: '', days: '90' }),
+    bids: make({ state: 'MI', city: '', days: '90' }), renewals: make({ state: 'MI', city: '', within: '365' }), portals: make({ topic: 'tender', query: 'pest control', where: 'Detroit, MI' }),
     discover: make({ topic: 'surveys', query: '', where: 'Detroit, MI' }), watch: make({})
   };
   states.local.result = { facilities: FieldCapture };
@@ -67,12 +68,12 @@ window.FieldDesk = (() => {
   const jobs = new Map(), fresh = new Map(), itemsOf = new WeakMap();
   const now = () => Date.now(), today = () => B.dayIn(now(), B.homeZone());
   const $ = s => wrap?.querySelector(s), caps = () => host?.cap || {};
-  const fit = () => states[mode], isBid = m => m in bidViews, isDoc = m => m === 'discover' || m === 'portals', isSite = m => ['local', 'food', 'health'].includes(m);
+  const fit = () => states[mode], isBid = m => m in bidViews, isDoc = m => m === 'discover' || m === 'portals', isSite = m => ['local', 'food', 'health', 'property'].includes(m);
   const small = () => innerWidth <= 900;
   const stamp = iso => iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   const can = {
-    food: () => caps().field === true, health: () => caps().field === true,
-    bids: () => caps().field === true && (caps().sam === true || !!caps().copies?.bids), renewals: () => caps().field === true && caps().renewals === true,
+    food: () => caps().field === true, health: () => caps().field === true, property: () => caps().field === true,
+    bids: () => caps().field === true && caps().sam === true, renewals: () => caps().field === true && caps().renewals === true,
     discover: () => caps().field === true && caps().configured === true, portals: () => caps().field === true && caps().configured === true
   };
   const aiName = () => caps().ai || 'your AI';
@@ -81,15 +82,17 @@ window.FieldDesk = (() => {
   const siteKey = f => 'site:' + (f.ccn || f.id || f.name + '|' + f.address);
   function listOf(result) {
     if (!result) return [];
-    const size = ['facilities', 'notices', 'contracts', 'documents'].reduce((n, k) => n + (result[k]?.length || 0), 0);
+    const size = ['facilities', 'notices', 'contracts', 'ended', 'documents'].reduce((n, k) => n + (result[k]?.length || 0), 0);
     // The dated records are filled into the same array a moment after the page starts, so the count is part of the key.
     if (itemsOf.get(result)?.size !== size) {
-      const list = [...(result.facilities || []).map(r => ({ type: 'site', key: siteKey(r), r })), ...(result.notices || []).map(r => ({ type: 'notice', key: 'notice:' + r.id, r, checkedAt: result.checkedAt })), ...(result.contracts || []).map(r => ({ type: 'contract', key: 'contract:' + r.id, r, checkedAt: result.checkedAt })), ...(result.documents || []).map(r => ({ type: 'doc', key: 'doc:' + r.source.url, r }))];
+      const list = [...(result.facilities || []).map(r => ({ type: 'site', key: siteKey(r), r })), ...(result.notices || []).map(r => ({ type: 'notice', key: 'notice:' + r.id, r, checkedAt: result.checkedAt })), ...[...(result.contracts || []), ...(result.ended || [])].map(r => ({ type: 'contract', key: 'contract:' + r.id, r, checkedAt: result.checkedAt })), ...(result.documents || []).map(r => ({ type: 'doc', key: 'doc:' + r.source.url, r }))];
       itemsOf.set(result, { size, list: [...new Map(list.map(i => [i.key, i])).values()] });
     }
     return itemsOf.get(result).list.map(i => fresh.has(i.key) ? fresh.get(i.key).item : i);
   }
   const openNotices = () => listOf(states.bids.result).filter(i => B.status(i.r, now()) === 'Open');
+  /** The contracts that can't wait, the first to end on top. Our own are not among them: they have their own place. */
+  const urgentContracts = () => listOf(states.renewals.result).filter(i => B.urgent(i.r, today()) && !B.ours(i.r)).sort((x, y) => x.r.end.localeCompare(y.r.end));
   function items(m = mode) {
     if (m === 'watch') return K.get('watch').items.map(x => ({ type: x.type, key: x.key, r: x.record, x, checkedAt: x.checked }));
     return m === 'local' ? [...openNotices(), ...listOf(states.local.result)] : listOf(states[m].result);
@@ -99,13 +102,13 @@ window.FieldDesk = (() => {
   /** The choices on the first row of each view, with how each one tests a record. */
   const rowViews = {
     bids: { all: ['All', () => true], Open: ['Open', i => B.status(i.r, now()) === 'Open'], Watch: ['Early signals', i => B.status(i.r, now()) === 'Watch'], Verify: ['Check status', i => B.status(i.r, now()) === 'Verify'], past: ['Past', i => ['Awarded', 'Closed', 'Canceled'].includes(B.status(i.r, now()))] },
-    renewals: { all: ['All', () => true], 30: ['Within 30 days', i => daysTo(i.r.end) <= 30], 90: ['Within 90 days', i => daysTo(i.r.end) <= 90], 180: ['Within 180 days', i => daysTo(i.r.end) <= 180], options: ['Options left', i => i.r.endWithOptions > i.r.end] },
+    renewals: { all: ['All', () => true], d90: ['Within 90 days', i => inDays(i, 90)], d180: ['Within 180 days', i => inDays(i, 180)], options: ['Options left', i => i.r.endWithOptions > i.r.end], ours: ['Yours to defend', i => B.ours(i.r)], ended: ['Just ended', i => daysTo(i.r.end) < 0] },
     discover: { all: ['All', () => true], review: ['Needs review', i => docState(i.r) === 'review'], checked: ['Checked', i => docState(i.r) === 'checked'], other: ['Not this site', i => docState(i.r) === 'other'], gov: ['Government pages', i => i.r.gov] },
     watch: { all: ['All', () => true], due: ['At a review date', i => K.due(i.x, now()).now], contract: ['Contracts', i => i.type === 'contract'], notice: ['Notices', i => i.type === 'notice'], stale: ['Check again', i => K.stale(i.x, now())] }
   };
+  function inDays(i, n) { const d = daysTo(i.r.end); return d >= 0 && d <= n; }
   rowViews.portals = rowViews.discover;
-  // Without "Capacity" and the like where they can't apply: the first row stays short.
-  const viewsOf = m => rowViews[m] ? Object.entries(rowViews[m]).map(([k, [label]]) => [k, label]) : Object.entries(R.views).filter(([k]) => m === 'local' || k !== 'deadline');
+  const viewsOf = m => rowViews[m] ? Object.entries(rowViews[m]).map(([k, [label]]) => [k, label]) : Object.entries(R.views(items(m), m));
   function fits(item, view, m = mode) {
     const a = states[m];
     if (a.only && a.marks.get(item.key)?.kind !== a.only) return false;
@@ -115,7 +118,7 @@ window.FieldDesk = (() => {
   function shown(m = mode) {
     const a = states[m], list = items(m).filter(i => fits(i, a.view, m));
     if (isDoc(m)) return list;
-    if (m === 'renewals') return list.sort((x, y) => String(x.r.end).localeCompare(String(y.r.end)));
+    if (m === 'renewals') return list.sort((x, y) => shelf(x) - shelf(y) || (shelf(x) === 4 ? y.r.end.localeCompare(x.r.end) : String(x.r.end).localeCompare(String(y.r.end))));
     if (m === 'bids') {
       const place = { Open: 0, Verify: 1, Watch: 2, Awarded: 3, Closed: 4, Canceled: 5 }, st = i => place[B.status(i.r, now())];
       return list.sort((x, y) => st(x) - st(y) || (st(x) === 0 ? B.moment(x.r.deadline).at - B.moment(y.r.deadline).at : String(y.r.posted).localeCompare(String(x.r.posted))));
@@ -123,6 +126,8 @@ window.FieldDesk = (() => {
     if (m === 'watch') return list.sort((x, y) => { const p = K.due(x.x, now()), q = K.due(y.x, now()); return q.now - p.now || String(p.next?.date || '9').localeCompare(String(q.next?.date || '9')); });
     return R.order(list, now(), a.narrow.sort);
   }
+  /** The groups of the contract list: what can't wait, the next half year, later, our own, and what just ended. */
+  const shelf = i => { const d = daysTo(i.r.end); return d < 0 ? 4 : B.ours(i.r) ? 3 : B.urgent(i.r, today()) ? 0 : d <= 180 ? 1 : 2; };
   function current() { return items().find(i => i.key === fit().key); }
 
   /* ---------- screen: head, forms, toolbar ---------- */
@@ -131,13 +136,14 @@ window.FieldDesk = (() => {
   function head() {
     const saved = K.get('watch').items, due = saved.some(x => K.due(x, now()).now), tab = isBid(mode) ? 'bids' : mode;
     return '<div class="fdHead"><h1>Reports &amp; bids</h1><nav class="fdTabs" aria-label="Reports and bids">' + Object.entries(modes).map(([k, v]) => '<button type="button" data-fd="mode" data-n="' + k + '" aria-pressed="' + (tab === k) + '">' + v + (k === 'watch' && saved.length ? ' <b class="num' + (due ? ' hot' : '') + '">' + saved.length + '</b>' : '') + '</button>').join('') + '</nav>' +
-      '<div class="fdTools">' + icon('help', 'Reading reports', 'Info', 'quiet') + icon('tour', 'Short walkthrough', 'CirclePlay', 'quiet') + icon('links', 'Agency links', 'Layers', 'quiet') + '</div></div>';
+      '<div class="fdTools">' + icon('help', 'Reading reports', 'Info', 'quiet') + icon('tour', 'Short walkthrough', 'CirclePlay', 'quiet') + icon('links', 'Agency links', 'Layers', 'quiet') + '</div>' + icon('menu', 'Help and agency links', 'Ellipsis', 'quiet fdMenu') + '</div>';
   }
   const submit = (label, ok, busy) => busy ? '<button type="button" class="fdBusy" data-fd="cancel" data-n="' + mode + '">' + ic('X', 16) + '<span>Cancel</span></button>' : '<button class="primary" type="submit"' + (ok ? '' : ' disabled') + '>' + ic('Search', 16) + '<span>' + label + '</span></button>';
   function summary() {
     const x = fit().form, st = usStates[String(x.state || '').toUpperCase()] || x.state;
     if (mode === 'food') return (x.query || 'All of Detroit') + ', ' + ({ sanitation: 'sanitation and waste', prevention: 'storage, plumbing and entry', pest: 'pest codes' })[x.signal] + ', ' + backs[x.days];
-    if (mode === 'health') return [x.kind === 'hospital' ? 'Hospitals' : 'Nursing facilities', x.name, x.city, st, x.zip].filter(Boolean).join(', ');
+    if (mode === 'health') return [healthKinds[x.kind], x.name, x.city, st, x.zip].filter(Boolean).join(', ');
+    if (mode === 'property') return [propertyKinds[x.kind], x.name, x.kind === 'tickets' ? 'Detroit' : x.city, x.kind === 'tickets' ? '' : st, x.zip].filter(Boolean).join(', ');
     if (mode === 'bids') return [x.city, st].filter(Boolean).join(', ') + ', posted in the last ' + backs[x.days];
     if (mode === 'renewals') return [x.city, st].filter(Boolean).join(', ') + ', ends within ' + withins[x.within];
     return [topics[x.topic], x.query, x.where].filter(Boolean).join(', ');
@@ -152,52 +158,66 @@ window.FieldDesk = (() => {
       fields = input('Name, street or ZIP', 'query', x.query, 'Blank looks across Detroit', 120, 'data-wide') + select('Look for', 'signal', { sanitation: 'Sanitation and waste', prevention: 'Storage, plumbing, entry', pest: 'Pest codes' }, x.signal) + select('Reports from the last', 'days', backs, x.days);
       note = 'Reads the public records of the Detroit Health Department.'; label = 'Check inspections';
     } else if (mode === 'health') {
-      fields = select('Facilities', 'kind', { nursing: 'Nursing facilities', hospital: 'Hospitals' }, x.kind) + where + input('Name or chain', 'name', x.name, 'Any') + input('ZIP', 'zip', x.zip, 'Any', 5, 'inputmode="numeric"') + (x.kind === 'nursing' ? select('Survey history', 'mode', { all: 'Any', sanitation: 'Food sanitation (F812)', pest: 'Pest program (F925)' }, x.mode) : '');
-      note = caps().copies?.health ? 'Reads the CMS copy from ' + S.say(caps().copies.health.date) + '.' : 'Reads the public CMS records.'; label = 'Find facilities';
+      fields = select('Facilities', 'kind', healthKinds, x.kind) + where + input('Name or chain', 'name', x.name, 'Any') + input('ZIP', 'zip', x.zip, 'Any', 5, 'inputmode="numeric"') + (x.kind === 'nursing' ? select('Survey history', 'mode', { all: 'Any', sanitation: 'Food sanitation (F812)', pest: 'Pest program (F925)' }, x.mode) : '');
+      note = x.kind === 'assisted' ? 'Reads the dated copy of Michigan\u2019s license list. Homes for 13 people and more.' : caps().copies?.health ? 'Reads the CMS copy from ' + S.say(caps().copies.health.date) + '.' : 'Reads the public CMS records.'; label = 'Find facilities';
+    } else if (mode === 'property') {
+      const city = x.kind === 'tickets';
+      fields = select('Buildings', 'kind', propertyKinds, x.kind) + (city ? '' : where) + input(city ? 'Street or address' : 'Name, street or manager', 'name', x.name, 'Any', 94, 'data-wide') + input('ZIP', 'zip', x.zip, 'Any', 5, 'inputmode="numeric"') + (city ? select('Tickets from the last', 'days', backs, x.days) : '');
+      note = city ? 'Reads Detroit\u2019s ticket list: waste, rodent harborage and unclean interiors in commercial buildings. No names.' : 'Reads HUD\u2019s list of assisted apartments with units, inspection score and manager.'; label = city ? 'Find buildings' : 'Find communities';
     } else if (mode === 'bids') {
       fields = where + select('Posted in the last', 'days', backs, x.days);
-      note = (caps().copies?.bids && caps().sam !== true ? 'Reads the dated copy of the official SAM.gov list.' : 'Reads SAM.gov.') + ' Pest control is found by its class and by its words.'; label = 'Show notices';
+      note = (caps().copies?.bids && caps().companion !== true ? 'Reads the dated copy of the official SAM.gov list.' : 'Reads SAM.gov.') + ' Pest control is found by its class and by its words.'; label = 'Show notices';
     } else if (mode === 'renewals') {
       fields = where + select('Period ends within', 'within', withins, x.within);
-      note = 'Reads federal pest control contracts on USAspending.gov.'; label = 'Find contracts';
+      note = 'Reads federal contracts on USAspending.gov. In Michigan also those of the City of Detroit and the state.'; label = 'Find contracts';
     } else {
       const list = mode === 'portals' ? { tender: topics.tender, awards: topics.awards } : Object.fromEntries(Object.entries(topics).filter(([k]) => !['tender', 'awards'].includes(k)));
       fields = select('What to look for', 'topic', list, x.topic) + input(mode === 'portals' ? 'Words' : 'Site, address or industry', 'query', x.query, mode === 'portals' ? 'Pest control, bird control' : 'Facility name or address', 150, 'data-wide') + input('Where', 'where', x.where, 'City and state');
-      note = 'Web search with ' + aiName() + ' on your own account. Only these words are sent.'; label = 'Search the web';
+      note = (caps().cost?.documents || 'Web search with ' + aiName() + ' on your own account.') + ' Only these words are sent.'; label = 'Search the web';
     }
     const off = ok ? '' : isDoc(mode) ? 'Connect your AI in the settings of the app to use this.' : mode === 'renewals' ? 'Contract records aren\u2019t connected here.' : mode === 'bids' ? 'Federal notices aren\u2019t connected here.' : 'Open this in Proposal Studio, or start the local server, to search.';
-    return (mode === 'portals' ? '<h2 class="fdHalf">Search further with ' + e(aiName()) + '</h2>' : '') + '<form class="fdForm" id="fdForm" novalidate>' + fields + submit(label, ok, busy) + '</form><p class="fdHint">' + (off ? '<b>' + e(off) + '</b>' + (mode === 'bids' ? link({ url: 'https://sam.gov/search/?index=opp' }, 'Open SAM.gov') : mode === 'renewals' ? link({ url: 'https://www.usaspending.gov/search' }, 'Open USAspending') : '') : '<i class="' + (isDoc(mode) ? 'fdPaid">Paid' : 'fdFree">Free') + '</i><span>' + e(note) + '</span>') + '</p>';
+    return (mode === 'portals' ? '<h2 class="fdHalf">Search further with ' + e(aiName()) + '</h2>' : '') + '<form class="fdForm" id="fdForm" novalidate>' + fields + submit(label, ok, busy) + '</form>' + (ok && a.result && !isDoc(mode) ? '' : '<p class="fdHint">' + (off ? '<b>' + e(off) + '</b>' + (mode === 'bids' ? link({ url: 'https://sam.gov/search/?index=opp' }, 'Open SAM.gov') : mode === 'renewals' ? link({ url: 'https://www.usaspending.gov/search' }, 'Open USAspending') : '') : '<i class="' + (isDoc(mode) ? 'fdPaid">Paid' : 'fdFree">Free') + '</i><span>' + e(note) + '</span>') + '</p>');
   }
   /** The day of a copy, or nothing for a live answer. */
   function copyDay(m) {
     const r = states[m].result, c = caps().copies || {};
-    if (!r || !['bids', 'health'].includes(m)) return '';
+    if (!r || !['bids', 'health', 'property'].includes(m)) return '';
     return String((r.from === 'copy' || !r.from && m === 'health' && c.health) ? r.asOf || c[m]?.date || '' : '').slice(0, 10);
   }
   /** Where the results come from and from when. A copy is never called live. */
   function sourceLine() {
     const a = fit(), r = a.result;
-    if (!r) return '';
-    if (mode === 'local') return '<div class="fdSource"><span class="fdWhen copy">Dated records</span><span>' + FieldCapture.length + ' selected places in Detroit, captured ' + S.say(captured) + '</span></div>';
-    const copy = copyDay(mode), name = { food: 'Detroit Health Department', health: 'CMS', bids: 'SAM.gov', renewals: 'USAspending.gov', discover: 'Web pages', portals: 'Web pages' }[mode];
-    return '<div class="fdSource"><span class="fdWhen ' + (copy ? 'copy' : '') + '">' + (copy ? 'Copy from ' + S.say(copy) : 'Checked ' + stamp(r.checkedAt)) + '</span>' + (r.partial ? '<span class="fdWhen part">Partial</span>' : '') + '<span>' + e(name + (a.scope ? ', ' + a.scope : '')) + (copy ? '. Not live: confirm on the official page.' : '') + '</span>' +
+    if (!r || mode === 'local') return '';
+    const copy = copyDay(mode), kind = listOf(r)[0]?.r.kind, name = { food: 'Detroit Health Department', health: kind === 'assisted' ? 'Michigan LARA' : 'CMS', property: kind === 'tickets' ? 'City of Detroit' : 'HUD', bids: 'SAM.gov', renewals: 'USAspending.gov and local lists', discover: 'Web pages', portals: 'Web pages' }[mode];
+    return '<div class="fdSource"><span class="fdWhen ' + (copy ? 'copy' : '') + '">' + (copy ? 'Copy from ' + S.say(copy) : 'Checked ' + stamp(r.checkedAt)) + '</span>' + (r.partial ? '<span class="fdWhen part">Partial</span>' : '') + '<span>' + e(name + (a.scope ? ', ' + a.scope : '')) + (copy ? '. Not live: confirm on the official page.' : '') + '</span>' + (r.found > listOf(r).length ? '<span class="fdWhen part">' + listOf(r).length + ' of ' + r.found.toLocaleString('en-US') + ' shown</span>' : '') +
       (r.warnings?.length ? '<details><summary>What this covers' + ic('ChevronDown', 14) + '</summary><div>' + r.warnings.map(t => '<p>' + e(t) + '</p>').join('') + '</div></details>' : '') + '</div>';
   }
-  /** The third question on the first screen: is there a purchasing window? */
+  /** The third question on the first screen: is there a purchasing window? Both lists are free, so they load by themselves. */
   function windowBar() {
     if (mode !== 'local') return '';
     const n = states.bids.result, c = states.renewals.result, st = usStates[states.bids.form.state] || states.bids.form.state, busy = jobs.get('bids') || jobs.get('renewals');
-    const open = openNotices().sort((x, y) => B.moment(x.r.deadline).at - B.moment(y.r.deadline).at), ends = listOf(c).filter(i => { const d = daysTo(i.r.end); return d !== null && d >= 0 && d <= 180; });
-    const parts = [];
-    if (n) parts.push('<button type="button" data-fd="mode" data-n="bids"><b class="num' + (open.length ? ' hot' : '') + '">' + open.length + '</b><span>open federal ' + (open.length === 1 ? 'notice' : 'notices') + (open[0] ? ', next due ' + P.short(B.moment(open[0].r.deadline).day) : '') + '</span></button>');
-    if (c) parts.push('<button type="button" data-fd="bidview" data-n="renewals"><b class="num' + (ends.length ? ' warm' : '') + '">' + ends.length + '</b><span>' + (ends.length === 1 ? 'contract ends' : 'contracts end') + ' within 180 days</span></button>');
-    const missing = !n && can.bids() || !c && can.renewals();
-    return '<div class="fdWindow"><span class="fdWindowName">' + ic('FileCheck2', 16) + '<b>Purchasing window</b><small>' + e(st) + '</small></span>' + parts.join('') + (busy ? '<span class="fdQuiet">' + e(busy.text) + '</span>' : missing ? act('window', parts.length ? 'Check contracts that end' : 'Check now, free', 'Search', 'sm') : !parts.length ? '<span class="fdQuiet">' + (can.bids() || can.renewals() ? '' : 'Not connected here') + '</span>' : '') + act('mode', 'Bid desk', 'ArrowRight', 'miniLink', 'bids') + '</div>';
+    const open = openNotices().sort((x, y) => B.moment(x.r.deadline).at - B.moment(y.r.deadline).at), all = listOf(c), ends = all.filter(i => !B.ours(i.r) && inDays(i, 180)), mine = all.filter(i => B.ours(i.r) && daysTo(i.r.end) >= 0);
+    const say = (where, n_, cls, text, short) => '<button type="button" data-fd="' + where[0] + '" data-n="' + where[1] + '"><b class="num ' + (n_ ? cls : '') + '">' + n_ + '</b><span>' + text + '</span><small>' + short + '</small></button>', parts = [];
+    if (n) parts.push(say(['mode', 'bids'], open.length, 'hot', 'open federal ' + (open.length === 1 ? 'notice' : 'notices') + (open[0] ? ', next due ' + P.short(B.moment(open[0].r.deadline).day) : ''), open.length === 1 ? 'open notice' : 'open notices'));
+    if (c) parts.push(say(['bidview', 'renewals'], ends.length, 'warm', (ends.length === 1 ? 'contract ends' : 'contracts end') + ' within 180 days', 'end in 180 days'));
+    if (mine.length) parts.push(say(['ours', ''], mine.length, '', 'of ours to defend', 'ours to defend'));
+    const retry = !busy && (!n && can.bids() || !c && can.renewals());
+    return '<div class="fdWindow"><span class="fdWindowName">' + ic('FileCheck2', 16) + '<b>Purchasing window</b><small>' + e(st) + '</small></span>' + parts.join('') + (busy ? '<span class="fdQuiet"><i class="fdPulse"></i>' + e(busy.text) + '</span>' : retry ? act('window', 'Try again', 'RefreshCcw', 'sm') : parts.length ? '' : '<span class="fdQuiet">Not connected here</span>') + act('mode', 'Bid desk', 'ArrowRight', 'miniLink', 'bids') + '</div>';
+  }
+  const cityPortal = portals['City and county'][0][1], statePortal = portals['State of Michigan'][0][1];
+  /** Where the next solicitation will show up. */
+  const portalFor = c => c.level === 'city' ? [cityPortal, 'Open city portal'] : c.level === 'state' ? [statePortal, 'Open state portal'] : null;
+  /** A contract that ends in days comes before everything else on the desk. */
+  function urgentCard() {
+    const list = mode === 'local' ? urgentContracts() : [], i = list[0];
+    if (!i) return '';
+    const c = i.r, n = daysTo(c.end), portal = portalFor(c), open = act('contract', 'See contract', 'FileText', '', i.key);
+    return '<section class="fdUrgent" aria-label="Most urgent">' + P.days(n, 'hot') + '<div class="fdUrgentText">' + cap(n <= 30 ? 'Ends in ' + (n === 0 ? 'hours' : n === 1 ? '1 day' : n + ' days') : 'Only extended for a while') + '<h2>' + e(B.brief(c.agency)) + ': pest control contract</h2><p>' + e(B.title(c.incumbent)) + ' holds it until ' + S.say(c.end) + '. ' + (B.stretched(c) ? 'It was only extended, so a new solicitation can come any day. ' : '') + '<span>' + e(B.steps(c, today())[0]) + (list.length > 1 ? ' ' + (list.length - 1) + ' more end soon.' : '') + '</span></p></div><div class="actions">' + (portal ? '<a class="button primary" data-portal="' + e(portal[0]) + '" target="_blank" rel="noreferrer noopener" href="' + e(portal[0]) + '">' + ic('ArrowUpRight', 16) + '<span>' + portal[1] + '</span></a>' : act('findnotice', 'Look for a notice', 'Search', 'primary', i.key)) + open + '</div></section>';
   }
   function bidSwitch() {
     if (!isBid(mode)) return '';
     const open = openNotices().length, ends = listOf(states.renewals.result).length, day = copyDay('bids');
-    const sub = { bids: states.bids.result ? open + ' open' + (day ? ', copy from ' + P.short(day) : '') : 'Bids you can answer now', renewals: states.renewals.result ? ends + (ends === 1 ? ' contract' : ' contracts') + ' in this search' : 'Who has the work, and until when', portals: buying.flatMap(k => portals[k]).length + ' official portals' };
+    const sub = { bids: states.bids.result ? open + ' open' + (day ? ', copy from ' + P.short(day) : '') : 'Bids you can answer now', renewals: states.renewals.result ? ends + (ends === 1 ? ' contract' : ' contracts') + (urgentContracts().length ? ', ' + urgentContracts().length + ' can\u2019t wait' : '') : 'Who has the work, and until when', portals: buying.flatMap(k => portals[k]).length + ' official portals' };
     return '<div class="fdBidSwitch" role="group" aria-label="Bid desk views">' + Object.entries(bidViews).map(([k, v]) => '<button type="button" data-fd="bidview" data-n="' + k + '" aria-pressed="' + (mode === k) + '"><b>' + v + '</b><small>' + e(sub[k]) + '</small></button>').join('') + '</div>';
   }
   function toolbar() {
@@ -210,7 +230,7 @@ window.FieldDesk = (() => {
   const hostOf = r => { try { return new URL(r.source.url).hostname.replace(/^www\./, ''); } catch { return ''; } };
   function sizeOf(r) {
     const m = S.measures(r).filter(x => !/residents/.test(x[1]))[0];
-    return m ? '<span class="fdSize"><b class="num">' + m[0].toLocaleString('en-US') + '</b><small>' + (/room/i.test(m[1]) ? 'rooms' : /unit/i.test(m[1]) ? 'units' : 'beds') + '</small></span>' : '';
+    return m ? '<span class="fdSize"><b class="num">' + m[0].toLocaleString('en-US') + '</b><small>' + (/room/i.test(m[1]) ? 'rooms' : /apartment/i.test(m[1]) ? 'homes' : /capacity/i.test(m[1]) ? 'licensed' : /floor/i.test(m[1]) ? 'sq ft' : 'beds') + '</small></span>' : '';
   }
   function watchTag(x) {
     const d = K.due(x, now());
@@ -221,15 +241,15 @@ window.FieldDesk = (() => {
     let left, title, sub, text, side = '';
     if (item.type === 'site') {
       left = '<span class="fdNo num">' + String(i + 1).padStart(2, '0') + '</span>'; title = B.title(r.name);
-      sub = P.kinds[S.profile(r).kind] + ' · ' + street(r); text = S.why(r); side = P.mini(r, today()) || sizeOf(r);
+      sub = (r.kind === 'tickets' ? r.facilityType || 'Building' : P.kinds[S.profile(r).kind]) + ' · ' + street(r) + (r.city && !/^detroit$/i.test(r.city) ? ', ' + B.title(r.city) : ''); text = S.brief(r); side = P.mini(r, today()) || (Number.isFinite(r.score) ? P.score(r.score, true) : '') || sizeOf(r);
     } else if (item.type === 'notice') {
       const s = B.status(r, now()), d = B.moment(r.deadline);
       left = s === 'Open' ? P.days(B.daysLeft(d, now())) : '<span class="fdDays word ' + s.toLowerCase() + '">' + ic({ Watch: 'Eye', Verify: 'CircleAlert', Awarded: 'CheckCheck', Canceled: 'CircleX' }[s] || 'Clock3', 18) + '</span>';
-      title = r.title; sub = [B.buyer(r.agency).office, B.place(r)].filter(Boolean).join(' · ');
+      title = r.title; sub = [B.buyer(r.agency, r.office).office, B.place(r)].filter(Boolean).join(' · ');
       text = s === 'Open' ? 'Due ' + B.spell(d).main.replace(/^\w+, /, '') : B.statusText[s] + (r.posted ? ', posted ' + S.say(r.posted) : ''); side = item.x ? watchTag(item.x) : '';
     } else if (item.type === 'contract') {
-      left = P.days(daysTo(r.end)); title = B.title(r.scope) || 'Pest control contract'; sub = [B.buyer(r.office || r.agency).office, B.place(r)].filter(Boolean).join(' · ');
-      text = B.title(r.incumbent) + ', until ' + S.say(r.end); side = item.x ? watchTag(item.x) : P.track(r, today(), true);
+      left = P.days(daysTo(r.end), B.urgent(r, today()) ? 'hot' : ''); title = B.holder(r).name; sub = [B.scope(r.scope), B.place(r)].filter(Boolean).join(' · ');
+      text = B.title(r.incumbent) + (daysTo(r.end) < 0 ? ', ended ' : ', until ') + S.say(r.end); side = item.x ? watchTag(item.x) : B.ours(r) ? '<span class="fdDoc ours">Defend</span>' : P.track(r, today(), true);
     } else {
       const st = docState(r);
       left = '<span class="fdDays word doc">' + ic(r.gov ? 'ShieldCheck' : 'FileText', 18) + '</span>'; title = r.source.title; sub = hostOf(r) + (r.gov ? ' · Government page' : ''); text = r.cues[0] || 'No number, date or topic word in the result'; side = '<span class="fdDoc ' + st + '">' + docStates[st] + '</span>';
@@ -243,13 +263,13 @@ window.FieldDesk = (() => {
   const lower = s => s.charAt(0).toLowerCase() + s.slice(1);
   const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
   function siteHead(item) {
-    const r = item.r, p = S.profile(r), id = r.ccn ? 'CMS ' + r.ccn : r.establishmentId ? 'Detroit ID ' + r.establishmentId : '';
-    return '<header class="fdName"><div class="fdNameTop">' + cap(P.kinds[p.kind]) + (id ? act('id', e(id), 'Copy', 'fdId', '', 'title="Copy the agency ID"') : '<small>Operator page</small>') + P.mark(fit().marks.get(item.key)) + '</div><h2>' + e(B.title(r.name)) + '</h2><p class="fdWhere">' + ic('MapPin', 15) + '<span>' + e(r.address) + '</span></p>' +
-      '<div class="actions">' + act('brief', 'Open site brief', 'Scan', 'primary') + (r.ccn ? act('records', jobs.has('detail') ? 'Loading' : p.kind === 'hospital' ? 'Check beds' : 'Load surveys and fines', 'ClipboardList', '', '', can.health() && !jobs.has('detail') ? '' : 'disabled') : '') + act('research', 'Find documents', 'Search') + '</div></header>';
+    const r = item.r, p = S.profile(r), id = r.ccn ? 'CMS ' + r.ccn : r.establishmentId ? 'Detroit ID ' + r.establishmentId : r.license ? 'License ' + r.license : r.parcelId ? 'Parcel ' + r.parcelId : r.kind === 'housing' ? 'HUD ' + String(r.id).replace(/^hud-/, '') : '';
+    return '<header class="fdName"><div class="fdNameTop">' + cap(P.kinds[p.kind]) + (id ? act('id', e(id), 'Copy', 'fdId', '', 'title="Copy the agency\u2019s number"') : '<small>Operator page</small>') + P.mark(fit().marks.get(item.key)) + '</div><h2>' + e(B.title(r.name)) + '</h2><p class="fdWhere">' + ic('MapPin', 15) + '<span>' + e(r.address) + '</span></p>' +
+      '<div class="actions">' + act('brief', 'Open site brief', 'Scan', 'primary') + (r.ccn && ['nursing', 'hospital'].includes(p.kind) ? act('records', jobs.has('detail') ? 'Loading' : p.kind === 'hospital' ? 'Check beds' : 'Surveys and fines', 'ClipboardList', '', '', can.health() && !jobs.has('detail') ? '' : 'disabled') : '') + act('research', 'Find documents', 'Search') + '</div></header>';
   }
   function whyCard(item) {
     const r = item.r, p = S.profile(r);
-    const tags = [p.findings.length && !p.pest ? tag('No pest code in these records', 'good') : '', p.disputed ? tag('Dispute pending', 'wait') : '', r.listedStatus && r.listedStatus !== 'Open' ? tag('Listed as ' + r.listedStatus.toLowerCase() + ': check before you go', 'wait') : ''].join('');
+    const tags = [p.findings.length && !p.pest ? tag('No pest code in these records', 'good') : '', p.disputed ? tag('Dispute pending', 'wait') : '', r.listedStatus && !/^(?:Open|Regular license)$/.test(r.listedStatus) ? tag(r.kind === 'assisted' ? r.listedStatus : 'Listed as ' + r.listedStatus.toLowerCase() + ': check before you go', 'wait') : ''].join('');
     return '<section class="fdWhyCard"><i class="tl"></i><i class="br"></i>' + cap('Why review this site') + '<p>' + e(S.why(r)) + '</p>' + (tags ? '<div class="fdTags">' + tags + '</div>' : '') + '<div class="fdWhyFoot">' + P.bars(R.rank(item, now())) + act('order', 'Why this order', 'Info', 'miniLink') + '</div></section>';
   }
   /** The latest report and its follow-up, side by side. */
@@ -257,30 +277,39 @@ window.FieldDesk = (() => {
     const l = S.latest(r);
     if (!l.date) return '';
     const states_ = [...new Map(l.items.map(x => [x.state.label, x.state])).values()].map(P.state).join('');
-    return '<section class="fdPanel fdPair"><div><div class="fdPanelHead">' + cap(l.items.length ? 'Latest report with a finding' : 'Latest inspection') + '</div><h3 class="num">' + S.say(l.date) + '</h3>' + (l.items.length ? '<ul>' + l.items.map(x => '<li>' + e(x.record.title) + (x.key === 'pest' ? '<small>Can be about paperwork or a device.</small>' : '') + '</li>').join('') + '</ul>' : '<p>' + e(l.visit?.status || '') + '</p>') + '</div>' +
-      '<div><div class="fdPanelHead">' + cap('Follow-up on record') + '</div>' + (states_ || '<p>No finding to follow up.</p>') + (l.later ? '<p>Later visit on ' + S.say(l.later.date) + ', ' + e(lower(l.later.status.replace(/^Inspection /, ''))) + '.</p>' : '') + (l.items.some(x => ['open', 'unknown'].includes(x.state.key)) ? '<small>A missing correction doesn\u2019t prove that it continues. Ask.</small>' : '') + '</div></section>';
+    return '<section class="fdPanel fdPair"><div><div class="fdPanelHead">' + cap(r.kind === 'tickets' ? 'Latest city ticket' : l.items.length ? 'Latest report with a finding' : 'Latest inspection') + '</div><h3 class="num">' + S.say(l.date) + '</h3>' + (l.items.length ? '<ul>' + l.items.map(x => '<li>' + e(x.record.title.replace(/^City ticket · /, '')) + (x.key === 'pest' && r.kind !== 'tickets' ? '<small>Can be about paperwork or a device.</small>' : '') + '</li>').join('') + '</ul>' : '<p>' + e(l.visit?.status || '') + '</p>') + '</div>' +
+      '<div><div class="fdPanelHead">' + cap('Follow-up on record') + '</div>' + (states_ || '<p>No finding to follow up.</p>') + (l.later ? '<p>Later visit on ' + S.say(l.later.date) + ', ' + e(lower(l.later.status.replace(/^Inspection /, ''))) + '.</p>' : '') + (l.items.some(x => ['open', 'unknown'].includes(x.state.key)) ? '<small>' + (r.kind === 'tickets' ? 'A ticket says nothing about today. Look first, then ask.' : 'A missing correction doesn\u2019t prove that it continues. Ask.') + '</small>' : '') + '</div></section>';
   }
   /** Withdrawn, replaced and folded rows stay visible, with the reason why they don't count. */
   function dropped(r) {
     const used = new Set(S.profile(r).findings.map(x => x.record));
-    return (r.records || []).filter(x => !used.has(x) && S.topic(x) && S.isDay(x.date)).map(x => { const d = S.disposition(x), out = ['withdrawn', 'superseded'].includes(d.key); return { date: x.date, title: x.title, src: x.source, cms: !!x.ccn, state: P.state({ key: d.key, label: out ? d.label + '. Not counted.' : 'Same event as an earlier report. Not counted again.' }) }; });
+    return (r.records || []).filter(x => !used.has(x) && (S.topic(x) || x.dismissed) && S.isDay(x.date)).map(x => { const d = S.disposition(x), out = ['withdrawn', 'superseded'].includes(d.key); return { date: x.date, title: x.title, src: x.source, cms: !!x.ccn, state: P.state({ key: d.key, label: out ? d.label + '. Not counted.' : 'Same event as an earlier report. Not counted again.' }) }; });
   }
+  /** A city ticket: the decision comes first, then the money, as the city publishes it. */
+  const rest = x => /^City ticket/.test(x.title || '') ? '<small>' + e(String(x.status).split('. ').slice(1).join('. ')) + '</small>' : '';
   function reportList(r) {
     const p = S.profile(r), days = new Map();
-    const visits = (r.records || []).filter(x => x.type === 'inspection' && x.relevance === 'context' && S.isDay(x.date)).map(x => ({ date: x.date, title: x.title, src: x.source, state: P.state({ key: 'unknown', label: x.status }) }));
-    for (const x of [...p.findings.map(x => ({ date: x.date, title: x.record.title, state: P.state(x.state), src: x.record.source, cms: !!x.record.ccn })), ...dropped(r), ...visits]) days.set(x.date, [...(days.get(x.date) || []), x]);
+    const visits = (r.records || []).filter(x => x.type === 'inspection' && x.relevance === 'context' && !x.dismissed && S.isDay(x.date)).map(x => ({ date: x.date, title: x.title, src: x.source, state: P.state({ key: 'unknown', label: x.status }) }));
+    for (const x of [...p.findings.map(x => ({ date: x.date, title: x.record.title, state: P.state(x.state) + rest(x.record), src: x.record.source, cms: !!x.record.ccn })), ...dropped(r), ...visits]) days.set(x.date, [...(days.get(x.date) || []), x]);
     const dates = [...days.keys()].sort().reverse();
-    if (!dates.length) return panel('fdHistory', 'All reports', '<p>No report is loaded here. ' + (r.ccn && p.kind === 'nursing' ? 'Load surveys and fines, or use the agency links.' : 'Use the agency links, or find documents.') + '</p>' + act('links', 'Agency links', 'Layers', 'sm'));
+    if (!dates.length) return panel('fdHistory', 'All reports', '<p>No report is loaded here. ' + (r.ccn && p.kind === 'nursing' ? 'Tap Surveys and fines, or use the agency links.' : 'Use the agency links, or find documents.') + '</p>' + act('links', 'Agency links', 'Layers', 'sm'));
     return panel('fdHistory', 'All reports', dates.map((d, i) => '<details class="fdDay" data-day="' + d + '"' + (i < 2 ? ' open' : '') + '><summary><b class="num">' + S.say(d) + '</b><small>' + plural(days.get(d).length, 'entry', 'entries') + '</small>' + ic('ChevronDown', 15) + '</summary>' + days.get(d).map(x => '<article class="fdEvent"><span><b>' + e(x.title) + '</b>' + x.state + '</span>' + link(x.src, x.cms ? 'CMS list' : 'Record') + '</article>').join('') + '</details>').join('') + (r.ccn ? '<small>In the CMS list, search for ' + e(r.ccn) + '.</small>' : ''), '', '<small>' + plural(dates.length, 'date') + '</small>');
+  }
+  /** What only some kinds of places have: a federal score, a license, a company that runs several of them. */
+  function extras(r) {
+    const score = Number.isFinite(r.score) ? panel('fdScore', 'Last federal inspection', P.score(r.score) + '<p>' + (r.score < 60 ? 'Below the 60 points it takes to pass. ' : 'It passed. ') + 'The score covers apartments, shared areas, building systems and the grounds. It doesn\u2019t say what was found. Ask the manager for the report.</p>', '', S.isDay(r.scoreDate) ? '<small>' + S.say(r.scoreDate) + '</small>' : '') : '';
+    const m = r.manager, runs = m ? panel('fdManager', 'Who runs it', '<div class="fdWho"><b>' + e(m.name) + '</b>' + (m.phone ? '<a class="fdLink" href="tel:+1' + m.phone.replace(/\D/g, '') + '">' + ic('Smartphone', 14) + e(m.phone) + '</a>' : '') + '</div>' + (m.sites > 1 ? '<p>This company runs ' + m.sites + ' listed communities in this state. One conversation can open several sites. Ask who buys pest control for all of them.</p>' : '<p>Ask who buys pest control and trash service for this community.</p>') + '<small>A company\u2019s main number, not a person\u2019s.</small>') : '';
+    const license = r.kind === 'assisted' ? panel('fdLicense', 'License', P.facts([P.row('Rule violation within a year', r.ruleViolation ? '<b>Yes</b><small>The list doesn\u2019t say which rule. The state\u2019s report does.</small>' : 'None noted'), P.row('Status', e(r.listedStatus)), P.row('Runs', [S.isDay(r.licenseFrom) ? 'from ' + S.say(r.licenseFrom) : '', S.isDay(r.licenseTo) ? 'until ' + S.say(r.licenseTo) : ''].filter(Boolean).join(' ') || 'Not stated'), P.row('Kind', e(r.facilityType)), P.row('Number', e(r.license))]) + '<div class="fdGap">' + link(r.source, 'Inspection reports of the state') + '</div>') : '';
+    return score + license + runs;
   }
   function siteView(item) {
     const r = item.r, p = S.profile(r), f = fresh.get(item.key), size = S.measures(r);
     const ask = panel('fdAsk', 'Ask the ' + lower(p.role), '<p class="fdQuestion">' + e(p.question) + '</p><div class="fdAskFoot">' + act('copy', 'Copy question', 'Copy', 'sm') + '<small>Keep the citation to yourself. Ask how the work is checked.</small></div>', 'fdAsk');
     const walk = panel('fdWalk', 'Walk it in this order', '<ol class="fdSteps">' + S.strategy(r).slice(0, 5).map(s => '<li class="fdPriority"><b>' + e(s.title) + '</b><p>' + e(first(s.detail)) + '</p></li>').join('') + '</ol>' + act('plan', 'Open the inspection plan', 'ListChecks', 'sm'));
     const capacity = size.length ? panel('fdSize', 'Size on record', '<div class="fdMetrics">' + size.map(([n, label, src, means, at]) => '<div><strong class="num">' + n.toLocaleString('en-US') + '</strong><b>' + e(label.split(' · ')[0]) + '</b><small>' + e(means) + '</small><span><small>' + (at ? 'As of ' + S.say(at) : 'No date given') + '</small>' + link(src, 'Source') + '</span></div>').join('') + '</div>') : '';
-    const about = [['Main number', r.phone], ['Chain', r.chain && B.title(r.chain)], ['Legal name', r.legalName && B.title(r.legalName)], ['Type', r.facilityType], ['Ownership', r.ownership]].filter(([, v]) => v);
+    const about = [['Main number', r.phone], ['Chain', r.chain && B.title(r.chain)], [r.kind === 'assisted' ? 'License holder' : 'Legal name', r.legalName && B.title(r.legalName)], ['Type', r.kind === 'assisted' ? '' : r.facilityType], ['Ownership', r.ownership], ['County', r.county]].filter(([, v]) => v);
     const notes = [f ? 'Loaded ' + stamp(f.when) + '.' : '', ...(f?.warnings || r.scopeNotes || []), 'Records can be late or incomplete. Confirm the operator and the address.'].filter(Boolean).join(' ');
-    return siteHead(item) + '<div class="fdBody">' + whyCard(item) + P.strip(r, today()) + latestPair(r) + ask + walk + capacity + P.fines(r) + reportList(r) + (about.length ? panel('', 'About the facility', P.facts(about.map(([a, b]) => P.row(a, e(b))))) : '') + '<div class="fdLimits"><small>' + e(notes) + '</small>' + link(r.source, 'Facility record') + '</div></div>';
+    return siteHead(item) + '<div class="fdBody">' + whyCard(item) + P.strip(r, today()) + (p.findings.length || !Number.isFinite(r.score) ? latestPair(r) : '') + extras(r) + ask + walk + capacity + P.fines(r) + reportList(r) + (about.length ? panel('', 'About the facility', P.facts(about.map(([a, b]) => P.row(a, e(b))))) : '') + '<div class="fdLimits"><small>' + e(notes) + '</small>' + link(r.source, 'Facility record') + '</div></div>';
   }
 
   /* ---------- screen: notices, contracts, documents ---------- */
@@ -305,23 +334,51 @@ window.FieldDesk = (() => {
   const watchButton = (item, label = 'Watch', cls = '') => K.watched(item.key) ? act('towatch', 'On your watchlist', 'Check', 'on') : act('watch', label, 'Eye', cls, '', K.ready('watch') ? '' : 'disabled');
   const outside = (url, label, cls = 'button') => P.safeUrl(url) ? '<a class="' + cls + '" target="_blank" rel="noreferrer noopener" href="' + e(P.safeUrl(url)) + '">' + ic('ArrowUpRight', 16) + '<span>' + label + '</span></a>' : '';
   const classText = s => String(s || '').replace('NAICS 561710', 'Pest control services (NAICS 561710)').replace('PSC S207', 'Insect and rodent control (PSC S207)');
+  const kindsOfFact = { walk: 'visit', questions: 'questions', term: 'term', licenses: 'license', insurance: 'insurance', eligibility: 'eligibility', incumbent: 'incumbent' };
+  const sentence = (r, name) => (r.facts || []).filter(f => f.kind === kindsOfFact[name]).map(f => f.text).join(' ');
+  /** The sentences of the notice that decide whether a bid is worth it. A missing one is a question, not a "no". */
+  function noticeWords(r, x) {
+    const line_ = f => {
+      const v = x?.review?.[f.key], said = sentence(r, f.key), own = v?.state === 'none' ? f.none : v?.state === 'set' ? (f.date ? B.spell(B.entered(v) || {}).main || 'Noted, without a date' : v.text) : '';
+      return '<div><dt>' + e(f.label) + '</dt><dd' + (own || said || f.key === 'eligibility' && r.setAside ? '' : ' class="no"') + '>' + (own ? e(own) + ' <small>Your note</small>' : said ? e(said) : f.key === 'eligibility' && r.setAside ? e(r.setAside) : 'Not stated in this record') + '</dd></div>';
+    };
+    return panel('', 'What decides a bid', '<dl class="fdSaid">' + B.facts.filter(f => f.key !== 'sites').map(line_).join('') + '</dl><p class="fdNote">' + (r.facts?.length ? 'Sentences come from the notice itself. ' : '') + 'Not stated doesn\u2019t mean there is no requirement. Read the notice and its attachments, then complete the bid review.</p>') + (r.text && !/^amendment/i.test(r.text) ? panel('', 'Scope in the notice\u2019s words', '<p>' + e(r.text) + '</p>') : '');
+  }
+  /** Every version the issuer posted under this number, with what moved from one to the next. */
+  function versions(r) {
+    const v = r.versions || [];
+    if (v.length < 2 && !r.award) return '';
+    const line_ = (x, i) => { const was = v[i - 1], moved = was && B.compare({ deadline: was.deadline }, { deadline: x.deadline })[0]; return '<li><b class="num">' + S.say(x.posted) + '</b><span>' + e(x.type) + '</span><small>' + e(x.deadline ? 'Due ' + B.spell(x.deadline).main : 'No deadline') + '</small>' + (moved ? tag(moved.label, moved.kind === 'earlier' ? 'wait' : 'early') : '') + '</li>'; };
+    const award = r.award ? '<li><b class="num">' + S.say(r.award.date) + '</b><span>Awarded to ' + e(B.title(r.award.awardee)) + '</span><small>' + e([r.award.number, r.award.amount > 0 ? B.money(r.award.amount) : ''].filter(Boolean).join(', ')) + '</small></li>' : '';
+    return panel('', 'Versions of this notice', '<ol class="fdVersions">' + v.map(line_).join('') + award + '</ol>', '', r.actions > 1 ? '<small>' + r.actions + ' postings</small>' : '');
+  }
   function noticeView(item) {
-    const r = item.r, s = B.status(r, now()), x = K.watched(item.key), who = B.buyer(r.agency), m = fit().marks.get(item.key);
+    const r = item.r, s = B.status(r, now()), x = K.watched(item.key), who = B.buyer(r.agency, r.office), m = fit().marks.get(item.key);
     const begun = Object.values(x?.review || {}).some(v => v?.state) || x?.papers.length || x?.call;
     return '<header class="fdName"><div class="fdNameTop">' + tag(B.statusText[s], { Open: 'open', Watch: 'early', Verify: 'wait' }[s] || '') + (r.number ? act('id', e(r.number), 'Copy', 'fdId', '', 'title="Copy the solicitation number"') : '') + P.mark(m) + '</div><h2>' + e(r.title) + '</h2><p class="fdWhere">' + ic('Building2', 15) + '<span>' + e([who.office, who.top].filter(Boolean).join(', ')) + '</span></p><div class="actions">' + act('review', begun ? 'Continue the review' : 'Review bid', 'ClipboardCheck', 'primary', '', K.ready('watch') ? '' : 'disabled') + watchButton(item) + outside(r.url || 'https://sam.gov/', 'Official notice') + '</div></header>' +
       '<div class="fdBody">' + control(r, x) + (m?.was ? P.changes(B.compare(m.was, r), 'your last look') : '') + watchPanel(item) +
-      panel('', 'What the list says', P.facts([P.row('Notice type', e(r.stage)), P.row('Service site', e(r.address || B.place(r)) || 'Not stated'), P.row('Response due', e(B.spell(r.deadline).main) || 'Not stated'), P.row('Posted', S.isDay(r.posted) ? S.say(r.posted) : ''), P.row('Set-aside', e(r.setAside) || 'Not stated'), P.row('Class', e(classText(r.scope))), P.row('Buyer', e(r.agency))])) +
-      panel('', 'Not in this list', '<p>The federal list has no field for these. Open the notice, then note them in the bid review.</p><div class="fdMissing">' + B.facts.filter(f => !['eligibility', 'sites'].includes(f.key)).map(f => { const v = x?.review?.[f.key]; return '<span class="' + (v?.state || '') + '">' + e(f.label) + '<b>' + (v?.state === 'set' ? 'Noted' : v?.state === 'none' ? e(f.none) : 'Not stated') + '</b></span>'; }).join('') + '</div>') +
+      panel('', 'What the list says', P.facts([P.row('Notice type', e(r.stage)), P.row('Service site', e(r.address || B.place(r)) || 'Not stated'), P.row('Response due', e(B.spell(r.deadline).main) || 'Not stated'), P.row('Posted', S.isDay(r.posted) ? S.say(r.posted) : ''), P.row('Set-aside', e(r.setAside) || 'Not stated'), P.row('Class', e(classText(r.scope))), P.row('Found by', { code: 'Filed as pest control', title: 'Pest work in the title', text: 'Pest work is one part of a larger package' }[r.match]), P.row('Buyer', e([who.office, who.top].filter(Boolean).join(', ')))])) +
+      noticeWords(r, x) + versions(r) +
       '<div class="fdLimits"><small>' + e(B.statusHelp[s] + ' ' + (s === r.status ? r.nextStep || '' : 'Check the latest version on SAM.gov.')) + '</small>' + (S.officialDeadline(r, now()) ? act('due', 'Deadline as calendar file', 'CalendarDays', 'miniLink') + '<small>A calendar file is a copy. It doesn\u2019t change when the issuer moves the date.</small>' : '') + '</div></div>';
   }
+  const contractQuestion = r => 'Is a new solicitation planned for contract ' + (r.number || '') + ', and where will it be posted?';
+  /** Plain dates inside a note of the reader become dates a person reads. */
+  const dated = t => String(t).replace(/\b20\d\d-\d\d-\d\d\b/g, d => S.say(d));
   function contractView(item) {
-    const r = item.r, n = daysTo(r.end), who = B.buyer(r.office || r.agency), top = B.buyer(r.agency), m = fit().marks.get(item.key);
-    return '<header class="fdName"><div class="fdNameTop">' + tag(n === null ? 'No end date' : n < 0 ? 'Period ended' : 'Contract ends', n !== null && n >= 0 && n <= 180 ? 'wait' : '') + (r.number ? act('id', e(r.number), 'Copy', 'fdId', '', 'title="Copy the contract number"') : '') + P.mark(m) + '</div><h2>' + e(B.title(r.scope) || 'Pest control contract') + '</h2><p class="fdWhere">' + ic('Building2', 15) + '<span>' + e([who.office, top.office !== who.office ? top.office : ''].filter(Boolean).join(', ')) + '</span></p><div class="actions">' + watchButton(item, 'Watch this contract', 'primary') + act('findnotice', 'Look for a notice', 'Search') + outside(r.source?.url, 'Official record') + '</div></header>' +
-      '<div class="fdBody"><section class="fdPanel fdEnds"><div class="fdEndsTop">' + P.days(n, n > 180 ? 'calm' : '') + '<div>' + cap('Current period ends') + '<b class="num">' + e(r.end ? B.longDay(r.end) : 'Not on record') + '</b><small>' + (r.endWithOptions > r.end ? 'With every option used: ' + S.say(r.endWithOptions) + '. An option year isn\u2019t an extension until the agency uses it.' : 'No later end with options on this record.') + '</small></div></div>' + P.track(r, today(), false, K.watched(item.key)?.marks) + '<p class="fdNote">An end date isn\u2019t a solicitation. The agency can use an option, extend, or buy in another way.</p></section>' +
+    const r = item.r, n = daysTo(r.end), h = B.holder(r), m = fit().marks.get(item.key), ours = B.ours(r), hot = !ours && B.urgent(r, today()), portal = portalFor(r);
+    const name = n === null ? ['No end date', ''] : n < 0 ? ['Just ended', 'wait'] : ours ? ['Yours to defend', 'early'] : hot ? ['Can\u2019t wait', 'open'] : ['Contract ends', n <= 180 ? 'wait' : ''];
+    const under = [h.office && !h.name.includes(h.office) ? h.office : '', h.branch, h.agency !== h.name ? h.agency : ''].filter(Boolean).join(', ');
+    const go = portal ? outside(portal[0], portal[1], 'button' + (hot ? ' primary' : '')).replace('<a ', '<a data-portal="' + e(portal[0]) + '" ') : act('findnotice', 'Look for a notice', 'Search', hot ? 'primary' : '');
+    const next = '<ol class="fdSteps">' + B.steps(r, today()).map(t => '<li><p>' + e(t) + '</p></li>').join('') + '</ol>';
+    const money = r.amount > 0 ? e(B.money(r.amount)) + '<small>' + (r.level === 'federal' ? 'Committed so far. Not a yearly price.' : 'As the list states it. Not a yearly price.') + '</small>' : '';
+    const notes = (r.notes || []).filter(t => !/renewal to defend/i.test(t));
+    return '<header class="fdName"><div class="fdNameTop">' + tag(...name) + (r.number ? act('id', e(r.number), 'Copy', 'fdId', '', 'title="Copy the contract number"') : '') + P.mark(m) + '</div><h2>' + e(h.name) + '</h2><p class="fdWhere">' + ic('Building2', 15) + '<span>' + e(under || h.agency) + '</span></p><div class="actions">' + (hot ? go : '') + watchButton(item, 'Watch this contract', hot ? '' : 'primary') + (hot ? '' : go) + '</div></header>' +
+      '<div class="fdBody"><section class="fdPanel fdEnds' + (hot ? ' hot' : '') + '"><div class="fdEndsTop">' + P.days(n, hot ? 'hot' : n > 180 ? 'calm' : '') + '<div>' + cap(n < 0 ? 'The period ended' : 'Current period ends') + '<b class="num">' + e(r.end ? B.longDay(r.end) : 'Not on record') + '</b><small>' + (r.endWithOptions > r.end ? 'With every option used: ' + S.say(r.endWithOptions) + '. An option year isn\u2019t an extension until the agency uses it.' : B.stretched(r) ? 'It was already extended.' : 'No later end with options on this record.') + '</small></div></div>' + (n >= 0 ? P.track(r, today(), false, K.watched(item.key)?.marks) : '') + '<p class="fdNote">An end date isn\u2019t a solicitation. The agency can use an option, extend, or buy in another way.</p></section>' +
+      panel('', ours ? 'Keep this one' : 'What to do next', next + (ours ? '' : '<div class="fdAskFoot">' + act('copy', 'Copy question for the buyer', 'Copy', 'sm') + '<small>' + e(contractQuestion(r)) + '</small></div>'), 'fdAsk') +
       (m?.was ? P.changes(B.compare(m.was, r), 'your last look') : '') + watchPanel(item) +
-      panel('', 'Ask the contracting office', '<p class="fdQuestion">Is a new solicitation planned for this work, and where will it be posted?</p><div class="fdAskFoot">' + act('copy', 'Copy question', 'Copy', 'sm') + '<small>Use the contact the agency publishes. A site manager can\u2019t accept a bid.</small></div>', 'fdAsk') +
-      panel('', 'What the record says', P.facts([P.row('Current provider', e(B.title(r.incumbent))), P.row('Service place', e([B.place(r), r.zip].filter(Boolean).join(' '))), P.row('Start', S.isDay(r.start) ? S.say(r.start) : ''), P.row('Amount on record', r.amount > 0 ? e(B.money(r.amount)) + '<small>Committed so far. Not a yearly price.</small>' : ''), P.row('Offers received', Number.isFinite(r.offers) ? String(r.offers) : ''), P.row('Set-aside', e(r.setAside) || 'Not stated'), P.row('Agency', e(r.agency))])) +
-      '<div class="fdLimits">' + link(r.source, r.source?.title || 'USAspending.gov') + (S.isDay(r.source?.date) ? '<small>Record from ' + S.say(r.source.date) + '</small>' : '') + '</div></div>';
+      panel('', 'What the record says', P.facts([P.row('Work', e(B.scope(r.scope))), P.row('Current provider', e(B.title(r.incumbent))), P.row('Service place', e([B.place(r), r.zip].filter(Boolean).join(' '))), P.row('Start', S.isDay(r.start) ? S.say(r.start) : ''), P.row('Amount on record', money), P.row('With every option', r.amountWithOptions > (r.amount || 0) ? e(B.money(r.amountWithOptions)) : ''), P.row('Offers received', Number.isFinite(r.offers) ? String(r.offers) : ''), P.row('How it was bid', r.competed ? e(B.scope(r.competed)) : ''), P.row('Reserved for', r.level === 'state' || r.level === 'city' ? '' : e(r.setAside) || 'Not stated'), P.row('Last bid number', e(r.solicitation)), P.row('Listed as', e(r.status))])) +
+      (notes.length ? panel('', 'Worth knowing', '<ul class="fdCues">' + notes.map(t => '<li>' + e(dated(t)) + '</li>').join('') + '</ul>') : '') +
+      '<div class="fdLimits">' + link(r.source, r.source?.title || 'Official record') + (r.document ? link(r.document, r.document.title || 'The contract') : '') + (S.isDay(r.source?.date) ? '<small>Record from ' + S.say(r.source.date) + '</small>' : '') + '</div></div>';
   }
   function docView(item) {
     const r = item.r, st = docState(r);
@@ -342,7 +399,8 @@ window.FieldDesk = (() => {
   }
   const launch = {
     food: ['Look across Detroit, or at one place', 'Leave the name blank to see the latest sanitation citations in the city. A name or a street shows the whole history of that place.'],
-    health: ['Find a facility, then load its history', 'Choose a place in the list and load its surveys and fines. Beds, survey dates and fines stay apart.'],
+    health: ['Find a facility, then load its history', 'Nursing facilities with surveys and fines, assisted living with licensed capacity, hospitals with beds. Every number says what it counts.'],
+    property: ['Apartments and buildings with a record', 'Apartment communities with their federal inspection score and the company that runs them, or Detroit buildings with a city ticket for waste or rodent harborage.'],
     bids: ['Federal pest control notices by state', 'Open means a confirmed deadline with its time zone. Early signals and unclear ones are listed apart.'],
     renewals: ['Contracts that end soon', 'See who has the work today and when the period ends, early enough to prepare.'],
     discover: ['Reports that no list carries', 'State surveys, correction plans, orders, audits and capacity pages. Every result is a page for you to check.'],
@@ -355,7 +413,7 @@ window.FieldDesk = (() => {
       const [t, p] = launch[mode];
       return '<div class="fdLaunch"><i class="tl"></i><i class="br"></i><h2>' + t + '</h2><p>' + p + '</p>' + (mode === 'watch' ? act('mode', 'Open the Bid desk', 'FileCheck2', 'primary', 'bids') : '') + '</div>';
     }
-    return '<div class="fdSplit"><section class="fdList" aria-label="Results"><div class="fdListHead"><span id="fdCount" role="status"></span>' + (isSite(mode) ? '<label class="fdSwitch"><input type="checkbox" id="fdNoCorrected"' + (a.narrow.noCorrected ? ' checked' : '') + '><i></i><span>Leave out corrected</span></label>' : '') + '</div><div id="fdSince"></div><div id="fdActive"></div><div id="fdCue" role="status" hidden></div><div id="fdList"></div></section><section class="fdDetail" id="fdRight" aria-label="Selected record" tabindex="-1"></section></div>';
+    return '<div class="fdSplit"><section class="fdList" aria-label="Results"><div class="fdListHead"><div><span id="fdCount" role="status"></span>' + (mode === 'local' ? '<small>Dated records, ' + S.say(captured) + '</small>' : '') + '</div>' + (isSite(mode) ? '<label class="fdSwitch"><input type="checkbox" id="fdNoCorrected"' + (a.narrow.noCorrected ? ' checked' : '') + '><i></i><span>Hide corrected</span></label>' : '') + '</div><div id="fdSince"></div><div id="fdActive"></div><div id="fdCue" role="status" hidden></div><div id="fdList"></div></section><section class="fdDetail" id="fdRight" aria-label="Selected record" tabindex="-1"></section></div>';
   }
   function chips() {
     const a = fit(), list = items();
@@ -397,14 +455,18 @@ window.FieldDesk = (() => {
   }
   function groups(list) {
     let last = '', i = 0;
-    const title = item => mode === 'bids' ? { Open: 'Deadline confirmed', Verify: 'Check the status first', Watch: 'Early signals, no bid yet' }[B.status(item.r, now())] || 'Past notices' : mode !== 'local' ? '' : item.type === 'notice' ? 'Open for a response' : last ? 'Places to review' : '';
+    const title = item => mode === 'renewals' ? ['Can\u2019t wait', 'Ends within 180 days', 'Ends later', 'Yours to defend', 'Just ended, no newer contract found'][shelf(item)] : mode === 'bids' ? { Open: 'Deadline confirmed', Verify: 'Check the status first', Watch: 'Early signals, no bid yet' }[B.status(item.r, now())] || 'Past notices' : mode !== 'local' ? '' : item.type === 'notice' ? 'Open for a response' : last ? 'Places to review' : '';
     return list.map(item => { const t = title(item), h = t && t !== last ? '<h3 class="fdGroup">' + t + '</h3>' : ''; if (t) last = t; return h + row(item, item.type === 'site' ? i++ : i, item.key === fit().key); }).join('');
   }
   function nothing() {
     const a = fit();
     if (a.view === 'deadline' && !states.bids.result) return '<div class="fdNone"><b>Federal notices haven\u2019t been checked yet</b><p>' + (can.bids() ? 'It is free and takes a moment.' : 'They aren\u2019t connected here.') + '</p>' + (can.bids() ? act('window', 'Check now', 'Search', 'primary') : '') + '</div>';
     const filtered = a.term || a.view !== 'all' || a.only || R.active(a.narrow) || a.narrow.noCorrected;
-    return '<div class="fdNone"><b>Nothing matches</b><p>' + (filtered ? 'Take a filter away to see more.' : mode === 'bids' ? 'No pest control notice in these records. Look at the whole state, a longer period, or the state and local portals.' : 'Missing records don\u2019t mean a clean history. Try a longer period or a wider area.') + '</p>' + (filtered ? act('clear', 'Clear all filters', 'RotateCcw') : '') + '</div>';
+    if (mode === 'bids' && !filtered) {
+      const near = (states.bids.result?.elsewhere || []).filter(x => x.open || x.watch).slice(0, 8);
+      return '<div class="fdNone"><b>No pest control notice here right now</b><p>Look at a longer period or the state and local portals. Contracts that end soon show what may come next.</p>' + (near.length ? '<p>In other states:</p><div class="fdReasons">' + near.map(x => '<button type="button" data-fd="state" data-n="' + e(x.state) + '">' + e(usStates[x.state] || x.state) + ' <b class="num">' + (x.open || x.watch) + '</b></button>').join('') + '</div>' : '') + '</div>';
+    }
+    return '<div class="fdNone"><b>Nothing matches</b><p>' + (filtered ? 'Take a filter away to see more.' : 'Missing records don\u2019t mean a clean history. Try a longer period or a wider area.') + '</p>' + (filtered ? act('clear', 'Clear all filters', 'RotateCcw') : '') + '</div>';
   }
   function detail() {
     const box = $('#fdRight'), item = current(), list = shown(), at = list.findIndex(i => i.key === fit().key);
@@ -423,7 +485,7 @@ window.FieldDesk = (() => {
     const focus = where(), a = fit();
     wrap.dataset.step = a.step; wrap.dataset.mode = mode;
     const results = mode === 'watch' ? items().length : a.result;
-    wrap.innerHTML = '<div class="fdTop">' + head() + bidSwitch() + (mode === 'portals' ? portalView() : '') + form() + '<div role="status" class="fdNotices" id="fdNotice"></div>' + windowBar() + (results ? sourceLine() + toolbar() : '') + '</div>' + split() + '<dialog class="fdSheet" id="fdSheet" aria-labelledby="fdSheetTitle"></dialog>';
+    wrap.innerHTML = '<div class="fdTop">' + head() + bidSwitch() + (mode === 'portals' ? portalView() : '') + form() + '<div role="status" class="fdNotices" id="fdNotice"></div>' + urgentCard() + windowBar() + (results ? sourceLine() + toolbar() : '') + '</div>' + split() + '<dialog class="fdSheet" id="fdSheet" aria-labelledby="fdSheetTitle"></dialog>';
     status(); updateList();
     const list = $('#fdList'), tab = $('.fdTabs [aria-pressed=true]'), row_ = $('.fdTabs');
     if (list) list.scrollTop = a.listY;
@@ -481,9 +543,9 @@ window.FieldDesk = (() => {
     const dateField = (f, c) => '<div class="fdWhen2"><input type="datetime-local" name="at" value="' + e(c.at || '') + '" aria-label="' + e(f.label) + ', date and time"><span class="fdSelect"><select name="zone" aria-label="Time zone">' + Object.entries(B.zones).map(([k, t]) => '<option value="' + k + '"' + ((c.zone || zoneOf()) === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' + ic('ChevronDown', 14) + '</span></div>' + (f.key === 'walk' ? '<div class="fdTwo">' + [['mandatory', 'Attendance is mandatory'], ['attended', 'We attended']].map(([k, t]) => '<label class="fdSwitch"><input type="checkbox" name="' + k + '"' + (c[k] ? ' checked' : '') + '><i></i><span>' + t + '</span></label>').join('') + '</div>' : '');
     const field = f => {
       const c = x.review[f.key] || {}, options = [['', 'Not stated'], ...(f.none ? [['none', f.none]] : []), ['set', f.date ? 'Date' : 'Stated']];
-      return '<div class="fdAskRow" data-fact="' + f.key + '"><div class="fdAskTop"><b>' + e(f.label) + '</b><div class="fdSeg small" role="group" aria-label="' + e(f.label) + '">' + options.map(([k, t]) => '<button type="button" data-fd="fact" data-n="' + f.key + '|' + k + '" aria-pressed="' + ((c.state || '') === k) + '">' + e(t) + '</button>').join('') + '</div></div><small>' + e(f.ask) + '</small>' + (c.state !== 'set' ? '' : f.date ? dateField(f, c) : '<textarea name="text" rows="2" maxlength="600" aria-label="' + e(f.label) + '" placeholder="As the notice says it">' + e(c.text || '') + '</textarea>') + '</div>';
+      return '<div class="fdAskRow" data-fact="' + f.key + '"><div class="fdAskTop"><b>' + e(f.label) + '</b><div class="fdSeg small" role="group" aria-label="' + e(f.label) + '">' + options.map(([k, t]) => '<button type="button" data-fd="fact" data-n="' + f.key + '|' + k + '" aria-pressed="' + ((c.state || '') === k) + '">' + e(t) + '</button>').join('') + '</div></div>' + (sentence(r, f.key) ? '<p class="fdQuote"><b>In the notice</b>' + e(sentence(r, f.key)) + '</p>' : '<small>' + e(f.ask) + '</small>') + (c.state !== 'set' ? '' : f.date ? dateField(f, c) : '<textarea name="text" rows="2" maxlength="600" aria-label="' + e(f.label) + '" placeholder="As the notice says it">' + e(c.text || '') + '</textarea>') + '</div>';
     };
-    sheet('Review bid', '<div id="fdControl">' + control(r, x) + '</div><section><h3>From the list</h3>' + P.facts([P.row('Agency', e(r.agency)), P.row('Scope', e(r.title)), P.row('Service site', e(r.address || B.place(r)) || 'Not stated'), P.row('Response due', e(B.spell(r.deadline).main) || 'Not stated'), P.row('Set-aside', e(r.setAside) || 'Not stated')]) + link({ url: r.url }, 'Open the official notice') + '</section><section><h3>From the notice itself</h3><p class="fdNote">Copy what the notice and its addenda say. Leave \u201cNot stated\u201d when you didn\u2019t find it. That is not the same as no requirement.</p>' + B.facts.map(field).join('') + '</section>' +
+    sheet('Review bid', '<div id="fdControl">' + control(r, x) + '</div><section><h3>From the list</h3>' + P.facts([P.row('Agency', e([B.buyer(r.agency, r.office).office, B.buyer(r.agency, r.office).top].filter(Boolean).join(', '))), P.row('Scope', e(r.title)), P.row('Service site', e(r.address || B.place(r)) || 'Not stated'), P.row('Response due', e(B.spell(r.deadline).main) || 'Not stated'), P.row('Set-aside', e(r.setAside) || 'Not stated')]) + link({ url: r.url }, 'Open the official notice') + '</section><section><h3>From the notice itself</h3><p class="fdNote">Copy what the notice and its addenda say. Leave \u201cNot stated\u201d when you didn\u2019t find it. That is not the same as no requirement.</p>' + B.facts.map(field).join('') + '</section>' +
       '<section><h3>Documents</h3><div class="fdChecks">' + B.papers.map(p => '<label><input type="checkbox" name="paper" value="' + e(p) + '"' + (x.papers.includes(p) ? ' checked' : '') + '><span>' + e(p) + '</span></label>').join('') + '</div></section>' +
       '<section><h3>Our decision</h3><div class="fdSeg" role="group" aria-label="Our decision">' + Object.entries(callNames).map(([k, t]) => '<button type="button" data-fd="call" data-n="' + k + '" aria-pressed="' + (x.call === k) + '" class="' + k + '">' + t + '</button>').join('') + '</div>' + (x.call ? '<div class="fdReasons">' + B.reasons[x.call].map(t => '<button type="button" data-fd="reason" data-n="' + e(t) + '" aria-pressed="' + x.why.includes(t) + '">' + e(t) + '</button>').join('') + '</div>' : '') + '<textarea name="note" rows="2" maxlength="600" aria-label="Short note" placeholder="One line on why">' + e(x.note) + '</textarea></section><p class="fdNote">Kept with your watchlist on this device. For you only: nothing is sent to anyone, and nothing goes into a proposal.</p>', 'side review');
     keep('watch');
@@ -508,6 +570,7 @@ window.FieldDesk = (() => {
     const x = states[m].form, t = k => String(x[k] || '').trim(), city = t('city') ? { city: t('city') } : {};
     if (m === 'food') return ['food', { query: t('query'), days: +x.days, signal: x.signal }];
     if (m === 'health') return ['health', { kind: x.kind, state: t('state').toUpperCase(), ...city, ...(t('zip') ? { zip: t('zip') } : {}), ...(t('name') ? { name: t('name') } : {}), ...(x.kind === 'nursing' && x.mode !== 'all' ? { [x.mode === 'pest' ? 'pestOnly' : 'sanitationOnly']: true } : {}) }];
+    if (m === 'property') return ['property', { kind: x.kind, state: x.kind === 'tickets' ? 'MI' : t('state').toUpperCase(), ...(x.kind === 'tickets' ? { city: 'Detroit', days: +x.days } : city), ...(t('zip') ? { zip: t('zip') } : {}), ...(t('name') ? { name: t('name') } : {}) }];
     if (m === 'bids') return ['bids', { state: t('state').toUpperCase(), ...city, days: +x.days }];
     if (m === 'renewals') return ['renewals', { state: t('state').toUpperCase(), ...city, within: +x.within }];
     return ['discover', { topic: x.topic, query: t('query'), where: t('where') }];
@@ -517,8 +580,8 @@ window.FieldDesk = (() => {
     if (action === 'discover' && (q.where.length < 2 || m === 'discover' && q.query.length < 2)) return 'Enter a facility, an address or an industry, and a place.';
     return q.zip && !/^\d{5}$/.test(q.zip) ? 'Enter a ZIP with five digits.' : '';
   }
-  const busyText = { food: 'Reading the Detroit inspection records', health: 'Reading the CMS records', bids: 'Reading the federal notices', renewals: 'Reading the federal contracts', discover: 'Searching public pages', portals: 'Searching public pages' };
-  const listName = { food: 'facilities', health: 'facilities', bids: 'notices', renewals: 'contracts', discover: 'documents' };
+  const busyText = { food: 'Reading the Detroit inspection records', health: 'Reading the facility records', property: 'Reading the building records', bids: 'Reading the federal notices', renewals: 'Reading the federal contracts', discover: 'Searching public pages', portals: 'Searching public pages' };
+  const listName = { food: 'facilities', health: 'facilities', property: 'facilities', bids: 'notices', renewals: 'contracts', discover: 'documents' };
   // The app answers one of these at a time, so they line up here instead of failing there. A second tap joins the running one.
   let line = Promise.resolve();
   function ask(id, action, input_, { quiet = false, text }) {
@@ -556,9 +619,10 @@ window.FieldDesk = (() => {
   function scopeText(m, q) {
     const st = usStates[q.state];
     if (m === 'food') return (q.query || 'all of Detroit') + ', last ' + backs[q.days];
-    if (m === 'health') return [q.kind === 'hospital' ? 'hospitals' : 'nursing facilities', q.name, q.city, st, q.zip].filter(Boolean).join(', ');
+    if (m === 'health') return [healthKinds[q.kind].toLowerCase(), q.name, q.city, st, q.zip].filter(Boolean).join(', ');
+    if (m === 'property') return [propertyKinds[q.kind].toLowerCase(), q.name, q.city, q.kind === 'tickets' ? 'last ' + backs[q.days] : st, q.zip].filter(Boolean).join(', ');
     if (m === 'bids') return [q.city, st].filter(Boolean).join(', ') + ', posted in the last ' + backs[q.days];
-    if (m === 'renewals') return 'pest control contracts, ' + [q.city, st].filter(Boolean).join(', ') + ', ending within ' + withins[q.within];
+    if (m === 'renewals') return 'pest control, ' + [q.city, st].filter(Boolean).join(', ') + ', ending within ' + withins[q.within];
     return [topics[q.topic].toLowerCase(), q.query, q.where].filter(Boolean).join(', ');
   }
   const scopeKey = (m, q) => m === 'local' ? 'local' : m + '|' + JSON.stringify(q);
@@ -585,6 +649,10 @@ window.FieldDesk = (() => {
       fresh.set(item.key, { item: { ...item, r: next }, when: r.checkedAt || new Date(now()).toISOString(), warnings: r.warnings || [] });
     } catch (err) { states[m].err = failed(job, err, true).replace('Search canceled.', 'Loading canceled.').replace('results are', 'record is'); }
     finally { redraw(); }
+  }
+  /** Notices and contracts of the rep's state. Both are free, so the desk asks for them when it opens. */
+  async function loadWindow() {
+    for (const m of ['bids', 'renewals']) if (wrap && can[m]() && !states[m].result && !jobs.has(m)) await run(m, { quiet: true });
   }
   async function checkWindow() {
     if (can.bids() && !states.bids.result) await run('bids');
@@ -614,12 +682,20 @@ window.FieldDesk = (() => {
     if (m === 'bids' && !isBid(mode)) m = bidView;
     if (isBid(m)) bidView = m;
     mode = m; fit().step = 'list'; paint(); scrollTo(0, 0);
+    if (['bids', 'renewals'].includes(m) && !fit().result && can[m]()) run(m);
   }
   const press = key => { for (const b of $('#fdList').querySelectorAll('.fdItem')) b.setAttribute('aria-pressed', String(b.dataset.n === key)); };
   function choose(key, viaKeys = false) {
     const a = fit();
     a.key = key; a.listY = $('#fdList').scrollTop; press(key); detail();
     if (small() && !viaKeys) { a.pageY = scrollY; a.step = wrap.dataset.step = 'detail'; scrollTo(0, 0); $('#fdRight').focus({ preventScroll: true }); }
+  }
+  /** One record, wherever the list stands. On the phone it opens as the second step. */
+  function openRecord(k) {
+    const a = fit();
+    if (!shown().some(i => i.key === k)) Object.assign(a, { term: '', view: 'all', only: '' });
+    a.key = k; updateList(); if (small()) { a.step = wrap.dataset.step = 'detail'; scrollTo(0, 0); }
+    $('#fdRight')?.focus({ preventScroll: true });
   }
   function goBack() {
     fit().step = wrap.dataset.step = 'list';
@@ -668,13 +744,17 @@ window.FieldDesk = (() => {
     const a = fit(), item = current(), r = item?.r, x = item && K.watched(item.key);
     switch (name) {
       case 'mode': case 'bidview': return change(n);
-      case 'help': return host.box('Reading reports', boxHelp);
-      case 'links': return host.box('Agency links', directory(isBid(mode) ? 2 : mode === 'food' || r?.kind === undefined && item ? 1 : 0));
+      case 'menu': return sheet('Help and links', '<div class="fdRows">' + [['help', 'Info', 'Reading reports', 'What the dots, words and numbers mean'], ['tour', 'CirclePlay', 'Short walkthrough', 'Five steps with the dated records'], ['links', 'Layers', 'Agency links', 'Official pages to open yourself']].map(([k, i, t, d]) => '<button type="button" data-fd="' + k + '">' + ic(i, 19) + '<span>' + t + '<small>' + d + '</small></span></button>').join('') + '</div>');
+      case 'help': closeSheet(); return host.box('Reading reports', boxHelp);
+      case 'links': closeSheet(); return host.box('Agency links', directory(isBid(mode) ? 2 : mode === 'food' || r?.kind === undefined && item ? 1 : 0));
       case 'tour': return startTour();
       case 'edit': a.edit = true; paint(); return $('#fdForm input, #fdForm select')?.focus();
       case 'cancel': return jobs.get(n)?.controller.abort();
       case 'dismiss': a.err = ''; return status();
       case 'window': return checkWindow();
+      case 'contract': change('renewals'); return openRecord(n);
+      case 'ours': change('renewals'); fit().view = 'ours'; return updateList();
+      case 'state': Object.assign(states.bids.form, { state: n, city: '' }); Object.assign(states.renewals.form, { state: n, city: '' }); states.renewals.result = null; paint(); return run('bids');
       case 'filter': a.view = n; updateList(); return back('[data-fd=filter][data-n="' + n + '"]');
       case 'only': a.only = a.only === n ? '' : n; updateList(); return back('[data-fd=only][data-n="' + n + '"]');
       case 'seen': Object.assign(a, { marks: new Map(), only: '' }); K.lookedAt(scopeKey(mode, mode === 'local' ? null : questionFor(mode)[1]), now()); K.save('seen'); return updateList(true);
@@ -690,8 +770,8 @@ window.FieldDesk = (() => {
     if (!item) return;
     switch (name) {
       case 'jump': return jump(n);
-      case 'id': return host.copy(r.ccn || r.establishmentId || r.number);
-      case 'copy': return host.copy(item.type === 'site' ? S.profile(r).question : 'Is a new solicitation planned for contract ' + (r.number || '') + ', and where will it be posted?');
+      case 'id': return host.copy(r.ccn || r.establishmentId || r.license || r.parcelId || r.number || String(r.id || '').replace(/^hud-/, ''));
+      case 'copy': return host.copy(item.type === 'site' ? S.profile(r).question : contractQuestion(r));
       case 'brief': return brief(item);
       case 'plan': brief(item); return document.querySelector('[data-a="walk"]')?.click();
       case 'records': return loadHistory();
@@ -778,9 +858,9 @@ window.FieldDesk = (() => {
       const p = K.get('seen').prefs || {};
       if (p.state in usStates) for (const m of ['bids', 'renewals']) Object.assign(states[m].form, { state: p.state, city: p.city || '' });
       remember('local'); redraw();
-      // The app's own dated copy costs nothing and asks nobody. Everything else waits for a tap.
-      if (can.bids() && caps().copies?.bids && !states.bids.result) run('bids', { quiet: true });
+      loadWindow();
     });
+    else loadWindow();
     listener = new AbortController(); const on = { signal: listener.signal };
     wrap.addEventListener('submit', ev => { ev.preventDefault(); ev.stopPropagation(); if (ev.target.id === 'fdForm') { store(); run(mode); } }, on);
     wrap.addEventListener('input', ev => { if (!['checkbox', 'radio'].includes(ev.target.type)) typed(ev.target); }, on);

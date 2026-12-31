@@ -7,13 +7,14 @@ import { Card, More, Spinner, TextField, Toggle } from "@/components/ui";
 import { useEngine, useSettings } from "@/lib/client";
 import { copy } from "@/lib/field/records/copies";
 import type { CopyIndex } from "@/lib/field/records/types";
+import { COST } from "@/lib/field/research";
 import { changeFieldOwn, companionAddress, companionStatus, fieldOwn, type Companion, type CompanionStatus } from "@/lib/field/setup";
 
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
-  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-1.5">
-    <dt className="text-[13.5px] text-ink2">{name}</dt>
-    <dd className="num text-[13.5px]">{children}</dd>
+  <div className="flex items-baseline justify-between gap-4 py-1.5">
+    <dt className="min-w-0 text-[13.5px] leading-snug text-ink2">{name}</dt>
+    <dd className="num shrink-0 text-[13.5px]">{children}</dd>
   </div>
 );
 
@@ -44,7 +45,7 @@ export function FieldSettings() {
           disabled={!connected && own.research !== "auto"}
           onChange={(on) => void changeFieldOwn({ research: on ? "auto" : "ask" })}
           label="Research a site when I open its brief"
-          description={`${AI} then looks on the web for contacts, size and findings each time you open a new brief. That is paid. When this is off, it only starts when you tap it.`}
+          description={`${AI} then looks on the web for contacts, size and findings each time you open a new brief. ${COST.brief} When this is off, it only starts when you tap it.`}
         />
         <p className="text-[13px] leading-snug text-ink2">
           {connected ? (
