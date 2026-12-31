@@ -1,10 +1,10 @@
 // Render a fictional two-area PDF directly from the built editor. No external network or provider calls.
-const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');
+const fs=require('node:fs'),path=require('node:path'),{launch,standalone}=require('./support.cjs');
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||undefined});
+ const browser=await launch();
  try{
   const page=await browser.newPage({viewport:{width:1450,height:900}});
-  await page.goto(pathToFileURL(path.join(__dirname,'../dist/index.html')).href);
+  await page.goto(standalone());
   const {content,sections}=await page.evaluate(async()=>{
    await document.fonts.ready;
    const m=JSON.parse(localStorage.getItem('ps3d.v1')).all[0],a=Model.normalize(m);
