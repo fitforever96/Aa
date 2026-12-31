@@ -208,7 +208,7 @@ describe("what a rep says about the work", () => {
     ["Make it 30 minutes longer.", ["time 30 service 1"]],
     ["120-unit apartment community, 30 units per service at $20 per door.", ["door 2000", "doors 30"]],
     ["30 of the 120 apartments at each service, $18.75 per unit.", ["door 1875", "doors 30 120"]],
-    ["Lobby, laundry and trash rooms take 10 minutes together.", ["areas Lobby/Laundry/Trash rooms selected", "time 10 areas"]],
+    ["Lobby, laundry and trash rooms take 10 minutes together.", ["areas Lobby/Laundry/Trash rooms selected add", "time 10 areas"]],
     ["Price it at $20 a door, 30 doors on the rotation, and 10 minutes for the common areas.", ["door 2000", "doors 30", "areas Common areas selected", "time 10 areas"]],
     ["40 units on the first service, 40 on the second and 25 on the third.", ["doors 40/40/25"]],
     ["No common areas.", ["areas Common areas excluded"]],
@@ -218,6 +218,37 @@ describe("what a rep says about the work", () => {
     ["The initial is 2.5x the regular price.", ["times 2.5"]],
     ["The initial service will take 3 hours.", ["time 180 first"]],
   ])("%s", (said, want) => expect(read(said)).toEqual(want));
+  // What changes something that is there, and what belongs to the first service or to an area.
+  it.each([
+    ["Take 15 minutes off each service.", ["time 15 service -1"]],
+    ["Drop 30 minutes per service.", ["time 30 service -1"]],
+    ["Reduce it by 15 minutes.", ["time 15 service -1"]],
+    ["15 minutes less.", ["time 15 service -1"]],
+    ["Increase the time by half an hour.", ["time 30 service 1"]],
+    ["Cut it from 2 hours to 90 minutes.", ["time 90 service"]],
+    ["Reduce the time to 60 minutes.", ["time 60 service"]],
+    ["The technicians take 90 minutes per service.", ["time 90 service"]],
+    ["It should take about an hour and 15 minutes.", ["time 75 service"]],
+    ["2 hours instead.", ["time 120 service"]],
+    ["45 minutes per service, no initial fee.", ["time 45 service"]],
+    ["90 minutes per service and 3 hours for the first.", ["time 90 service", "time 180 first"]],
+    ["Also include the gym and the pool.", ["areas Fitness center/Pool area selected add"]],
+    ["Leave out the laundry.", ["areas Laundry selected drop"]],
+    ["Only the lobby and the gym, 15 minutes combined.", ["areas Lobby/Fitness center selected only", "time 15 areas"]],
+    ["Lobby 5 minutes, laundry 5 minutes, trash room 10 minutes.", ["areas Lobby/Laundry/Trash rooms selected add", "time 20 areas"]],
+    ["5 minutes each for the lobby, laundry and trash rooms.", ["areas Lobby/Laundry/Trash rooms selected add", "time 15 areas"]],
+    ["10 minutes each service for the lobby and laundry.", ["areas Lobby/Laundry selected add", "time 10 areas"]],
+    ["30 of the 120 units at $20.", ["door 2000", "doors 30 120"]],
+    ["Service 30 of the 120 units.", ["doors 30 120"]],
+    ["Do 40 of the 120 units instead.", ["doors 40 120"]],
+  ])("%s", (said, want) => expect(read(said)).toEqual(want));
+  // Another company, the customer's own people, the building, the road: nothing the rep decided.
+  it.each([
+    "The kitchen runs 16 hours a day.", "The manager is there 4 hours a day.", "The health inspector was here for 2 hours.", "The product needs 30 minutes to dry.", "Their last company spent 20 minutes per visit.", "Their current provider charges $180 an hour.", "They pay $300 for 45 minutes per service now.",
+    "Drive time is 30 minutes.", "The restaurant closes for 2 hours each afternoon.", "The building is open 12 hours a day.", "The plumber charges $95 an hour.", "The auditor spends 2 hours per visit.", "They want the shop open 2 hours longer.",
+    "90-120 minutes per service.", "It takes 1 to 2 hours.", "Between 1 and 2 hours each service.", "24-hour service.", "A 2-hour service window.",
+    "6 of the 120 units have German cockroaches.", "100 of the 120 units are occupied.", "There are mice in the lobby and the trash room.", "The lobby and the laundry are dirty.",
+  ])("nothing about the work: %s", (said) => expect(read(said)).toEqual([]));
   it.each(["Call within 24 hours.", "Service twice a month at $600 per service.", "We need 48 hours notice.", "Arrive 30 minutes before opening.", "Three fly lights at $290 per unit.", "Our labor cost is $62 per hour.", "Mice were seen in the lobby and the laundry room.", "Service 120 existing exterior bait stations, 60 per visit.", "The drive is 45 minutes.", "No initial charge.", "Residents must leave for 4 hours."])("nothing in “%s”", (said) => expect(read(said)).toEqual([]));
 
   it("sets the record the Labor card uses, and only what was said", () => {
@@ -263,7 +294,8 @@ describe("apartments and care facilities", () => {
     expect(set({ minutes: null })).toMatchObject({ finalCents: null, needs: "areas" });
     expect(set({ free: "included" })).toMatchObject({ finalCents: 60000, needs: null });
     expect(set({ free: "no_charge" })).toMatchObject({ finalCents: 60000 });
-    expect(set({ free: undefined, minutes: 0 })).toMatchObject({ finalCents: 60000 });
+    // Nothing to charge is a decision of its own. Zero minutes isn't one.
+    expect(set({ free: undefined, minutes: 0 })).toMatchObject({ finalCents: null, needs: "areas" });
     expect(set({ list: [], minutes: null })).toMatchObject({ finalCents: 60000 });
   });
   it("doors entered next to an older estimate change neither its price nor its scope until they are taken", () => {
@@ -291,6 +323,19 @@ describe("apartments and care facilities", () => {
     p.property.apartmentCount = 25;
     expect(exportConflicts(runQC(p)).map((c) => c.id)).toContain(`fin_doors_${pr.id}`);
   });
+  it("a price without a time or doors is a fixed price, and one beside them leaves them alone", () => {
+    const [p, pr] = apartments();
+    delete pr.labor!.mode;
+    pr.pricing.recurringOverride = { cents: 60000, locked: true, lockedAt: "", note: "" };
+    expect(modeOf(p, pr)).toBe("doors");
+    setDoors(pr, null);
+    expect(modeOf(p, pr)).toBe("fixed");
+    const [q, one] = job();
+    one.pricing.recurringOverride = { cents: 50000, locked: true, lockedAt: "", note: "" };
+    expect(modeOf(q, one)).toBe("fixed");
+    one.labor!.minutes = 60;
+    expect(modeOf(q, one)).toBe("hourly");
+  });
   it("an agreed flat or monthly price is never replaced by the doors", () => {
     const [p, pr] = apartments("twice_monthly");
     pr.pricing.recurringOverride = { cents: 90000, locked: true, lockedAt: "", note: "", basis: "month" };
@@ -315,7 +360,8 @@ describe("whose price it is", () => {
     const [p, pr] = job();
     pr.labor!.minutes = 60;
     const was = JSON.stringify(customerPriceMap(p));
-    fresh.assumptions.laborRateCentsPerHour = 30000;
+    fresh.assumptions = { ...fresh.assumptions, laborRateCentsPerHour: 30000 };
+    delete fresh.assumptions.sampleRate;
     expect(JSON.stringify(customerPriceMap(p))).toBe(was);
     const [q, next] = job();
     next.labor!.minutes = 60;

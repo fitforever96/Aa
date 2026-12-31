@@ -24,6 +24,7 @@ import { chargesOf } from "@/lib/quote/charges";
 import { applyWorkText, setTimes } from "@/lib/quote/labor";
 import { adoptEdits, termsOf } from "@/lib/quote/ledger";
 import { SEED_EQUIPMENT } from "@/lib/seed";
+import { doorsLine } from "@/lib/writer/scope";
 import { leakIn, matchReport, quoteFacts, sentenceConflict } from "@/lib/quote/match";
 import { correct, openQuestion, understood, understoodStrip } from "@/lib/quote/understood";
 import type { Proposal } from "@/lib/types";
@@ -356,6 +357,60 @@ describe("sentences about the apartments are held to the quote", () => {
     ["We will service 30 of the 150 apartments at each visit.", /coverage/i],
     ["Apartments are serviced every week.", /schedule|coverage/i],
   ])("wrong: %s", async (text, title) => expect(await judge(text)).toMatch(title));
+});
+
+describe("a rotation said in other words", () => {
+  const judge = async (text: string) => sentenceConflict(quoteFacts(await say(null, OAKS.replace("30 units at each service", "40 units at each service"), facts({ ...oaks, programs: oaks.programs.map((x) => ({ ...x, apartmentsPerVisit: 40 })) }), oaksText)), text)?.title ?? null;
+  it("lets what is right stand and catches what the change made wrong", async () => {
+    const right = [
+      "Each month we service 40 of the 120 apartments, so every one of them is reached every three months.", "With 120 apartments and 40 serviced at each monthly visit, three visits cover the whole property.", "The first group of 40 apartments, plus the lobby, laundry and trash rooms.", "The last 40 apartments and the shared spaces again, which completes the round of all 120.",
+      "Rotation cycle: 3 months to reach all 120 apartments.", "A three-month rotation reaches every apartment.", "Each apartment is compared with its own visit three months earlier.", "Every apartment, every three months", "Each apartment is seen four times a year.", "Each of the 120 apartments gets one service every three months.",
+      "Roaches were reported in 14 units on the third floor.", "The 14 apartments on the third floor are serviced first.", "The remaining 80 apartments follow in the next two months.", "At each visit we inspect that month's 40 apartments and the lobby.",
+    ];
+    const wrong = [
+      "We propose one general pest control visit each month: 30 apartments serviced in rotation, so every apartment is reached every four months.", "With 120 apartments and 30 serviced at each monthly visit, four visits cover the whole property.", "The first group of 30 apartments, plus the lobby.", "At each visit we inspect that month's 30 apartments and the lobby.",
+      "A four-month rotation reaches every apartment.", "Each apartment is compared with its own visit four months earlier.", "Every apartment, every four months", "Each apartment is seen three times a year.", "Every apartment is serviced every month.",
+    ];
+    const told = new Map<string, string | null>();
+    for (const x of [...right, ...wrong]) told.set(x, await judge(x));
+    expect(right.filter((x) => told.get(x))).toEqual([]);
+    expect(wrong.filter((x) => !told.get(x))).toEqual([]);
+  });
+});
+
+describe("the app's own sentence about a rotation passes its own check", () => {
+  const kinds: Proposal["programs"][number]["frequency"][] = [{ kind: "weekly" }, { kind: "biweekly" }, { kind: "twice_monthly" }, { kind: "monthly" }, { kind: "bimonthly" }, { kind: "quarterly" }, { kind: "semiannual" }, { kind: "annual" }];
+  it.each(kinds)("$kind", async (frequency) => {
+    const p = await say(null, OAKS, oaks, oaksText);
+    const pr = p.programs[0];
+    pr.frequency = frequency;
+    for (const [units, doors] of [[120, [30]], [105, [40, 40, 25]], [100, [30]], [120, [120]]] as const) {
+      p.property.apartmentCount = units;
+      setDoors(pr, [...doors]);
+      const line = doorsLine(p, pr);
+      expect([line, sentenceConflict(quoteFacts(p), line)?.title ?? null]).toEqual([line, null]);
+    }
+  });
+});
+
+describe("an initial service that costs nothing is a decision, and never a price of $0 beside it", () => {
+  it.each([["zero", 0], ["waived", 0], ["included", 0]] as const)("%s, set by hand", async (state, cents) => {
+    const p = await say(null, DINER, diner, dinerText);
+    const q = structuredClone(p);
+    correct(q, { programId: q.programs[0].id }, { edit: "setup", cents, state });
+    adoptEdits(p, q);
+    expect(termsOf(q).filter((t) => t.kind === "initial_fee" || (t.kind === "price" && t.phase === "initial")).map((t) => [t.kind, t.state])).toEqual([["initial_fee", state]]);
+    expect(chargesOf(q).map((c) => c.cents)).toEqual([36000]);
+    const f = await pdf(q);
+    expect(f.problems, f.problems.join("\n")).toEqual([]);
+  });
+  it("$0 typed into the price of the initial service means no charge", async () => {
+    const p = await say(null, DINER, diner, dinerText);
+    const q = structuredClone(p);
+    q.programs[0].pricing.initialOverride = { cents: 0, locked: true, lockedAt: "", note: "" };
+    adoptEdits(p, q);
+    expect(termsOf(q).filter((t) => t.kind === "initial_fee" || (t.kind === "price" && t.phase === "initial")).map((t) => [t.kind, t.state])).toEqual([["initial_fee", "zero"]]);
+  });
 });
 
 describe("where a figure comes from", () => {

@@ -340,6 +340,8 @@ export function readCadence(sentence: string): FrequencySpec | null {
     .replace(/\b(?:monthly|weekly|annual|yearly)\s+(?:price|charge|fee|rate|billing|bill|invoice|payment|cost|amount|total|report\w*|summary|record\w*|log|cycle|rotation|round|coverage|comparison|trend|history|picture)\b/g, " ")
     .replace(/\bbilled\s+(?:monthly|quarterly|annually|once)\b/g, " ")
     .replace(/\bmonth[- ]to[- ]month\b/g, " ")
+    // "Reached over 4 weekly visits" says how long one round takes. It is no four visits a week.
+    .replace(/\b(over|across|after|within|through|takes?)\s+(?:the\s+(?:next|following|first)\s+)?\d+\s+(?:scheduled\s+|regular\s+)?((?:month|week)ly)\s+(?:service\s+)?visits\b/g, "$1 several $2 visits")
     // "Both monthly visits" are two a month, and "the second monthly visit" doesn't say how many there are.
     .replace(/\b(both|[2-5])\s+(?:of\s+(?:the|your|our)\s+)?(?:scheduled\s+|regular\s+)?(month|week)ly\s+(?:service\s+)?visits\b/g, (_m, n: string, unit: string) => `${n === "both" ? 2 : n} visits per ${unit}`)
     .replace(/\b(?:first|second|third|fourth|last|other)\s+(?:monthly|weekly)\s+(?:service\s+)?visits?\b/g, " visit ");
@@ -547,7 +549,7 @@ const unitFrom = (w: string): FactOf<"price">["unit"] => {
   return null;
 };
 
-/** "Two hours at $210": what an hour sells for, unless the words after it say what else the amount is. */
+/** "Two hours at $200": what an hour sells for, unless the words after it say what else the amount is. */
 function hourPrices(t: string): { cents: Cents; start: number; end: number }[] {
   if (/\b(?:costs?|pays?|paid|wages?)\b/.test(t)) return [];
   return durationsIn(t).flatMap((d) => {

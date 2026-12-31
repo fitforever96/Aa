@@ -9,7 +9,7 @@ import { deviceShort } from "./devices";
 import { displayLabel, writeDisplay } from "./display";
 import { chargesOf } from "./charges";
 import { areasNote, compared, doorNoun, doorsText, entered, keepPrice, minutesOption, rateOf, setTimes, takeCalculated, timesOption, workedOut } from "./labor";
-import { areaMinutes, areasText, doorRound, planOf, QUICK_MINUTES, setDoors, TIMES, timesText } from "../engine/labor";
+import { areaMinutes, areasText, coverDoors, doorRound, planOf, QUICK_MINUTES, TIMES, timesText } from "../engine/labor";
 import { regularPrice, type PricePoint } from "../engine/pricing";
 import { addTerm, coverageConflict, deviceNoun, deviceTag, dropTerms, leftOut, suppliedIn, termsForProgram, termsOf, workOf, writeTerms } from "./ledger";
 
@@ -451,7 +451,7 @@ export function correct(p: Proposal, item: Pick<Understood, "programId" | "refId
   } else if (c.edit === "time") {
     if (pr.labor) pr.labor.minutes = c.minutes;
   } else if (c.edit === "doors") {
-    setDoors(pr, [c.value]);
+    coverDoors(pr, [c.value]);
   } else if (c.edit === "times") {
     setTimes(p, pr, c.times);
   } else if (c.edit === "setup") {
