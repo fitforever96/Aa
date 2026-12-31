@@ -393,6 +393,15 @@ Object.assign(SCENARIOS, {
       { id: "S12", name: "The smaller scope is agreed, and the wording follows", expect: "S2", names: PLAIN, asksClaude: true, changesText: true, desk: "applied" },
     ],
   },
+  U: {
+    claudeOnly: true,
+    title: "No frequency was given: the app says which one it assumed, until it is told",
+    device: "desktop",
+    turns: [
+      { id: "U1", name: "Notes without a schedule", document: false, asksClaude: true, desk: "unsaid", notes: "Proposal for Brightwater Demo Storage, a self storage site in Akron, Ohio. Exterior rodent monitoring at $310 per service. There are 36 existing exterior stations, and all of them are inspected at every service. No initial charge." },
+      { id: "U2", name: "The schedule is given in the chat", document: false, asksClaude: true, desk: "told", tell: "Service is once a month." },
+    ],
+  },
   M: {
     claudeOnly: true,
     title: "A city bid with a required order and an alternate",
