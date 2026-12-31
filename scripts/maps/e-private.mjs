@@ -49,6 +49,22 @@ export default async function run(t, { profile }) {
   await t.ok("and says the same", JSON.stringify(secret.text) === JSON.stringify(open.text));
   await t.ok("The name and the author of the file are the ones it had without maps", secret.called === plain.called && ["Title", "Author", "Creator", "Producer"].every((k) => secret.meta[k] === plain.meta[k]), JSON.stringify([plain.meta, secret.meta]));
 
+  // ── A price in the words of a map
+  const told = (where) => [{ ...OPEN, pins: OPEN.pins.map((p, i) => (i ? p : { ...p, where })) }];
+  const ready = async () => {
+    await at("diner", 7);
+    const b = page.getByRole("button", { name: "Download PDF" }).first();
+    await b.waitFor();
+    await until(async () => (await b.isEnabled({ timeout: 3000 })) || /on the map|prices and your own costs/i.test(await page.locator("body").innerText()), Boolean, 40_000);
+    await page.waitForTimeout(400);
+    return b.isEnabled({ timeout: 3000 });
+  };
+  await give("diner", told("By the sink, $45 each"));
+  await t.ok("A price written on a map holds the customer's file back", !(await ready()));
+  await t.reads("and the review says which words", async () => flat(await page.locator("body").innerText()), /\$45/);
+  await give("diner", told("One per door, on the left margin of the dock"));
+  await t.ok("Ordinary words for a place don't", await ready());
+
   // ── The technician's file
   await give("diner", [MAP]);
   await at("diner", 7);
