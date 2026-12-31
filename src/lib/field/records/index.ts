@@ -2,6 +2,7 @@ import { fromCopy } from "../../../../field/bids.mjs";
 import { fromCare } from "../../../../field/copy.mjs";
 import { food as readFood } from "../../../../field/food.mjs";
 import { health as readHealth } from "../../../../field/health.mjs";
+import { homes as readHomes } from "../../../../field/homes.mjs";
 import { national as readNational } from "../../../../field/national.mjs";
 import { property as readProperty } from "../../../../field/property.mjs";
 import { renewals as readRenewals } from "../../../../field/renewals.mjs";
@@ -27,8 +28,12 @@ export async function food(input: FoodInput, opts: ReadOptions = {}): Promise<Fo
   return told("Detroit's inspection service", net, opts.signal, async () => ({ checkedAt: stamp(opts.now), from: "live" as const, ...(await readFood(input, { ...opts, fetchImpl: net.fetch })) }));
 }
 
-/** Nursing homes and hospitals of CMS, from the dated copy. Only the beds of one hospital are asked live. */
+/** Nursing homes and hospitals of CMS and Michigan's assisted living, from dated copies. Only the beds of one hospital are asked live. */
 export async function health(input: HealthInput, opts: ReadOptions = {}): Promise<HealthAnswer> {
+  if (input?.kind === "assisted") {
+    const list = await copy("homes", opts);
+    return told("The state's license list", network([], opts), opts.signal, async () => ({ checkedAt: list.retrieved, from: "copy" as const, asOf: list.date, ...readHomes(input, list) }));
+  }
   const care = await copy("care", opts);
   if (typeof input?.state === "string" && input.state.trim().toUpperCase() !== care.state) throw new FieldProblem(`These records cover Michigan only. For another state, open the CMS directory under Agency links.`);
   const net = network(["data.cms.gov"], opts);
@@ -47,7 +52,9 @@ export async function bids(input: BidsInput, opts: ReadOptions = {}): Promise<Bi
 /** Pest control contracts that end soon: federal ones from USAspending.gov, in Michigan also the City of Detroit's. Live. */
 export async function renewals(input: RenewalsInput, opts: ReadOptions = {}): Promise<RenewalsAnswer> {
   const net = network(["api.usaspending.gov", "services2.arcgis.com"], opts);
-  return told("USAspending.gov", net, opts.signal, async () => ({ from: "live" as const, ...(await readRenewals(input, { ...opts, fetchImpl: net.fetch })) }));
+  // The state's few contracts are an extra. Without their copy the search still runs.
+  const state = String(input?.state).trim().toUpperCase() === "MI" ? await copy("contracts", opts).catch(() => undefined) : undefined;
+  return told("USAspending.gov", net, opts.signal, async () => ({ from: "live" as const, ...(await readRenewals(input, { ...opts, fetchImpl: net.fetch, state })) }));
 }
 
 /** Federally assisted apartments with their inspection score, or commercial buildings in Detroit with a city ticket. Live. */

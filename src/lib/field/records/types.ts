@@ -211,7 +211,16 @@ export interface NoticesCopy extends Copy {
   newest: string;
   rows: Record<string, unknown>[];
 }
+export interface HomesCopy extends Copy {
+  state: string;
+  columns: string[];
+  rows: (string | number)[][];
+}
+export interface ContractsCopy extends Copy {
+  state: string;
+  rows: { number: string; scope: string; incumbent: string; start: string; end: string; document?: string }[];
+}
 export interface CopyIndex {
   made: string;
-  files: Partial<Record<"care" | "notices", Copy & { file: string; state?: string }>>;
+  files: Partial<Record<"care" | "notices" | "homes" | "contracts", Copy & { file: string; state?: string }>>;
 }
