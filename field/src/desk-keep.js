@@ -7,7 +7,7 @@ window.DeskKeep = (() => {
   const B = () => window.DeskBids, LIMIT = 480000, VISIT = 4 * 3600000, STALE = 30;
   const memory = { watch: null, seen: null }, writes = new Map();
   let embedded = false;
-  const blank = { watch: () => ({ v: 1, items: [] }), seen: () => ({ v: 1, looks: {}, docs: {}, portals: {}, prefs: {} }) };
+  const blank = { watch: () => ({ v: 1, items: [] }), seen: () => ({ v: 1, looks: {}, docs: {}, portals: {}, prefs: {}, last: {} }) };
   const local = shelf => 'field.' + shelf + '.v1';
   const whole = (shelf, v) => ({ ...blank[shelf](), ...(v && typeof v === 'object' && !Array.isArray(v) ? v : {}) });
 
@@ -46,6 +46,7 @@ window.DeskKeep = (() => {
     const oldest = (o, at) => Object.keys(o).sort((a, b) => String(at(o[a])).localeCompare(String(at(o[b]))));
     for (const k of oldest(seen.looks, x => x.at).slice(0, -30)) delete seen.looks[k];
     for (const k of oldest(seen.docs, x => x.at).slice(0, -500)) delete seen.docs[k];
+    if (JSON.stringify(seen).length > LIMIT) seen.last = {};
     while (JSON.stringify(seen).length > LIMIT && Object.keys(seen.looks).length > 1) delete seen.looks[oldest(seen.looks, x => x.at)[0]];
   }
 
@@ -94,6 +95,11 @@ window.DeskKeep = (() => {
   }
   function lookedAt(scope, now) { const e = get('seen').looks[scope]; if (e) { e.before = { ...e.now, at: new Date(now).toISOString() }; e.now = e.before; e.at = e.before.at; } }
 
+  /* ---------- the last answers, so that only the very first opening waits ---------- */
+  function keepLast(name, question, result) { get('seen').last = { ...get('seen').last, [name]: { question: JSON.stringify(question), result } }; }
+  /** The answer to the same question from an earlier visit. It carries its own time. */
+  function last(name, question) { const x = get('seen').last?.[name]; return x && x.question === JSON.stringify(question) && x.result?.checkedAt ? x.result : null; }
+
   /* ---------- watchlist ---------- */
   const keyOf = item => item.key;
   const watched = key => get('watch').items.find(x => x.key === key);
@@ -129,5 +135,5 @@ window.DeskKeep = (() => {
     const c = B_.controlling(x.record, x.review, now);
     return { rows: [], control: c, now: c.eligibility || !!c.next && c.next.left <= 7, next: c.next && { date: c.next.m.day, left: c.next.left, label: c.next.label } };
   }
-  return { load, ready, get, save, look, lookedAt, changes, mark, add, drop, watched, stale, refresh, due, keyOf, STALE, VISIT, reset: () => { memory.watch = memory.seen = null; } };
+  return { load, ready, get, save, keepLast, last, look, lookedAt, changes, mark, add, drop, watched, stale, refresh, due, keyOf, STALE, VISIT, reset: () => { memory.watch = memory.seen = null; } };
 })();
