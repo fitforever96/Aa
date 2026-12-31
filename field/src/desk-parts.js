@@ -10,11 +10,11 @@ window.DeskParts = (() => {
   const cap = t => '<div class="fdCap">' + e(t) + '</div>';
   const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password ? x.href : ''; } catch { return ''; } };
   const link = (src, label) => { const href = safeUrl(src?.url); return href ? '<a class="fdLink" target="_blank" rel="noreferrer noopener" href="' + e(href) + '">' + e(label || src.title || 'Source') + ic('ArrowUpRight', 13) + '</a>' : ''; };
-  const tag = (t, cls = '') => '<span class="fdTag ' + cls + '">' + e(t) + '</span>';
+  const tag = (t, cls = '') => '<span class="fdTag' + (cls ? ' is-' + cls : '') + '">' + e(t) + '</span>';
   const marks = { new: 'New', changed: 'Changed', corrected: 'Corrected', soon: 'Ending soon' };
-  const mark = m => m ? '<span class="fdMark ' + m.kind + '">' + marks[m.kind] + '</span>' : '';
+  const mark = m => m ? '<span class="fdMark is-' + m.kind + '">' + marks[m.kind] + '</span>' : '';
   const stateClass = k => ({ corrected: 'ok', paid: 'ok', disputed: 'wait', planned: 'wait' })[k] || 'none';
-  const state = d => '<span class="fdState ' + stateClass(d.key) + '"><i></i>' + e(d.label) + '</span>';
+  const state = d => '<span class="fdState is-' + stateClass(d.key) + '"><i></i>' + e(d.label) + '</span>';
 
   /* ---------- report dates ---------- */
   /** The window of a strip: one, two, three or four years back, whatever holds every report of this place. */
@@ -44,7 +44,7 @@ window.DeskParts = (() => {
       t.dates.map(d => '<button type="button" class="fdDot ' + (d.corrected ? 'ok' : '') + '" data-fd="jump" data-n="' + d.date + '" style="left:' + x(d.date, w).toFixed(2) + '%" title="' + e(S.say(d.date) + (d.corrected ? ', ' + closed : ticket ? ', not settled' : ', no correction on this record')) + '" aria-label="' + e(named(t) + ', ' + S.say(d.date) + (d.corrected ? ', ' + closed : '')) + '"><i></i></button>').join('') + '</span><span class="fdLaneCount">' + t.count + (t.count === 1 ? ' date' : ' dates') + '</span></div>';
     return '<section class="fdPanel fdStrip" id="fdStrip" role="group" aria-label="' + e('Report dates by topic. ' + p.topics.map(said).join('. ')) + '"><div class="fdPanelHead">' + cap('Report dates by topic') + '<small>Last ' + (w.years === 1 ? '12 months' : w.years + ' years') + '</small></div>' + p.topics.map(lane).join('') +
       '<div class="fdAxis"><span></span><span class="fdAxisTrack">' + years.map(([y, at]) => at > 4 && at < 93 ? '<small style="left:' + at.toFixed(2) + '%">' + y + '</small>' : '').join('') + '<small class="end">Today</small></span><span></span></div>' +
-      '<div class="fdKey"><span><i class="k"></i>' + (ticket ? 'Not settled' : 'No correction on record') + '</span><span><i class="k ok"></i>' + (ticket ? 'Fine paid' : 'Corrected') + '</span>' + (p.repeat ? '<span><i class="k line"></i>Same topic again</span>' : '') + '</div></section>';
+      '<div class="fdKey"><span><i class="fdK"></i>' + (ticket ? 'Not settled' : 'No correction on record') + '</span><span><i class="fdK is-ok"></i>' + (ticket ? 'Fine paid' : 'Corrected') + '</span>' + (p.repeat ? '<span><i class="fdK is-line"></i>Same topic again</span>' : '') + '</div></section>';
   }
 
   /** A federal score on its scale of 100. The mark at 60 is what it takes to pass. */
@@ -59,7 +59,7 @@ window.DeskParts = (() => {
   const bars = r => '<div class="fdFactors">' + Object.entries(names).map(([k, [label, max]]) => '<div><span>' + label + '</span><span class="fdLevel" role="img" aria-label="' + r[k].level + ' of ' + max + '">' + Array.from({ length: max }, (_, i) => '<i class="' + (i < r[k].level ? 'on' : '') + '"></i>').join('') + '</span></div>').join('') + '</div>';
   function whyOrder(r, name) {
     return (name ? '<p class="fdLead"><b>' + e(name) + '</b></p>' : '') +
-      (r ? '<div class="fdWhy">' + Object.entries(names).map(([k, [label, max]]) => '<div><div class="fdWhyTop"><b>' + label + '</b><span class="num">' + r[k].level + ' of ' + max + '</span></div><span class="fdLevel wide" aria-hidden="true">' + Array.from({ length: max }, (_, i) => '<i class="' + (i < r[k].level ? 'on' : '') + '"></i>').join('') + '</span><p>' + e(r[k].text) + '</p></div>').join('') + '<div class="apart"><div class="fdWhyTop"><b>Source</b><span>Beside the order</span></div><p>' + e(r.source.text) + '</p></div></div>' : '') +
+      (r ? '<div class="fdWhy">' + Object.entries(names).map(([k, [label, max]]) => '<div><div class="fdWhyTop"><b>' + label + '</b><span class="num">' + r[k].level + ' of ' + max + '</span></div><span class="fdLevel is-wide" aria-hidden="true">' + Array.from({ length: max }, (_, i) => '<i class="' + (i < r[k].level ? 'on' : '') + '"></i>').join('') + '</span><p>' + e(r[k].text) + '</p></div>').join('') + '<div class="apart"><div class="fdWhyTop"><b>Source</b><span>Beside the order</span></div><p>' + e(r.source.text) + '</p></div></div>' : '') +
       '<h3>How the list is sorted</h3><ol class="fdPlain"><li>An open solicitation with a confirmed deadline stands first, the nearest deadline on top.</li><li>Then fit, which counts twice as much as the other two. Sanitation leads, also without any pest code. The same sanitation topic on two dates counts most, and every further date adds to it. A pest program code alone counts less, because it can be about paperwork. Next to a sanitation topic it adds a single point.</li><li>Timing: how recent the report is. A corrected, paid or old finding loses urgency.</li><li>Size on record: beds, rooms, apartments or floor area that a source states. Residents per day don\u2019t count.</li></ol>' +
       '<p class="fdNote">The source stands apart: it says how sure the record is, not how good the lead is. Fines, patient numbers and guesses play no part. This is an order for looking, never a chance of winning.</p>';
   }
