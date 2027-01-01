@@ -2,8 +2,9 @@ name: Refresh the agency copies
 
 # Field Intelligence shows some agency files as dated copies, because those agencies answer no web page. Every release
 # makes them fresh. This does the same between releases and changes nothing but the folder field-data of the live site.
-# By hand: Actions, this workflow, "Run workflow". Daily: only while the repository variable FIELD_REFRESH is "on"
-# (Settings, Secrets and variables, Actions, Variables), and only from the default branch.
+# It runs every day by itself, from the default branch, and by hand with Actions, this workflow, "Run workflow".
+# To stop it: Actions, this workflow, "Disable workflow". Or set the repository variable FIELD_REFRESH to "off"
+# (Settings, Secrets and variables, Actions, Variables).
 on:
   workflow_dispatch:
   schedule:
@@ -14,7 +15,7 @@ permissions:
 
 jobs:
   refresh:
-    if: ${{ github.event_name == 'workflow_dispatch' || vars.FIELD_REFRESH == 'on' }}
+    if: ${{ vars.FIELD_REFRESH != 'off' }}
     # The same line as the live app's own publishing, so the two never write at the same time. A release stops this one:
     # it brings fresh copies itself.
     concurrency:
