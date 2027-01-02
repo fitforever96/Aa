@@ -31,6 +31,7 @@ import type { ID, Proposal } from "@/lib/types";
 import { nameOf, TopBar } from "./Frame";
 import { keep, useHost } from "./keep";
 import { LinkBar, ProposalPicker } from "./Proposals";
+import { StellarPanel, type FocusProps } from "./StellarPanel";
 import { DeskResearch } from "./Research";
 import { useDesktopLook } from "./useDesktopLook";
 import { UseInProposal } from "./UseInProposal";
@@ -41,14 +42,20 @@ import { UseInProposal } from "./UseInProposal";
  * open and which proposal a new question is linked to, so going back and reloading come out right.
  */
 export function DeskIntel({ params }: { params: { get(name: string): string | null } }) {
+  const wide = useDesktopLook("research");
+  useFrame(wide ? "research" : null, null);
+  return <IntelSession params={params} />;
+}
+
+/** The fullscreen Commercial dashboard and normal route use one conversation controller. */
+export function IntelSession({ params, focus }: { params: { get(name: string): string | null }; focus?: FocusProps }) {
   const AI = useAI().name;
   const engine = useEngine();
   const settings = useSettings();
   const router = useRouter();
   const toast = useToast();
   const wide = useDesktopLook("research");
-  // Research never changes which proposal the navigation leads to.
-  useFrame(wide ? "research" : null, null);
+  const embedded = !!focus;
 
   const [atTalk, atProposal] = [params.get("id"), params.get("proposal")];
   // Where a click already leads, until the address has followed.
@@ -72,14 +79,18 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
     if (!lost || id) return;
     setGone(true);
     setAhead({ id: null, link: null });
-    router.replace("/intel");
+    if (focus) focus.onRoute(null, null);
+    else router.replace("/intel");
   }, [lost, id, router]);
   useEffect(() => {
     if (link || id) setGone(false);
   }, [link, id]);
 
   // ── What is typed but not sent belongs to this conversation, or to this account's new question ──
-  const place = placeOf(id, link);
+  // A private draft must never appear prefilled in the general web research composer.
+  const draftAt = (conversation: ID | null, account: ID | null) =>
+    (embedded ? "stellar:" : "") + placeOf(conversation, account);
+  const place = draftAt(id, link);
   const { text: draft, files } = useUnsent(place);
   const account = (text: string, n: number, from: ID | null) => (text || n ? (link ?? from) : null);
   const setDraft = (v: string | ((s: string) => string)) =>
@@ -99,12 +110,15 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const { run, problem, since } = useRun(id);
   const busy = !!run;
   const web = settings?.ai.researchEnabled !== false;
-  const news = useNews(true);
+  const news = useNews(!embedded);
   useWakeLock(busy);
   // An answer is saved first and shown a moment later. The progress card stays until it is there.
   const shown = last?.role === "assistant" && turns.at(-2)?.id === run?.turnId;
   useEffect(() => {
-    if (shown && id) shownRun(id);
+    if (shown && id) {
+      shownRun(id);
+      if (last && turns.length > 1) focus?.pulse(turns[turns.length - 2].text, last.text);
+    }
   }, [shown, id]);
   // A question without an answer: it failed, or the app was closed while it was being answered.
   const failed = useMemo<PendingTurn | null>(() => {
@@ -116,22 +130,26 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const wideNow = useRef(wide);
   wideNow.current = wide;
   useEffect(() => {
-    if (!turns.length) return;
+    if (embedded || !turns.length) return;
     const t = setTimeout(() => {
       const q = wideNow.current && document.querySelector("[data-last-question]");
       if (q) q.scrollIntoView({ block: "start", behavior: "smooth" });
       else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
     }, 60);
     return () => clearTimeout(t);
-  }, [turns.length, busy, failed]);
+  }, [turns.length, busy, failed, embedded]);
 
   const open = (next: ID | null, to: ID | null = null, how: "push" | "replace" = "push") => {
     setAhead({ id: next, link: to });
+    if (focus) return focus.onRoute(next, to);
     router[how](next ? `/intel?id=${encodeURIComponent(next)}` : to ? `/intel?proposal=${encodeURIComponent(to)}` : "/intel");
   };
 
   const ask = async (t: Talk) => {
+    const question = t.turns.at(-1);
+    if (question) focus?.pulse(question.text);
     const r = await answer(t, engine);
+    if (r !== "answered") focus?.pulse("");
     if (r === "answered") playBuildStep();
     if (r !== "stopped") return;
     // Stopped on purpose: the words go back into the box.
@@ -146,10 +164,11 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
     const own = words == null,
       typed = own ? unsentAt(place) : { text: words, files: [] };
     const text = typed.text.trim() || (typed.files.length ? (typed.files.some((f) => f.kind === "image") ? PHOTO_ONLY : FILE_ONLY) : "");
-    if ((own && busy) || !text) return;
+    if ((own && busy) || !text || (focus && id && !talk)) return;
+    focus?.skip();
     unlockBuildSounds();
     // Something new starts a conversation of its own, so nothing said before goes along with it.
-    const t = await addQuestion(own ? talk : null, text, typed.files, lost ? null : link);
+    const t = await addQuestion(own ? talk : null, text, typed.files, lost ? null : link, focus ? "auto" : undefined);
     if (own) clearUnsent(place);
     if (t.id !== id) open(t.id, null, id ? "push" : "replace");
     await ask(t);
@@ -160,7 +179,7 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
     const back = await takeBack(t.id);
     if (!back) return;
     const only = t.turns.length === 1,
-      to = placeOf(only ? null : t.id, t.proposalId ?? null);
+      to = draftAt(only ? null : t.id, t.proposalId ?? null);
     changeUnsent(to, (u) => ({ text: [u.text, back.text === PHOTO_ONLY || back.text === FILE_ONLY ? "" : back.text].filter(Boolean).join("\n\n"), files: [...u.files, ...back.files].slice(0, 6), from: t.proposalId ?? null }));
     if (only && idNow.current === t.id) open(null, t.proposalId ?? null, "replace");
   };
@@ -240,6 +259,14 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const loading = !!id && loaded === undefined,
     missing = !!id && loaded === null && !busy;
 
+  if (focus) return (
+    <>
+      <StellarPanel focus={focus} id={id} turns={turns} busy={busy} box={box}
+        fault={failure} search={run?.search} loading={loading} missing={missing} put={put}
+        draft={draft} photo={files.some((f) => f.kind === "image")} resume={(next) => open(next)} />
+      {keptBox}
+    </>
+  );
   return (
     <>
       {wide ? (

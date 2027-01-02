@@ -1,0 +1,273 @@
+.stellar-launch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-weight: 500;
+  color: #eee;
+}
+.stellar-launch a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #18181c;
+  border-radius: 10px;
+  border: 1px solid #ffffff26;
+  font-size: 14px;
+}
+.stellar-launch a:hover {
+  background: #28282f;
+}
+.stellar-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  overflow: hidden;
+  isolation: isolate;
+  outline: none;
+  color: white;
+  color-scheme: dark;
+}
+.stellar-layer[data-phase="desk"] {
+  background: #000;
+}
+.stellar-night,
+.stellar-night img,
+.stellar-night canvas,
+.stellar-ink,
+.stellar-panel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.stellar-night {
+  opacity: 0;
+  pointer-events: none;
+}
+.stellar-night img {
+  object-fit: cover;
+  object-position: center bottom;
+}
+.stellar-night.ready img {
+  opacity: 0.18;
+}
+.stellar-ink {
+  pointer-events: none;
+}
+.stellar-layer[data-phase="desk"] .stellar-night {
+  opacity: 1 !important;
+}
+.stellar-layer:has(.stellar-panel[data-thread="true"][data-thinking="false"]) .stellar-night {
+  opacity: 0.55 !important;
+}
+.stellar-panel {
+  display: flex;
+  flex-direction: column;
+  font:
+    400 16px/1.5 "Helvetica Neue",
+    Helvetica,
+    Arial,
+    sans-serif;
+  animation: stellar-arrive 0.58s ease both;
+  padding: 22px 3.2vw 18px;
+  gap: 20px;
+}
+@keyframes stellar-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.stellar-panel > header {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2vw, 38px);
+  font-size: 15px;
+  color: #cdcdd1;
+}
+.stellar-panel > header :is(button, a),
+.stellar-panel dialog > button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  cursor: pointer;
+  background: transparent;
+}
+.stellar-panel > header svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.6;
+}
+.stellar-panel > header :is(button, a):hover,
+.stellar-panel .stellar-example:hover {
+  color: white;
+}
+.stellar-panel :focus-visible {
+  outline: 1px solid #ccc;
+  outline-offset: 4px;
+}
+.stellar-panel textarea:focus-visible {
+  outline: none;
+}
+.stellar-reader,
+.stellar-form {
+  position: relative;
+  width: min(790px, 92%);
+  margin: 0 auto;
+  min-height: 0;
+}
+.stellar-reader {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 18px;
+  scrollbar-width: thin;
+}
+.stellar-turn {
+  margin: 10px auto 32px;
+  overflow-wrap: anywhere;
+  animation: stellar-arrive 0.34s both;
+}
+.stellar-turn small,
+.stellar-working {
+  display: block;
+  color: #cbc8c2;
+  font-size: 14px;
+  margin-bottom: 12px;
+  text-align: right;
+}
+.stellar-working {
+  text-align: center;
+}
+.stellar-form {
+  max-height: 54vh;
+  overflow: auto;
+  padding: 8px;
+  text-align: center;
+}
+.stellar-form .dock-panel {
+  text-align: left;
+  border-color: #ffffff40;
+  background: #141414e0;
+  border-radius: 32px;
+}
+.stellar-form button[aria-label="Send"]:enabled {
+  background: #faf7ef;
+  color: #18181b;
+  box-shadow: none;
+}
+.stellar-panel[data-thread="false"] .stellar-form {
+  position: absolute;
+  top: 47%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(690px, 90%);
+  max-height: 72vh;
+}
+.stellar-form h1 {
+  font-size: clamp(28px, 2.35vw, 42px);
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  margin-bottom: 24px;
+}
+.stellar-example,
+.stellar-privacy {
+  font-size: 14px;
+  color: #aaaab0;
+  margin-top: 16px;
+}
+.stellar-privacy {
+  margin: 14px auto 0;
+  font-size: 13px;
+  color: #99999e;
+}
+.stellar-privacy a,
+.stellar-panel dialog a {
+  text-decoration: underline;
+  color: #eee;
+}
+.stellar-panel dialog {
+  position: fixed;
+  margin: auto;
+  color: #efefef;
+  font-size: 16px;
+  width: min(92%, 520px);
+  padding: 32px;
+  border-radius: 20px;
+  background: #101013;
+  border: 1px solid #ffffff25;
+}
+.stellar-panel dialog h2 {
+  font-size: 24px;
+}
+.stellar-panel dialog h3 {
+  margin: 20px 0 8px;
+}
+.stellar-panel dialog p {
+  color: #c6c6ca;
+  margin: 14px 0;
+}
+.stellar-panel dialog a {
+  display: inline-flex;
+  margin-top: 15px;
+  font-size: 14px;
+}
+.stellar-panel dialog::backdrop {
+  background: #000c;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stellar-panel,
+  .stellar-turn {
+    animation: none;
+  }
+}
+.stellar-panel button:disabled {opacity: .52;cursor: default}
+.stellar-panel .stellar-reader {scrollbar-color:#555 transparent;scrollbar-gutter:stable}
+.stellar-panel[data-thread="true"] .stellar-reader {background:radial-gradient(ellipse 55% 75% at 50% 50%,#0008,transparent)}
+.stellar-panel[data-thinking="true"] .stellar-reader {
+  flex: 0 1 max(78px,calc(30vh - 75px));
+  background: none;
+}
+.stellar-panel[data-thinking="true"] .stellar-form {margin-top:auto}
+.stellar-panel button.stellar-working {font-size:14px;display:inline-block;color:#e5d8bb;cursor:pointer}
+.stellar-byline {display:flex;align-items:baseline;gap:14px;color:#e5d5b7;font-size:14px;margin-bottom:10px}
+.stellar-byline span {font-size:13px;color:#aaa}
+.stellar-panel dialog {max-height:90vh;overflow-y:auto;line-height:1.5}
+.stellar-panel .stellar-history {
+  inset: 0 auto 0 0;
+  margin:0;
+  width:min(430px, 95vw);
+  max-height:100%;
+  height:100%;
+  overflow:hidden;
+  padding:30px 25px 14px;
+  border-radius:0 20px 20px 0;
+  border:none;
+  border-right:1px solid #ffffff1a;
+  background:#0c0c0ef7;
+}
+.stellar-history[open] {animation:stellar-history-show .3s cubic-bezier(.24,.7,.12,1)}
+@keyframes stellar-history-show {from {transform:translateX(-24px);opacity:0} to {transform:none;opacity:1}}
+.stellar-panel .stellar-history::backdrop {background:#0008}
+.stellar-panel .stellar-history h2 {height:40px;letter-spacing:-.5px}
+.stellar-find {display:flex;align-items:center;gap:10px;color:#aaa;border:1px solid #ffffff24;background:#ffffff08;border-radius:14px;padding:10px 13px;margin:18px 0}
+.stellar-find input {color:#eee;outline:none!important;flex:1;min-width:0;font-size:15px}
+.stellar-find:focus-within {border-color:#ffffff66}
+.stellar-history-list {overflow-y:auto;height:calc(100% - 126px);scrollbar-width:thin;scrollbar-color:#555 transparent}
+.stellar-history-list button {width:100%;display:block;text-align:left;padding:15px 14px;cursor:pointer;border:1px solid transparent;border-radius:15px}
+.stellar-history-list button:hover {background:#ffffff09}
+.stellar-history-list button[aria-current] {background:#ffffff0a;border-color:#ffffff20}
+.stellar-history-list :is(strong,small,span) {display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.stellar-history-list strong {font-size:16px;font-weight:500;color:#eee}
+.stellar-history-list span {color:#bababe;font-size:14px;margin-top:5px}
+.stellar-history-list small {font-size:13px;color:#9999a1;margin-top:8px}
+.stellar-history-list button[aria-current] small {color:#e5d5b7}
+@media(prefers-reduced-motion:reduce){.stellar-history[open]{animation:none}}
+/* Keep earlier replies in place while only the new words appear in the sky. */
+@media(prefers-reduced-motion:no-preference){
+  .stellar-panel[data-thinking="true"] [data-newest]{animation:stellar-arrive .4s 1.7s both}
+}

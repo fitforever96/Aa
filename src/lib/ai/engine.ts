@@ -15,6 +15,8 @@ interface Asking {
   memory: string;
   memoryKind?: AIMeta["memory"];
   provider?: AIMeta["provider"];
+  /** Set only by a server that has verified its access passcode. */
+  privateConsultation?: boolean;
   /** Every completed reply in this call, in order. */
   calls?: AIMeta[];
   signal?: AbortSignal;

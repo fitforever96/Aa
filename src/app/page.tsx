@@ -23,6 +23,7 @@ import { MemoryStatus } from "@/components/MemoryStatus";
 import { UnlockPrivateData } from "@/components/UnlockPrivateData";
 import { playBuildStart, prepareBuildSounds } from "@/lib/chime";
 import { Hero, RecentRow } from "@/components/desktop/Dashboard";
+import { StellarEntry } from "@/components/desktop/StellarEntry";
 import { Section, TextLink, TopBar } from "@/components/desktop/Frame";
 import { useDesktopLook } from "@/components/desktop/useDesktopLook";
 import { inUnits } from "@/lib/desktop/scope";
@@ -345,6 +346,7 @@ function DeskTop() {
   const engine = useEngine();
   return (
     <TopBar from={<span>Workspace</span>} at="Dashboard">
+      {process.env.NEXT_PUBLIC_STELLAR_INTEL !== "off" && <StellarEntry />}
       <span className="psx-state !mr-0 !gap-3">
         <ClaudeStatus engine={engine} />
         <MemoryStatus />
