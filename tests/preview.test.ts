@@ -137,6 +137,17 @@ describe("apart.js", () => {
     (await opened(empty.raw.open("orkin-proposal-studio"))).close();
     expect(await empty.window.settingsOfTheApp!()).toBeNull();
   });
+  it("reads the app's master memory, and leaves it as it is", async () => {
+    const { raw, window } = page(), ask = () => (window as { memoryOfTheApp?: () => Promise<unknown> }).memoryOfTheApp!();
+    expect(await ask()).toBeNull();
+    const d = await opened(raw.open("orkin-proposal-studio", 10), (x) => void x.createObjectStore("knowledge", { keyPath: "id" }));
+    expect(await ask()).toBeNull();
+    const standard = { id: "doc_master_memory", text: "A made-up standard." }, all = () => d.transaction("knowledge", "readwrite").objectStore("knowledge");
+    for (const x of [standard, { id: "doc_other", text: "Something else." }]) await new Promise((yes) => (all().put(x).onsuccess = yes));
+    expect(await ask()).toEqual(standard);
+    expect(await new Promise((yes) => { const r = all().getAll(); r.onsuccess = () => yes(r.result.length); })).toBe(2);
+    d.close();
+  });
   it("keeps small settings apart, also when everything is cleared", () => {
     const { window, local, session } = page();
     for (const [mine, theirs] of [[window.localStorage, local], [window.sessionStorage, session]] as const) {
