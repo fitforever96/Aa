@@ -82,6 +82,14 @@ describe.each(["claude", "openai"] as const)("A question to %s", (ai) => {
     expect(JSON.stringify(sent[0].tools)).toContain("web_search");
   });
 
+  it("turns tables, quotes and separators into lines the screen can show", async () => {
+    const text = "### Rules\n\n| Section | Application |\n|---|---|\n| **1. How I Sell** | Start with the dishwasher area. |\n| **2. My Words:** | **Required:** a visit log. |\n\n---\n\n> **Frequency:** Weekly.\n> > Inspect the drains.\n\nFly | Size | Look\n:--- | :---: | ---:\nDrain fly | 1/8 in | fuzzy\nPhorid fly | | humpbacked\n\n***\n> 50 stations are too many | say so.\n- Brush the pipe.\n**Done.** -- really";
+    const r = await talk.run(ask(ai, { text }), body());
+    expect(r.text).toBe(
+      "### Rules\n\n- **1. How I Sell:** Start with the dishwasher area.\n- **2. My Words:** **Required:** a visit log.\n\n**Frequency:** Weekly.\nInspect the drains.\n\n- **Drain fly:** Size: 1/8 in; Look: fuzzy\n- **Phorid fly:** Look: humpbacked\n\n> 50 stations are too many | say so.\n- Brush the pipe.\n**Done.** -- really",
+    );
+  });
+
   it("searches nothing when lookups are off, and is told to say so", async () => {
     await talk.run(ask(ai, { text: "From general knowledge." }), body({ web: false }));
     expect(sent[0]).not.toHaveProperty("tools");

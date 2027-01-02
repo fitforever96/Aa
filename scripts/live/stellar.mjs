@@ -240,13 +240,13 @@ async function sources(h, { turn: t, card }) {
 async function whole(h, got, { least = 120, playing = false } = {}) {
   if (got.fault) return [h.pass("reply", "The question was answered", false, got.fault)];
   const { talk, text, shown, by } = got, left = /https?:|\bwww\.|\]\(|PROPOSAL NOTE|\*|```|\|\s*:?-{3}|(?:^|\s)#{1,6}\s/;
-  // A divider or a quote mark of its own line can be read over. It is only noted.
+  // The screen has no dividers, quote marks or tables. The app turns them into plain lines.
   const bare = shown.split("\n").find((l) => /^\s*(?:-{3,}|_{3,}|>.*)$/.test(l));
   return [
     h.pass("reply", "The question was answered, once", text.length >= least && got.added === 1 && talk.turns.at(-2)?.text === got.words, text),
     h.pass("by", `It says that ${h.ai} wrote it`, new RegExp(h.ai, "i").test(by) && h.model.test(by), by),
     ...JUDGE.one(text, playing).map((x) => h.pass(...x)),
-    h.pass("tidy", "No web address, mark-up or working note is left on the screen", !!shown.trim() && !left.test(shown), near(shown, left) || (bare ? `shown as it is: ${bare.trim().slice(0, 60)}` : "")),
+    h.pass("tidy", "No web address, mark-up or working note is left on the screen", !!shown.trim() && !left.test(shown) && !bare, near(shown, left) || (bare ? `shown as it is: ${bare.trim().slice(0, 60)}` : "")),
     await sources(h, got),
   ];
 }

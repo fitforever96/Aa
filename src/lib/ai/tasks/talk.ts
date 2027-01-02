@@ -55,9 +55,26 @@ const OFFLINE = `
 WEB LOOKUPS ARE OFF. Answer from general knowledge and don't present anything as current or sourced. End with one short sentence saying that this wasn't looked up. For a company, news or a current rule, say that web lookups have to be turned on in Settings first.`;
 
 const NOTE = /^[\s*_]*PROPOSAL NOTE:?[*_]*\s*([\s\S]+)$/im;
+const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+/** The screen knows paragraphs, lists and bold words. Each row of a table becomes a line of a list, a quote loses its mark and a separator goes. */
+function lines(s: string) {
+  const all = s.split("\n"), out: string[] = [];
+  for (let i = 0; i < all.length; i++) {
+    if (all[i].includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(all[i + 1] ?? "")) {
+      const head = cells(all[i]).map((c) => c.replaceAll("**", ""));
+      for (i += 2; all[i]?.includes("|"); i++) {
+        const [name, ...rest] = cells(all[i]), first = name.replaceAll("**", "").replace(/:$/, "");
+        const told = rest.map((c, k) => c && (rest.length > 1 && head[k + 1] ? `${head[k + 1]}: ${c}` : c)).filter(Boolean).join("; ");
+        out.push(`- ${first && `**${first}${told && ":"}** `}${told}`.trim());
+      }
+      i--;
+    } else if (!/^\s*(?:[-*_]\s*){3,}$/.test(all[i])) out.push(all[i].replace(/^\s*(?:>\s?)+(?!\s*\d)/, ""));
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n");
+}
 /** Links and addresses in the text only repeat the sources, which have their own place. */
 const plain = (s: string) =>
-  s
+  lines(s)
     .replace(/\s*\(\s*(?:\[[^\]]*\]\(https?:[^)\s]+\)[\s,;]*)+\)/g, "")
     .replace(/\[([^\]]*)\]\(https?:[^)\s]+\)/g, "$1")
     .replace(/\s*\(?https?:\/\/[^\s)]+\)?/g, "")
