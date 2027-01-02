@@ -107,11 +107,10 @@ export async function run(ctx: AICtx, body: z.infer<typeof Body>) {
   const instruction = [
     standard || SYSTEM,
     role === "auto" ? unified(skills) : role && !privateMode && assignment[role],
-    !web && !privateMode && OFFLINE,
   ].filter(Boolean).join("\n\n");
   // Metadata must reflect the standard actually used, not merely one loaded on the device.
   const asking: AICtx = privateMode ? ctx : { ...ctx, memory: "", memoryKind: "generic" };
-  const out = await research(asking, `${instruction}\n\nToday is ${body.today}.`, said, [], {
+  const out = await research(asking, `${instruction}\n\nToday is ${body.today}.${web || privateMode ? "" : OFFLINE}`, said, [], {
     open: true, web, ...(standard ? { same: standard.length } : {}), maxUses: 5, effort: photo || privateMode || skills.includes("scope") || skills.length > 1 ? "medium" : "low",
   });
   const text = out.answer.trim().length > 40 ? out.answer : out.text;

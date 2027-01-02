@@ -172,9 +172,10 @@ export function StellarPanel({focus, box, id, turns, busy, fault, loading, missi
             ) : (
               <>
                 <div className="stellar-byline">Pest Intelligence
-                  {!!t.skills?.length && <span>{t.skills.map(k => labels[k]).join(" · ")}</span>}
+                  {!!t.skills?.length && <span>{t.skills.map(k => labels[k]).join(" · ")}{usesMemory(t) && " · no web search"}</span>}
                 </div>
-                <Answer t={t} desk fresh={false} />
+                {/* Its line "without looking anything up" would be wrong here: the Master Memory was consulted. */}
+                <Answer t={usesMemory(t) ? { ...t, searched: true } : t} desk fresh={false} />
               </>
             )}
           </div>

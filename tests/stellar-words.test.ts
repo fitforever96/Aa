@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { planQuestion, type Specialist } from "@/lib/intel/specialists";
 import { toSend } from "@/lib/intel/talks";
 
@@ -68,4 +70,25 @@ it("goes on with the exercise while the rep answers as in real life, and ends it
 it("goes on after an answer that came without words", async () => {
   const turns = [["user", "What ant is this?"], ["assistant", " "], ["user", "Are you there?"]].map(([role, text], i) => ({ id: `say_${i}`, role: role as "user" | "assistant", text, at: "2027-01-02T00:00:00.000Z" }));
   expect((await toSend(turns)).map((t) => t.text)).toEqual(["What ant is this?", "Are you there?"]);
+});
+
+it("never reaches Residential", () => {
+  const seen = new Set<string>();
+  const find = (from: string, name: string) => {
+    const at = name.startsWith("@/") ? join("src", name.slice(2)) : name.startsWith(".") ? join(dirname(from), name) : "";
+    return at && ["", ".ts", ".tsx", "/index.ts", "/index.tsx"].map((end) => at + end).find((f) => /\.tsx?$/.test(f) && existsSync(f));
+  };
+  const walk = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const code = readFileSync(file, "utf8").replace(/^(?:import|export) type [^;]*;/gm, "");
+    // What a page loads by itself. The tasks for the AI are fetched later, each by the screen that needs it.
+    for (const m of code.matchAll(/\b(?:from|import)\s*"([^"]+)"/g)) {
+      const next = find(file, m[1]);
+      if (next) walk(next);
+    }
+  };
+  ["src/app/layout.tsx", "src/app/residential/page.tsx"].forEach(walk);
+  expect(seen.size).toBeGreaterThan(40);
+  expect([...seen].filter((f) => /stellar|specialists|intel\/talks/i.test(f))).toEqual([]);
 });

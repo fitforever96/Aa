@@ -8,7 +8,6 @@ import { AssistantShell, useReveal } from "@/components/chat/Reply";
 import { useToast } from "@/components/shell/Toast";
 import { providerLabel } from "@/lib/ai/meta";
 import { madeBy } from "@/lib/ai/who";
-import { usesMemory } from "@/lib/intel/specialists";
 import type { TalkTurn } from "@/lib/intel/talks";
 
 /** "*Supella longipalpa*": names of species come in italics. */
@@ -129,7 +128,7 @@ export function Answer({ t, fresh, desk }: { t: TalkTurn; fresh: boolean; /** In
               )}
             </div>
           ) : (
-            !t.searched && <p className="mt-3 text-[12.5px] leading-snug text-ink3">{usesMemory(t) ? "Answered from your Master Memory, without a web search." : "Answered without looking anything up."}</p>
+            !t.searched && <p className="mt-3 text-[12.5px] leading-snug text-ink3">Answered without looking anything up.</p>
           )}
           <div className="-mb-1 mt-1.5 flex items-center justify-between gap-3">
             <span className="hud-mono text-[10px] uppercase text-ink3" data-testid="provider">
