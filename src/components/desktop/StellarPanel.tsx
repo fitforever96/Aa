@@ -6,7 +6,7 @@ import { BookOpen, History, House, Info, Pause, Play, Search, SquarePen, X, Maxi
 import { AIPicker } from "@/components/AIPicker";
 import { Answer } from "@/components/intel/Answer";
 import { UserBubble } from "@/components/chat/ChatBody";
-import { useEngine } from "@/lib/client";
+import { useEngine, useSettings } from "@/lib/client";
 import { listTalks, type TalkTurn } from "@/lib/intel/talks";
 import { planQuestion, usesMemory } from "@/lib/intel/specialists";
 import { useMasterMemory } from "@/lib/memory";
@@ -105,6 +105,7 @@ export function StellarPanel({focus, box, id, turns, busy, fault, loading, missi
   const planned = draft.trim() || photo ? planQuestion(draft, turns, photo) : [];
   const memory = planned.includes("memory") || (!!busy && (last?.skills?.includes("memory") || last?.specialist === "memory"));
   const standard = useMasterMemory().state;
+  const goes = useSettings()?.ai.researchEnabled === false ? engine.ai.name : engine.ai.name + ", which can search the web";
   // Private answers stay out of an ordinary question. Without a word about it, the rep would expect them to go along.
   const apart = !memory && !!draft.trim() && turns.some((t) => usesMemory(t));
   const full = id ? "/intel?id=" + encodeURIComponent(id) : "/intel";
@@ -186,16 +187,16 @@ export function StellarPanel({focus, box, id, turns, busy, fault, loading, missi
         {waiting && <button className="stellar-working" onClick={focus.skip}>{busy ? "Skip animation" : "Show answer"}</button>}
         {!loading && !missing && box}
         {!thread && <button style={{visibility: draft || photo ? "hidden" : "visible"}} className="stellar-example" onClick={() => put(example)}>Try “{example}”</button>}
-        <div className="stellar-privacy">
+        <div className="stellar-privacy" role="status">
           {memory && standard !== undefined && standard !== "loaded" ? (
             <>Master Memory isn’t loaded on this device. <Link href="/settings#private">{standard === "locked" ? "Unlock it" : "Load it"}</Link> first, then ask again.</>
           ) : memory ? (
             <>Master Memory · Your loaded standard, conversation and recent attachments go to {engine.ai.name}. Web search is off.{" "}
               <Link href="/settings#private">Memory settings</Link></>
           ) : apart ? (
-            <>Your chat goes to {engine.ai.name} without the Master Memory part. Say “use Master Memory” to include it. History stays on this device. </>
+            <>Your chat goes to {goes}, without the Master Memory part. Say “use Master Memory” to include it. History stays on this device. </>
           ) : (
-            <>Your chat and recent attachments go to {engine.ai.name}. History stays on this device. </>
+            <>Your chat and recent attachments go to {goes}. History stays on this device. </>
           )}
           {engine.blocked && <Link href="/settings#ai"> Check AI connection</Link>}
         </div>

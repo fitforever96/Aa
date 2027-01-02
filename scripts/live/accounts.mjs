@@ -174,6 +174,7 @@ const steps = {
     await h.go(s, "");
     await region(page, "Current account").waitFor({ timeout: 15_000 });
     await page.getByRole("link", { name: "Ask Pest Intelligence" }).click();
+    await workspace(page);
     await alone("dashboard", "From the Dashboard");
     const from = s.calls.length;
     await box(page).fill(turn.ask);

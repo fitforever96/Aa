@@ -313,6 +313,8 @@ export interface ResearchOpts {
   effort?: "low" | "medium";
   /** False answers without searching, for a rep who turned web lookups off. */
   web?: boolean;
+  /** So many characters at the start of the instructions stay the same from question to question. The AI keeps them for a few minutes, so a long standard isn't paid in full every time. */
+  same?: number;
 }
 
 /** One side of a conversation. The last one is the question to answer. */
@@ -336,7 +338,7 @@ export async function research(ctx: AICtx, system: string, prompt: string | Said
     const stream = ctx.client.beta.messages.stream({
       model: ctx.model,
       max_tokens: 16000,
-      system,
+      system: opts.same ? [{ type: "text", text: system.slice(0, opts.same), cache_control: { type: "ephemeral" } }, { type: "text", text: system.slice(opts.same).trimStart() }] : system,
       messages,
       // Open search is used only to identify a property from its address; topic research stays on authoritative domains.
       ...(opts.web === false ? {} : { tools: [opts.open ? { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: opts.maxUses ?? 8 } : { type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 6, allowed_domains: domains }] }),

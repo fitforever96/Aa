@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { Sparkles } from "lucide-react";
 import { withBase } from "@/lib/base";
+import { BUILD_ID } from "@/lib/build";
 import type { Flight, FocusProps } from "./StellarPanel";
 import "./stellar.css";
 
@@ -43,7 +44,8 @@ const load = () =>
       (name) =>
         new Promise<void>((resolve, reject) => {
           const script = document.createElement("script");
-          script.src = withBase("/stellar/" + name + ".js");
+          // With the release in the address, a stored file always belongs to this code.
+          script.src = withBase("/stellar/" + name + ".js?v=" + BUILD_ID);
           script.onload = () => resolve();
           script.onerror = () => reject(new Error("Motion assets unavailable"));
           document.head.appendChild(script);

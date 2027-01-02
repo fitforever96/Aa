@@ -14,6 +14,8 @@ const EDITOR = ["/map-editor/index.html", "/map-editor/pdf.js", "/map-editor/pla
 const NO_EDITOR = '<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0a0a0c;color:#f5f5f7;font:16px/1.5 sans-serif"><p style="max-width:320px;padding:24px;text-align:center">The map editor isn\'t on this device yet. Connect to the internet once, then open the map again.</p>';
 // Behind this empty page the app itself says that the workspace isn't on the device yet.
 const NO_FIELD = '<!doctype html><meta name="color-scheme" content="dark"><title>Field Intelligence</title><body style="background:#0b0b0d">';
+// The stars behind Pest Intelligence on a computer. Stored when they are first used, so a phone never loads them. A new picture needs a new name.
+const SKY = "/stellar/starlight.png";
 /** A file with its content in its name never changes, so a stored one is right for every release. */
 const FIXED = /[.-][0-9a-f]{8,}\.\w+$/;
 const FONTS = ["roboto-condensed-latin-400-normal.woff", "roboto-condensed-latin-500-normal.woff", "roboto-condensed-latin-700-normal.woff", "roboto-condensed-latin-800-normal.woff", "lato-latin-400-normal.woff", "lato-latin-400-italic.woff", "lato-latin-700-normal.woff", "lato-latin-900-normal.woff"].map((f) => `${BASE}/fonts/${f}`);
@@ -25,7 +27,7 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches
       .open(VERSION)
-      .then((c) => Promise.all([...[...fresh, ...fixed].map((u) => c.add(u).catch(() => null)), ...FIELD_LATER.map((f) => keep(c, BASE + f))]))
+      .then((c) => Promise.all([...[...fresh, ...fixed].map((u) => c.add(u).catch(() => null)), ...[...FIELD_LATER, SKY].map((f) => keep(c, BASE + f))]))
       // Beside a version in use this one waits until the page says that nothing is going on (src/lib/shell/version.ts).
       .then(() => (self.registration.active ? undefined : self.skipWaiting())),
   );
@@ -65,6 +67,12 @@ self.addEventListener("fetch", (e) => {
   // These carry their version in the name, so a stored one is always right, also one from the last release.
   if (rel.startsWith("/_next/static/") || rel.startsWith("/pdf.worker.")) {
     e.respondWith(find(req).then((hit) => (hit ? hit : fetch(req).then((res) => store(req, res)))));
+    return;
+  }
+
+  // The motion scripts carry their release in the address.
+  if (rel.startsWith("/stellar/")) {
+    e.respondWith(find(req).then((hit) => hit || fetch(req).then((res) => store(req, res))));
     return;
   }
 
@@ -121,10 +129,10 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Other same-origin GETs (RSC payloads etc.): network, then cache. The star sky is stored when a computer first uses it, so a phone never loads it.
+  // Other same-origin GETs (RSC payloads etc.): network, then cache.
   e.respondWith(
     fetch(req)
-      .then((res) => (/^\/(?:_next|stellar)\//.test(rel) ? store(req, res) : res))
+      .then((res) => (rel.startsWith("/_next/") ? store(req, res) : res))
       .catch(() => find(req).then((hit) => hit || Response.error())),
   );
 });

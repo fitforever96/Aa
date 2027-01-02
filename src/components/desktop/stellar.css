@@ -22,7 +22,8 @@
 .stellar-layer {
   position: fixed;
   inset: 0;
-  z-index: 85;
+  /* Under the app's own messages (80), so that they can be read here too. */
+  z-index: 75;
   overflow: hidden;
   isolation: isolate;
   outline: none;
@@ -271,3 +272,8 @@
 @media(prefers-reduced-motion:no-preference){
   .stellar-panel[data-thinking="true"] [data-newest]{animation:stellar-arrive .4s 1.7s both}
 }
+/* A list of questions to ask gets its look from desk.css, which doesn't reach this layer. */
+.stellar-turn .psx-kicker {display:flex;align-items:center;gap:9px;color:#e5d5b7;font-size:13px}
+.stellar-turn .psx-list {display:grid;gap:14px;margin-top:16px}
+.stellar-turn .psx-list > li {display:flex;align-items:flex-start;gap:13px;line-height:1.5}
+.stellar-turn .psx-no {flex:none;padding-top:2px;font-size:12px;font-weight:700;color:#ff536b}

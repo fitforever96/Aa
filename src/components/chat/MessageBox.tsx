@@ -38,6 +38,8 @@ export function MessageBox({ inputRef, fileRef: given, label, placeholder, draft
   const [micOk, setMicOk] = useState(false);
   const rec = useRef<Rec | null>(null);
   useEffect(() => setMicOk(!!getRecognition()), []);
+  // Nobody is listened to after the box is gone.
+  useEffect(() => () => rec.current?.stop(), []);
 
   // The box grows with the text, up to about a third of the screen.
   useEffect(() => {
