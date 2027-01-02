@@ -192,7 +192,8 @@
       this.camY += damp * (this.py - this.camY);
       const camX = (sin(this.dist * 0.097) * 6 + this.camX * 6) * unit,
         camY = (cos(this.dist * 0.112) * 5 + this.camY * 5) * unit;
-      c.clearRect(0, 0, w, h);
+      // One pixel more: on a high resolution screen the last row is a fraction, and light would pile up in it as a white line.
+      c.clearRect(0, 0, w + 1, h + 1);
       const cutoff = w < 570 ? 0.55 : 1;
       let index = 0;
       for (const p of this.stars) {

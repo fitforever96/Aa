@@ -230,7 +230,7 @@ const status = (url) => fetch(url, { redirect: "follow", signal: AbortSignal.tim
 /** Where the web was searched, links to pages that exist. Where it wasn't, the answer says so and names none. */
 async function sources(h, { turn: t, card }) {
   const urls = t.sources.map((x) => x.url), host = (u) => new URL(u).hostname.replace(/^www\./, "");
-  if (!t.searched) return h.pass("sources", "Nothing was looked up, and the answer says so", !urls.length && /without looking anything up/i.test(await flat(card)), urls.join(" "));
+  if (!t.searched) return h.pass("sources", "Nothing was looked up, and the answer says so", !urls.length && /without (?:looking anything up|a web search)/i.test(await flat(card)), urls.join(" "));
   const links = await card.getByTestId("sources").getByRole("link").evaluateAll((all) => all.map((a) => ({ url: a.href, apart: a.target === "_blank" && /\bnoreferrer\b/.test(a.rel) })));
   const real = urls.length > 0 && urls.every((u) => /^https?:\/\/[^/\s]+\.[a-z]{2,}(?:[/?#:]|$)/i.test(u)) && links.length > 0 && links.every((a) => a.apart && urls.some((u) => new URL(u).href === a.url));
   const gone = h.live && real ? (await Promise.all(links.map(async (a) => ({ at: host(a.url), code: await status(a.url) })))).filter((x) => [404, 410].includes(x.code)).map((x) => x.at) : [];
@@ -380,8 +380,8 @@ export const STELLAR = {
   async news(s, name, memo, turn, h) {
     const { page } = s, out = [], { words = "", text = "" } = memo.private ?? {};
     await box(page).fill(turn.ask);
-    const says = await until(() => goes(page), (t) => !/Master Memory/.test(t), 5000);
-    out.push(h.pass("says_public", "The screen no longer says that the standard goes along", !!says && !/Master Memory|search is off/i.test(says), says));
+    const says = await until(() => goes(page), (t) => /without the Master Memory/.test(t), 5000);
+    out.push(h.pass("says_public", "The screen says that the private part stays out and that the web may be searched", /without the Master Memory part/.test(says) && /search the web/.test(says) && !/search is off/i.test(says), says));
     const got = await ask(s, h, turn.ask), requests = got.calls.map(carried), all = requests.map((r) => r.all).join("\n");
     out.push(...(await whole(h, got)));
     await h.shot(s, `${name}-answer`, false);
