@@ -164,15 +164,15 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   askRef.current = ask;
 
   // A double click is one question. Its second click would ask again, or hit the Stop that appears in the same place.
-  const sentAt = useRef(-1e4);
-  const twice = () => performance.now() - sentAt.current < 600;
+  const sent = useRef({ at: -1e4, text: "" });
+  const justNow = () => performance.now() - sent.current.at < 600;
   /** Sends the box, or words from somewhere else on the page as a question of their own. */
   const send = async (words?: string) => {
     const own = words == null,
       typed = own ? unsentAt(place) : { text: words, files: [] };
     const text = typed.text.trim() || (typed.files.length ? (typed.files.some((f) => f.kind === "image") ? PHOTO_ONLY : FILE_ONLY) : "");
-    if ((own && (busy || twice())) || !text || (focus && id && !talk)) return;
-    if (own) sentAt.current = performance.now();
+    if ((own && (busy || (justNow() && text === sent.current.text))) || !text || (focus && id && !talk)) return;
+    if (own) sent.current = { at: performance.now(), text };
     focus?.skip();
     unlockBuildSounds();
     // Something new starts a conversation of its own, so nothing said before goes along with it.
@@ -243,7 +243,7 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   };
 
   const hosts = [useHost(), useHost()] as const;
-  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={() => id && !twice() && stopRun(id)} most={6} />);
+  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={() => id && !justNow() && stopRun(id)} most={6} />);
   const noted = turns.findLast((t) => t.role === "assistant");
   const [wording, keptWording] = keep(hosts[1], noted && !busy && <UseInProposal key={noted.id} text={noted.note ?? ""} site={site} />);
   const privacy = (
