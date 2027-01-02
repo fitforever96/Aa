@@ -9,6 +9,8 @@ import { nowISO, uid } from "../ids";
 import { smaller } from "../images";
 import { talkFilesKey, talkKey } from "../private";
 import type { ID } from "../types";
+import { planQuestion, usesMemory, type Selection, type Specialist } from "./specialists";
+export type { Specialist } from "./specialists";
 
 /** Pest Intelligence: conversations are kept on this device, like everything else, and go along in a backup. */
 export interface TalkTurn {
@@ -16,6 +18,9 @@ export interface TalkTurn {
   role: "user" | "assistant";
   text: string;
   at: string;
+  /** Freeze the intent and privacy boundary at submit, including on Retry. */
+  specialist?: Selection;
+  skills?: Specialist[];
   /** The files themselves are kept apart, so the list of conversations stays small. */
   attachments?: { name: string; kind: PreparedAttachment["kind"]; thumb?: string }[];
   /** One or two sentences a proposal could start from. */
@@ -48,9 +53,10 @@ export const deleteTalk = (t: Talk) => db().meta.bulkDelete([talkKey(t.id), ...t
 export const today = () => new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
 /** A question is saved before anything is sent, so a failure or a closed app never loses it. */
-export async function addQuestion(talk: Talk | null, text: string, files: PreparedAttachment[], proposalId?: ID | null): Promise<Talk> {
+export async function addQuestion(talk: Talk | null, text: string, files: PreparedAttachment[], proposalId?: ID | null, specialist?: Selection): Promise<Talk> {
   const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, kind: f.kind, ...(f.preview ? { thumb: await smaller(f.preview, 240, 0.7).catch(() => undefined) } : {}) })));
-  const turn: TalkTurn = { id: uid("say"), role: "user", text, at: nowISO(), ...(attachments.length ? { attachments } : {}) };
+  const skills = specialist === "auto" ? planQuestion(text, talk?.turns, files.some((f) => f.kind === "image")) : undefined;
+  const turn: TalkTurn = { id: uid("say"), role: "user", text, at: nowISO(), ...(specialist ? { specialist } : {}), ...(skills ? { skills } : {}), ...(attachments.length ? { attachments } : {}) };
   const next: Talk = talk ? { ...talk, turns: [...talk.turns, turn] } : { id: uid("talk"), title: text.replace(/\s+/g, " ").slice(0, 90), updatedAt: nowISO(), turns: [turn], ...(proposalId ? { proposalId } : {}) };
   if (files.length) await db().meta.put({ key: talkFilesKey(turn.id), value: files.map(({ preview: _, ...f }) => f) });
   await save(next);
@@ -64,7 +70,7 @@ export async function linkTalk(id: ID, proposalId: ID) {
 }
 
 /** Takes back a question without an answer, for the box to be edited. */
-export async function takeBack(id: ID): Promise<{ text: string; files: PreparedAttachment[] } | null> {
+export async function takeBack(id: ID): Promise<{ text: string; files: PreparedAttachment[]; specialist?: Selection } | null> {
   const talk = await getTalk(id);
   const last = talk?.turns.at(-1);
   if (!talk || last?.role !== "user") return null;
@@ -72,12 +78,19 @@ export async function takeBack(id: ID): Promise<{ text: string; files: PreparedA
   await db().meta.delete(talkFilesKey(last.id));
   if (talk.turns.length === 1) await deleteTalk(talk);
   else await save({ ...talk, turns: talk.turns.slice(0, -1) });
-  return { text: last.text, files };
+  return { text: last.text, files, ...(last.specialist ? { specialist: last.specialist } : {}) };
 }
 
 /** What is sent: the conversation, with the pictures of the last questions and only the names of older ones. */
 export async function toSend(turns: TalkTurn[]) {
-  const recent = turns.slice(-REMEMBER);
+  // A consultation can review an earlier draft. Its question, attachments and reply
+  // must never become context for a later web-enabled request.
+  const reviewing = turns.at(-1)?.role === "user" && usesMemory(turns.at(-1));
+  const eligible = reviewing ? turns : turns.filter((t, i) =>
+    !usesMemory(t) && !(t.role === "assistant" && usesMemory(turns[i - 1])),
+  );
+  // An answer that came without words would make every later question in this chat fail.
+  const recent = eligible.filter((t) => t.text.trim()).slice(-REMEMBER);
   const pictured = recent.filter((t) => t.attachments?.length).slice(-LOOK_BACK);
   return Promise.all(
     recent.map(async (t) => {
@@ -92,11 +105,18 @@ export async function toSend(turns: TalkTurn[]) {
 export async function answerLast(id: ID, signal: AbortSignal, onStep: (search: string | null) => void): Promise<boolean> {
   const settings = await db().settings.get("settings");
   const talk = await getTalk(id);
-  if (!talk) return false;
-  const { data, meta } = await aiCall<TalkAnswer>("/api/ai/talk", { turns: await toSend(talk.turns), web: settings?.ai.researchEnabled !== false, today: today() }, settings, signal, onStep);
-  // It may have been deleted while the answer was on its way.
+  const question = talk?.turns.at(-1);
+  signal.throwIfAborted();
+  if (!talk || question?.role !== "user") return false;
+  const choice = question.specialist === "auto"
+    ? { specialist: question.specialist, skills: question.skills ?? [] }
+    : question.specialist ? { specialist: question.specialist } : {};
+  const web = !usesMemory(question) && settings?.ai.researchEnabled !== false;
+  const { data, meta } = await aiCall<TalkAnswer>("/api/ai/talk", { turns: await toSend(talk.turns), web, today: today(), ...choice }, settings, signal, onStep);
+  // A late response must not get attached to a replacement question or another mode.
   const now = await getTalk(id);
-  if (now?.turns.at(-1)?.role !== "user") return false;
-  await save({ ...now, turns: [...now.turns, { id: uid("say"), role: "assistant", text: data.text, at: nowISO(), ...(data.note ? { note: data.note } : {}), sources: data.sources, searched: data.searches > 0, ...(meta ? { source: meta } : {}) }] });
+  signal.throwIfAborted();
+  if (!now || now.turns.at(-1)?.id !== question.id) return false;
+  await save({ ...now, turns: [...now.turns, { id: uid("say"), role: "assistant", text: data.text, at: nowISO(), ...choice, ...(data.note ? { note: data.note } : {}), sources: data.sources, searched: data.searches > 0, ...(meta ? { source: meta } : {}) }] });
   return true;
 }

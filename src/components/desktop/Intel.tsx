@@ -26,11 +26,13 @@ import { useFrame } from "@/lib/desktop/view";
 import { linking, placeOf, unlinking } from "@/lib/intel/link";
 import { answer, shownRun, stopRun, useRun } from "@/lib/intel/runs";
 import { addQuestion, getTalk, linkTalk, takeBack, type Talk } from "@/lib/intel/talks";
+import { usesMemory } from "@/lib/intel/specialists";
 import { changeUnsent, clearUnsent, moveUnsent, unsentAt, useUnsent } from "@/lib/intel/unsent";
 import type { ID, Proposal } from "@/lib/types";
 import { nameOf, TopBar } from "./Frame";
 import { keep, useHost } from "./keep";
 import { LinkBar, ProposalPicker } from "./Proposals";
+import { StellarPanel, type FocusProps } from "./StellarPanel";
 import { DeskResearch } from "./Research";
 import { useDesktopLook } from "./useDesktopLook";
 import { UseInProposal } from "./UseInProposal";
@@ -41,14 +43,20 @@ import { UseInProposal } from "./UseInProposal";
  * open and which proposal a new question is linked to, so going back and reloading come out right.
  */
 export function DeskIntel({ params }: { params: { get(name: string): string | null } }) {
+  const wide = useDesktopLook("research");
+  useFrame(wide ? "research" : null, null);
+  return <IntelSession params={params} />;
+}
+
+/** The fullscreen Commercial dashboard and normal route use one conversation controller. */
+export function IntelSession({ params, focus }: { params: { get(name: string): string | null }; focus?: FocusProps }) {
   const AI = useAI().name;
   const engine = useEngine();
   const settings = useSettings();
   const router = useRouter();
   const toast = useToast();
   const wide = useDesktopLook("research");
-  // Research never changes which proposal the navigation leads to.
-  useFrame(wide ? "research" : null, null);
+  const embedded = !!focus;
 
   const [atTalk, atProposal] = [params.get("id"), params.get("proposal")];
   // Where a click already leads, until the address has followed.
@@ -72,14 +80,18 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
     if (!lost || id) return;
     setGone(true);
     setAhead({ id: null, link: null });
-    router.replace("/intel");
+    if (focus) focus.onRoute(null, null);
+    else router.replace("/intel");
   }, [lost, id, router]);
   useEffect(() => {
     if (link || id) setGone(false);
   }, [link, id]);
 
   // ── What is typed but not sent belongs to this conversation, or to this account's new question ──
-  const place = placeOf(id, link);
+  // A private draft must never appear prefilled in the general web research composer.
+  const draftAt = (conversation: ID | null, account: ID | null) =>
+    (embedded ? "stellar:" : "") + placeOf(conversation, account);
+  const place = draftAt(id, link);
   const { text: draft, files } = useUnsent(place);
   const account = (text: string, n: number, from: ID | null) => (text || n ? (link ?? from) : null);
   const setDraft = (v: string | ((s: string) => string)) =>
@@ -99,39 +111,49 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const { run, problem, since } = useRun(id);
   const busy = !!run;
   const web = settings?.ai.researchEnabled !== false;
-  const news = useNews(true);
+  const news = useNews(!embedded);
   useWakeLock(busy);
   // An answer is saved first and shown a moment later. The progress card stays until it is there.
   const shown = last?.role === "assistant" && turns.at(-2)?.id === run?.turnId;
   useEffect(() => {
-    if (shown && id) shownRun(id);
+    if (shown && id) {
+      shownRun(id);
+      if (last && turns.length > 1) focus?.pulse(turns[turns.length - 2].text, last.text);
+    }
   }, [shown, id]);
   // A question without an answer: it failed, or the app was closed while it was being answered.
   const failed = useMemo<PendingTurn | null>(() => {
     if (busy || last?.role !== "user") return null;
-    const p = problem?.turnId === last.id ? problem : { fault: { ...fault("cancelled"), message: "The app closed before this question was answered.", action: "Retry to ask it again." }, at: last.at, secs: 0 };
+    // The full-screen view opens the last conversation by itself, also in a second window while the first one still waits for the answer.
+    const elsewhere = embedded && Date.now() - new Date(last.at).getTime() < 3 * 60_000;
+    const message = elsewhere ? "This question has no answer here yet. The app was closed while it was being answered, or another window is still working on it." : "The app closed before this question was answered.";
+    const p = problem?.turnId === last.id ? problem : { fault: { ...fault("cancelled"), message, action: "Retry to ask it again." }, at: last.at, secs: 0 };
     return { turnId: last.id, proposalId: null, request: last.text, attachments: (last.attachments ?? []).map((a) => ({ ...a, mediaType: "", data: "" })), resume: null, fault: p.fault, local: false, at: p.at, secs: p.secs };
-  }, [busy, last, problem]);
+  }, [busy, last, problem, embedded]);
 
   const wideNow = useRef(wide);
   wideNow.current = wide;
   useEffect(() => {
-    if (!turns.length) return;
+    if (embedded || !turns.length) return;
     const t = setTimeout(() => {
       const q = wideNow.current && document.querySelector("[data-last-question]");
       if (q) q.scrollIntoView({ block: "start", behavior: "smooth" });
       else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
     }, 60);
     return () => clearTimeout(t);
-  }, [turns.length, busy, failed]);
+  }, [turns.length, busy, failed, embedded]);
 
   const open = (next: ID | null, to: ID | null = null, how: "push" | "replace" = "push") => {
     setAhead({ id: next, link: to });
+    if (focus) return focus.onRoute(next, to);
     router[how](next ? `/intel?id=${encodeURIComponent(next)}` : to ? `/intel?proposal=${encodeURIComponent(to)}` : "/intel");
   };
 
   const ask = async (t: Talk) => {
+    const question = t.turns.at(-1);
+    if (question) focus?.pulse(question.text);
     const r = await answer(t, engine);
+    if (r !== "answered") focus?.pulse("");
     if (r === "answered") playBuildStep();
     if (r !== "stopped") return;
     // Stopped on purpose: the words go back into the box.
@@ -141,15 +163,24 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const askRef = useRef(ask);
   askRef.current = ask;
 
+  // A double click is one question. Its second click would ask again, or hit the Stop that appears in the same place.
+  const sent = useRef({ at: -1e4, text: "" });
+  const justNow = () => performance.now() - sent.current.at < 600;
+  // The button hands its click over, and the click says whether it is the second of two.
+  const halt = (e?: unknown) => {
+    if (id && !(justNow() && ((e as { detail?: number } | undefined)?.detail ?? 0) > 1)) stopRun(id);
+  };
   /** Sends the box, or words from somewhere else on the page as a question of their own. */
   const send = async (words?: string) => {
     const own = words == null,
       typed = own ? unsentAt(place) : { text: words, files: [] };
     const text = typed.text.trim() || (typed.files.length ? (typed.files.some((f) => f.kind === "image") ? PHOTO_ONLY : FILE_ONLY) : "");
-    if ((own && busy) || !text) return;
+    if ((own && (busy || (justNow() && text === sent.current.text))) || !text || (focus && id && !talk)) return;
+    if (own) sent.current = { at: performance.now(), text };
+    focus?.skip();
     unlockBuildSounds();
     // Something new starts a conversation of its own, so nothing said before goes along with it.
-    const t = await addQuestion(own ? talk : null, text, typed.files, lost ? null : link);
+    const t = await addQuestion(own ? talk : null, text, typed.files, lost ? null : link, focus ? "auto" : undefined);
     if (own) clearUnsent(place);
     if (t.id !== id) open(t.id, null, id ? "push" : "replace");
     await ask(t);
@@ -159,8 +190,11 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const edit = async (t: Talk) => {
     const back = await takeBack(t.id);
     if (!back) return;
+    // A private question never goes back into the ordinary page's box: the next Send there may search the web with it.
+    const secret = !embedded && usesMemory(t.turns.at(-1));
     const only = t.turns.length === 1,
-      to = placeOf(only ? null : t.id, t.proposalId ?? null);
+      to = (secret ? "stellar:" : "") + draftAt(only ? null : t.id, t.proposalId ?? null);
+    if (secret) toast("This question was for Master Memory. It waits in Pest Intelligence on the dashboard.", "info");
     changeUnsent(to, (u) => ({ text: [u.text, back.text === PHOTO_ONLY || back.text === FILE_ONLY ? "" : back.text].filter(Boolean).join("\n\n"), files: [...u.files, ...back.files].slice(0, 6), from: t.proposalId ?? null }));
     if (only && idNow.current === t.id) open(null, t.proposalId ?? null, "replace");
   };
@@ -168,7 +202,8 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   idNow.current = id;
   const drop = async (t: Talk) => {
     await takeBack(t.id);
-    if (t.turns.length === 1) open(null, t.proposalId ?? null, "replace");
+    // In the full-screen view nothing shows a link, so a new chat there starts without one.
+    if (t.turns.length === 1) open(null, embedded ? null : t.proposalId ?? null, "replace");
   };
   useResend(failed, busy, engine.link, () => talk && void askRef.current(talk));
 
@@ -212,7 +247,7 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   };
 
   const hosts = [useHost(), useHost()] as const;
-  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={() => id && stopRun(id)} most={6} />);
+  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={halt} most={6} />);
   const noted = turns.findLast((t) => t.role === "assistant");
   const [wording, keptWording] = keep(hosts[1], noted && !busy && <UseInProposal key={noted.id} text={noted.note ?? ""} site={site} />);
   const privacy = (
@@ -240,6 +275,14 @@ export function DeskIntel({ params }: { params: { get(name: string): string | nu
   const loading = !!id && loaded === undefined,
     missing = !!id && loaded === null && !busy;
 
+  if (focus) return (
+    <>
+      <StellarPanel focus={focus} id={id} turns={turns} busy={busy} box={box}
+        fault={failure} search={run?.search} loading={loading} missing={missing} put={put}
+        draft={draft} photo={files.some((f) => f.kind === "image")} resume={(next) => open(next)} />
+      {keptBox}
+    </>
+  );
   return (
     <>
       {wide ? (

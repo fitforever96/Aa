@@ -33,8 +33,8 @@
     Object.defineProperty(window, kind, { configurable: true, value: own });
   }
 
-  /** The settings of the rep's own app on this device, or null when it was never opened here. Then nothing is created either. */
-  window.settingsOfTheApp = async () => {
+  /** One record of the rep's own app on this device, or null when it was never opened here. Then nothing is created either. */
+  const ofTheApp = async (store, key) => {
     const APP = "orkin-proposal-studio";
     if (!(await indexedDB.databases?.())?.some((x) => x.name === APP)) return null;
     return new Promise((done) => {
@@ -44,13 +44,15 @@
       ask.onsuccess = () => {
         const base = ask.result;
         const end = (x) => (base.close(), done(x ?? null));
-        if (!base.objectStoreNames.contains("settings")) return end();
-        const get = base.transaction("settings", "readonly").objectStore("settings").get("settings");
+        if (!base.objectStoreNames.contains(store)) return end();
+        const get = base.transaction(store, "readonly").objectStore(store).get(key);
         get.onsuccess = () => end(get.result);
         get.onerror = () => end();
       };
     });
   };
+  window.settingsOfTheApp = () => ofTheApp("settings", "settings");
+  window.memoryOfTheApp = () => ofTheApp("knowledge", "doc_master_memory");
 
   // The app's service worker also passes on this address and keeps a copy of every page it sees. This page takes its own copy out again.
   if (navigator.serviceWorker?.controller) {

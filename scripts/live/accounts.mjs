@@ -6,7 +6,7 @@
 import { changedFacts, factsOf } from "./checks.mjs";
 import { rewritten } from "./deal.mjs";
 import { DESK, fillCosts, flat, lacking, look, panel, PRIVATE, rail, same, saved, until, wide } from "./desk.mjs";
-import { answer as intelAnswer, sound } from "./intel.mjs";
+import { answer as intelAnswer, sound, workspace } from "./intel.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const region = (page, name) => page.getByRole("region", { name, exact: true });
@@ -168,11 +168,13 @@ const steps = {
       out.push(h.pass(id, `${how}: a question of its own, with all three kinds and the updates, and the active account stays`, right, JSON.stringify({ ...state, body: own(a).concat(own(b)).filter((x) => state.body.includes(x)) })));
     };
     await rail(page, "Pest Intelligence").click();
+    await workspace(page);
     await alone("sidebar", "From the sidebar");
     await h.shot(s, `${name}-start`, false);
     await h.go(s, "");
     await region(page, "Current account").waitFor({ timeout: 15_000 });
     await page.getByRole("link", { name: "Ask Pest Intelligence" }).click();
+    await workspace(page);
     await alone("dashboard", "From the Dashboard");
     const from = s.calls.length;
     await box(page).fill(turn.ask);

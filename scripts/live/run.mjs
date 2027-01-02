@@ -26,6 +26,7 @@ import { EARLIER_JOB, PASSCODE, SAMPLE_MEMORY, samplePack } from "./memory.mjs";
 import { testKey } from "./key.mjs";
 import { readPdf } from "./pdf.mjs";
 import { EXPECT, REP, SCENARIOS } from "./scenarios.mjs";
+import { STELLAR } from "./stellar.mjs";
 import { writeReport } from "./report.mjs";
 
 const { chromium, webkit, devices } = createRequire(import.meta.url)("playwright");
@@ -609,6 +610,8 @@ async function doTurn(s, sc, turn, memo) {
       r.checks.push(...(await FIELD[turn.field](s, name, memo, turn, kit)));
       if (!memo.job) return r;
       memo.job = (await table(page, "proposals")).find((p) => p.id === memo.job.id);
+    } else if (turn.stellar) {
+      r.checks.push(...(await STELLAR[turn.stellar](s, name, memo, turn, kit)));
     } else if (turn.deal) {
       r.checks.push(...(await DEAL[turn.deal](s, name, memo, turn, kit)));
       memo.job = await jobOf(page);

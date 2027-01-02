@@ -56,8 +56,9 @@ jobs:
       fail-fast: false
       matrix:
         ai: [claude]
-        only: ["A", "S", "V", "W", "X", "K,U", "B,F", "C,D", "E,G", "H,I", "J,L", "M,N", "P,Q,R"]
+        only: ["A", "O", "S", "V", "W", "X", "K,U", "B,F", "C,D", "E,G", "H,I", "J,L", "M,N", "P,Q,R"]
         include:
+          - { ai: openai, only: "O" }
           - { ai: openai, only: "V" }
           - { ai: openai, only: "W" }
           - { ai: openai, only: "X" }

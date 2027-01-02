@@ -37,6 +37,8 @@ export async function handle<B, R>(req: Request, schema: z.ZodType<B>, run: (ctx
     guard(req);
     const body = await readJson(req, schema, maxBytes);
     const ctx = serverCtx(req.signal);
+    // guard() validated the passcode above. An open deployment cannot query the private standard.
+    ctx.privateConsultation = !!process.env.APP_ACCESS_TOKEN?.trim();
     const data = await run(ctx, body);
     return Response.json(data, { headers: { [AI_META_HEADER]: JSON.stringify(ctx.calls), "cache-control": "no-store" } });
   } catch (e) {

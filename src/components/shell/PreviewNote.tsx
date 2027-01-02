@@ -6,10 +6,12 @@ import { withBase } from "@/lib/base";
 import { useAI, useSettings } from "@/lib/client";
 import { db, ensureSeeded, importBackup, updateSettings } from "@/lib/db";
 import { keyFor } from "@/lib/ai/who";
-import type { Settings } from "@/lib/types";
+import { MASTER_MEMORY_ID, useMasterMemory } from "@/lib/memory";
+import type { KnowledgeDoc, Settings } from "@/lib/types";
 
-/** What the rep's own app has on this device. scripts/preview/apart.js sets it, and there is no other way to the app's data. */
-const settingsOfTheApp = async (): Promise<Settings | null> => (await (window as { settingsOfTheApp?: () => Promise<Settings | null> }).settingsOfTheApp?.()) ?? null;
+/** What the rep's own app has on this device. scripts/preview/apart.js sets both, and there is no other way to the app's data. */
+type App = { settingsOfTheApp?: () => Promise<Settings | null>; memoryOfTheApp?: () => Promise<KnowledgeDoc | null> };
+const settingsOfTheApp = async () => (await (window as App).settingsOfTheApp?.()) ?? null;
 
 /** On an iPhone the app has a storage of its own, and in the browser it would look empty. There it is opened from its icon. */
 function useApp(): { link: React.ReactNode; where: string } {
@@ -45,6 +47,7 @@ export default function PreviewNote() {
   const { link, where } = useApp();
   const settings = useSettings();
   const ai = useAI();
+  const memory = useMasterMemory().state === "loaded";
   useEffect(() => void start().catch(() => undefined), []);
   return (
     <>
@@ -59,6 +62,7 @@ export default function PreviewNote() {
             <p>This is a trial of the new version, with made-up customers.</p>
             <p>Nothing here can change your own proposals. {where} What you make here stays here, so keep real work out of it.</p>
             {keyFor(settings, ai.id) && <p>{ai.name} works here with your own key, and a request costs what it costs in your app.</p>}
+            {memory && <p>Your master memory is here as a copy. It stays on this device, and the one in your app isn’t touched.</p>}
             {link && <div className="pt-1">{link}</div>}
           </div>
         )}
@@ -80,10 +84,13 @@ export function NotInPreview() {
   );
 }
 
-/** The first time on a device: the AI connection and the name the rep's own app has here, and made-up proposals to try it on. */
+/** The first time on a device: the AI connection, the name and the master memory the rep's own app has here, and made-up proposals to try it on. */
 async function start() {
   await ensureSeeded();
   const d = db();
+  // Also where a preview was opened before: without it, nothing that builds on the private standard could be tried.
+  const standard = (await d.knowledge.get(MASTER_MEMORY_ID)) ? null : await (window as App).memoryOfTheApp?.();
+  if (standard) await d.knowledge.put(standard);
   if (await d.meta.get("preview_started")) return;
   const app = await settingsOfTheApp();
   if (app) await updateSettings((s) => void Object.assign(s, { ai: app.ai, profile: app.profile }), d);

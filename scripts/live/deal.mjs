@@ -312,11 +312,16 @@ async function undoDeal(s, name, memo, turn, h) {
   await page.reload({ waitUntil: "load" });
   await h.settled(page);
   const box = await openNegotiation(page);
-  await box.getByRole("button", { name: "Undo", exact: true }).click();
-  await sleep(1500);
+  const undo = box.getByRole("button", { name: "Undo", exact: true });
+  const seen = await flat(box);
+  await undo.click();
+  // The finished PDF is read at the same moment. On a slow machine the undo takes its turn after it.
+  await undo.waitFor({ state: "hidden", timeout: 20_000 }).catch(() => {});
+  await sleep(500);
   const now = await h.jobOf(page), moved = changedFacts(factsOf(memo.beforeDeal), factsOf(now));
+  const told = moved.length ? ` | before: ${seen.slice(0, 300)} | after: ${(await flat(box).catch(() => "closed")).slice(0, 300)} | messages: ${(await page.locator('[role="status"], [role="alert"]').allInnerTexts()).join(" / ").replace(/\s+/g, " ").slice(0, 300)}` : "";
   await close(page);
-  return [h.pass("undo", "Undo works after reopening and brings back every term", !moved.length, moved.join("; "))];
+  return [h.pass("undo", "Undo works after reopening and brings back every term", !moved.length, moved.join("; ") + told)];
 }
 
 // ─────────────────────────── Review and Operations handoff ───────────────────────────
