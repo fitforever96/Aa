@@ -323,6 +323,23 @@ Object.assign(SCENARIOS, {
       },
     ],
   },
+  // One assistant over the whole window. Every question costs one real answer, and the news is the only thing that isn't made up.
+  O: {
+    claudeOnly: true,
+    title: "Pest Intelligence over the whole window: what to inspect, a scope, an email, a buyer, the standard and the news",
+    device: "desktop",
+    memory: true,
+    turns: [
+      { id: "O1", name: "The Dashboard turns to dust, and the assistant opens in its place", document: false, stellar: "open", fields: { "Customer name": "Meridian Works", Contact: "Robin Example", City: "Toledo", State: "OH" }, note: "Gate code 4417. Their last vendor charged $390." },
+      { id: "O2", name: "What to inspect, and what to tell the customer", document: false, asksClaude: true, stellar: "inspect", ask: "We found small flies near a dishwasher. What should I inspect and how do I explain it to the customer?" },
+      { id: "O3", name: "That becomes a weekly scope", document: false, asksClaude: true, stellar: "scope", ask: "Turn that into a weekly scope." },
+      { id: "O4", name: "Home and back, then the customer email", document: false, asksClaude: true, stellar: "email", ask: "Write the customer email." },
+      { id: "O5", name: "A buyer to practice with", document: false, asksClaude: true, stellar: "practice", ask: "Play a warehouse manager who thinks my price is too high. Coach me after I respond.", respond: "I understand. Our service covers twice as many doors as the other bid. Which doors worry you most?" },
+      { id: "O6", name: "A scope held against the Master Memory", document: false, asksClaude: true, stellar: "standard", ask: "Use our Master Memory to review this scope: weekly fly service around the dishwasher, 12 months." },
+      { id: "O7", name: "News right after the private question", document: false, asksClaude: true, stellar: "news", ask: "Search for the latest news about spotted lanternfly in Michigan.", about: [/lantern ?-?fl(?:y|ies)/i, /michigan/i] },
+      { id: "O8", name: "What is left behind", document: false, stellar: "after", questions: 7 },
+    ],
+  },
   P: {
     claudeOnly: true,
     title: "Pest Intelligence: a question, a lost connection and a photo",

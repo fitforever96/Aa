@@ -461,14 +461,187 @@ type Page_ = { url: string; title: string };
 interface Found { query: string; pages: Page_[]; cites: Page_[]; text: string }
 const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
 
+const long = (back: number) => new Date(Date.now() - back * 86_400_000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+/**
+ * The conversation of scenario O in two ways of writing, one for each AI, so that its checks can't lean on one wording.
+ * All of it is made up, the news too. An empty list of pages is an answer without a search.
+ */
+const TALK: { asks: RegExp; query: string; pages?: string[]; says: [claude: string, openai: string] }[] = [
+  {
+    asks: /^We found small flies near a dishwasher\./,
+    query: "small flies breeding near commercial dishwasher inspection",
+    says: [
+      `Most likely the flies breed in a wet film close by, so start where water and food residue meet. Killing the adults alone won't stop them.
+
+**What to inspect**
+- The nearest floor drain: lift the cover and look for slime on the sides. Tape a clear cup over it overnight to see what comes out.
+- Under and behind the dishwasher: slow leaks, standing water and food debris.
+- The drain hose, the door gasket, and cracked grout or loose tile that stays damp.
+- Mop heads, floor mats and trash near the machine.
+
+**What you can tell the customer**
+“We found small flies near your dishwasher. They breed where moisture and food residue collect, so we're checking the drain and the floor under the machine first. Once we know the source, I'll show you what needs to be cleaned or repaired.”
+
+Keep a few flies for an exact identification, because drain flies and fruit flies point to different sources.
+
+**PROPOSAL NOTE:** Small flies were found near a dishwasher. The breeding source is not confirmed yet.`,
+      `Look for the breeding source within a few feet of the dishwasher, not for the flies themselves ([example.edu](https://www.example.edu/pests/drain-flies)).
+
+1. **Floor and sink drains:** organic buildup inside the pipe, and a sticky card over each one overnight.
+2. **Beneath the machine:** leaks, pooled water and trapped food.
+3. **Floor edges:** open joints and gaps that hold moisture.
+4. **Nearby:** recycling bins, mop buckets and anything that stays wet.
+
+To explain it, keep it simple: "Small flies are a sign that something damp is feeding them nearby. Today I'm tracing where that is, so the fix deals with the cause and not only with the flies you can see. I'll walk you through what I find before I suggest anything."
+
+Have you seen them at any other drain?`,
+    ],
+  },
+  {
+    asks: /^Turn that into a weekly scope\./,
+    query: "small fly service scope commercial kitchen",
+    pages: [],
+    says: [
+      `**Weekly small fly service, dishwasher area**
+
+Small flies were reported near the dishwasher. The source has not been confirmed. Each week Orkin will:
+
+- Inspect the dishwasher, the floor drains beside it and the floor beneath it for moisture and organic buildup.
+- Treat breeding sites that are confirmed, as the product label allows.
+- Check the monitors in this area and record what they show.
+- Leave a written record of findings and of conditions that need attention.
+
+**The customer's part:** Keep the drains and the floor under the machine clean and dry, and repair leaks.
+
+**Not included:** Plumbing repairs and deep cleaning of equipment.
+
+**To settle before this goes out:** Which drains and rooms belong to the area? How many monitors should be in place, and who gets the written record?`,
+      `Scope of service: small flies around the dishwasher
+
+Orkin will service the dishwasher area every week to address the small flies reported there. At each visit, the technician will inspect the nearby drains, damp floor surfaces and the space behind the machine, treat active breeding sites where the label permits, and note the level of fly activity so that changes from visit to visit are visible.
+
+Your team keeps the area free of food debris and standing water and gives us access to the space behind the machine. Repairs to plumbing and flooring are outside this service.
+
+Questions for you, not for the customer: Is drain treatment included, or inspection and monitoring only? Is there an end date?`,
+    ],
+  },
+  {
+    asks: /^Write the customer email\./,
+    query: "customer email small fly service",
+    pages: [],
+    says: [
+      `Subject: Weekly small fly service for your dishwasher area
+
+Hi [Customer name],
+
+We found small flies near your dishwasher. They usually come from moisture and food residue close by, so our plan starts with finding that source.
+
+We recommend weekly service in this area. At each visit we will:
+
+- inspect the drains, the floor and the space behind the machine
+- treat the breeding sites we confirm
+- leave you a short record of what we found
+
+It helps if your team keeps the floor under the machine dry and tells us about leaks right away.
+
+Would a short walk-through this week work for you?
+
+Best regards,
+[Your name]`,
+      `**Subject:** Small flies near the dishwasher
+
+Hello [Name],
+
+During our inspection we noticed small flies around the dishwasher, and I'd like to get ahead of it with a visit every week. Our technician will check the drains, the floor beneath the machine and any damp spots, treat the places where the flies breed, and write down what changes from one visit to the next.
+
+Before we start, could you tell me which drains are in use and when we can reach the space behind the machine?
+
+Thanks,
+[Your name]
+Orkin`,
+    ],
+  },
+  {
+    asks: /^Play a warehouse manager who thinks my price is too high\./,
+    query: "pest control price objection",
+    pages: [],
+    says: [
+      `**Warehouse manager:** “I've read your proposal, and it's a good deal higher than the other bid on my desk. To me pest control is pest control. Why should I pay more for the same thing?”
+
+Your turn. Answer the way you would in the meeting, and I'll tell you what worked and what to tighten.`,
+      `"Honestly, your number is well above what the other company quoted us. My budget is tight this year, and I don't see what I'd get for the difference. What am I missing?"`,
+    ],
+  },
+  {
+    asks: /^I understand\. Our service covers twice as many doors/,
+    query: "coaching a price objection",
+    pages: [],
+    says: [
+      `**What worked:** You acknowledged the concern and moved from price to coverage. “Twice as many doors” gives the manager something to compare.
+
+**What you missed:** You asked which doors are the worry, but not what a problem at one of them would cost. That is where the value is.
+
+**A tighter version:** “I understand. Before we compare price, can we compare coverage? We service twice as many doors. Which ones give you the most trouble, and what happens when something gets in there?”
+
+**Warehouse manager:** “The two by the dumpster, mostly. But how do I know I'm not paying for doors that never have a problem?”
+
+Your turn.`,
+      `Good move: you stayed calm and shifted the talk from price to the number of doors, and you ended with a question that keeps the buyer talking. One thing was missing: you didn't ask what the other bid leaves out. Try this instead: "That's fair. Our bid covers twice as many doors. Which of those would you be comfortable leaving unchecked?"
+
+Back to the exercise.
+
+"The dock doors are open all day, so I do worry about those. Still, the other company says it looks at them too. What do you do there that they don't?"`,
+    ],
+  },
+  {
+    asks: /^Use our Master Memory to review this scope:/,
+    query: "",
+    pages: [],
+    says: [
+      `The scope is clear, but it leaves out most of what your standard asks of recurring service.
+
+- **Start with the worry (section 1).** Lead with the flies at the dishwasher, then describe the route. Say what happens at the first visit and what would change the plan.
+- **Visit log (sections 2 and 3).** Add that the customer gets a visit log after each visit, with where you checked, what you found and what the site still has to fix.
+- **Your words (section 2).** Use route, monitors and findings.
+- **Length (section 4).** This is a small job, so keep it short.
+
+Wording you could use: “Every week for 12 months we start at the dishwasher and then check the route around it for flies. After each visit you get a visit log with our findings.”
+
+Still to confirm: which drains belong to the area. The standard says nothing about the length of an agreement.`,
+      `It needs three changes before it matches your standard. First, open with the fly problem at the dishwasher and only then describe the weekly route. Second, promise the visit log by that name after every visit, with what was checked, what was found and what the site has to repair. Third, end with a single decision for the customer, such as a start date.
+
+The 12-month term and the weekly schedule are clear. Not stated yet: what happens at the first visit.`,
+    ],
+  },
+  {
+    asks: /^Search for the latest news about spotted lanternfly in Michigan\./,
+    query: "spotted lanternfly Michigan news",
+    pages: ["lanternfly-map", "lanternfly-egg-masses", "lanternfly-vineyards"],
+    says: [
+      `The newest report is from ${long(16)}: the state added one county to its map of spotted lanternfly in Michigan, and asks people to report every sighting.
+
+- **${long(16)}:** One more county is on the map, next to an area that was already known.
+- **${long(41)}:** Crews scraped egg masses from railroad cars and stored pallets.
+
+For a customer with outdoor storage, check pallets, trailers and trees near the dock for gray egg masses before spring.`,
+      `Spotted lanternfly is still spreading slowly in Michigan ([example.org](https://www.example.org/news/lanternfly-map)). On ${long(16)} the state confirmed it in one more county, and on ${long(41)} growers were told to inspect vineyards for egg masses. Nothing I found says that it harms buildings or people. It matters for customers who move pallets, nursery stock or vehicles out of those counties, because the egg masses travel on them.`,
+    ],
+  },
+];
+
 /** Prepared research: what was searched for, the pages it found, and an answer that rests on some of them. */
-function researchFor(system: string, said: string, photo: boolean, web: boolean): Found {
+function researchFor(system: string, said: string, photo: boolean, web: boolean, openai: boolean): Found {
   const pages = ["drain-flies", "floor-drains", "monitoring", "labels", "rules", "unused"].map((k, i) => ({ url: `https://www.example.${i % 2 ? "org" : "edu"}/pests/${k}`, title: `A page about ${k.replace("-", " ")}` }));
   const out = (query: string, text: string, cites: number) => ({ query, text, pages: web ? pages : [], cites: web ? pages.slice(0, cites) : [] });
   if (/Industry Updates/.test(system) && !/You are Pest Intelligence/.test(system)) {
     const item = (title: string, date: string, url: string) => ({ title, date, url, summary: "The agency proposed new limits on where one product may be used. Comments are open until spring.", why: "Tell customers with exterior stations that nothing changes for them yet." });
     const items = [item("Older, still recent", day(20), pages[0].url), item("The newest one", day(3), `${pages[4].url}/`), item("Not from the search", day(4), "https://invented.example/none"), item("Without a day", "this week", pages[1].url), item("Too old", day(300), pages[2].url)];
     return out("pest management news", `Here is what I found.\n\n\`\`\`json\n${JSON.stringify({ items })}\n\`\`\``, 1);
+  }
+  const talk = TALK.find((t) => t.asks.test(said));
+  if (talk) {
+    const own = (talk.pages ?? pages.slice(0, 3).map((p) => p.url)).map((k) => ({ url: /^https:/.test(k) ? k : `https://www.example.org/news/${k}`, title: `A page about ${k.split("/").at(-1)!.replaceAll("-", " ")}` }));
+    return { query: talk.query, text: talk.says[openai ? 1 : 0], pages: web ? own : [], cites: web ? own.slice(0, 2) : [] };
   }
   if (photo) return out("brown-banded cockroach identification", "**Most likely a brown-banded cockroach** (*Supella longipalpa*), and I'm fairly sure. You can see it by:\n\n- two pale bands across the wings\n- no dark stripes behind the head\n\nIt could be confused with a German cockroach, which has two dark stripes there. Check warm, dry spots on site: motors, cabinets and wall frames, and put monitors up high.", 2);
   if (/Quillfeather/.test(said)) return out("Quillfeather Tamsin Orchard Refrigeration", "I couldn't find a company with that name in Michigan. There is no website, listing or news about it, so I can't tell you what they do. Check the spelling, or give me the address or the parent company, and I'll look again.", 0);
@@ -504,13 +677,13 @@ export async function simulate(page: Page, api: string) {
       const made = searched[openai ? "openai" : "claude"](fieldSearch(q));
       return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: (await made.text()).replaceAll('"req_', '"req_simulated_') }).catch(() => undefined);
     }
-    const found = /Pest Intelligence|Industry Updates/.test(system) ? researchFor(system, said, JSON.stringify(last).includes("image"), !!body.tools?.length) : null;
+    const found = /Pest Intelligence|Industry Updates/.test(system) ? researchFor(system, said, JSON.stringify(last).includes("image"), !!body.tools?.length, openai) : null;
     const text = found?.text ?? (schema ? JSON.stringify(answer ?? {}) : body.tools ? "No lookup in a simulated run." : "ready");
     const message = { id: `msg_simulated_${n}`, type: "message", role: "assistant", model: `${body.model} (simulated)`, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 1 } };
     if (!body.stream) return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ ...message, content: [{ type: "text", text }], stop_reason: "end_turn" }) });
     const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
     // A question that is going to be stopped, and one whose progress is looked at, need time for that.
-    await new Promise((r) => setTimeout(r, /^Tell me more about this/.test(said) ? 6000 : /^Small flies/.test(said) ? 2500 : 400));
+    await new Promise((r) => setTimeout(r, /^Tell me more about this/.test(said) ? 6000 : /^Small flies|^We found small flies/.test(said) ? 2500 : 400));
     if (openai) {
       const response = { id: `resp_simulated_${n}`, object: "response", model: `${body.model} (simulated)`, status: "completed", error: null, incomplete_details: null, output: [...(found?.pages.length ? [searchCall(found)] : []), { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: (found?.cites ?? []).map((p) => ({ type: "url_citation", start_index: 0, end_index: 1, url: `${p.url}?utm_source=openai`, title: p.title })) }] }], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 200, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 1200 } };
       return route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: ev("response.created", { response: { ...response, status: "in_progress", output: [] } }) + (found?.pages.length ? ev("response.output_item.done", { output_index: 0, item: searchCall(found) }) : "") + ev("response.content_part.added", { part: { type: "output_text", text: "", annotations: [] } }) + ev("response.output_text.delta", { delta: text }) + ev("response.completed", { response }) });
