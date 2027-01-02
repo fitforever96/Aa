@@ -1,0 +1,69 @@
+{
+ "made": "2027-01-02T05:07:51.665Z",
+ "files": {
+  "care": {
+   "file": "care-mi.json",
+   "date": "2026-11-01",
+   "retrieved": "2027-01-02T05:07:51.665Z",
+   "state": "MI",
+   "counts": {
+    "nursing": 422,
+    "hospitals": 150,
+    "surveys": 1241,
+    "penalties": 458
+   },
+   "source": {
+    "title": "CMS · Provider Data Catalog",
+    "url": "https://data.cms.gov/provider-data/"
+   },
+   "covers": "Michigan nursing homes and hospitals, survey citations F925, F812, F814, F584 and F921, fines and payment denials"
+  },
+  "notices": {
+   "file": "notices.json",
+   "date": "2027-01-02",
+   "retrieved": "2027-01-02T05:07:51.665Z",
+   "counts": {
+    "read": 66781,
+    "notices": 36
+   },
+   "source": {
+    "title": "SAM.gov · Contract Opportunities, public daily file",
+    "url": "https://sam.gov/data-services/Contract%20Opportunities/datagov"
+   },
+   "covers": "Federal notices in the United States filed under pest control (NAICS 561710 or service code S207) or naming a pest control service"
+  },
+  "homes": {
+   "file": "homes-mi.json",
+   "date": "2027-01-01",
+   "retrieved": "2027-01-02T05:07:51.665Z",
+   "state": "MI",
+   "counts": {
+    "read": 4466,
+    "homes": 1144,
+    "aged": 351,
+    "exempt": 234,
+    "violations": 227
+   },
+   "source": {
+    "title": "Michigan LARA · Adult foster care and homes for the aged, daily file",
+    "url": "https://www.michigan.gov/lara/bureau-list/bchs/adult/online-lookups/statewide-text-file-of-adult-foster-care-homes-for-the-aged-facilities"
+   },
+   "covers": "Homes for the aged, care homes for 13 and more, and exempt senior living for more than 20. Smaller homes are left out."
+  },
+  "contracts": {
+   "file": "contracts-mi.json",
+   "date": "2027-01-02",
+   "retrieved": "2027-01-02T05:07:51.665Z",
+   "state": "MI",
+   "counts": {
+    "read": 67,
+    "contracts": 4
+   },
+   "source": {
+    "title": "Michigan Department of Military and Veterans Affairs · Current contracts",
+    "url": "https://www.michigan.gov/dmva/state-operations/financial-services/current-contracts"
+   },
+   "covers": "Pest control contracts of the Michigan Department of Military and Veterans Affairs"
+  }
+ }
+}
