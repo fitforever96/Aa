@@ -107,7 +107,8 @@ describe("the kickoff sheet", () => {
     const k = kickoffOf(p);
     expect(k.sites.map((s) => s.name)).toEqual(["Harbor Point Logistics, all properties", "Elm Court", "Oak Court"]);
     expect(k.sites[1].lists[0].items).toContain("Up to 10 apartments at each visit.");
-    expect(JSON.stringify(k)).not.toMatch(/9900|99\.00|8800/);
+    // The ids are random and may hold any digits.
+    expect(JSON.stringify(k).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "")).not.toMatch(/9900|99\.00|8800/);
   });
 
   it("has no price, margin, commission or negotiation detail on the sheet or in the email", async () => {

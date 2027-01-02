@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { planQuestion, type Specialist } from "@/lib/intel/specialists";
+import { toSend } from "@/lib/intel/talks";
 
 /** What a rep really types or dictates. Each list has one right reading, and the line under the box says the same before sending. */
 const after = (skills: Specialist[]) => [{ role: "user" as const, specialist: "auto" as const, skills }, { role: "assistant" as const, specialist: "auto" as const, skills }];
@@ -62,4 +63,9 @@ it("goes on with the exercise while the rep answers as in real life, and ends it
     "Our standards mean every station gets checked every month.", "I hear you. Our service standards are higher than theirs, and that is what the price covers.", "Well our rules are we never skip a station", "I'd ask what their current guy does about the dock",
   ], "trainer", true, practicing)).toEqual([]);
   expect(wrong(["Stop the role play.", "Ok, write the customer email.", "Now draft a scope for weekly service.", "Search for news about rodents in Detroit.", "New topic. What ant is this?", "end the exercise please"], "trainer", false, practicing)).toEqual([]);
+});
+
+it("goes on after an answer that came without words", async () => {
+  const turns = [["user", "What ant is this?"], ["assistant", " "], ["user", "Are you there?"]].map(([role, text], i) => ({ id: `say_${i}`, role: role as "user" | "assistant", text, at: "2027-01-02T00:00:00.000Z" }));
+  expect((await toSend(turns)).map((t) => t.text)).toEqual(["What ant is this?", "Are you there?"]);
 });

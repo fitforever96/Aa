@@ -89,7 +89,8 @@ export async function toSend(turns: TalkTurn[]) {
   const eligible = reviewing ? turns : turns.filter((t, i) =>
     !usesMemory(t) && !(t.role === "assistant" && usesMemory(turns[i - 1])),
   );
-  const recent = eligible.slice(-REMEMBER);
+  // An answer that came without words would make every later question in this chat fail.
+  const recent = eligible.filter((t) => t.text.trim()).slice(-REMEMBER);
   const pictured = recent.filter((t) => t.attachments?.length).slice(-LOOK_BACK);
   return Promise.all(
     recent.map(async (t) => {
