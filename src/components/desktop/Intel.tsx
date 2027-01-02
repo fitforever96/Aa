@@ -166,6 +166,10 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   // A double click is one question. Its second click would ask again, or hit the Stop that appears in the same place.
   const sent = useRef({ at: -1e4, text: "" });
   const justNow = () => performance.now() - sent.current.at < 600;
+  // The button hands its click over, and the click says whether it is the second of two.
+  const halt = (e?: unknown) => {
+    if (id && !(justNow() && ((e as { detail?: number } | undefined)?.detail ?? 0) > 1)) stopRun(id);
+  };
   /** Sends the box, or words from somewhere else on the page as a question of their own. */
   const send = async (words?: string) => {
     const own = words == null,
@@ -243,7 +247,7 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   };
 
   const hosts = [useHost(), useHost()] as const;
-  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={() => id && !justNow() && stopRun(id)} most={6} />);
+  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={halt} most={6} />);
   const noted = turns.findLast((t) => t.role === "assistant");
   const [wording, keptWording] = keep(hosts[1], noted && !busy && <UseInProposal key={noted.id} text={noted.note ?? ""} site={site} />);
   const privacy = (
