@@ -26,6 +26,7 @@ import { useFrame } from "@/lib/desktop/view";
 import { linking, placeOf, unlinking } from "@/lib/intel/link";
 import { answer, shownRun, stopRun, useRun } from "@/lib/intel/runs";
 import { addQuestion, getTalk, linkTalk, takeBack, type Talk } from "@/lib/intel/talks";
+import { usesMemory } from "@/lib/intel/specialists";
 import { changeUnsent, clearUnsent, moveUnsent, unsentAt, useUnsent } from "@/lib/intel/unsent";
 import type { ID, Proposal } from "@/lib/types";
 import { nameOf, TopBar } from "./Frame";
@@ -123,9 +124,12 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   // A question without an answer: it failed, or the app was closed while it was being answered.
   const failed = useMemo<PendingTurn | null>(() => {
     if (busy || last?.role !== "user") return null;
-    const p = problem?.turnId === last.id ? problem : { fault: { ...fault("cancelled"), message: "The app closed before this question was answered.", action: "Retry to ask it again." }, at: last.at, secs: 0 };
+    // The full-screen view opens the last conversation by itself, also in a second window while the first one still waits for the answer.
+    const elsewhere = embedded && Date.now() - new Date(last.at).getTime() < 3 * 60_000;
+    const message = elsewhere ? "This question has no answer here yet. The app was closed while it was being answered, or another window is still working on it." : "The app closed before this question was answered.";
+    const p = problem?.turnId === last.id ? problem : { fault: { ...fault("cancelled"), message, action: "Retry to ask it again." }, at: last.at, secs: 0 };
     return { turnId: last.id, proposalId: null, request: last.text, attachments: (last.attachments ?? []).map((a) => ({ ...a, mediaType: "", data: "" })), resume: null, fault: p.fault, local: false, at: p.at, secs: p.secs };
-  }, [busy, last, problem]);
+  }, [busy, last, problem, embedded]);
 
   const wideNow = useRef(wide);
   wideNow.current = wide;
@@ -159,12 +163,16 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   const askRef = useRef(ask);
   askRef.current = ask;
 
+  // A double click is one question. Its second click would ask again, or hit the Stop that appears in the same place.
+  const sentAt = useRef(-1e4);
+  const twice = () => performance.now() - sentAt.current < 600;
   /** Sends the box, or words from somewhere else on the page as a question of their own. */
   const send = async (words?: string) => {
     const own = words == null,
       typed = own ? unsentAt(place) : { text: words, files: [] };
     const text = typed.text.trim() || (typed.files.length ? (typed.files.some((f) => f.kind === "image") ? PHOTO_ONLY : FILE_ONLY) : "");
-    if ((own && busy) || !text || (focus && id && !talk)) return;
+    if ((own && (busy || twice())) || !text || (focus && id && !talk)) return;
+    if (own) sentAt.current = performance.now();
     focus?.skip();
     unlockBuildSounds();
     // Something new starts a conversation of its own, so nothing said before goes along with it.
@@ -178,8 +186,11 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   const edit = async (t: Talk) => {
     const back = await takeBack(t.id);
     if (!back) return;
+    // A private question never goes back into the ordinary page's box: the next Send there may search the web with it.
+    const secret = !embedded && usesMemory(t.turns.at(-1));
     const only = t.turns.length === 1,
-      to = draftAt(only ? null : t.id, t.proposalId ?? null);
+      to = (secret ? "stellar:" : "") + draftAt(only ? null : t.id, t.proposalId ?? null);
+    if (secret) toast("This question was for Master Memory. It waits in Pest Intelligence on the dashboard.", "info");
     changeUnsent(to, (u) => ({ text: [u.text, back.text === PHOTO_ONLY || back.text === FILE_ONLY ? "" : back.text].filter(Boolean).join("\n\n"), files: [...u.files, ...back.files].slice(0, 6), from: t.proposalId ?? null }));
     if (only && idNow.current === t.id) open(null, t.proposalId ?? null, "replace");
   };
@@ -187,7 +198,8 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   idNow.current = id;
   const drop = async (t: Talk) => {
     await takeBack(t.id);
-    if (t.turns.length === 1) open(null, t.proposalId ?? null, "replace");
+    // In the full-screen view nothing shows a link, so a new chat there starts without one.
+    if (t.turns.length === 1) open(null, embedded ? null : t.proposalId ?? null, "replace");
   };
   useResend(failed, busy, engine.link, () => talk && void askRef.current(talk));
 
@@ -231,7 +243,7 @@ export function IntelSession({ params, focus }: { params: { get(name: string): s
   };
 
   const hosts = [useHost(), useHost()] as const;
-  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={() => id && stopRun(id)} most={6} />);
+  const [box, keptBox] = keep(hosts[0], <MessageBox inputRef={inputRef} fileRef={photoRef} label="Ask Pest Intelligence" placeholder={turns.length ? "Ask a follow-up…" : "Ask a question…"} draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} busy={busy} onSend={() => void send()} onStop={() => id && !twice() && stopRun(id)} most={6} />);
   const noted = turns.findLast((t) => t.role === "assistant");
   const [wording, keptWording] = keep(hosts[1], noted && !busy && <UseInProposal key={noted.id} text={noted.note ?? ""} site={site} />);
   const privacy = (

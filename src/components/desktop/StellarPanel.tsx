@@ -8,7 +8,8 @@ import { Answer } from "@/components/intel/Answer";
 import { UserBubble } from "@/components/chat/ChatBody";
 import { useEngine } from "@/lib/client";
 import { listTalks, type TalkTurn } from "@/lib/intel/talks";
-import { planQuestion } from "@/lib/intel/specialists";
+import { planQuestion, usesMemory } from "@/lib/intel/specialists";
+import { useMasterMemory } from "@/lib/memory";
 
 export type Flight = (question: string, reply?: string) => void;
 export type FocusProps = {
@@ -29,13 +30,15 @@ const labels = {
   memory: "Master Memory",
 };
 type Resume = (id: string | null, matched?: string) => void;
+/** Words as they are read: an answer is stored with its marks for bold and lists. */
+const read = (s: string) => s.replace(/[*_#`]+/g, "");
 
 function Conversations({ current, resume }: { current: string | null; resume: Resume }) {
   const [term, change] = useState("");
   const query = useDeferredValue(term).trim().toLocaleLowerCase();
   const chats = useLiveQuery(listTalks, []);
   const visible = chats?.filter(t => !query || t.title.toLocaleLowerCase().includes(query) ||
-    t.turns.some(m => m.text.toLocaleLowerCase().includes(query)));
+    t.turns.some(m => read(m.text).toLocaleLowerCase().includes(query)));
   return (
     <>
       <div className="stellar-find">
@@ -47,8 +50,8 @@ function Conversations({ current, resume }: { current: string | null; resume: Re
         {!visible && <p>Opening chats…</p>}
         {visible?.length === 0 && <p>{query ? "No matching chats." : "Your first question will start a saved chat on this device."}</p>}
         {visible?.map(t => {
-          const match = query ? t.turns.find(m => m.text.toLocaleLowerCase().includes(query)) : undefined;
-          const preview = (match ?? t.turns.at(-1))?.text;
+          const match = query ? t.turns.find(m => read(m.text).toLocaleLowerCase().includes(query)) : undefined;
+          const preview = read((match ?? t.turns.at(-1))?.text ?? "");
           return (
             <button key={t.id} aria-current={current === t.id ? "true" : undefined} onClick={() => resume(t.id, match?.id)}>
               <strong>{t.title}</strong>
@@ -101,6 +104,9 @@ export function StellarPanel({focus, box, id, turns, busy, fault, loading, missi
   const last = turns.at(-1);
   const planned = draft.trim() || photo ? planQuestion(draft, turns, photo) : [];
   const memory = planned.includes("memory") || (!!busy && (last?.skills?.includes("memory") || last?.specialist === "memory"));
+  const standard = useMasterMemory().state;
+  // Private answers stay out of an ordinary question. Without a word about it, the rep would expect them to go along.
+  const apart = !memory && !!draft.trim() && turns.some((t) => usesMemory(t));
   const full = id ? "/intel?id=" + encodeURIComponent(id) : "/intel";
   const [target, selectTarget] = useState<{chat:string; turn:string} | null>(null);
   const go = (next:string | null, matched?:string) => {
@@ -124,7 +130,9 @@ export function StellarPanel({focus, box, id, turns, busy, fault, loading, missi
       }
     }
     const newest = pane.querySelector<HTMLElement>("[data-newest]");
-    pane.scrollTop = newest && !waiting ? newest.offsetTop - 10 : pane.scrollHeight;
+    // After a long question, such as a pasted email, its own words would fill the view and hide the answer.
+    const reply = newest && newest.offsetHeight > pane.clientHeight * 0.45 ? (newest.nextElementSibling as HTMLElement | null) : null;
+    pane.scrollTop = newest && !waiting ? (reply ? reply.offsetTop - 72 : newest.offsetTop - 10) : pane.scrollHeight;
   }, [id, turns.length, waiting, loading, target, fault != null]);
   useEffect(() => {if (busy) selectTarget(null);}, [busy]);
   useEffect(() => {
@@ -179,9 +187,13 @@ export function StellarPanel({focus, box, id, turns, busy, fault, loading, missi
         {!loading && !missing && box}
         {!thread && <button style={{visibility: draft || photo ? "hidden" : "visible"}} className="stellar-example" onClick={() => put(example)}>Try “{example}”</button>}
         <div className="stellar-privacy">
-          {memory ? (
+          {memory && standard !== undefined && standard !== "loaded" ? (
+            <>Master Memory isn’t loaded on this device. <Link href="/settings#private">{standard === "locked" ? "Unlock it" : "Load it"}</Link> first, then ask again.</>
+          ) : memory ? (
             <>Master Memory · Your loaded standard, conversation and recent attachments go to {engine.ai.name}. Web search is off.{" "}
               <Link href="/settings#private">Memory settings</Link></>
+          ) : apart ? (
+            <>Your chat goes to {engine.ai.name} without the Master Memory part. Say “use Master Memory” to include it. History stays on this device. </>
           ) : (
             <>Your chat and recent attachments go to {engine.ai.name}. History stays on this device. </>
           )}

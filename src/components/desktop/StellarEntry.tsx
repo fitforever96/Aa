@@ -109,12 +109,13 @@ export function StellarEntry() {
       setForming(false);
       return;
     }
-    const caption =
+    const sentence =
       reply
         ?.replace(/[*_#]/g, "")
         .trim()
-        .split(/(?<=[.?!])\s|\n/)[0]
-        ?.slice(0, 95) || "";
+        .replace(/^(?:\d{1,2}[.)]|[-•])\s+/, "")
+        .split(/(?<=[.?!])\s|\n/)[0] || "";
+    const caption = sentence.length > 95 ? sentence.slice(0, 95).replace(/\s+\S*$/, "") + "…" : sentence;
     const original = sequence.current;
     const text = Array.from(q.trim()).slice(0, 108).join("");
     if (caption && original?.q !== text) return;
