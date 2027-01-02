@@ -36,12 +36,22 @@ export function sound(h, got, { sources = true } = {}) {
 }
 const wide = async (h, page) => h.pass("fits", "Nothing is wider than the screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 
+/** On a computer the Dashboard's own links open the full-screen assistant. From there the ordinary page is one click away, and that click is the rep's way too. */
+export async function workspace(page) {
+  const sky = page.locator(".stellar-panel");
+  for (const end = Date.now() + 25_000; Date.now() < end; await sleep(150)) {
+    if (/\/intel\b/.test(new URL(page.url()).pathname)) return;
+    if (await sky.isVisible().catch(() => false)) return void (await sky.getByRole("link", { name: "Research workspace" }).click());
+  }
+}
+
 export const INTEL = {
   /** From the home screen to a sourced answer. */
   async question(s, name, turn, h) {
     const { page } = s, out = [];
     await h.go(s, "");
     await page.getByRole("link", { name: /^Pest Intelligence/ }).filter({ visible: true }).first().click();
+    await workspace(page);
     await box(page).waitFor({ timeout: 20_000 });
     await h.settled(page);
     await sleep(700);
@@ -117,6 +127,7 @@ export const INTEL = {
     const { page } = s, out = [];
     await h.go(s, "");
     await page.getByRole("link", { name: "Pest Intelligence", exact: true }).first().click();
+    await workspace(page);
     await page.getByRole("button", { name: /^(?:Research a customer|Customer research)/ }).click();
     await sleep(300);
     const start = await box(page).inputValue();

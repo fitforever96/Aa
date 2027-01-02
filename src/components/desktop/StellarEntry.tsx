@@ -49,7 +49,16 @@ const load = () =>
           document.head.appendChild(script);
         }),
     ),
-  ).then(() => undefined));
+  ).then(
+    () => undefined,
+    (e) => {
+      // Tried again with the next click, for example once the connection is back.
+      scripts = undefined;
+      throw e;
+    },
+  ));
+/** The dashboard can't be used while the flight is being prepared. On a stalled connection the assistant opens without one. */
+const inTime = (work: Promise<void>) => Promise.race([work, new Promise<void>((_, no) => setTimeout(() => no(new Error("Motion assets are late")), 3000))]);
 const sessionKey = withBase("/stellar/active-chat");
 type Phase = "home" | "opening" | "desk" | "closing";
 const hash = "#pest-intelligence";
@@ -182,8 +191,10 @@ export function StellarEntry() {
     }
     const old = document.documentElement.style.overflow,
       inert = shell.inert;
-    const gutter = document.documentElement.style.scrollbarGutter;
-    if (innerWidth > document.documentElement.clientWidth) document.documentElement.style.scrollbarGutter = "stable";
+    // Where a scrollbar takes room, its strip belongs to the sky too. The dashboard underneath keeps its width, so nothing in it moves.
+    const room = document.documentElement.style.paddingRight;
+    const bar = innerWidth - document.documentElement.clientWidth;
+    if (bar > 0) document.documentElement.style.paddingRight = bar + "px";
     document.documentElement.style.overflow = "hidden";
     shell.inert = true;
     root.current.focus({ preventScroll: true });
@@ -236,7 +247,7 @@ export function StellarEntry() {
       sky.draw(time, dt, a?.caption ? 1 : a ? 0.48 : 0);
     };
     const init = async () => {
-      await load();
+      await inTime(load());
       if (!live) return;
       const api = window as unknown as Runtime;
       const sky = new api.StarField(stars.current!, art.current!);
@@ -272,7 +283,7 @@ export function StellarEntry() {
       sequence.current = null;
       shell.inert = inert;
       document.documentElement.style.overflow = old;
-      document.documentElement.style.scrollbarGutter = gutter;
+      document.documentElement.style.paddingRight = room;
       if (last.current?.isConnected) last.current.focus({ preventScroll: true });
     };
   }, [active, back]);
@@ -335,7 +346,7 @@ export function StellarEntry() {
             }}
           >
             <div className="stellar-night" aria-hidden ref={night}>
-              <img src={withBase("/stellar/starlight.png")} ref={art} alt="" />
+              <img src={withBase("/stellar/starlight.png")} ref={art} alt="" onError={(e) => void (e.currentTarget.style.visibility = "hidden")} />
               <canvas ref={stars} />
             </div>
             <canvas className="stellar-ink" aria-hidden ref={ink} />

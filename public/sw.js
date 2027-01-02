@@ -121,10 +121,10 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Other same-origin GETs (RSC payloads etc.): network, then cache.
+  // Other same-origin GETs (RSC payloads etc.): network, then cache. The star sky is stored when a computer first uses it, so a phone never loads it.
   e.respondWith(
     fetch(req)
-      .then((res) => (rel.startsWith("/_next/") ? store(req, res) : res))
+      .then((res) => (/^\/(?:_next|stellar)\//.test(rel) ? store(req, res) : res))
       .catch(() => find(req).then((hit) => hit || Response.error())),
   );
 });
